@@ -42,8 +42,9 @@
     return out;
   }
 
+  async function cachedBytes(prefix) { return (await list()).filter(f => f.url.includes(prefix)).reduce((n, f) => n + f.bytes, 0); }
   async function remove(url) { if (supported) { const c = await open(); await c.delete(url); } }
   async function clear() { if (supported) await caches.delete(NAME); }
 
-  window.MC = { supported, get, list, remove, clear, persist, persisted };
+  window.MC = { supported, get, list, cachedBytes, remove, clear, persist, persisted };
 })();

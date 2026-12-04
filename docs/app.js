@@ -27,10 +27,20 @@ const put = (id, t) => { const n = $(id).lastElementChild; if (n) n.textContent 
 const fmtMb = m => m < 1 ? Math.round(m * 1000) + " KB" : m.toFixed(m < 10 ? 1 : 0) + " MB";
 const fmtBytes = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : (b / 1048576).toFixed(1) + " MB";
 function tierForUrl(url) { const t = TIERS.tiers.find(x => url.includes("/" + x.dir.replace(/\/$/, "") + "/")); return t || null; }
+async function refreshTierBadges(files) {
+  if (!window.MC || !MC.supported) return;
+  files = files || await MC.list();
+  document.querySelectorAll("#tiers .tier").forEach(b => {
+    const t = TIERS.tiers.find(x => x.id === b.dataset.id);
+    const s = b.querySelector(".saved");
+    if (s) s.hidden = !(t && files.some(f => f.url.includes("/" + t.dir.replace(/\/$/, "") + "/")));
+  });
+}
 async function renderStorage() {   // list the models kept on this device, with per-model removal
   const box = $("#storage"), tot = $("#storageTotal"); if (!box) return;
   if (!window.MC || !MC.supported) { box.innerHTML = '<p class="muted">This browser cannot keep models between visits.</p>'; if (tot) tot.textContent = ""; return; }
   const files = await MC.list(), groups = new Map();
+  await refreshTierBadges(files);
   for (const f of files) {
     const t = tierForUrl(f.url), key = t ? t.id : "other", g = groups.get(key) || { label: t ? t.label : "Other files", bytes: 0, files: [] };
     g.bytes += f.bytes; g.files.push(f.url); groups.set(key, g);
@@ -77,7 +87,8 @@ function loadVoices() { const t = tier(); fetch(t.dir + "config.json").then(r =>
 function renderTiers() {
   const box = $("#tiers"); box.innerHTML = "";
   TIERS.tiers.forEach(t => {
-    const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${SHORT[t.id] || t.desc.split(" · ")[0]}</small></span><span class="mb">${fmtMb(t.mb)}</span>`);
+    const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${SHORT[t.id] || t.desc.split(" · ")[0]}</small></span><span class="ms saved" title="Saved on this device" hidden>check_circle</span><span class="mb">${fmtMb(t.mb)}</span>`);
+    b.dataset.id = t.id;
     b.type = "button"; b.disabled = !t.ready; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
     b.onclick = () => { st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", "loads on next Speak"); loadVoices(); };
     box.appendChild(b);
@@ -97,9 +108,10 @@ function init() {
 }
 async function boot() {
   const t = tier();
-  if (tts.variant !== t.variant || tts.base !== t.dir || !tts.cfg) { put("#mdl", `downloading ${t.mb || 31} MB…`); $("#golbl").textContent = "Loading model…"; await new Promise(r => setTimeout(r, 20)); }
+  const cached = window.MC && MC.supported ? await MC.cachedBytes("/" + t.dir.replace(/\/$/, "") + "/") : 0;
+  if (tts.variant !== t.variant || tts.base !== t.dir || !tts.cfg) { put("#mdl", cached ? `${t.label} · loading from this device…` : `downloading ${t.mb || 31} MB…`); $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…"; await new Promise(r => setTimeout(r, 20)); }
   await (SK.F || SK.load()); await tts.init(t.variant, t.dir);
-  put("#mdl", `${t.label} · ${t.mb ? fmtMb(t.mb) : ""} ready` + (tts.loadMs ? ` · loaded in ${(tts.loadMs / 1000).toFixed(1)} s` : ""));
+  put("#mdl", `${t.label} · ${t.mb ? fmtMb(t.mb) : ""} ready` + (cached ? " · from device" : "") + (tts.loadMs ? ` · ${(tts.loadMs / 1000).toFixed(1)} s` : ""));
   renderStorage();
 }
 function tone(prop, fb) { const v = getComputedStyle(document.documentElement).getPropertyValue(prop).trim() || fb, m = /^#?([0-9a-f]{6})$/i.exec(v); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : [0, 88, 223]; }
