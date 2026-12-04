@@ -7,6 +7,8 @@ window.st = st;
 let TIERS = { tiers: [] }, CFG = null;
 const LANGS = [];   // Nepali only: no language picker
 const SHORT = {
+  sakhiya_v3_polished: "New · v3 single-voice + expressive prosody polish (9.7M)",
+  sakhiya_v3: "New · v3 single-voice OmniVoice-distilled (9.7M)",
   sakhiya_new_v2b: "Latest · natural tempo, pauses and emphasis",
   sakhiya_micro1m_a2: "Experimental · 1M params, full-band anchors",
   sakhiya_pico1m_b: "Experimental · smallest, 1M params",
