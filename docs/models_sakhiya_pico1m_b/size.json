@@ -1,0 +1,19 @@
+{
+ "tier": "sakhiya_pico1m_b",
+ "params_total": 994031,
+ "int8_total_mb": 1.478,
+ "fp16_total_mb": 2.373,
+ "ckpt_step": 20000,
+ "export": {
+  "fp32_mb": 4.145,
+  "fp16_mb": 2.263,
+  "int8_mb": 1.41,
+  "len_diff_fp16": 0,
+  "len_diff_int8": 0,
+  "peak_rel_diff_fp16": 0.011418,
+  "peak_rel_diff_int8": 0.116703,
+  "nan_count": 0,
+  "rtf_1t_cpu": 0.00878,
+  "realtime_x_1t_cpu": 113.9
+ }
+}

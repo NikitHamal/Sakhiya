@@ -1,0 +1,849 @@
+{
+ "s11_microA@18000": {
+  "verdict": "HOLD",
+  "hard_fail": [
+   "sibilant_ring"
+  ],
+  "soft_fail": [
+   "ending_variety",
+   "anti_metronome",
+   "pause_hierarchy",
+   "air"
+  ],
+  "kill_reasons": [],
+  "rows": {
+   "no_dead_air": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.02",
+    "status": "pass",
+    "hard": true
+   },
+   "no_clipped_tail": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "has_room_tone": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "no_peak_clipping": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.0",
+    "status": "pass",
+    "hard": true
+   },
+   "artifact_free": {
+    "cand": 99.558,
+    "base": 99.418,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": true
+   },
+   "prosody": {
+    "cand": 84.806,
+    "base": 84.691,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": false
+   },
+   "sing_song_fall": {
+    "cand": 0.283,
+    "base": 0.498,
+    "rule": "rel_max 0.9",
+    "status": "pass",
+    "hard": false
+   },
+   "ending_variety": {
+    "cand": 1.345,
+    "base": 2.316,
+    "rule": "rel_min 1.15",
+    "status": "FAIL",
+    "hard": false
+   },
+   "anti_metronome": {
+    "cand": 43.008,
+    "base": 42.473,
+    "rule": "rel_min 1.08",
+    "status": "FAIL",
+    "hard": false
+   },
+   "pause_hierarchy": {
+    "cand": 0.327,
+    "base": 0.48,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "sentence_onsets": {
+    "cand": 2.035,
+    "base": 1.868,
+    "rule": "rel_min 1.0",
+    "status": "pass",
+    "hard": false
+   },
+   "air": {
+    "cand": -51.689,
+    "base": -22.362,
+    "rule": "delta_min 1.5",
+    "status": "FAIL",
+    "hard": false
+   },
+   "metallic_sheen": {
+    "cand": 3.717,
+    "base": 3.83,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   },
+   "sibilant_ring": {
+    "cand": 9.852,
+    "base": 7.425,
+    "rule": "rel_max 1.0",
+    "status": "FAIL",
+    "hard": true
+   },
+   "lowf0_rasp": {
+    "cand": 0.025,
+    "base": 0.037,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   }
+  },
+  "step": 18000
+ },
+ "s11_microA@20000": {
+  "verdict": "NO-GO",
+  "hard_fail": [
+   "sibilant_ring"
+  ],
+  "soft_fail": [
+   "ending_variety",
+   "anti_metronome",
+   "pause_hierarchy",
+   "sentence_onsets"
+  ],
+  "kill_reasons": [],
+  "rows": {
+   "no_dead_air": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.02",
+    "status": "pass",
+    "hard": true
+   },
+   "no_clipped_tail": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "has_room_tone": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "no_peak_clipping": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.0",
+    "status": "pass",
+    "hard": true
+   },
+   "artifact_free": {
+    "cand": 99.393,
+    "base": 99.418,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": true
+   },
+   "prosody": {
+    "cand": 84.764,
+    "base": 84.691,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": false
+   },
+   "sing_song_fall": {
+    "cand": 0.309,
+    "base": 0.498,
+    "rule": "rel_max 0.9",
+    "status": "pass",
+    "hard": false
+   },
+   "ending_variety": {
+    "cand": 1.116,
+    "base": 2.316,
+    "rule": "rel_min 1.15",
+    "status": "FAIL",
+    "hard": false
+   },
+   "anti_metronome": {
+    "cand": 42.8,
+    "base": 42.473,
+    "rule": "rel_min 1.08",
+    "status": "FAIL",
+    "hard": false
+   },
+   "pause_hierarchy": {
+    "cand": 0.327,
+    "base": 0.48,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "sentence_onsets": {
+    "cand": 1.788,
+    "base": 1.868,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "air": {
+    "cand": -23.212,
+    "base": -22.362,
+    "rule": "delta_min 1.5",
+    "status": "pass",
+    "hard": false
+   },
+   "metallic_sheen": {
+    "cand": 3.719,
+    "base": 3.83,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   },
+   "sibilant_ring": {
+    "cand": 10.014,
+    "base": 7.425,
+    "rule": "rel_max 1.0",
+    "status": "FAIL",
+    "hard": true
+   },
+   "lowf0_rasp": {
+    "cand": 0.025,
+    "base": 0.037,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   }
+  },
+  "step": 20000
+ },
+ "s11_picoB@18000": {
+  "verdict": "HOLD",
+  "hard_fail": [
+   "sibilant_ring"
+  ],
+  "soft_fail": [
+   "ending_variety",
+   "anti_metronome",
+   "pause_hierarchy",
+   "air"
+  ],
+  "kill_reasons": [],
+  "rows": {
+   "no_dead_air": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.02",
+    "status": "pass",
+    "hard": true
+   },
+   "no_clipped_tail": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "has_room_tone": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "no_peak_clipping": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.0",
+    "status": "pass",
+    "hard": true
+   },
+   "artifact_free": {
+    "cand": 99.764,
+    "base": 99.418,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": true
+   },
+   "prosody": {
+    "cand": 85.127,
+    "base": 84.691,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": false
+   },
+   "sing_song_fall": {
+    "cand": 0.329,
+    "base": 0.498,
+    "rule": "rel_max 0.9",
+    "status": "pass",
+    "hard": false
+   },
+   "ending_variety": {
+    "cand": 1.288,
+    "base": 2.316,
+    "rule": "rel_min 1.15",
+    "status": "FAIL",
+    "hard": false
+   },
+   "anti_metronome": {
+    "cand": 42.927,
+    "base": 42.473,
+    "rule": "rel_min 1.08",
+    "status": "FAIL",
+    "hard": false
+   },
+   "pause_hierarchy": {
+    "cand": 0.352,
+    "base": 0.48,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "sentence_onsets": {
+    "cand": 2.12,
+    "base": 1.868,
+    "rule": "rel_min 1.0",
+    "status": "pass",
+    "hard": false
+   },
+   "air": {
+    "cand": -52.044,
+    "base": -22.362,
+    "rule": "delta_min 1.5",
+    "status": "FAIL",
+    "hard": false
+   },
+   "metallic_sheen": {
+    "cand": 3.741,
+    "base": 3.83,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   },
+   "sibilant_ring": {
+    "cand": 9.76,
+    "base": 7.425,
+    "rule": "rel_max 1.0",
+    "status": "FAIL",
+    "hard": true
+   },
+   "lowf0_rasp": {
+    "cand": 0.025,
+    "base": 0.037,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   }
+  },
+  "step": 18000
+ },
+ "s11_picoB@20000": {
+  "verdict": "NO-GO",
+  "hard_fail": [
+   "sibilant_ring"
+  ],
+  "soft_fail": [
+   "ending_variety",
+   "anti_metronome",
+   "pause_hierarchy"
+  ],
+  "kill_reasons": [],
+  "rows": {
+   "no_dead_air": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.02",
+    "status": "pass",
+    "hard": true
+   },
+   "no_clipped_tail": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "has_room_tone": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "no_peak_clipping": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.0",
+    "status": "pass",
+    "hard": true
+   },
+   "artifact_free": {
+    "cand": 99.747,
+    "base": 99.418,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": true
+   },
+   "prosody": {
+    "cand": 84.99,
+    "base": 84.691,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": false
+   },
+   "sing_song_fall": {
+    "cand": 0.321,
+    "base": 0.498,
+    "rule": "rel_max 0.9",
+    "status": "pass",
+    "hard": false
+   },
+   "ending_variety": {
+    "cand": 1.302,
+    "base": 2.316,
+    "rule": "rel_min 1.15",
+    "status": "FAIL",
+    "hard": false
+   },
+   "anti_metronome": {
+    "cand": 42.841,
+    "base": 42.473,
+    "rule": "rel_min 1.08",
+    "status": "FAIL",
+    "hard": false
+   },
+   "pause_hierarchy": {
+    "cand": 0.336,
+    "base": 0.48,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "sentence_onsets": {
+    "cand": 2.099,
+    "base": 1.868,
+    "rule": "rel_min 1.0",
+    "status": "pass",
+    "hard": false
+   },
+   "air": {
+    "cand": -23.224,
+    "base": -22.362,
+    "rule": "delta_min 1.5",
+    "status": "pass",
+    "hard": false
+   },
+   "metallic_sheen": {
+    "cand": 3.751,
+    "base": 3.83,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   },
+   "sibilant_ring": {
+    "cand": 9.838,
+    "base": 7.425,
+    "rule": "rel_max 1.0",
+    "status": "FAIL",
+    "hard": true
+   },
+   "lowf0_rasp": {
+    "cand": 0.025,
+    "base": 0.037,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   }
+  },
+  "step": 20000
+ },
+ "s11_v2c@16000": {
+  "verdict": "NO-GO",
+  "hard_fail": [
+   "sibilant_ring"
+  ],
+  "soft_fail": [
+   "ending_variety",
+   "anti_metronome",
+   "pause_hierarchy",
+   "sentence_onsets"
+  ],
+  "kill_reasons": [],
+  "rows": {
+   "no_dead_air": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.02",
+    "status": "pass",
+    "hard": true
+   },
+   "no_clipped_tail": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "has_room_tone": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "no_peak_clipping": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.0",
+    "status": "pass",
+    "hard": true
+   },
+   "artifact_free": {
+    "cand": 99.448,
+    "base": 99.418,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": true
+   },
+   "prosody": {
+    "cand": 83.756,
+    "base": 84.691,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": false
+   },
+   "sing_song_fall": {
+    "cand": 0.266,
+    "base": 0.498,
+    "rule": "rel_max 0.9",
+    "status": "pass",
+    "hard": false
+   },
+   "ending_variety": {
+    "cand": 2.562,
+    "base": 2.316,
+    "rule": "rel_min 1.15",
+    "status": "FAIL",
+    "hard": false
+   },
+   "anti_metronome": {
+    "cand": 43.989,
+    "base": 42.473,
+    "rule": "rel_min 1.08",
+    "status": "FAIL",
+    "hard": false
+   },
+   "pause_hierarchy": {
+    "cand": 0.419,
+    "base": 0.48,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "sentence_onsets": {
+    "cand": 1.82,
+    "base": 1.868,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "air": {
+    "cand": -23.254,
+    "base": -22.362,
+    "rule": "delta_min 1.5",
+    "status": "pass",
+    "hard": false
+   },
+   "metallic_sheen": {
+    "cand": 3.627,
+    "base": 3.83,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   },
+   "sibilant_ring": {
+    "cand": 9.741,
+    "base": 7.425,
+    "rule": "rel_max 1.0",
+    "status": "FAIL",
+    "hard": true
+   },
+   "lowf0_rasp": {
+    "cand": 0.028,
+    "base": 0.037,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   }
+  },
+  "step": 16000
+ },
+ "s12_microA_raw@3000": {
+  "verdict": "NO-GO",
+  "hard_fail": [
+   "sibilant_ring"
+  ],
+  "soft_fail": [
+   "ending_variety",
+   "anti_metronome",
+   "pause_hierarchy",
+   "sentence_onsets",
+   "air"
+  ],
+  "kill_reasons": [],
+  "rows": {
+   "no_dead_air": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.02",
+    "status": "pass",
+    "hard": true
+   },
+   "no_clipped_tail": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "has_room_tone": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "no_peak_clipping": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.0",
+    "status": "pass",
+    "hard": true
+   },
+   "artifact_free": {
+    "cand": 99.424,
+    "base": 99.418,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": true
+   },
+   "prosody": {
+    "cand": 85.248,
+    "base": 84.691,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": false
+   },
+   "sing_song_fall": {
+    "cand": 0.304,
+    "base": 0.498,
+    "rule": "rel_max 0.9",
+    "status": "pass",
+    "hard": false
+   },
+   "ending_variety": {
+    "cand": 1.089,
+    "base": 2.316,
+    "rule": "rel_min 1.15",
+    "status": "FAIL",
+    "hard": false
+   },
+   "anti_metronome": {
+    "cand": 43.171,
+    "base": 42.473,
+    "rule": "rel_min 1.08",
+    "status": "FAIL",
+    "hard": false
+   },
+   "pause_hierarchy": {
+    "cand": 0.333,
+    "base": 0.48,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "sentence_onsets": {
+    "cand": 1.857,
+    "base": 1.868,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "air": {
+    "cand": -26.285,
+    "base": -22.362,
+    "rule": "delta_min 1.5",
+    "status": "FAIL",
+    "hard": false
+   },
+   "metallic_sheen": {
+    "cand": 3.777,
+    "base": 3.83,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   },
+   "sibilant_ring": {
+    "cand": 9.033,
+    "base": 7.425,
+    "rule": "rel_max 1.0",
+    "status": "FAIL",
+    "hard": true
+   },
+   "lowf0_rasp": {
+    "cand": 0.024,
+    "base": 0.037,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   }
+  },
+  "step": 3000
+ },
+ "s12_microA_raw@6000": {
+  "verdict": "NO-GO",
+  "hard_fail": [
+   "sibilant_ring"
+  ],
+  "soft_fail": [
+   "ending_variety",
+   "anti_metronome",
+   "pause_hierarchy",
+   "air"
+  ],
+  "kill_reasons": [],
+  "rows": {
+   "no_dead_air": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.02",
+    "status": "pass",
+    "hard": true
+   },
+   "no_clipped_tail": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "has_room_tone": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.05",
+    "status": "pass",
+    "hard": false
+   },
+   "no_peak_clipping": {
+    "cand": 0.0,
+    "base": 0.0,
+    "rule": "abs_max 0.0",
+    "status": "pass",
+    "hard": true
+   },
+   "artifact_free": {
+    "cand": 99.44,
+    "base": 99.418,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": true
+   },
+   "prosody": {
+    "cand": 85.007,
+    "base": 84.691,
+    "rule": "delta_min 2.0",
+    "status": "pass",
+    "hard": false
+   },
+   "sing_song_fall": {
+    "cand": 0.309,
+    "base": 0.498,
+    "rule": "rel_max 0.9",
+    "status": "pass",
+    "hard": false
+   },
+   "ending_variety": {
+    "cand": 1.32,
+    "base": 2.316,
+    "rule": "rel_min 1.15",
+    "status": "FAIL",
+    "hard": false
+   },
+   "anti_metronome": {
+    "cand": 42.223,
+    "base": 42.473,
+    "rule": "rel_min 1.08",
+    "status": "FAIL",
+    "hard": false
+   },
+   "pause_hierarchy": {
+    "cand": 0.333,
+    "base": 0.48,
+    "rule": "rel_min 1.0",
+    "status": "FAIL",
+    "hard": false
+   },
+   "sentence_onsets": {
+    "cand": 2.233,
+    "base": 1.868,
+    "rule": "rel_min 1.0",
+    "status": "pass",
+    "hard": false
+   },
+   "air": {
+    "cand": -26.192,
+    "base": -22.362,
+    "rule": "delta_min 1.5",
+    "status": "FAIL",
+    "hard": false
+   },
+   "metallic_sheen": {
+    "cand": 3.781,
+    "base": 3.83,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   },
+   "sibilant_ring": {
+    "cand": 9.145,
+    "base": 7.425,
+    "rule": "rel_max 1.0",
+    "status": "FAIL",
+    "hard": true
+   },
+   "lowf0_rasp": {
+    "cand": 0.025,
+    "base": 0.037,
+    "rule": "rel_max 1.0",
+    "status": "pass",
+    "hard": true
+   }
+  },
+  "step": 6000
+ }
+}

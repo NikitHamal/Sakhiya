@@ -1,0 +1,42 @@
+{
+  "commons": {
+    "logo_nvidia": "File:NVIDIA logo.svg",
+    "logo_openai": "File:OpenAI logo 2025 (wordmark).svg",
+    "logo_anthropic": "File:Anthropic logo.svg",
+    "logo_claude": "File:Claude AI logo.svg",
+    "logo_btc": "File:Bitcoin.svg",
+    "logo_aws": "File:Amazon Web Services Logo.svg",
+    "logo_gemini": "File:Google Gemini logo 2025.svg",
+    "logo_samsung": "File:Samsung wordmark.svg",
+    "logo_meta": "File:Meta Platforms Inc. logo.svg",
+    "logo_ms": "File:Microsoft logo (2012).svg",
+    "logo_deepseek": "File:DeepSeek logo.svg",
+    "logo_tesla": "File:Tesla Motors.svg",
+    "logo_spacex": "File:SpaceX-Logo.svg",
+    "logo_esa": "File:European Space Agency logo.svg",
+    "logo_nasa": "File:NASA seal.svg",
+    "ph_jensen": {"file": "File:Jensen Huang Stanford 2026-04-30 010 (cropped).jpg", "logo": false},
+    "ph_whitehouse": {"file": "File:White House north and south sides.jpg", "logo": false},
+    "ph_cybercab": {"file": "File:Tesla Cybercab font right 20261126.jpg", "logo": false},
+    "ph_gaia": {"file": "File:Gaia spacecraft.jpeg", "logo": false},
+    "ph_gaia_map": {"file": "File:Gaia Visible Light All Sky (AllSky-18 Optical330-1100nm-Gaia-DR3-StarMap).jpg", "logo": false},
+    "ph_cygnus": {"file": "File:Cygnus Enhanced spacecraft.jpg", "logo": false},
+    "ph_falcon9": {"file": "File:Launch of Falcon 9 carrying CRS-5 (KSC-2015-1050).jpg", "logo": false},
+    "ph_iss": {"file": "File:The station pictured from the SpaceX Crew Dragon 5.jpg", "logo": false},
+    "ph_simha": {"file": "File:Simha durbar.jpg", "logo": false},
+    "ph_tu": {"file": "File:Tribhuvan University Central Library.jpg", "logo": false},
+    "ph_school": {"file": "File:202412 Students outside of classroom, Shree Bhagawati Secondary School, Sankhu.jpg", "logo": false},
+    "ph_bridge": {"file": "File:Narayani bridge in Gaindakot.jpg", "logo": false},
+    "ph_surkhet": {"file": "File:Boating at Bulbule lake 02.jpg", "logo": false},
+    "ph_ktm": {"file": "File:Kathmandu Nepal.jpg", "logo": false}
+  },
+  "wiki": {
+    "logo_nsa": ["National Security Agency"],
+    "ph_ntc": ["Nepal Telecom"],
+    "ph_balen": ["Balen Shah", "Balendra Shah"]
+  },
+  "audio": {
+    "launch": {"commons": "File:Rocket Launch (Antti Luode).mp3", "a": 0, "b": 4},
+    "alert": {"commons": "File:Cell Broadcast Alert Tone.oga", "a": 0, "b": 3}
+  }
+}

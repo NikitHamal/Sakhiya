@@ -1,0 +1,181 @@
+{
+ "neb": {
+  "url": "neb-logo.png"
+ },
+ "logo_nvidia": {
+  "url": "assets/logo_nvidia.png",
+  "credit": "Logo: Wikimedia Commons",
+  "seed": 11,
+  "logo": true
+ },
+ "logo_openai": {
+  "url": "assets/logo_openai.png",
+  "credit": "Logo: OpenAI",
+  "seed": 11,
+  "logo": true
+ },
+ "logo_anthropic": {
+  "url": "assets/logo_anthropic.png",
+  "credit": "Logo: Wikimedia Commons",
+  "seed": 14,
+  "logo": true
+ },
+ "logo_claude": {
+  "url": "assets/logo_claude.png",
+  "credit": "Logo: Wikimedia Commons",
+  "seed": 11,
+  "logo": true
+ },
+ "logo_btc": {
+  "url": "assets/logo_btc.png",
+  "credit": "Logo: Wikimedia Commons",
+  "seed": 8,
+  "logo": true
+ },
+ "logo_aws": {
+  "url": "assets/logo_aws.png",
+  "credit": "Logo: Amazon Web Services",
+  "seed": 8,
+  "logo": true
+ },
+ "logo_gemini": {
+  "url": "assets/logo_gemini.png",
+  "credit": "Logo: Google Gemini / SimpleIcons",
+  "seed": 11,
+  "logo": true
+ },
+ "logo_samsung": {
+  "url": "assets/logo_samsung.png",
+  "credit": "Logo: Wikimedia Commons",
+  "seed": 12,
+  "logo": true
+ },
+ "logo_meta": {
+  "url": "assets/logo_meta.png",
+  "credit": "Logo: Wikimedia Commons",
+  "seed": 9,
+  "logo": true
+ },
+ "logo_ms": {
+  "url": "assets/logo_ms.png",
+  "credit": "Logo: Wikimedia Commons",
+  "seed": 7,
+  "logo": true
+ },
+ "logo_deepseek": {
+  "url": "assets/logo_deepseek.png",
+  "credit": "Logo: DeepSeek",
+  "seed": 13,
+  "logo": true
+ },
+ "logo_tesla": {
+  "url": "assets/logo_tesla.png",
+  "credit": "Logo: Wikimedia Commons",
+  "seed": 10,
+  "logo": true
+ },
+ "logo_spacex": {
+  "url": "assets/logo_spacex.png",
+  "credit": "Logo: SpaceX / SimpleIcons",
+  "seed": 11,
+  "logo": true
+ },
+ "logo_esa": {
+  "url": "assets/logo_esa.png",
+  "credit": "Logo: European Space Agency",
+  "seed": 8,
+  "logo": true
+ },
+ "logo_nasa": {
+  "url": "assets/logo_nasa.png",
+  "credit": "Logo: NASA / SimpleIcons",
+  "seed": 9,
+  "logo": true
+ },
+ "ph_jensen": {
+  "url": "assets/ph_jensen.jpg",
+  "credit": "Image: Anderseidesvik / Wikimedia Commons (CC BY-SA 4.0)",
+  "seed": 9
+ },
+ "ph_whitehouse": {
+  "url": "assets/ph_whitehouse.jpg",
+  "credit": "Image: (top)Cezary p(bottom)MattWade / Wikimedia Commons (CC BY-SA 4.0)",
+  "seed": 13
+ },
+ "ph_cybercab": {
+  "url": "assets/ph_cybercab.jpg",
+  "credit": "Image: Wikimedia Commons (Tesla Cybercab)",
+  "seed": 11
+ },
+ "ph_gaia": {
+  "url": "assets/ph_gaia.jpg",
+  "credit": "Image: European Space Agency / Wikimedia Commons (CC BY-SA 3.0 igo)",
+  "seed": 7
+ },
+ "ph_gaia_map": {
+  "url": "assets/ph_gaia_map.jpg",
+  "credit": "Image: Wikimedia Commons (Gaia (spacecraft))",
+  "seed": 11
+ },
+ "ph_cygnus": {
+  "url": "assets/ph_cygnus.jpg",
+  "credit": "Image: NASA (Public Domain)",
+  "seed": 9
+ },
+ "ph_falcon9": {
+  "url": "assets/ph_falcon9.jpg",
+  "credit": "Image: NASA / SpaceX (Public Domain)",
+  "seed": 10
+ },
+ "ph_iss": {
+  "url": "assets/ph_iss.jpg",
+  "credit": "Image: NASA (Public Domain)",
+  "seed": 6
+ },
+ "ph_simha": {
+  "url": "assets/ph_simha.jpg",
+  "credit": "Image: Krish Dulal at Nepali Wikipedia / Wikimedia Commons (CC BY-SA 3.0)",
+  "seed": 8
+ },
+ "ph_tu": {
+  "url": "assets/ph_tu.jpg",
+  "credit": "Image: Wikimedia Commons (Tribhuvan University)",
+  "seed": 5
+ },
+ "ph_school": {
+  "url": "assets/ph_school.jpg",
+  "credit": "Image: Wikimedia Commons (Education in Nepal)",
+  "seed": 9
+ },
+ "ph_bridge": {
+  "url": "assets/ph_bridge.jpg",
+  "credit": "Image: 南アジア / Wikimedia Commons (CC BY-SA 3.0)",
+  "seed": 9
+ },
+ "ph_surkhet": {
+  "url": "assets/ph_surkhet.jpg",
+  "credit": "Image: Wikimedia Commons (Surkhet District)",
+  "seed": 10
+ },
+ "ph_ktm": {
+  "url": "assets/ph_ktm.jpg",
+  "credit": "Image: Ramesh kharal / Wikimedia Commons (CC BY-SA 4.0)",
+  "seed": 6
+ },
+ "logo_nsa": {
+  "url": "assets/logo_nsa.png",
+  "credit": "Image: U.S. government / Wikimedia Commons (Public domain)",
+  "seed": 8,
+  "logo": true
+ },
+ "ph_ntc": {
+  "url": "assets/ph_ntc.jpg",
+  "credit": "Image: Wikimedia Commons (Nepal Telecom)",
+  "seed": 6
+ },
+ "ph_balen": {
+  "url": "assets/ph_balen.jpg",
+  "credit": "Image: Wikimedia Commons (Balen Shah)",
+  "seed": 8
+ }
+}

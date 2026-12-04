@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sakhiya · सखिया — Nepali speech that runs on your device</title>
+<meta name="description" content="Sakhiya is a tiny on-device text-to-speech engine for Nepali. Type, listen, compare builds. Nothing is uploaded.">
+<meta name="theme-color" content="#a8272f">
+<script>try{var t=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='11' fill='%23a8272f'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='white'%3E%E0%A4%B8%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&display=block">
+<link rel="stylesheet" href="m3e.css?v=65">
+</head>
+<body>
+<header class="appbar" id="appbar"><div class="appbar-in">
+  <a class="brand" href="#studio" aria-label="Sakhiya home"><span class="glyph">स</span><span>Sakhiya</span></a>
+  <button class="icon-btn" id="theme" aria-label="Toggle light or dark theme"><span class="ms">contrast</span></button>
+</div></header>
+<nav class="tabs" aria-label="Sections">
+  <a href="#studio" class="on"><span class="ms">graphic_eq</span><b>Studio</b></a>
+  <a href="#compare"><span class="ms">compare_arrows</span><b>Compare</b></a>
+  <a href="ampixa.html"><span class="ms">fact_check</span><b>Bench</b></a>
+  <a href="#about"><span class="ms">info</span><b>About</b></a>
+</nav>
+
+<main>
+<section id="studio" class="on">
+  <div class="page-head">
+    <div><h1>Speak Nepali.<br>On your device.</h1><p>Type Nepali or romanised text and hear it instantly. Nothing is uploaded.</p></div>
+    <div class="status"><span class="pill tone" id="mdl"><span class="ms">deployed_code</span><i>model loads on first use</i></span><span class="pill" id="rtf"><span class="ms">speed</span><i>RTF —</i></span></div>
+  </div>
+  <div class="split">
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><span class="ms">edit_note</span><h2>Text</h2><span class="count" id="count">0</span></div>
+        <textarea id="text" rows="5" spellcheck="false" aria-label="Text to speak" placeholder="यहाँ नेपाली लेख्नुहोस्…"></textarea>
+        <div id="tagbar" class="tagbar" hidden aria-label="Expressive tags"></div>
+        <div class="chips scroll" id="presets" aria-label="Example texts"></div>
+        <div class="actions">
+          <div class="chips" id="langs" role="radiogroup" aria-label="Language" style="margin:0"></div>
+          <span class="grow"></span>
+          <a class="btn tonal" id="dl" download="sakhiya.wav" hidden><span class="ms">download</span>WAV</a>
+          <button class="btn filled" id="go"><span class="spin"></span><span class="ms">play_arrow</span><span id="golbl">Speak</span></button>
+        </div>
+        <p class="hint" id="msg" style="margin-top:10px">Roman input works too — “ma ghar jadai chu”.</p>
+      </div>
+      <div class="card">
+        <div class="card-h"><span class="ms">graphic_eq</span><h2>Output</h2></div>
+        <div class="viz"><canvas id="mel" height="120" aria-label="Spectrogram"></canvas><canvas id="wavc" height="64" aria-label="Waveform"></canvas></div>
+        <audio id="player" controls preload="none"></audio>
+        <details class="more"><summary>Normalised text and phones</summary><p id="norm" class="muted"></p><pre id="ph"></pre></details>
+      </div>
+    </div>
+    <aside class="stack">
+      <div class="card">
+        <div class="card-h"><span class="ms">memory</span><h2>Model</h2></div>
+        <div class="tiers" id="tiers" role="radiogroup" aria-label="Model"></div>
+      </div>
+      <div class="card" id="voicecard" hidden>
+        <div class="card-h"><span class="ms">record_voice_over</span><h2>Voice</h2></div>
+        <div class="voices" id="voices" role="radiogroup" aria-label="Voice"></div>
+      </div>
+      <div class="card" id="storagecard">
+        <div class="card-h"><span class="ms">download_done</span><h2>On this device</h2><span class="count" id="storageTotal"></span></div>
+        <div id="storage" class="storage"><p class="muted">Models you use are kept for next time.</p></div>
+        <div class="actions"><span class="grow"></span><button class="btn text" id="clearModels"><span class="ms">delete_sweep</span>Remove all</button></div>
+      </div>
+      <details class="card fold" id="prosody"><summary><span class="ms">tune</span><h2>Fine controls</h2><span class="ms chev">expand_more</span></summary><div id="sliders"></div><button class="btn text" id="reset" style="margin-top:10px"><span class="ms">restart_alt</span>Reset</button></details>
+    </aside>
+  </div>
+</section>
+
+<section id="compare">
+  <div class="page-head">
+    <div><h1>Compare</h1><p>Pick any two builds and hear them on the same sentences. Clips are level-matched.</p></div>
+    <div class="status"><span class="pill" id="cmpGen"><span class="ms">balance</span><i></i></span></div>
+  </div>
+  <div class="card" id="cmp">Loading…</div>
+</section>
+
+<section id="about">
+  <div class="page-head"><div><h1>About</h1><p>A tiny Nepali voice that runs entirely in your browser.</p></div></div>
+  <div class="gallery about">
+    <div class="card hero-card"><div class="card-h"><span class="ms">flag</span><h2>Where we are</h2></div><p>Sakhiya-New v2b is the current build: faster, non-metronomic delivery, a pause hierarchy for commas, sentences and paragraphs, breath and room tone instead of dead air, and clearer sibilants. Micro-1M A2 and Pico-1M are experimental 1M-parameter builds. Older builds stay in Compare as references.</p></div>
+    <div class="card"><div class="card-h"><span class="ms">compress</span><h2>Builds</h2></div><div id="tierstate" class="muted"></div></div>
+    <div class="card"><div class="card-h"><span class="ms">lock</span><h2>Private by design</h2></div><p class="muted">Synthesis runs in WebAssembly with onnxruntime-web. Your text never leaves the page.</p></div>
+    <div class="card"><div class="card-h"><span class="ms">code</span><h2>Source and tools</h2></div><p class="muted"><a href="https://github.com/NikitHamal/Sakhiya" rel="noopener">github.com/NikitHamal/Sakhiya</a> · <a href="https://huggingface.co/NikitHamal/sakhiya-gguf" rel="noopener">GGUF models</a> · <a href="clips.html">Clip library</a></p></div>
+  </div>
+</section>
+</main>
+
+<script src="nav.js?v=64"></script><script src="g2p.js?v=62"></script><script src="voca_frontend.js?v=66"></script><script src="prosody.js?v=65"></script><script src="mixed.js?v=60"></script><script src="roman.js?v=60"></script><script src="modelcache.js?v=1"></script><script src="tts.js?v=68"></script><script src="app.js?v=67"></script><script src="compare.js?v=64"></script>
+</body>
+</html>

@@ -1,0 +1,510 @@
+{
+  "title": "NEBians News - Episode 2: Weekly Tech, AI, Space & Nepal Recap",
+  "date": "Friday, 4 Dec 2026",
+  "window": "Sat 28 Nov - Fri 4 Dec 2026",
+  "voice": {
+    "model": "e:/tts-1/docs/models_sakhiya_new2b/model.fp16.onnx",
+    "rate": 1.10,
+    "pitch_range": 1.12,
+    "pitch_shift": -0.02,
+    "gap_sentence": 0.36,
+    "breath": false,
+    "clean": true
+  },
+  "outro": 2.4,
+  "pron": {
+    "बिटकोइन": "बिट्कोइन",
+    "डिपसिक": "डिप्सिक",
+    "साइबरक्याब": "साइबर्क्याब",
+    "मुनसट": "मुन्शट",
+    "वाशिङ्टन": "वाशिंगटन",
+    "सामसङ": "स्याम्सुङ",
+    "चाटजीपीटी": "च्याट् जीपीटी",
+    "च्याटजीपीटी": "च्याट् जीपीटी",
+    "ब्रोडकास्ट": "ब्रोड्कास्ट",
+    "चितवन": "चित्वन्",
+    "खेलकुद": "खेल्कुद",
+    "डट्स": "डट्स्",
+    "स्पेसएक्स": "स्पेसेक्स्",
+    "नेमोट्रोन ४": "नेमोट्रोन फोर",
+    "जीपीटी ६.२": "जीपीटी सिक्स पोइन्ट टु",
+    "जीपीटी ६": "जीपीटी सिक्स",
+    "ट्रेनियम ३": "ट्रेनियम थ्री",
+    "ट्रेनियम ४": "ट्रेनियम फोर",
+    "जेमिनाइ ४": "जेमिनाइ फोर",
+    "के२": "केटु",
+    "गाइया डेटा रिलिज ४": "गाइया डेटा रिलिज फोर",
+    "फाल्कन ९": "फाल्कन नाइन",
+    "एमएल केईएम": "एम्एल केईएम्",
+    "रिइन्भेन्ट": "रि-इन्भेन्ट",
+    "एडब्ल्युएस": "एडब्ल्युएस्",
+    "एनएसए": "एन् एस् ए",
+    "टिपियू": "टिपियु",
+    "इएसए": "इ एस् ए",
+    "सिग्नस एक्सएल": "सिग्नस एक्सेल्",
+    "२०२७": "दुई हजार सत्ताइस",
+    "२०२८": "दुई हजार अठ्ठाइस"
+  },
+  "scenes": [
+    {
+      "id": "hello",
+      "kind": "hello",
+      "hue": 226,
+      "pre": 1.0,
+      "post": 0.4,
+      "title": "Namaste & headlines",
+      "tiles": ["ph_jensen", "logo_anthropic", "logo_aws", "ph_simha"],
+      "tileLabels": ["Nvidia & Nemotron 4", "Security & Bitcoin", "AWS & OpenAI", "Nepal Updates"],
+      "items": [
+        {
+          "t": "line",
+          "id": "a1",
+          "ne": "नमस्ते साथीहरू, म सखिया, र आज शुक्रबार डिसेम्बर ४ को नेबियन्स न्युजको दोस्रो एपिसोडमा तपाईंहरूलाई स्वागत छ।",
+          "en": "Namaste everyone, I am Sakhiya, and welcome to the second episode of NEBians News for Friday, 4 December.",
+          "tts": "नमस्ते साथीहरू, म सखिया, र आज शुक्रबार डिसेम्बर चारको नेबियन्स न्युजको दोस्रो एपिसोडमा तपाईंहरूलाई स्वागत छ।",
+          "big": "Episode 02",
+          "label": "Namaste"
+        },
+        {
+          "t": "line",
+          "id": "a2",
+          "ne": "आजको कार्यक्रममा हामी एन्भिडियाको सेनेट सुनुवाइ, क्वान्टम सुरक्षा चेतावनी, अमेजन र गुगलका नयाँ एआई घोषणा अनि नेपालका प्रमुख खबर समेट्दै छौँ।",
+          "en": "Today we cover Nvidia's Congress hearing, the quantum-security warning, major AI launches from Amazon and Google, and top stories from Nepal.",
+          "big": "Top Stories",
+          "label": "Headlines"
+        }
+      ]
+    },
+    {
+      "id": "nvidia",
+      "kind": "story",
+      "no": 1,
+      "total": 7,
+      "hue": 142,
+      "pre": 0.5,
+      "post": 0.4,
+      "tag": "AI & Chips",
+      "icon": "chip",
+      "dates": "1-3 Dec",
+      "h": "Nvidia: Congress hearing & Nemotron 4",
+      "hn": "एन्भिडिया: चिप तस्करी सुनुवाइ र नेमोट्रोन ४",
+      "src": "CNBC · Tom's Hardware · Reflect",
+      "items": [
+        {
+          "t": "line",
+          "id": "n1",
+          "ne": "एन्भिडियाबाट सुरु गरौँ, जहाँ सीईओ जेन्सन हुआङले अमेरिकी कङ्ग्रेसको बन्द सुनुवाइमा कम्पनीका चिप चीनमा तस्करी भएको कुरा पहिलोपटक स्वीकारेको रिपोर्ट छ।",
+          "en": "Starting with Nvidia, reports say CEO Jensen Huang told a closed US Congress hearing for the first time that company chips were smuggled to China.",
+          "big": "Closed Hearing",
+          "label": "Smuggling admission",
+          "media": ["ph_jensen", "logo_nvidia"]
+        },
+        {
+          "t": "line",
+          "id": "n2",
+          "ne": "हुआङले संवेदनशील जानकारी साझा नगरेको स्पष्ट पारेका छन्, यद्यपि चीनले चिप किन्ने, तस्करी गर्ने र भाडामा लिने बाटो अपनाइरहेको प्रतिवेदनमा उल्लेख छ।",
+          "en": "Huang denied sharing sensitive company information, though reports say China is using buying, smuggling, leasing and stockpiling routes for chips.",
+          "big": "4 Chip Routes",
+          "label": "Denied sensitive leak",
+          "media": ["logo_nvidia", "ph_jensen"]
+        },
+        {
+          "t": "line",
+          "id": "n3",
+          "ne": "यसैबीच वाशिङ्टनको जीटीसी कार्यक्रममा एन्भिडियाले नेमोट्रोन ४ ओपन मोडल परिवार घोषणा गर्‍यो, जसको सुपर संस्करण २०२७ को सुरुमा पाँच गुणा छिटो गतिसहित आउनेछ।",
+          "en": "Meanwhile at GTC Washington, Nvidia unveiled the Nemotron 4 open-weight family, with the Super model due in early 2027 claiming up to 5x faster throughput.",
+          "tts": "यसैबीच वाशिंगटनको जीटीसी कार्यक्रममा एन्भिडियाले नेमोट्रोन फोर ओपन मोडल परिवार घोषणा गर्‍यो, जसको सुपर संस्करण दुई हजार सत्ताइसको सुरुमा पाँच गुणा छिटो गतिसहित आउनेछ।",
+          "big": "Nemotron 4 · 5x",
+          "label": "Nemotron 4 Super",
+          "media": ["logo_nvidia", "ph_jensen"]
+        }
+      ]
+    },
+    {
+      "id": "security",
+      "kind": "story",
+      "no": 2,
+      "total": 7,
+      "hue": 266,
+      "pre": 0.5,
+      "post": 0.4,
+      "tag": "Security & Policy",
+      "icon": "shield",
+      "dates": "30 Nov - 4 Dec",
+      "h": "Encryption scare, Bitcoin slide & AI accord",
+      "hn": "इन्क्रिप्सन चेतावनी, बिटकोइन गिरावट र ह्वाइट हाउस सम्झौता",
+      "src": "BBC · The Guardian · White House · Reflect",
+      "items": [
+        {
+          "t": "line",
+          "id": "c1",
+          "ne": "सुरक्षातर्फ सोमबार गार्डियनले एन्थ्रोपिकले एमएल केईएम इन्क्रिप्सन मानक भत्काउने एल्गोरिदम घोषणा गर्न लागेको अपुष्ट रिपोर्ट प्रकाशित गर्दा प्रविधि बजार तरङ्गित बन्यो।",
+          "en": "In security news, an unconfirmed Guardian report on Monday claiming Anthropic could break the ML-KEM encryption standard rattled the tech market.",
+          "big": "ML-KEM Report",
+          "label": "Unconfirmed claim",
+          "media": ["logo_anthropic", "logo_claude"]
+        },
+        {
+          "t": "line",
+          "id": "c2",
+          "ne": "बुधबार आठ ठूला टेक कम्पनीहरूले क्वान्टम-सुरक्षित इन्क्रिप्सनमा तुरुन्तै सर्न संयुक्त आग्रह गरे, तर एनएसएले अहिलेलाई तत्काल व्यापक खतरा नरहेको बताएको छ।",
+          "en": "On Wednesday eight tech giants urged an immediate shift to quantum-safe encryption, though the NSA said recent findings pose no immediate widespread threat.",
+          "big": "8 Tech Giants + NSA",
+          "label": "Quantum-safe call",
+          "media": ["logo_nsa", "logo_anthropic"]
+        },
+        {
+          "t": "line",
+          "id": "c3",
+          "ne": "यो चेतावनीको असर क्रिप्टो बजारमा देखियो र बिटकोइन २४ घण्टामा करिब १२ प्रतिशत घटेर ५२ हजार डलरको दुई वर्षयताकै तल्लो स्तरमा झर्‍यो।",
+          "en": "Crypto markets reacted sharply as Bitcoin fell around 12 percent in 24 hours to nearly 52 thousand dollars, its lowest level in two years.",
+          "tts": "यो चेतावनीको असर क्रिप्टो बजारमा देखियो र बिट्कोइन चौबीस घण्टामा करिब बाह्र प्रतिशत घटेर बाउन्न हजार डलरको दुई वर्षयताकै तल्लो स्तरमा झर्‍यो।",
+          "big": "BTC −12% · $52k",
+          "label": "Bitcoin 2-year low",
+          "media": ["logo_btc", "logo_nsa"]
+        },
+        {
+          "t": "line",
+          "id": "c4",
+          "ne": "त्यस्तै बिहीबार ह्वाइट हाउसको एआई कार्यदलले छ स्वैच्छिक हस्ताक्षरकर्ता कम्पनीसँग बैठक गरी डिसेम्बर ३१ भित्र सुरक्षा टोली र बाहिरी अडिटर राख्न मिति तोकेको छ।",
+          "en": "On Thursday the White House AI task force met six accord signatories, setting 31 December and 31 January voluntary milestones for safety teams and auditors.",
+          "tts": "त्यस्तै बिहीबार ह्वाइट हाउसको एआई कार्यदलले छ स्वैच्छिक हस्ताक्षरकर्ता कम्पनीसँग बैठक गरी डिसेम्बर एकतिस भित्र सुरक्षा टोली र बाहिरी अडिटर राख्न मिति तोकेको छ।",
+          "big": "31 Dec Deadline",
+          "label": "White House Accord",
+          "media": ["ph_whitehouse", "logo_openai"]
+        }
+      ]
+    },
+    {
+      "id": "cloud_ai",
+      "kind": "story",
+      "no": 3,
+      "total": 7,
+      "hue": 28,
+      "pre": 0.5,
+      "post": 0.4,
+      "tag": "OpenAI & AWS",
+      "icon": "spark",
+      "dates": "30 Nov - 3 Dec",
+      "h": "GPT-6.2 Cyber & Amazon's Ergo + Trainium 4",
+      "hn": "जीपीटी ६.२ साइबर र अमेजनको एर्गो तथा ट्रेनियम ४",
+      "src": "Bloomberg · Investing.com · The News International",
+      "items": [
+        {
+          "t": "line",
+          "id": "o1",
+          "ne": "एडब्ल्युएस रिइन्भेन्ट सम्मेलनकै अवसरमा ओपनएआईले कम टोकन खर्च र बलियो साइबर सुरक्षा क्षमतासहितको जीपीटी ६.२ साइबर मोडल छानिएका ग्राहकका लागि ल्यायो।",
+          "en": "During AWS re:Invent, OpenAI launched GPT-6.2 Cyber for vetted customers, backed by up to 25 million dollars in AWS credits.",
+          "big": "GPT-6.2 Cyber",
+          "label": "OpenAI Cyber + $25M",
+          "media": ["logo_openai", "logo_aws"]
+        },
+        {
+          "t": "line",
+          "id": "o2",
+          "ne": "साथै सधैँ सक्रिय रहने डट्स एजेन्ट च्याटजीपीटी प्लस प्रयोगकर्तामा विस्तार भयो भने स्पेसएक्सको ग्रोक बिल्डमा जीपीटी ६ मोडल चल्ने नयाँ सम्झौता भएको छ।",
+          "en": "OpenAI also expanded its always-on Dots agent to ChatGPT Plus users, alongside a reported deal to run GPT-6 inside SpaceX's Grok Build.",
+          "big": "Dots + Grok Build",
+          "label": "Dots & SpaceX deal",
+          "media": ["logo_openai", "logo_spacex"]
+        },
+        {
+          "t": "line",
+          "id": "w1",
+          "ne": "उता अमेजनले रिइन्भेन्टमै १.१ ट्रिलियन प्यारामिटरको एर्गो ओपन मोडल सार्वजनिक गर्‍यो, जसमा कोडिङ र एजेन्ट कामका लागि एकपटकमा ५५ अर्ब मात्र सक्रिय हुन्छन्।",
+          "en": "Amazon unveiled its 1.1 trillion parameter Ergo open-weight model at re:Invent, activating 55 billion parameters per pass for coding and agents.",
+          "tts": "उता अमेजनले रि-इन्भेन्टमै एक दशमलव एक ट्रिलियन प्यारामिटरको एर्गो ओपन मोडल सार्वजनिक गर्‍यो, जसमा कोडिङ र एजेन्ट कामका लागि एकपटकमा पचपन्न अर्ब मात्र सक्रिय हुन्छन्।",
+          "big": "55B / 1.1T Ergo",
+          "label": "Amazon Ergo model",
+          "media": ["logo_aws", "logo_openai"]
+        },
+        {
+          "t": "line",
+          "id": "w2",
+          "ne": "हगिङ फेस र बेडरकमा सस्तो दरमा उपलब्ध एर्गोसँगै अमेजनले ट्रेनियम ३ भन्दा १० गुणा छिटो ट्रेनियम ४ चिप सन् २०२७ को दोस्रो हाफमा ल्याउने घोषणा गर्‍यो।",
+          "en": "Available on Hugging Face and Bedrock at 1 and 3 dollars per million tokens, Ergo arrived alongside Trainium 4 targeting 10x compute in late 2027.",
+          "tts": "हगिङ फेस र बेडरकमा सस्तो दरमा उपलब्ध एर्गोसँगै अमेजनले ट्रेनियम थ्री भन्दा दश गुणा छिटो ट्रेनियम फोर चिप सन् दुई हजार सत्ताइसको दोस्रो हाफमा ल्याउने घोषणा गर्‍यो।",
+          "big": "Trainium 4 · 10x",
+          "label": "Trainium 4 in 2027",
+          "media": ["logo_aws", "logo_nvidia"]
+        }
+      ]
+    },
+    {
+      "id": "bigtech",
+      "kind": "story",
+      "no": 4,
+      "total": 7,
+      "hue": 214,
+      "pre": 0.5,
+      "post": 0.4,
+      "tag": "Big Tech & China",
+      "icon": "lang",
+      "dates": "1-10 Dec",
+      "h": "Gemini 4 Live, Samsung glasses & DeepSeek",
+      "hn": "जेमिनाइ ४ लाइभ, सामसङ एआई ग्लास र डिपसिक नीति",
+      "src": "Bloomberg · Digitimes · Reuters · The Register",
+      "items": [
+        {
+          "t": "line",
+          "id": "g1",
+          "ne": "गुगलले बुधबार शून्य दशमलव ३९ सेकेन्डमै जवाफ दिने र ७० भन्दा बढी भाषामा लाइभ अनुवाद गर्ने जेमिनाइ ४ लाइभ भ्वाइस मोडल सार्वजनिक गरेको छ।",
+          "en": "On Wednesday Google launched Gemini 4 Live and Live Translate, cutting voice response latency to 0.39 seconds across more than 70 languages.",
+          "tts": "गुगलले बुधबार शून्य दशमलव तीन नौ सेकेन्डमै जवाफ दिने र सत्तरीभन्दा बढी भाषामा लाइभ अनुवाद गर्ने जेमिनाइ फोर लाइभ भ्वाइस मोडल सार्वजनिक गरेको छ।",
+          "big": "0.39 s · 70+ Langs",
+          "label": "Gemini 4 Live",
+          "media": ["logo_gemini", "logo_meta"]
+        },
+        {
+          "t": "line",
+          "id": "g2",
+          "ne": "यही जेमिनाइ प्रविधि सहित सामसङको स्क्रिनरहित एआई ग्लास डिसेम्बर १० मा बिक्रीमा आउँदै छ, भने मेटा गुगलका ३७५ मेगावाट टिपियू भाडामा लिन नजिक पुगेको रिपोर्ट छ।",
+          "en": "Samsung's screenless Gemini AI glasses go on sale 10 December from 395 dollars, while Meta is reportedly close to leasing 375 MW of Google TPUs.",
+          "tts": "यही जेमिनाइ प्रविधि सहित स्याम्सुङको स्क्रिनरहित एआई ग्लास डिसेम्बर दशमा बिक्रीमा आउँदै छ, भने मेटा गुगलका तीन सय पचहत्तर मेगावाट टिपियु भाडामा लिन नजिक पुगेको रिपोर्ट छ।",
+          "big": "Samsung Glasses · $395",
+          "label": "Glasses & Meta TPUs",
+          "media": ["logo_samsung", "logo_meta"]
+        },
+        {
+          "t": "line",
+          "id": "g3",
+          "ne": "अर्कातिर माइक्रोसफ्टले व्यवसायका लागि मुख्य सदस्यता बिना नै प्रतिप्रयोगकर्ता मासिक १८ डलरमा कोपाइलट किन्न मिल्ने योजना सुरु गरेको छ।",
+          "en": "Meanwhile Microsoft now lets businesses buy Copilot standalone without a Microsoft 365 subscription, priced at 18 dollars per user each month.",
+          "tts": "अर्कातिर माइक्रोसफ्टले व्यवसायका लागि मुख्य सदस्यता बिना नै प्रतिप्रयोगकर्ता मासिक अठार डलरमा कोपाइलट किन्न मिल्ने योजना सुरु गरेको छ।",
+          "big": "Copilot · $18/mo",
+          "label": "Copilot standalone",
+          "media": ["logo_ms", "logo_gemini"]
+        },
+        {
+          "t": "line",
+          "id": "k1",
+          "ne": "चीनमा भने डिपसिकले तीन जोखिम स्तरको नयाँ नीति ल्याउँदै शक्तिशाली मोडल सधैँ खुला नगर्न सक्ने सङ्केत दिएको छ, र मुनसटको किमी के२ बन्द हुँदैछ।",
+          "en": "In China, DeepSeek introduced a three-tier systemic risk policy signalling tighter open-weight releases, while Moonshot is retiring Kimi K2 for K3.1 Pro.",
+          "big": "3 Risk Tiers",
+          "label": "DeepSeek & Kimi K2",
+          "media": ["logo_deepseek", "logo_ms"]
+        }
+      ]
+    },
+    {
+      "id": "space_auto",
+      "kind": "story",
+      "no": 5,
+      "total": 7,
+      "hue": 236,
+      "pre": 2.4,
+      "post": 0.4,
+      "tag": "Tesla & Space",
+      "icon": "rocket",
+      "dates": "29 Nov - 3 Dec",
+      "beat": {"key": "launch", "dur": 1.9},
+      "h": "Cybercab Miami, Gaia DR4 & Cygnus at ISS",
+      "hn": "साइबरक्याब मियामी, गाइया डिआर ४ र आईएसएसमा सिग्नस",
+      "src": "ESA · NASA · Tesla North · Space.com",
+      "items": [
+        {
+          "t": "line",
+          "id": "t1",
+          "ne": "अटो क्षेत्रतर्फ टेस्लाले मियामीका लागि डिसेम्बर १० को मिति देखाउँदै स्टेयरिङ ह्वील र पेडल नहुने दुई-सिटे साइबरक्याबको नयाँ टिजर सार्वजनिक गरेको छ।",
+          "en": "In mobility, Tesla teased a 10 December Miami debut for its steering-wheel-free Cybercab while expanding its Austin robotaxi zone by 56 percent.",
+          "tts": "अटो क्षेत्रतर्फ टेस्लाले मियामीका लागि डिसेम्बर दशको मिति देखाउँदै स्टेयरिङ ह्वील र पेडल नहुने दुई सिटे साइबर्क्याबको नयाँ टिजर सार्वजनिक गरेको छ।",
+          "big": "Cybercab · 10 Dec",
+          "label": "Miami teaser + Austin",
+          "media": ["ph_cybercab", "logo_tesla"]
+        },
+        {
+          "t": "line",
+          "id": "t2",
+          "ne": "अस्टिनमा टेस्लाको रोबोट्याक्सी सेवा क्षेत्र ६९० वर्गमाइल पुगेको छ, भने कम्पनीको हलिडे अपडेटसँगै एफएसडी भी १५ आउने अपेक्षा गरिएको छ।",
+          "en": "Tesla's Austin robotaxi coverage grew to 690 square miles, and drivers expect FSD v15 with the upcoming holiday software update.",
+          "tts": "अस्टिनमा टेस्लाको रोबोट्याक्सी सेवा क्षेत्र छ सय नब्बे वर्गमाइल पुगेको छ, भने कम्पनीको हलिडे अप्-डेटसँगै एफएसडी भी पन्ध्र आउने अपेक्षा गरिएको छ।",
+          "big": "690 sq mi (+56%)",
+          "label": "Austin & FSD v15",
+          "media": ["logo_tesla", "ph_cybercab"]
+        },
+        {
+          "t": "line",
+          "id": "s1",
+          "ne": "अन्तरिक्षमा युरोपेली संस्था इएसएले ४०० टेराबाइटको गाइया डेटा रिलिज ४ जारी गर्दै २.८ अर्ब ताराको नक्सा र २० भन्दा बढी सुप्त ब्ल्याक होलका सङ्केत भेटाएको छ।",
+          "en": "In space, ESA published its 400-terabyte Gaia Data Release 4 mapping 2.8 billion sources and flagging over 20 dormant black-hole candidates.",
+          "tts": "अन्तरिक्षमा युरोपेली संस्था इएसएले चार सय टेराबाइटको गाइया डेटा रिलिज फोर जारी गर्दै दुई दशमलव आठ अर्ब ताराको नक्सा र बीसभन्दा बढी सुप्त ब्ल्याक होलका सङ्केत भेटाएको छ।",
+          "big": "400 TB · 2.8B Stars",
+          "label": "Gaia DR4 star map",
+          "media": ["ph_gaia_map", "ph_gaia", "logo_esa"]
+        },
+        {
+          "t": "line",
+          "id": "s2",
+          "ne": "त्यस्तै नोभेम्बर २९ मा फाल्कन ९ रकेटबाट प्रक्षेपित सिग्नस एक्सएल कार्गो यान अन्तर्राष्ट्रिय अन्तरिक्ष स्टेसनमा पुगेको छ, र नासाले नयाँ अन्तरिक्ष यात्री आवेदन खोलेको छ।",
+          "en": "Meanwhile SpaceX's Falcon 9 launched Northrop Grumman's Cygnus XL cargo craft to the ISS on 29 November, and NASA opened applications for its next astronaut class.",
+          "tts": "त्यस्तै नोभेम्बर उनन्तिसमा फाल्कन नाइन रकेटबाट प्रक्षेपित सिग्नस एक्सेल् कार्गो यान अन्तर्राष्ट्रिय अन्तरिक्ष स्टेसनमा पुगेको छ, र नासाले नयाँ अन्तरिक्ष यात्री आवेदन खोलेको छ।",
+          "big": "Cygnus XL at ISS",
+          "label": "ISS cargo & NASA call",
+          "media": ["ph_cygnus", "ph_falcon9", "ph_iss", "logo_nasa"]
+        }
+      ]
+    },
+    {
+      "id": "nepal_tech_edu",
+      "kind": "story",
+      "no": 6,
+      "total": 7,
+      "hue": 340,
+      "pre": 2.4,
+      "post": 0.4,
+      "tag": "Nepal Tech & Education",
+      "icon": "school",
+      "dates": "30 Nov - 3 Dec",
+      "beat": {"key": "alert", "dur": 1.9},
+      "h": "Nepal Cell Broadcast test & Education Bill",
+      "hn": "नेपालमा सेल ब्रोडकास्ट परीक्षण र विद्यालय शिक्षा विधेयक बहस",
+      "src": "ICTFrame · Briev · Peoples' Review · Nepal News",
+      "items": [
+        {
+          "t": "line",
+          "id": "b1",
+          "ne": "नेपालतर्फ नेपाल टेलिकमले सोमबार सिंहदरबार क्षेत्रमा इन्टरनेट वा एपबिनै नेपाली र अङ्ग्रेजीमा चेतावनी पठाउने स्वदेशी सेल ब्रोडकास्ट प्रणालीको प्रत्यक्ष परीक्षण गर्‍यो।",
+          "en": "In Nepal, Nepal Telecom held a live test around Singha Durbar of an indigenous Cell Broadcast System that sends Nepali and English alerts without internet or apps.",
+          "big": "Singha Durbar Test",
+          "label": "Cell Broadcast test",
+          "media": ["ph_simha", "ph_ntc"]
+        },
+        {
+          "t": "line",
+          "id": "b2",
+          "ne": "बाढी र पहिरोको उच्च जोखिम भएको नेपालमा यो प्रविधि चरणबद्ध रूपमा लागू गरिनेछ, जसले जोखिम क्षेत्रका बासिन्दालाई सुरक्षित स्थानमा जान समय दिनेछ।",
+          "en": "In flood- and landslide-prone Nepal, the system will be rolled out in phases to give residents in hazard zones early time to reach safety.",
+          "big": "No Internet Needed",
+          "label": "Phased alert rollout",
+          "media": ["ph_ntc", "ph_simha"]
+        },
+        {
+          "t": "line",
+          "id": "e1",
+          "ne": "शिक्षा क्षेत्रमा सातै प्रदेशका शिक्षकले स्थायी पद र तलब वृद्धि मागेपछि विद्यालय शिक्षा विधेयकले सरकारको वार्षिक खर्च ५२ देखि ७३ अर्ब रुपैयाँ बढाउने अनुमान छ।",
+          "en": "In education, teacher demands for permanent posts and raises across all seven provinces could add 52 to 73 billion rupees a year under the School Education Bill.",
+          "tts": "शिक्षा क्षेत्रमा सातै प्रदेशका शिक्षकले स्थायी पद र तलब वृद्धि मागेपछि विद्यालय शिक्षा विधेयकले सरकारको वार्षिक खर्च बाउन्न देखि तिहत्तर अर्ब रुपैयाँ बढाउने अनुमान छ।",
+          "big": "Rs 52–73 B / Year",
+          "label": "Education Bill cost",
+          "media": ["ph_school", "ph_tu"]
+        },
+        {
+          "t": "line",
+          "id": "e2",
+          "ne": "यता चितवनमा सोमबार १६५ निजी विद्यालय बन्द हुँदा एक लाख विद्यार्थी प्रभावित भए, भने त्रिभुवन विश्वविद्यालयले अतिक्रमित जग्गा खाली गर्न तीन दिने सूचना निकालेको छ।",
+          "en": "In Chitwan 165 private schools shut Monday affecting 100 thousand students over pay demands, while Tribhuvan University issued a 3-day land encroachment notice.",
+          "tts": "यता चितवनमा सोमबार एक सय पैँसठ्ठी निजी विद्यालय बन्द हुँदा एक लाख विद्यार्थी प्रभावित भए, भने त्रिभुवन विश्वविद्यालयले अतिक्रमित जग्गा खाली गर्न तीन दिने सूचना निकालेको छ।",
+          "big": "165 Schools Shut",
+          "label": "Chitwan & TU notice",
+          "media": ["ph_tu", "ph_school"]
+        }
+      ]
+    },
+    {
+      "id": "nepal_briefing",
+      "kind": "story",
+      "no": 7,
+      "total": 7,
+      "hue": 156,
+      "pre": 0.5,
+      "post": 0.4,
+      "tag": "Nepal Briefing",
+      "icon": "globe",
+      "dates": "2-4 Dec",
+      "h": "10th National Games, Rs 118B bridges & NEPSE",
+      "hn": "दशौँ राष्ट्रिय खेलकुद, ११८ अर्बका पुल र काठमाडौँ अपडेट",
+      "src": "Nepal News · The Kathmandu Post",
+      "items": [
+        {
+          "t": "line",
+          "id": "m1",
+          "ne": "राष्ट्रिय खबरतर्फ बुधबार सुर्खेतमा दशौँ राष्ट्रिय खेलकुद सुरु भयो, र प्रधानमन्त्री बालेन्द्र शाहले एघारौँ खेलकुद सन् २०२८ मा मधेश प्रदेशमा हुने घोषणा गरेका छन्।",
+          "en": "The 10th National Games opened in Surkhet on Wednesday with the government covering crowd-injury treatment, as PM Balendra Shah named Madhesh for 2028.",
+          "big": "10th National Games",
+          "label": "Surkhet & Madhesh 2028",
+          "media": ["ph_balen", "ph_surkhet"]
+        },
+        {
+          "t": "line",
+          "id": "m2",
+          "ne": "सरकारले भोटेकोशी र कालीगण्डकी क्षेत्रमा बाढीले बगाएका सडक र पुललाई नदीबीच खम्बा नराख्ने एकल स्प्यान डिजाइनमा पुनर्निर्माण गर्न ११८ अर्ब रुपैयाँ सुनिश्चित गरेको छ।",
+          "en": "Nepal secured 118 billion rupees to rebuild flood-hit Bhote Koshi and Kali Gandaki roads and bridges using pillar-free single-span engineering.",
+          "tts": "सरकारले भोटेकोशी र कालीगण्डकी क्षेत्रमा बाढीले बगाएका सडक र पुललाई नदीबीच खम्बा नराख्ने एकल स्प्यान डिजाइनमा पुनर्निर्माण गर्न एक सय अठार अर्ब रुपैयाँ सुनिश्चित गरेको छ।",
+          "big": "Rs 118 B Bridges",
+          "label": "Single-span rebuild",
+          "media": ["ph_bridge", "ph_ktm"]
+        },
+        {
+          "t": "line",
+          "id": "m3",
+          "ne": "काठमाडौँमा भूमिगत बिजुली केबल जडानका लागि डिसेम्बर ३ देखि ७ सम्म विभिन्न क्षेत्रमा बिजुली कटौती भइरहेको छ, भने सरकारले ६९ कानुन एकैसाथ संशोधन गर्दैछ।",
+          "en": "Kathmandu faces scheduled power cuts from 3 to 7 December for underground cabling, while the government prepares to amend 69 laws together and NEPSE closed at 2,625.",
+          "tts": "काठमाडौँमा भूमिगत बिजुली केबल जडानका लागि डिसेम्बर तीन देखि सात सम्म विभिन्न क्षेत्रमा बिजुली कटौती भइरहेको छ, भने सरकारले उनन्सत्तरी कानुन एकैसाथ संशोधन गर्दैछ।",
+          "big": "69 Laws · NEPSE 2,625",
+          "label": "Power cuts & 69 laws",
+          "media": ["ph_ktm", "ph_simha"]
+        }
+      ]
+    },
+    {
+      "id": "numbers",
+      "kind": "numbers",
+      "no": 7,
+      "total": 7,
+      "hue": 48,
+      "pre": 0.5,
+      "post": 0.4,
+      "h": "The week in six numbers",
+      "title": "Numbers of the week",
+      "items": [
+        {
+          "t": "line",
+          "id": "x1",
+          "ne": "यो साताका छ अङ्क सम्झौँ, गाइया डेटा रिलिज ४ का लागि ४०० टेराबाइट, बिटकोइनमा १२ प्रतिशत गिरावट र जेमिनाइ ४ लाइभको शून्य दशमलव ३९ सेकेन्ड जवाफ समय।",
+          "en": "Six numbers to remember this week: 400 terabytes in Gaia DR4, Bitcoin's 12 percent drop, and Gemini 4 Live's 0.39-second response time.",
+          "tts": "यो साताका छ अङ्क सम्झौँ, गाइया डेटा रिलिज फोर का लागि चार सय टेराबाइट, बिट्कोइनमा बाह्र प्रतिशत गिरावट र जेमिनाइ फोर लाइभको शून्य दशमलव तीन नौ सेकेन्ड जवाफ समय।",
+          "big": "",
+          "label": "",
+          "stats": [
+            {"n": "400 TB", "l": "Gaia DR4 sky data", "s": "ESA · 2 Dec"},
+            {"n": "−12%", "l": "Bitcoin 24h drop", "s": "Down to ~$52,380"},
+            {"n": "0.39 s", "l": "Gemini 4 Live speed", "s": "70+ live languages"}
+          ]
+        },
+        {
+          "t": "line",
+          "id": "x2",
+          "ne": "त्यस्तै अमेजन एर्गोका ५५ अर्ब सक्रिय प्यारामिटर, चितवनमा बन्द १६५ विद्यालय र पुल पुनर्निर्माणका लागि छुट्याइएको ११८ अर्ब रुपैयाँ यो हप्ताको मुख्य चर्चामा रहे।",
+          "en": "Alongside 55 billion active parameters in Amazon Ergo, 165 closed schools in Chitwan, and 118 billion rupees for Nepal's single-span bridge rebuild.",
+          "tts": "त्यस्तै अमेजन एर्गोका पचपन्न अर्ब सक्रिय प्यारामिटर, चितवनमा बन्द एक सय पैँसठ्ठी विद्यालय र पुल पुनर्निर्माणका लागि छुट्याइएको एक सय अठार अर्ब रुपैयाँ यो हप्ताको मुख्य चर्चामा रहे।",
+          "big": "",
+          "label": "",
+          "stats": [
+            {"n": "55B", "l": "Amazon Ergo active", "s": "1.1T total · Open weights"},
+            {"n": "165", "l": "Chitwan schools shut", "s": "~100k students affected"},
+            {"n": "Rs 118B", "l": "Nepal bridge rebuild", "s": "Single-span design"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outro",
+      "kind": "outro",
+      "hue": 226,
+      "pre": 0.4,
+      "post": 0.4,
+      "title": "See you next Friday",
+      "items": [
+        {
+          "t": "line",
+          "id": "z1",
+          "ne": "आजका लागि नेबियन्स न्युजको दोस्रो एपिसोड यत्ति नै, हामी अर्को शुक्रबार डिसेम्बर ११ मा फेरि भेटौँला, त्यतिन्जेल सुरक्षित र सचेत रहनुहोला, धन्यवाद।",
+          "en": "That is all for Episode 2 of NEBians News, and we will meet again next Friday on 11 December, so until then stay safe and informed.",
+          "tts": "आजका लागि नेबियन्स न्युजको दोस्रो एपिसोड यत्ति नै, हामी अर्को शुक्रबार डिसेम्बर एघारमा फेरि भेटौँला, त्यतिन्जेल सुरक्षित र सचेत रहनुहोला, धन्यवाद।",
+          "big": "",
+          "label": ""
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+name: NEBians News Render & Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode:
+        description: "Episode directory under news/projects (e.g. ep02, ep03)"
+        required: true
+        default: "ep02"
+      target_mb:
+        description: "Target delivery size in MB (50-80)"
+        required: false
+        default: "64"
+      publish:
+        description: "Publish GitHub release (false = draft)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  render-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Sakhiya
+        uses: actions/checkout@v4
+        with:
+          path: Sakhiya
+
+      - name: Checkout private tts package (models + sakhiya/)
+        uses: actions/checkout@v4
+        with:
+          repository: NikitHamal/tts
+          token: ${{ secrets.GH_PAT || github.token }}
+          path: tts
+
+      - name: Set up Python & system packages
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies & fonts
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q onnxruntime soundfile numpy scipy pyloudnorm pillow playwright
+          playwright install chromium
+          mkdir -p /tmp/studio_fonts
+          npm --prefix /tmp/studio_fonts install --no-save @fontsource/poppins @fontsource/noto-sans-devanagari
+
+      - name: Run QA Lint, Prep Media & Audio
+        env:
+          TTS_ROOT: ${{ github.workspace }}/tts
+          STUDIO_FONTS: /tmp/studio_fonts/node_modules/@fontsource
+        run: |
+          cd Sakhiya
+          P="news/projects/${{ inputs.episode }}"
+          python3 news/qa.py lint "$P"
+          python3 news/prep_media.py "$P"
+          python3 news/audio.py "$P"
+          python3 news/qa.py audio "$P"
+
+      - name: Render 1080p30 & Encode Delivery MP4
+        env:
+          STUDIO_FONTS: /tmp/studio_fonts/node_modules/@fontsource
+        run: |
+          cd Sakhiya
+          EP="${{ inputs.episode }}"
+          P="news/projects/$EP"
+          python3 news/render.py "$P" --fps 30 --workers 4 --target-mb "${{ inputs.target_mb }}" --name "nebians-news-$EP.mp4"
+          python3 news/qa.py video "$P" "$P/out/nebians-news-$EP.mp4"
+
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd Sakhiya
+          if [ "${{ inputs.publish }}" = "true" ]; then
+            python3 news/release_gh.py "${{ inputs.episode }}" --publish
+          else
+            python3 news/release_gh.py "${{ inputs.episode }}"
+          fi

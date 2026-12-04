@@ -1,0 +1,49 @@
+{
+ "tier": "sakhiya_250kb_v22",
+ "params_total": 152134,
+ "int8_total_mb": 0.231,
+ "fp16_total_mb": 0.691,
+ "ckpt_step": 7000,
+ "export": {
+  "fp32_mb": 0.977,
+  "fp16_mb": 0.691,
+  "int8_mb": 0.231,
+  "int8_kb": 236.76,
+  "cse": {
+   "nodes": [
+    1940,
+    1826
+   ],
+   "bytes": [
+    265966,
+    242441
+   ]
+  },
+  "len_diff_fp16": 0,
+  "len_diff_int8": 0,
+  "peak_rel_diff_fp16": 0.002599,
+  "peak_rel_diff_int8": 0.152736,
+  "nan_count": 0,
+  "rtf_1t_cpu": 0.00761,
+  "realtime_x_1t_cpu": 131.4,
+  "dft_guard_export": {
+   "tool": "sakhiya/voca/dft_guard.py",
+   "exporter": "patched export_onnx_models (compact INT8 path)",
+   "checkpoint": "voca_v22_nano250__inference_ema.pt",
+   "collapsed_constants": 0,
+   "note": "fresh re-export with the DFT guard; peak_rel_diff_int8 is post-fix"
+  }
+ },
+ "gate": {
+  "news": {
+   "dur": 6.89,
+   "rms": 0.1513,
+   "ok": true
+  },
+  "tech": {
+   "dur": 3.46,
+   "rms": 0.1799,
+   "ok": true
+  }
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "tier": "sakhiya_new_v2c",
+ "params_total": 9715083,
+ "int8_total_mb": 10.488,
+ "fp16_total_mb": 19.886,
+ "ckpt_step": 16000,
+ "export": {
+  "fp32_mb": 37.471,
+  "fp16_mb": 18.964,
+  "int8_mb": 10.002,
+  "len_diff_fp16": 0,
+  "len_diff_int8": 0,
+  "peak_rel_diff_fp16": 0.048723,
+  "peak_rel_diff_int8": 0.138909,
+  "nan_count": 0,
+  "rtf_1t_cpu": 0.01804,
+  "realtime_x_1t_cpu": 55.4
+ }
+}

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sakhiya · Clip library</title>
+<meta name="description" content="Listen, check and fix Sakhiya training clips.">
+<meta name="theme-color" content="#a8272f">
+<script>try{var t=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='11' fill='%23a8272f'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='white'%3E%E0%A4%B8%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&display=block">
+<link rel="stylesheet" href="m3e.css?v=64">
+</head>
+<body>
+<header class="appbar" id="appbar"><div class="appbar-in">
+  <a class="brand" href="index.html#studio" aria-label="Sakhiya home"><span class="glyph">स</span><span>Sakhiya</span></a>
+  <button class="icon-btn" id="theme" aria-label="Toggle light or dark theme"><span class="ms">contrast</span></button>
+</div></header>
+<nav class="tabs" aria-label="Sections">
+  <a href="index.html#studio"><span class="ms">graphic_eq</span><b>Studio</b></a>
+  <a href="index.html#compare"><span class="ms">compare_arrows</span><b>Compare</b></a>
+  <a href="ampixa.html"><span class="ms">fact_check</span><b>Bench</b></a>
+  <a href="index.html#about"><span class="ms">info</span><b>About</b></a>
+</nav>
+
+<main>
+  <div class="page-head">
+    <div><h1>Clip library</h1><p>Listen, correct the words, mark OK / fixed / bad. Everything saves in this browser and feeds the next training run. <span class="mu" id="sum"></span></p></div>
+  </div>
+  <div class="filters">
+    <select id="st" aria-label="Kind"></select><select id="sy" aria-label="Style"></select>
+    <input id="q" type="search" placeholder="search words or id">
+    <select id="vd" aria-label="Verdict"><option value="">all</option><option value="todo">not checked yet</option><option value="ok">marked OK</option><option value="fix">fixed words</option><option value="bad">marked BAD</option></select>
+    <button class="fbtn" id="sh"><span class="ms" style="vertical-align:middle;font-size:20px">shuffle</span> Shuffle</button>
+    <button class="fbtn p" id="ex"><span class="ms" style="vertical-align:middle;font-size:20px">download</span> Save fixes (<span id="nf">0</span>)</button>
+    <button class="fbtn" id="cp">Copy fixes</button>
+  </div>
+  <div id="msg">Loading clips…</div><div id="list"></div>
+  <div class="row" id="pg" style="justify-content:center;margin-top:14px"></div>
+  <p class="mu" style="margin-top:18px">How to fix: listen, correct the words in the box (use ? ! , । as you hear them), then press OK / Fixed / BAD. Press “Save fixes” and send the file, or paste via “Copy fixes”.</p>
+</main>
+<style>#pg button{height:44px;width:44px;border-radius:50%;background:var(--c3);font-weight:800}#pg button:hover{border-radius:14px}</style>
+<script>
+(function(){var b=document.getElementById("theme");if(b)b.onclick=function(){var n=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=n;try{localStorage.setItem("theme",n)}catch(e){}}})();
+const LBL={kept:"Kept for training",heard:"Heard (words checked)",cleaned:"Clean audio",vedic_gold:"Sanskrit · verified gold",vedic_ok:"Sanskrit · verified",vedic_bad:"Sanskrit · REJECTED (garbage)",sakhiya:"Sakhiya voice (converted)"};
+const SYL={storytelling:"Storytelling",news:"News",conversational:"Conversation",vedic_chant:"Vedic chant"};
+let L=[],V=[],page=0;const PS=25,$=i=>document.getElementById(i);
+let FX={};try{FX=JSON.parse(localStorage.getItem("sk_fix")||"{}")}catch(e){}
+const save=()=>{try{localStorage.setItem("sk_fix",JSON.stringify(FX))}catch(e){}$("nf").textContent=Object.keys(FX).length};
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function opts(el,all,map){el.innerHTML='<option value="">'+all+'</option>'+Object.keys(map).map(k=>`<option value="${k}">${map[k]}</option>`).join("")}
+function filt(){const s=$("st").value,y=$("sy").value,v=$("vd").value,q=$("q").value.trim().toLowerCase();
+ V=L.filter(c=>(!s||c.status===s)&&(!y||c.style===y)&&(!q||(c.text||"").toLowerCase().includes(q)||c.id.toLowerCase().includes(q))&&
+ (!v||(v==="todo"?!FX[c.id]:FX[c.id]&&FX[c.id].verdict===v)));page=0;draw()}
+const ENG={gemini:'Gemini','assemblyai':'AssemblyAI','groq-whisper-v3':'Groq Whisper v3','groq-whisper-v3-turbo':'Groq Whisper turbo',ic:'IndicConformer'};
+function draw(){const a=V.slice(page*PS,page*PS+PS);$("msg").textContent=V.length?"":"No clips match this filter.";
+ $("list").innerHTML=a.map(c=>{const f=FX[c.id]||{},t=f.text!=null?f.text:(c.text||"");
+ const bad=c.status==="vedic_bad";
+ return `<div class="c ${f.verdict==='bad'?'rej':f.verdict?'fixed':''}" data-id="${esc(c.id)}"><div>
+ <span class="chip ${bad?'r':c.status.startsWith('vedic')?'g':'y'}">${esc(LBL[c.status]||c.status)}</span><span class="chip">${esc(SYL[c.style]||c.style)}</span>
+ ${c.engine?`<span class="chip g">${esc(ENG[c.engine]||c.engine)} words</span>`:''}<span class="chip">${(c.dur||0).toFixed(1)} s</span>${c.utmos?`<span class="chip">quality ${(+c.utmos).toFixed(2)}</span>`:''}
+ ${f.verdict?`<span class="chip g">you: ${esc(f.verdict)}</span>`:''}</div>
+ ${bad&&c.why?`<div class="mu">why rejected: ${esc([].concat(c.why).join("; "))}</div>`:''}
+ <audio controls preload="none" src="clips/${encodeURIComponent(c.file)}" onerror="this.insertAdjacentHTML('afterend','<div class=mu style=color:#ff6b6b>⚠ audio file missing on server: '+this.getAttribute('src')+'</div>')"></audio>
+ <textarea lang="ne" placeholder="(no words yet — type what you hear)">${esc(t)}</textarea>
+ <div class="row"><button data-v="ok">✔ OK</button><button data-v="fix">✎ Fixed</button><button data-v="bad">✖ BAD</button><button data-v="clear">↺ undo</button></div></div>`}).join("");
+ $("pg").innerHTML=`<button id="pv">◀</button><span class="mu">page ${page+1} / ${Math.max(1,Math.ceil(V.length/PS))} · ${V.length} clips</span><button id="nx">▶</button>`;
+ $("pv").onclick=()=>{if(page>0){page--;draw();scrollTo(0,0)}};$("nx").onclick=()=>{if((page+1)*PS<V.length){page++;draw();scrollTo(0,0)}}}
+$("list").addEventListener("click",e=>{const b=e.target.closest("button[data-v]");if(!b)return;const d=b.closest(".c"),id=d.dataset.id,v=b.dataset.v;
+ if(v==="clear")delete FX[id];else{const t=d.querySelector("textarea").value.trim();FX[id]={verdict:v,text:t}}save();
+ const keep=scrollY;draw();scrollTo(0,keep)});
+function out(){return JSON.stringify(FX,null,1)}
+$("ex").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([out()],{type:"application/json"}));a.download="sakhiya_corrections.json";a.click()};
+$("cp").onclick=()=>navigator.clipboard.writeText(out()).then(()=>alert("Copied "+Object.keys(FX).length+" fixes"));
+["st","sy","vd"].forEach(i=>$(i).onchange=filt);$("q").oninput=filt;$("sh").onclick=()=>{V.sort(()=>Math.random()-.5);page=0;draw()};
+fetch("clips/library.json?"+Date.now()).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(j=>{L=j.clips;
+ const cnt=j.meta.counts||{};opts($("st"),"all kinds",LBL);opts($("sy"),"all styles",SYL);$("sum").textContent=`· ${L.length} clips · ${(j.meta.hours||0).toFixed(1)} h · built ${j.meta.built}`;save();filt()})
+ .catch(e=>{$("msg").textContent="Could not load clips/library.json ("+e.message+"). The clip list is being rebuilt — try again in a few minutes."});
+</script></body></html>
