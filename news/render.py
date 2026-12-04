@@ -180,8 +180,16 @@ def main():
             with Pool(len(chunks)) as p:
                 errs = p.map(work, [(c_, fr, .95, WEB, VW, VH) for c_ in chunks])
         assert len(os.listdir(fr)) == a1 - a0, f"segment {s}: missing frames"
-        subprocess.check_call(nice + [FFMPEG, "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", fr + "/%05d.jpg", "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), "-r", str(FPS), "-threads", "4", path + ".tmp.mp4"])
-        os.rename(path + ".tmp.mp4", path)
+        tmp_p = path + ".tmp.mp4"
+        if os.path.exists(tmp_p):
+            os.remove(tmp_p)
+        cmd = nice + [FFMPEG, "-y", "-loglevel", "warning", "-framerate", str(FPS), "-i", fr + "/%05d.jpg", "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), "-r", str(FPS), "-threads", "4", tmp_p]
+        try:
+            subprocess.check_call(cmd)
+        except subprocess.CalledProcessError:
+            time.sleep(1.5)
+            subprocess.check_call(cmd)
+        os.replace(tmp_p, path)
         print("seg", s + 1, "/", math.ceil(n / SEG), round(time.time() - t0), "s errors:", [e for e in errs if e][:1], flush=True)
 
     open(S + "/list.txt", "w", encoding="utf-8").write("".join(f"file '{S}/seg_{s:03d}.mp4'\n".replace("\\", "/") for s in range(math.ceil(n / SEG))))

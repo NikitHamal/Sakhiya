@@ -47,7 +47,7 @@ def main():
     mp3 = os.path.join(O, "sakhiya-voice-only.mp3")
     poster = os.path.join(O, "poster.jpg")
     subprocess.check_call([ff, "-y", "-loglevel", "error", "-i", os.path.join(B, "mix.wav"), "-c:a", "libmp3lame", "-b:a", "160k", mp3])
-    subprocess.check_call([ff, "-y", "-loglevel", "error", "-ss", "26", "-i", mp4, "-frames:v", "1", "-q:v", "2", poster])
+    subprocess.check_call([ff, "-y", "-loglevel", "error", "-ss", "4.5", "-i", mp4, "-frames:v", "1", "-q:v", "2", poster])
 
     srt = os.path.join(O, f"nebians-news-{ep}.srt")
     chap = os.path.join(O, "chapters.txt")
@@ -55,16 +55,20 @@ def main():
     scr = os.path.join(O, "script.json")
     shutil.copyfile(os.path.join(B, "subtitles.srt"), srt)
     shutil.copyfile(os.path.join(B, "chapters.txt"), chap)
-    shutil.copyfile(os.path.join(B, "credits_full.json"), cred)
+    cred_src = os.path.join(B, "credits_full.json")
+    if not os.path.exists(cred_src):
+        cred_src = os.path.join(B, "credits.json")
+    if os.path.exists(cred_src):
+        shutil.copyfile(cred_src, cred)
     shutil.copyfile(os.path.join(P, "script.json"), scr)
 
     tl = json.load(open(os.path.join(B, "timeline.json"), encoding="utf-8"))
     dur_s = float(tl["total"])
     dur_str = f"{int(dur_s // 60)}:{int(dur_s % 60):02d}"
     notes = (
-        f"NEBians News, Episode {num} (Friday weekly recap — overhauled edition). "
-        f"Runtime {dur_str} (1080p30, {sz/1e6:.1f} MB H.264 High), voice-only mix (-16 LUFS, clean Sakhiya New v2b FP16), "
-        f"bilingual captions, official company/model logos and real photos with on-screen credits."
+        f"NEBians News, Episode {num} (Friday weekly recap — Material 3 Expressive overhaul). "
+        f"Runtime {dur_str} (1080p30, {sz/1e6:.1f} MB H.264 High), clear Sakhiya New v2b FP16 voice (-15.5 LUFS), "
+        f"synced bilingual captions, official company/model logos and real photos."
     )
     if not a.publish:
         notes += " DRAFT: not published."

@@ -49,16 +49,23 @@ def load_beat(src, B):
     return w[a:b]
 
 
-def master(B, target=-16.0, ceiling=0.84):
-    """Broadcast master: transparent gain to -16 LUFS + brick-wall peak limiter (preserves natural dynamics and timbre)."""
+def master(B, target=-15.55, ceiling=0.84):
+    """Broadcast master: gentle vocal leveling + presence EQ to -15.55 LUFS + brick-wall peak limiter."""
     import subprocess
     gain = 0.0
-    for it in range(3):
-        af = f"volume={gain}dB,alimiter=limit={ceiling}:attack=5:release=80:level=disabled"
+    chain = (
+        "highpass=f=65,"
+        "acompressor=threshold=-22dB:ratio=2.4:attack=6:release=120:makeup=1.5:knee=4,"
+        "equalizer=f=2400:t=q:w=1.0:g=1.8,"
+        "equalizer=f=3600:t=q:w=1.1:g=1.0,"
+        "equalizer=f=185:t=q:w=1.0:g=0.8"
+    )
+    for it in range(4):
+        af = f"{chain},volume={gain}dB,alimiter=limit={ceiling}:attack=4:release=70:level=disabled"
         subprocess.check_call([FFMPEG, "-y", "-loglevel", "error", "-i", B + "/mix_raw.wav", "-af", af, "-c:a", "pcm_s24le", B + "/mix.wav"])
         mx, _ = sf.read(B + "/mix.wav", dtype="float32"); lu = float(lufs(mx)); pk = float(np.abs(mx).max())  # measure the STEREO file (a mono downmix reads 3 LU lower than players do)
         print(f"master pass {it}: {lu:.2f} LUFS, peak {20 * np.log10(pk):.2f} dBFS", flush=True)
-        if abs(lu - target) < 0.25: break
+        if abs(lu - target) < 0.18: break
         gain += target - lu
     return mx.T, lu, pk
 

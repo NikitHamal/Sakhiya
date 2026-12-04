@@ -1,4 +1,4 @@
-// Sakhiya Studio — shared parts: crisp broadcast visuals, waveform, auto-fit bilingual captions, avatar, chips
+// Sakhiya Studio — shared M3 Expressive parts: morphing tonal canvas, chips, Sakhiya avatar, wavy progress, bilingual caption pill
 Object.assign(ICON, {
   cloud: 'M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1A4.5 4.5 0 0 1 17 18z', server: 'M4 4h16v6H4z M4 14h16v6H4z M8 7h.01 M8 17h.01',
   dollar: 'M12 3v18 M16 7.5c0-1.7-1.8-3-4-3s-4 1.3-4 3 1.8 2.8 4 3.5 4 1.8 4 3.5-1.8 3-4 3-4-1.3-4-3', music: 'M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
@@ -10,8 +10,9 @@ Object.assign(ICON, {
 });
 for (const k in ICON) if (!ICP[k]) ICP[k] = new Path2D(ICON[k]);
 const IMG = {}; window.IMG = IMG;
+const SHAPES6 = ['cookie12', 'flower', 'sunny', 'clover', 'burst', 'pebble'];
+const STAGE = ['cookie12', 'sunny', 'cookie9', 'pebble', 'burst', 'penta'];
 const lerpc = (a, b, t) => mixc(a, b, t);
-const dimmer = (c, a, col = BR.bg) => { c.fillStyle = C(col, a); c.fillRect(0, 0, W, H); };
 
 function cover(c, im, x, y, w, h, o = {}) {
   if (!im) return;
@@ -25,79 +26,85 @@ function cover(c, im, x, y, w, h, o = {}) {
   c.restore();
 }
 
-// ---- subtle studio background: clean tonal depth, NO jarring cartoon shapes ----
+// ---- M3 Expressive morphing tonal ambient background (clean & airy like Ep.1) ----
 function bg(c, T, o = {}) {
-  const p = o.p || window.CUR_P || PALX, a = o.a ?? 1;
+  const p = o.p || window.CUR_P || PALX;
   c.fillStyle = C(p.bg); c.fillRect(0, 0, W, H);
-  // Subtle broadcast studio ambient glows (soft radial gradients, zero distraction)
-  const g1 = c.createRadialGradient(1620, 180, 20, 1620, 180, 760);
-  g1.addColorStop(0, C(p.priC, 0.42 * a)); g1.addColorStop(1, C(p.bg, 0));
-  c.fillStyle = g1; c.fillRect(0, 0, W, H);
-  const g2 = c.createRadialGradient(260, 920, 20, 260, 920, 680);
-  g2.addColorStop(0, C(p.secC, 0.30 * a)); g2.addColorStop(1, C(p.bg, 0));
-  c.fillStyle = g2; c.fillRect(0, 0, W, H);
+  shape(c, mixc(p.bg, p.cont, .80), 1840, 130, 540, 'cookie12', 'cookie9', .5 + .5 * Math.sin(T * .3), T * .05);
+  shape(c, mixc(p.bg, p.cont, .58), 30, 1050, 430, 'flower', 'sunny', .5 + .5 * Math.sin(T * .25 + 1), -T * .06);
 }
 
-// ---- REAL waveform ----
+// ---- REAL waveform + amplitude ----
 function peakAt(T) { const a = TL.peaks, i = Math.round(T * TL.pk_hz); return i >= 0 && i < a.length ? a[i] / 255 : 0; }
-function wave(c, T, x0, x1, yc, hmax, col, o = {}) {
-  const win = o.win || 1.6, n = o.n || Math.floor((x1 - x0) / (o.bw || 12)), bw = (x1 - x0) / n, gap = o.gap ?? .4, a = o.a ?? 1, K = TL.peaks, hz = TL.pk_hz;
-  const c2 = o.col2 || null, c3 = o.col3 || null;
-  for (let i = 0; i < n; i++) {
-    const u = (i + .5) / n, t = T - win / 2 + win * u, k0 = Math.round((t - .5 * win / n) * hz), k1 = Math.max(k0, Math.round((t + .5 * win / n) * hz)); let v = 0;
-    for (let k = k0; k <= k1; k++) if (K[k] > v) v = K[k];
-    v /= 255; const env = o.taper ? Math.pow(Math.sin(Math.PI * u), .6) : 1, hh = Math.max(o.minH ?? 4, v * hmax * env * (o.gain || 1));
-    let barCol = col;
-    if (c2 && c3) barCol = u < .5 ? mixc(c2, col, u * 2) : mixc(col, c3, (u - .5) * 2);
-    else if (c2) barCol = mixc(col, c2, clamp(v * 1.25));
-    c.fillStyle = C(barCol, a);
-    rr(c, x0 + i * bw + bw * gap / 2, yc - hh / 2, bw * (1 - gap), hh, Math.min(bw * (1 - gap) / 2, hh / 2)); c.fill();
+const ampAt = T => { let m = 0; for (let k = -2; k <= 2; k++) m = Math.max(m, peakAt(T + k / 120)); return clamp(m * 1.15); };
+let _LINES = null; const lines = () => _LINES || (_LINES = TL.scenes.flatMap((s, si) => s.items.filter(i => i.t === 'line').map(i => Object.assign({ si }, i))));
+const LS = sc => sc.items.filter(i => i.t === 'line');
+const lineK = (sc, T) => { const L = LS(sc); let k = -1; L.forEach((l, j) => { if (l.t0 - .05 <= T) k = j; }); return k; };
+
+// ---- Line cross-swapper (Ep.1 spring enter/exit) ----
+function swap(sc, t, fn, o = {}) {
+  const L = LS(sc), d = o.d ?? .6, dy = o.dy ?? 44, lead = o.lead ?? .05;
+  let k = -1; L.forEach((l, j) => { if (t >= l.t0 - sc.t0 - .05) k = j; });
+  for (const j of [k - 1, k]) {
+    if (j < 0 || !L[j]) continue;
+    const tStart = L[j].t0 - sc.t0, e = sp(t, tStart + lead, d);
+    const nx = j + 1 < L.length ? L[j + 1].t0 - sc.t0 : 1e9;
+    const x = eo3(P(t, nx, nx + .28)), a = clamp(e * 1.4) * (1 - x);
+    if (a > .01) fn(L[j], a, (1 - e) * dy - x * dy, j, e);
   }
 }
-const ampAt = T => { let m = 0; for (let k = -2; k <= 2; k++) m = Math.max(m, peakAt(T + k / 120)); return clamp(m * 1.1); };
-let _LINES = null; const lines = () => _LINES || (_LINES = TL.scenes.flatMap((s, si) => s.items.filter(i => i.t === 'line').map(i => Object.assign({ si }, i))));
-const itemOf = (sc, id) => sc.items.find(i => i.id === id || i.key === id);
 
+// ---- NEBians squircle logo ----
+function nebLogo(c, x, y, s, T = 0, a = 1) {
+  const L = IMG.neb; if (!L) return;
+  c.save(); c.globalAlpha *= a;
+  c.drawImage(L, x, y + Math.sin(T * 1.6) * s * .008, s, s);
+  c.restore();
+}
+
+// ---- Sakhiya M3E mascot avatar ----
 function avatar(c, x, y, R, T, amp, o = {}) {
   const p = o.p || window.CUR_P || PALX;
-  c.save(); c.translate(x, y + Math.sin(T * 1.3) * R * .02); c.rotate(Math.sin(T * .7) * .04);
+  c.save(); c.translate(x, y + Math.sin(T * 1.3) * R * .02); c.rotate(Math.sin(T * .7) * .045);
   if (o.ring) {
-    const n = 48, r1 = R * 1.14;
+    const n = 52, r1 = R * 1.13;
     for (let i = 0; i < n; i++) {
-      const ang = i / n * TAU - Math.PI / 2, waveV = clamp(peakAt(T - 0.35 + (i / n) * 0.7) * 1.15), len = R * .04 + waveV * R * .26;
+      const ang = i / n * TAU - Math.PI / 2;
+      const v = clamp(peakAt(T - 0.35 + (i / n) * 0.7) * 1.15), len = R * .045 + v * R * .28;
       c.beginPath(); c.moveTo(Math.cos(ang) * r1, Math.sin(ang) * r1); c.lineTo(Math.cos(ang) * (r1 + len), Math.sin(ang) * (r1 + len));
-      c.strokeStyle = C(i % 2 ? (o.ring2 || p.sec) : o.ring, .42 + .52 * waveV); c.lineWidth = Math.max(2, R * .034); c.lineCap = 'round'; c.stroke();
+      c.strokeStyle = C(o.ring, .38 + .54 * v); c.lineWidth = Math.max(2.2, R * .035); c.lineCap = 'round'; c.stroke();
     }
   }
   shape(c, o.body || p.pri, 0, 0, R, 'cookie12', 'cookie9', .5 + .5 * Math.sin(T * .8), T * .12);
   const ink = o.ink || p.onPri, bl = (T % 3.6) > 3.48 ? .12 : 1; c.fillStyle = C(ink);
   for (const s of [-1, 1]) { c.beginPath(); c.ellipse(s * R * .27, -R * .08, R * .075, R * .12 * bl, 0, 0, TAU); c.fill(); }
-  c.fillStyle = C(o.cheek || p.ter, .55);
+  c.fillStyle = C(o.cheek || p.ter, .52);
   for (const s of [-1, 1]) { c.beginPath(); c.arc(s * R * .44, R * .13, R * .072, 0, TAU); c.fill(); }
   c.fillStyle = C(ink);
   c.beginPath(); c.ellipse(0, R * .24, R * (.15 + .06 * amp), R * (.035 + .17 * amp), 0, 0, TAU); c.fill(); c.restore();
 }
 
+// ---- M3 pill chip ----
 function chip(c, x, y, label, o = {}) {
   const p = o.p || window.CUR_P || PALX;
-  const h = o.h || 46, sz = o.sz || 21, pad = o.pad || 20, iw = o.icon ? h * .48 + 10 : 0;
+  const h = o.h || 52, sz = o.sz || 22, pad = o.pad || 22, iw = o.icon ? h * .48 + 10 : 0;
   const w = tw(c, label, sz, o.w || 600) + (o.ls || 0) * label.length + pad * 2 + iw, a = o.a ?? 1, s = o.s ?? 1;
   if (a <= .01) return w;
   c.save(); c.globalAlpha *= a; c.translate(x + w / 2, y + h / 2); c.scale(s, s); c.translate(-(x + w / 2), -(y + h / 2));
-  box(c, x, y, w, h, h / 2, o.fill, o.stroke, 1.5);
+  box(c, x, y, w, h, h / 2, o.fill, o.stroke, 1.8);
   if (o.icon) icon(c, o.icon, x + pad + h * .24, y + h / 2, h * .46, o.ink || p.ink, 2);
   txt(c, label, x + pad + iw, y + h / 2 + sz * .35, { sz, w: o.w || 600, col: o.ink || p.ink, ls: o.ls || 0 });
   c.restore(); return w;
 }
 
-// ---- auto-fitted bilingual caption dock (zero overflow, crisp typography) ----
+// ---- Bilingual subtitle dock (ONLY place Nepali appears in the video!) ----
 const _pg = {};
-function splitClause(s, maxLen = 78) {
+function splitClause(s, maxLen = 108) {
   if (s.length <= maxLen) return [s];
   const m = s.length / 2; let best = -1;
   for (let i = 0; i < s.length; i++) if (s[i] === ',' || s[i] === ' ') {
-    const sc = Math.abs(i - m) - (s[i] === ',' ? 18 : 0);
-    if (best < 0 || sc < Math.abs(best - m) - (s[best] === ',' ? 18 : 0)) best = i;
+    const sc = Math.abs(i - m) - (s[i] === ',' ? 20 : 0);
+    if (best < 0 || sc < Math.abs(best - m) - (s[best] === ',' ? 20 : 0)) best = i;
   }
   return best > 10 ? [s.slice(0, best + 1).trim(), s.slice(best + 1).trim()] : [s];
 }
@@ -119,38 +126,61 @@ function pagesOf(l) {
   });
   return _pg[l.id] = { ne, en, cuts };
 }
-
 function fitLineSz(c, s, maxW, maxSz, w, minSz) {
-  let sz = maxSz;
-  while (sz > minSz && tw(c, s, sz, w) > maxW) sz -= 1;
-  return sz;
+  let sz = maxSz; while (sz > minSz && tw(c, s, sz, w) > maxW) sz -= 1; return sz;
 }
-
 function caption(c, T) {
   const L = lines(); let k = -1; for (let i = 0; i < L.length; i++) if (T >= L[i].t0 - .08) k = i;
   if (k < 0) return; const l = L[k]; if (T > l.t0 + l.d + .4 || TL.scenes[l.si].nosub) return;
   const p = window.CUR_P || PALX;
   const nx = L[k + 1], pe = L[k - 1];
-  const inn = pe && l.t0 - (pe.t0 + pe.d) < 1 ? 1 : eo3(P(T, l.t0 - .08, l.t0 + .18));
-  const out = nx && nx.t0 - (l.t0 + l.d) < 1 ? 1 : 1 - eo3(P(T, l.t0 + l.d + .1, l.t0 + l.d + .4));
+  const inn = pe && l.t0 - (pe.t0 + pe.d) < 1.1 ? 1 : eo3(P(T, l.t0 - .08, l.t0 + .18));
+  const out = nx && nx.t0 - (l.t0 + l.d) < 1.1 ? 1 : 1 - eo3(P(T, l.t0 + l.d + .1, l.t0 + l.d + .42));
   const a = inn * out; if (a <= .01) return;
 
   const pg = pagesOf(l), fr = clamp((T - l.t0) / l.d);
   let j = pg.cuts.findIndex(x => fr < x); if (j < 0) j = pg.ne.length - 1;
   const ne = pg.ne[j], en = pg.en[Math.min(j, pg.en.length - 1)];
 
-  const maxBoxW = 1660, padR = 44, leftPad = 104;
-  const maxTextW = maxBoxW - leftPad - padR;
-  const szNe = fitLineSz(c, ne, maxTextW, 33, 600, 24);
+  const maxBoxW = 1660, padR = 44, leftPad = 104, maxTextW = maxBoxW - leftPad - padR;
+  const szNe = fitLineSz(c, ne, maxTextW, 33, 600, 23);
   const szEn = fitLineSz(c, en, maxTextW, 22, 500, 17);
-  const w = Math.min(maxBoxW, Math.max(620, Math.max(tw(c, ne, szNe, 600), tw(c, en, szEn, 500)) + leftPad + padR));
-  const h = 102, x0 = W / 2 - w / 2, y0 = 922, lift = (1 - a) * 12;
+  const w = Math.min(maxBoxW, Math.max(660, Math.max(tw(c, ne, szNe, 600), tw(c, en, szEn, 500)) + leftPad + padR));
+  const h = 98, x0 = W / 2 - w / 2, y0 = 934, lift = (1 - a) * 14;
 
   c.save(); c.globalAlpha *= a;
-  box(c, x0, y0 + lift, w, h, 26, C(p.surf, .96), C(p.line, .95), 1.5);
-  avatar(c, x0 + 54, y0 + lift + h / 2, 28, T, ampAt(T), { p, body: p.pri, ink: p.onPri, cheek: p.ter });
-  const tx = x0 + leftPad + (w - leftPad - padR) / 2;
+  box(c, x0, y0 + lift, w, h, 34, C(p.surf, .95), C(p.line, .85), 1.5);
+  avatar(c, x0 + 54, y0 + lift + h / 2, 29, T, ampAt(T) * 1.1, { p });
+  const tx = x0 + 96 + (w - 134) / 2;
   txt(c, ne, tx, y0 + lift + 43, { sz: szNe, w: 600, col: p.ink, al: 'center' });
-  txt(c, en, tx, y0 + lift + 78, { sz: szEn, w: 500, col: p.sec, al: 'center' });
+  txt(c, en, tx, y0 + lift + 77, { sz: szEn, w: 500, col: p.mute, al: 'center' });
   c.restore();
 }
+
+// ---- M3 wavy progress indicator (Ep.1 signature footer) ----
+function wavy(c, x0, x1, y, prog, T, p) {
+  const xe = x0 + (x1 - x0) * prog;
+  c.save(); c.lineCap = 'round'; c.lineWidth = 5;
+  c.strokeStyle = C(p.line, .72); c.beginPath(); c.moveTo(xe + 14, y); c.lineTo(x1, y); c.stroke();
+  c.beginPath(); c.arc(x1, y, 3.2, 0, TAU); c.fillStyle = C(p.pri); c.fill();
+  c.strokeStyle = C(p.pri); c.beginPath();
+  for (let x = x0; x <= xe; x += 4) { const yy = y + Math.sin(x * .2 - T * 5) * 3.0; x === x0 ? c.moveTo(x, yy) : c.lineTo(x, yy); }
+  c.stroke(); c.restore();
+}
+
+// ---- Minimal Ep.1 Chrome (clean header + caption dock + wavy progress) ----
+window.CHROME = function(c, T, i, sc, p) {
+  const isHero = sc.kind === 'hello' || sc.kind === 'outro', a = i === 0 ? ss(T, 1.0, .5) : 1;
+  if (a > .01) {
+    c.save(); c.globalAlpha *= a;
+    if (!isHero) {
+      nebLogo(c, 120, 36, 62, T);
+      txt(c, 'NEBians News', 196, 77, { sz: 31, w: 700, col: p.ink, ls: .1 });
+    }
+    const lab = 'Episode 2  ·  Fri 4 Dec 2026', ww = tw(c, lab, 22, 600) + 48;
+    box(c, W - 120 - ww, 42, ww, 50, 25, C(p.surf, .92), C(p.line, .82), 1.5);
+    txt(c, lab, W - 120 - ww / 2, 74, { sz: 22, w: 600, col: p.mute, al: 'center' });
+    c.restore();
+  }
+  wavy(c, 120, W - 120, 1064, clamp(T / TL.total), T, p);
+};
