@@ -1,0 +1,12 @@
+{
+  "tier": "sakhiya_v3_polished",
+  "params_total": 9710987,
+  "int8_total_mb": 10.1,
+  "ckpt_step": 35000,
+  "export": {
+    "int8_mb": 10.1,
+    "nan_count": 0,
+    "rtf_1t_cpu": 0.0197,
+    "realtime_x_1t_cpu": 50.7
+  }
+}

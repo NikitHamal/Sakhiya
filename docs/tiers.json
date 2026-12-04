@@ -2,6 +2,38 @@
  "note": "Measured values only (scripts/sakhiya_pro/distill/export_gate.py + scripts/forensic_audio_gate.py --tiny + docs/models_*/size.json).",
  "tiers": [
   {
+   "id": "sakhiya_v3_polished",
+   "label": "Sakhiya v3 Polished (9.7M)",
+   "prec": "int8",
+   "dir": "models_sakhiya_v3_polished/",
+   "variant": "tiny",
+   "mb": 10.1,
+   "rtf": 0.0197,
+   "utmos": null,
+   "ne_pcer": null,
+   "sa_pcer": null,
+   "ready": true,
+   "desc": "Single-voice Sakhiya v3 Polished · 9.7M · step 25k + 10k paired_prosody & HF/GAN polish · 15.65h OmniVoice-Sakhiya · 50.7x realtime",
+   "onnx_mb": 10.1,
+   "rtf_onnx": 0.0197
+  },
+  {
+   "id": "sakhiya_v3",
+   "label": "Sakhiya v3 (9.7M)",
+   "prec": "int8",
+   "dir": "models_sakhiya_v3/",
+   "variant": "tiny",
+   "mb": 10.1,
+   "rtf": 0.0186,
+   "utmos": null,
+   "ne_pcer": null,
+   "sa_pcer": null,
+   "ready": true,
+   "desc": "Single-voice Sakhiya v3 · 9.7M · step 25k on 15.65h OmniVoice-Sakhiya · 53.9x realtime",
+   "onnx_mb": 10.1,
+   "rtf_onnx": 0.0186
+  },
+  {
    "id": "sakhiya_micro1m_a2",
    "label": "Micro-1M A2 (full-band anchors)",
    "prec": "int8",
