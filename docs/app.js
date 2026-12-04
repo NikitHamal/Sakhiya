@@ -7,9 +7,9 @@ window.st = st;
 let TIERS = { tiers: [] }, CFG = null;
 const LANGS = [];   // Nepali only: no language picker
 const SHORT = {
-  sakhiya_v3_polished: "New · v3 single-voice + expressive prosody polish (9.7M)",
-  sakhiya_v3: "New · v3 single-voice OmniVoice-distilled (9.7M)",
-  sakhiya_new_v2b: "Latest · natural tempo, pauses and emphasis",
+  sakhiya_v3_polished: "Experimental · expressive polish (9.7M)",
+  sakhiya_v3: "Experimental · single-voice baseline (9.7M)",
+  sakhiya_new_v2b: "Recommended · natural tempo, pauses and emphasis",
   sakhiya_micro1m_a2: "Experimental · 1M params, full-band anchors",
   sakhiya_pico1m_b: "Experimental · smallest, 1M params",
   sakhiya_new_v2c: "Experimental · 9.7M, 8-style",
@@ -137,7 +137,7 @@ async function speak() {
     const o = { lang: st.lang, spk: spkId, style: chant ? "vedic_chant" : "neutral" }, v = {}; SLIDERS.forEach(([k]) => v[k] = +$("#r_" + k).value);
     // Builds with per-token controls (v2b family) are tuned for a faster 1.12 base tempo; older builds keep 1.0.
     const ctl = tts.sess && tts.sess.single && tts.sess.single.inputNames && tts.sess.single.inputNames.includes("dur_mult");
-    o.rate = (chant ? base.rate : (ctl ? 1.12 : 1.0)) * v.rate; o.pause_scale = base.pause_scale * v.pause_scale; o.pitch_scale = base.pitch_scale * v.pitch_scale;
+    o.rate = (chant ? base.rate : (tts.cfg.base_rate ?? (ctl ? 1.12 : 1.0))) * v.rate; o.pause_scale = base.pause_scale * v.pause_scale; o.pitch_scale = base.pitch_scale * v.pitch_scale;
     o.pitch_shift = (ctl ? -0.02 : base.pitch_shift) + v.pitch_shift; o.energy_scale = base.energy_scale * v.energy_scale;
     if (window.StudioV6 && window.StudioV6.cartridge && window.StudioV6.cartridge() && window.StudioV6.cartridge().contour) o.contour = window.StudioV6.cartridge().contour;
     const r = await tts.say($("#text").value, o);

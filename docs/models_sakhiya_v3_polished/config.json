@@ -104,5 +104,6 @@
     "energy_add"
   ],
   "ckpt_step": 35000,
-  "params": 9710987
+  "params": 9710987,
+  "base_rate": 0.94
 }
