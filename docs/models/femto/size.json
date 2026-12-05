@@ -1,0 +1,7 @@
+{
+ "model": "femto",
+ "params": 38222,
+ "sample_rate": 24000,
+ "int8_bytes": 93494,
+ "fp16_bytes": 326876
+}

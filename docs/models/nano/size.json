@@ -1,0 +1,7 @@
+{
+ "model": "nano",
+ "params": 152134,
+ "sample_rate": 24000,
+ "int8_bytes": 242441,
+ "fp16_bytes": 725035
+}
