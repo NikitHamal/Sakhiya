@@ -1,0 +1,7 @@
+{
+ "model": "micro-am2",
+ "params": 997515,
+ "sample_rate": 24000,
+ "int8_bytes": 1579322,
+ "fp16_bytes": 2460165
+}
