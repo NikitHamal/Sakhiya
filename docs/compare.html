@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-site="sakhiya">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Compare · Sakhiya — Side-by-side Nepali &amp; English TTS Listening Room</title>
+<meta name="description" content="Compare all shipped Sakhiya Nepali and English TTS models (55 KB to 10.5 MB) side by side with prebuilt loudness-matched audio. Includes A/B blind listening test.">
+<meta name="theme-color" content="#FDFCFA">
+<script src="coi-serviceworker.js"></script>
+<script src="styles/theme.js?v=130"></script>
+<link rel="icon" href="styles/mark.svg">
+<link rel="stylesheet" href="m3e.css?v=130">
+<link rel="stylesheet" href="styles/workspace.css?v=130">
+</head>
+<body class="compare">
+<button class="skip" onclick="document.getElementById('content').focus()">Skip to content</button>
+<div class="app">
+  <header class="nav" id="appbar">
+    <a class="brand" href="./#studio" aria-label="Sakhiya home"><img alt="" src="styles/mark.svg" width="28" height="28"><span>Sakhiya</span></a>
+    <nav class="tabs" aria-label="Sections">
+      <a href="./#studio"><span class="pill"><span class="ms i-graphic_eq" aria-hidden="true"></span><span class="ms i-graphic_eq_f f" aria-hidden="true"></span></span>Studio</a>
+      <a href="compare.html" aria-current="page"><span class="pill"><span class="ms i-headphones" aria-hidden="true"></span><span class="ms i-headphones_f f" aria-hidden="true"></span></span>Compare</a>
+      <a href="./#models"><span class="pill"><span class="ms i-voice" aria-hidden="true"></span><span class="ms i-voice_f f" aria-hidden="true"></span></span>Models</a>
+      <a href="integrate.html"><span class="pill"><span class="ms i-code" aria-hidden="true"></span><span class="ms i-code_f f" aria-hidden="true"></span></span>Docs</a>
+    </nav>
+    <div class="tools">
+      <a class="icon-btn" href="https://github.com/NikitHamal/Sakhiya" aria-label="Sakhiya on GitHub" title="GitHub"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+      <button class="icon-btn" type="button" id="theme" data-theme-toggle aria-label="Switch to dark theme"><span class="ms i-dark_mode moon" aria-hidden="true"></span><span class="ms i-light_mode sun" aria-hidden="true"></span></button>
+    </div>
+  </header>
+  <div class="page">
+  <main tabindex="-1" id="content">
+  <div id="compareStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div class="cmp-top">
+    <h1>Compare voices</h1>
+    <div class="seg xs" role="tablist" aria-label="Language">
+      <button type="button" id="langNe" class="on" role="tab" aria-selected="true" tabindex="0">Nepali</button>
+      <button type="button" id="langEn" role="tab" aria-selected="false" tabindex="-1">English</button>
+      <button type="button" id="langBi" role="tab" aria-selected="false" tabindex="-1">Bilingual</button>
+    </div>
+    <div class="seg xs" role="tablist" aria-label="Compare mode">
+      <button type="button" id="modeAll" class="on" role="tab" aria-selected="true" tabindex="0">All models</button>
+      <button type="button" id="modeDuel" role="tab" aria-selected="false" tabindex="-1">A/B test</button>
+    </div>
+  </div>
+  <div class="pane sent-bar">
+    <div class="scroll-x cat-row" id="cats" role="tablist" aria-label="Sentence categories"></div>
+    <div lang="ne" class="sent-text" id="sentText">Loading prebuilt samples…</div>
+    <div class="ctrl-bar">
+      <button type="button" class="icon-btn quiet" id="prevSent" aria-label="Previous sentence"><span class="ms i-arrow_back" aria-hidden="true"></span></button>
+      <button type="button" class="icon-btn quiet" id="nextSent" aria-label="Next sentence"><span class="ms i-arrow_forward" aria-hidden="true"></span></button>
+      <span class="small muted grow" id="sentCounter">Sentence 1 of 10</span>
+      <button class="btn quiet" id="loopBtn" type="button" aria-pressed="false"><span class="ms i-repeat" aria-hidden="true"></span><span>Loop</span></button>
+      <button class="btn filled" id="playSeq" type="button"><span class="ms i-playlist_play" aria-hidden="true"></span><span>Play all</span></button>
+    </div>
+  </div>
+  <div id="viewAll">
+    <div class="cmp-grid" id="grid"></div>
+  </div>
+  <div id="viewDuel" hidden>
+    <div class="duel-pickers">
+      <div class="group" id="pickerGroup">
+        <span class="sel"><select class="select" id="pickA" aria-label="Side A"></select><span class="ms i-expand_more" aria-hidden="true"></span></span>
+        <span class="muted">vs</span>
+        <span class="sel"><select class="select" id="pickB" aria-label="Side B"></select><span class="ms i-expand_more" aria-hidden="true"></span></span>
+      </div>
+      <p class="small muted" id="blindBanner" hidden>Names hidden. Sides shuffle on every sentence.</p>
+      <span class="grow"></span>
+      <button class="btn quiet" id="shuffleBtn" type="button"><span class="ms i-shuffle" aria-hidden="true"></span><span>Swap sides</span></button>
+      <button class="btn quiet" id="blindBtn" type="button" aria-pressed="false"><span class="ms i-visibility_off" aria-hidden="true"></span><span>Blind test</span></button>
+    </div>
+    <div class="duel-cards" id="duelCards"></div>
+    <div class="seg vote-row" aria-label="Your pick" role="group">
+      <button id="voteA" type="button">Prefer A</button>
+      <button id="voteTie" type="button">Tie</button>
+      <button id="voteB" type="button">Prefer B</button>
+    </div>
+    <div class="score-box" id="scoreBox" hidden></div>
+  </div>
+  <div class="kbd-hint small muted">
+    <span id="kbdPlayHint"><kbd>1</kbd> to <kbd>6</kbd> Play model</span>
+    <span><kbd>Space</kbd> Pause or resume</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> Switch sentence</span>
+  </div>
+  </main>
+  <footer class="foot"><span><span class="ms i-lock" aria-hidden="true"></span>Text stays on your device</span><a href="./#about">About Sakhiya</a><a href="integrate.html#license">License</a></footer>
+  </div>
+</div>
+<script src="m3e.js?v=130"></script><script src="compare.js?v=132"></script>
+</body>
+</html>

@@ -1,0 +1,291 @@
+/* Sakhiya synthesis worker.
+   Runs the whole pipeline (text normalisation, G2P, GGUF or ONNX inference, mastering) off the main thread,
+   so the page stays responsive while speech is generated.
+   Started by sakhiya.js; not meant to be loaded directly. */
+"use strict";
+self.window = self;
+const WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
+let tts = null, ready = null, queue = Promise.resolve();
+let workerPronunciations = [];
+let cancelledThrough = 0;
+let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false, layaGgufPreloaded = false;
+const post = (m, t) => self.postMessage(m, t || []);
+
+function sanitizeWorkerPronunciations(rules) {
+  if (self.SakhiyaPronunciations && typeof self.SakhiyaPronunciations.sanitize === "function") {
+    return self.SakhiyaPronunciations.sanitize(rules);
+  }
+  if (!Array.isArray(rules)) return [];
+  const validLangs = new Set(["all", "ne", "en", "ne-en"]);
+  const out = [];
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i];
+    if (!r || typeof r !== "object" || typeof r.from !== "string" || typeof r.to !== "string") continue;
+    const from = r.from.normalize("NFC"), to = r.to.normalize("NFC");
+    if (!from.trim() || !to.trim()) continue;
+    const lang = typeof r.lang === "string" && validLangs.has(r.lang.trim().toLowerCase()) ? r.lang.trim().toLowerCase() : "all";
+    out.push({ from, to, caseSensitive: !!r.caseSensitive, wholeWord: r.wholeWord !== false, lang, enabled: r.enabled !== false });
+  }
+  return out;
+}
+
+function mergeWorkerPronunciations(baseRules, overrideRules) {
+  if (self.SakhiyaPronunciations && typeof self.SakhiyaPronunciations.merge === "function") {
+    return self.SakhiyaPronunciations.merge(baseRules, overrideRules);
+  }
+  const base = sanitizeWorkerPronunciations(baseRules);
+  const overrides = sanitizeWorkerPronunciations(overrideRules);
+  if (!overrides.length) return base;
+  if (!base.length) return overrides;
+  const keyOf = r => `${r.caseSensitive ? r.from : r.from.toLowerCase()}\u0000${r.lang}`;
+  const overrideKeys = new Set(overrides.map(keyOf));
+  return base.filter(r => !overrideKeys.has(keyOf(r))).concat(overrides);
+}
+
+function load(cfg) {
+  const B = cfg.base, W = (cfg.workerBase || B);
+  self.SAKHIYA_BASE = B;
+  self.SAKHIYA_ORT = cfg.ort;
+  if (cfg.v) self.SAKHIYA_VERSION = String(cfg.v);
+  if (!scriptsLoaded) {
+    const q = cfg.v ? "?v=" + cfg.v : "";
+    importScripts(...WORKER_SCRIPTS.map(f => W + f + q));
+    scriptsLoaded = true;
+  }
+}
+
+function installNormalizeWrapper() {
+  if (normalizeWrapped) return;
+  normalizeWrapped = true;
+  if (self.SK.onRomanState) {
+    self.SK.onRomanState(state => {
+      post({ type: "roman", state });
+    });
+  }
+  if (self.SK.onRomanProgress) {
+    let lastRomanPost = 0;
+    self.SK.onRomanProgress(p => {
+      const now = performance.now();
+      const done = p.cached || (p.total > 0 && p.loaded >= p.total);
+      if (!done && p.loaded > 0 && now - lastRomanPost < 80) return;
+      lastRomanPost = now;
+      post({ type: "roman", state: "loading", loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached, file: p.file || "" });
+    });
+  }
+  // GGUF does not initialize ONNX Runtime. roman.js still needs it for its
+  // transliterator. Only load it for Latin words left after unit expansion.
+  const normalize = self.SK.normalizeAsync;
+  self.SK.normalizeAsync = async (text, lang = 'ne') => {
+    if (!self.ort && lang !== 'sa' && lang !== 'en' && /[A-Za-z]/.test(self.SK.expand(text))) {
+      post({ type: "roman", state: "loading", loaded: 0, total: 0, cached: false });
+      try { await tts._ensureOrt(); }
+      catch (err) { console.warn('Roman runtime unavailable, using lexicon', err); }
+    }
+    return normalize(text, lang);
+  };
+}
+
+async function releaseSessions(sess) {
+  if (!sess) return;
+  for (const s of Object.values(sess)) {
+    if (!s) continue;
+    try {
+      if (typeof s.release === "function") await s.release();
+      else if (typeof s.dispose === "function") s.dispose();
+    } catch (_) {}
+  }
+}
+
+async function loadModelFromUrl(cfg, modelUrl) {
+  const engine = tts || new self.SakhiyaWeb();
+  // Seed the shared engine with the same config used to version its cache keys.
+  const config = await fetch(modelUrl + 'config.json', { cache: 'no-cache' });
+  if (!config.ok) throw new Error('Model config HTTP ' + config.status);
+  const parsed = await config.json();
+  engine.base = modelUrl;
+  engine.cfg = parsed;
+  engine.variant = null;
+  engine.sess = {};
+  engine._vocoderUrl = null;
+  self.MC.registerModel(engine.base, engine.cfg.model_rev);
+  let wasmP = Promise.resolve();
+  if (!ggufPreloaded && parsed && parsed.single_graph && !parsed.studio_flow && !parsed.laya_sf && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function") {
+    ggufPreloaded = true;
+    const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
+    wasmP = self.SakhiyaGGUF.preload(wasmBase).catch(() => { ggufPreloaded = false; return null; });
+  } else if (!layaGgufPreloaded && parsed && parsed.laya_sf && parsed.gguf_file && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preloadLaya === "function") {
+    layaGgufPreloaded = true;
+    const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
+    wasmP = self.SakhiyaGGUF.preloadLaya(wasmBase).catch(() => { layaGgufPreloaded = false; return null; });
+  }
+  let lastModelPost = 0;
+  try {
+    const expectedBytes = Number(cfg.expectedBytes) || 0;
+    await Promise.all([
+      wasmP,
+      engine.init('tiny', modelUrl, p => {
+        const now = performance.now();
+        const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
+        if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
+        lastModelPost = now;
+        const msg = {
+          type: "status", id: cfg.id, stage: "model",
+          loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
+        };
+        if (p.phase) msg.phase = p.phase;
+        if (typeof p.part === "number") msg.part = p.part;
+        if (typeof p.parts === "number") msg.parts = p.parts;
+        post(msg);
+      }, expectedBytes),
+    ]);
+  } catch (err) {
+    if (typeof engine.disposeSessions === "function") {
+      try { await engine.disposeSessions(); } catch (_) {}
+    } else {
+      await releaseSessions(engine.sess);
+      engine.sess = {};
+    }
+    throw err;
+  }
+  tts = engine;
+  const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
+  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+}
+
+async function loadModel(cfg) {
+  const expectedBytes = Number(cfg.expectedBytes) || 0;
+  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: expectedBytes, cached: false, phase: "downloading" });
+  try {
+    return await loadModelFromUrl(cfg, cfg.modelUrl);
+  } catch (err) {
+    if (!cfg.fallbackModelUrl || cfg.fallbackModelUrl === cfg.modelUrl) throw err;
+    console.warn(`Primary model load failed (${cfg.modelUrl}); falling back to ${cfg.fallbackModelUrl}:`, err && err.message ? err.message : err);
+    return await loadModelFromUrl(cfg, cfg.fallbackModelUrl);
+  }
+}
+
+async function init(cfg) {
+  post({ type: "status", id: cfg.id, stage: "runtime" });
+  load(cfg);
+  if (Array.isArray(cfg.pronunciations)) {
+    workerPronunciations = sanitizeWorkerPronunciations(cfg.pronunciations);
+  }
+  if (!frontendReady) {
+    frontendReady = self.SK.load(cfg.base + "data/frontend.json").catch(err => {
+      frontendReady = null;
+      throw err;
+    });
+  }
+  const [, info] = await Promise.all([frontendReady, loadModel(cfg)]);
+  installNormalizeWrapper();
+  return info;
+}
+
+// Multipliers (1 = recommended) -> engine options.
+function engineOptions(o) {
+  const ctl = !!(tts.sess.single && tts.sess.single.inputNames && tts.sess.single.inputNames.includes("dur_mult"));
+  const base = self.STYLES.neutral, n = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
+  const spk = (tts.cfg.spk2id || {})[tts.cfg.default_speaker || "sakhiya"] ?? Number(tts.cfg.default_spk || 0);
+  const opts = {
+    lang: (tts.cfg && tts.cfg.lang) || o.lang || "ne", spk, style: "neutral",
+    rate: (tts.cfg.base_rate ?? tts.cfg.default_speed ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),
+    pause_scale: base.pause_scale * n(o.pause, 1),
+    pitch_scale: base.pitch_scale * n(o.expression, 1),
+    expression: n(o.expression, tts.cfg.default_pitch_range ?? 1),
+    pitch_shift: (ctl ? -0.02 : base.pitch_shift) + n(o.pitch, 0),
+    energy_scale: base.energy_scale,
+    eval_clean: !!o.eval_clean
+  };
+  const effectivePronunciations = mergeWorkerPronunciations(workerPronunciations, o.pronunciations);
+  if (effectivePronunciations.length) {
+    opts.pronunciations = effectivePronunciations;
+  }
+  return opts;
+}
+
+// Collect sentence metadata because the shared long-form master returns raw text
+// and placeholder timings. The worker serializes all renders for this engine.
+async function render(text, opts) {
+  const start = performance.now(), sentences = [];
+  const engine = Object.create(tts);
+  engine.say = async (sentence, options) => {
+    const result = await tts.say(sentence, options);
+    sentences.push({ norm: result.norm, phones: result.phones });
+    return result;
+  };
+  const wantClear = !opts.eval_clean && !(tts.cfg && tts.cfg.clear_speech === false) && !(self.SK.isLetter && self.SK.isLetter(text));
+  const eOpts = engineOptions(opts);
+  if (wantClear) eOpts.clear_speech = true;
+  const r = await tts.say.call(engine, text, eOpts);
+  if (sentences.length) {
+    r.norm = sentences.map(s => s.norm).join(' ');
+    r.phones = sentences.map(s => s.phones).join(' | ');
+  }
+  if (wantClear && !r.clear_speech_applied) tts.clearSpeech(r.wav, r.sr);
+  // Apply output gain after peak normalization, with a soft knee above 90%.
+  if (!opts.eval_clean && Number.isFinite(opts.energy) && opts.energy !== 1) {
+    const gain = Math.max(0, Math.min(1.5, opts.energy));
+    for (let i = 0; i < r.wav.length; i++) {
+      const x = r.wav[i] * gain;
+      r.wav[i] = Math.abs(x) <= 0.9 ? x : Math.sign(x) * (0.9 + 0.1 * Math.tanh((Math.abs(x) - 0.9) * 10));
+    }
+  }
+  r.ms = performance.now() - start;
+  return r;
+}
+
+self.onmessage = e => {
+  const m = e.data;
+  if (m.type === "init") {
+    ready = init(m).then(
+      info => post({ type: "ready", id: m.id, info }),
+      err => { tts = null; ready = null; post({ type: "error", id: m.id, message: String(err && err.message || err) }); }
+    );
+  } else if (m.type === "switchModel") {
+    queue = queue.then(async () => {
+      if (ready) { try { await ready; } catch (_) {} }
+      if (tts && typeof tts.disposeSessions === "function") {
+        try { await tts.disposeSessions(); } catch (_) {}
+      } else if (tts && tts.sess) {
+        for (const s of Object.values(tts.sess)) {
+          if (!s) continue;
+          try {
+            if (typeof s.release === "function") await s.release();
+            else if (typeof s.dispose === "function") s.dispose();
+          } catch (_) {}
+        }
+        tts.sess = {};
+      }
+      tts = null;
+      ready = null;
+      try {
+        if (frontendReady) await frontendReady;
+        const info = await loadModel(m);
+        installNormalizeWrapper();
+        ready = Promise.resolve();
+        post({ type: "ready", id: m.id, info });
+      } catch (err) {
+        tts = null;
+        ready = null;
+        post({ type: "error", id: m.id, message: String(err && err.message || err) });
+      }
+    });
+  } else if (m.type === "setPronunciations") {
+    queue = queue.then(() => {
+      workerPronunciations = sanitizeWorkerPronunciations(m.pronunciations);
+    });
+  } else if (m.type === "cancel") {
+    cancelledThrough = Math.max(cancelledThrough, m.group);
+  } else if (m.type === "speak") {
+    queue = queue.then(async () => {
+      if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
+      try {
+        await ready;
+        if (!tts) throw new Error("Model is not loaded");
+        const r = await render(m.text, m.opts || {});
+        const wav = r.wav;
+        post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones, audio_contract: r.audio_contract }, [wav.buffer]);
+      } catch (err) { post({ type: "error", id: m.id, message: String(err && err.message || err) }); }
+    });
+  }
+};

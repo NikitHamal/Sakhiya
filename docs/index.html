@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en" data-site="sakhiya">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sakhiya · सखिया — Nepali and English text-to-speech in the browser</title>
+<meta name="description" content="Sakhiya is a family of small Nepali and English text-to-speech models that run entirely in the browser. Research preview: nine models from 55 KB to 10.5 MB, free for noncommercial use.">
+<meta name="theme-color" content="#FDFCFA">
+<meta property="og:title" content="Sakhiya · Nepali and English text-to-speech in the browser">
+<meta property="og:description" content="Nine small Nepali and English voices, 55 KB to 10.5 MB. Runs on the device, nothing is uploaded.">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<script src="coi-serviceworker.js"></script>
+<script src="styles/theme.js?v=130"></script>
+<link rel="icon" href="styles/mark.svg">
+<link rel="stylesheet" href="m3e.css?v=130">
+<link rel="stylesheet" href="styles/workspace.css?v=130">
+</head>
+<body class="studio">
+<button class="skip" onclick="document.getElementById('content').focus()">Skip to content</button>
+<div class="app">
+  <header class="nav" id="appbar">
+    <a class="brand" href="#studio" aria-label="Sakhiya home"><img alt="" src="styles/mark.svg" width="28" height="28"><span>Sakhiya</span></a>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#studio" aria-current="page"><span class="pill"><span class="ms i-graphic_eq" aria-hidden="true"></span><span class="ms i-graphic_eq_f f" aria-hidden="true"></span></span>Studio</a>
+      <a href="compare.html"><span class="pill"><span class="ms i-headphones" aria-hidden="true"></span><span class="ms i-headphones_f f" aria-hidden="true"></span></span>Compare</a>
+      <a href="#models"><span class="pill"><span class="ms i-voice" aria-hidden="true"></span><span class="ms i-voice_f f" aria-hidden="true"></span></span>Models</a>
+      <a href="integrate.html"><span class="pill"><span class="ms i-code" aria-hidden="true"></span><span class="ms i-code_f f" aria-hidden="true"></span></span>Docs</a>
+    </nav>
+    <div class="tools">
+      <a class="icon-btn" href="https://github.com/NikitHamal/Sakhiya" aria-label="Sakhiya on GitHub" title="GitHub"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+      <button class="icon-btn" type="button" id="theme" data-theme-toggle aria-label="Switch to dark theme"><span class="ms i-dark_mode moon" aria-hidden="true"></span><span class="ms i-light_mode sun" aria-hidden="true"></span></button>
+    </div>
+  </header>
+  <div class="page">
+  <main tabindex="-1" id="content">
+<section id="studio" class="on">
+  <div class="split">
+    <div class="pane editor">
+      <div class="title-row">
+        <h1><label for="text">Speech studio</label></h1>
+        <div class="split-btn break-control">
+          <button type="button" id="insertBreak" class="btn xs quiet" title="Insert 1.0s pause at cursor"><span class="ms i-pause" aria-hidden="true"></span>Insert break</button>
+          <details class="menu break-menu" id="breakMenu">
+            <summary class="btn xs quiet break-caret" aria-label="Choose break duration" title="Choose break duration"><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+            <div class="pop" id="breakPresets" role="menu" aria-label="Break duration presets">
+              <button type="button" class="opt" role="menuitem" data-break="0.5s">0.5s<small>Short beat</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="1.0s">1.0s<small>Default pause</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="1.5s">1.5s<small>Dramatic beat</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="2.0s">2.0s<small>Long pause</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="3.0s">3.0s<small>Maximum</small></button>
+            </div>
+          </details>
+        </div>
+        <button type="button" id="importFile" class="btn xs quiet" aria-label="Import text or Markdown file" title="Import .txt or .md file"><span class="ms i-upload_file" aria-hidden="true"></span>Import</button>
+        <input type="file" id="importFileInput" class="sr-only" accept=".txt,.md,.markdown,text/plain,text/markdown" aria-label="Import local text or Markdown file" tabindex="-1">
+        <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+          <div class="pop" id="presets"></div>
+        </details>
+        <button type="button" id="clearText" class="icon-btn xs" aria-label="Clear text" title="Clear text"><span class="ms i-delete" aria-hidden="true"></span></button>
+      </div>
+      <textarea id="text" lang="ne" rows="5" spellcheck="false" placeholder="यहाँ नेपाली लेख्नुहोस्…" aria-label="Text to speak"></textarea>
+      <div class="clear-notice" id="clearNotice" role="status" aria-live="polite" hidden>
+        <p id="clearNoticeText">Text cleared.</p>
+        <button class="btn xs tonal" id="undoClear" type="button"><span class="ms i-undo" aria-hidden="true"></span>Undo</button>
+      </div>
+      <div class="lang-notice" id="langNotice" role="status" aria-live="polite" hidden>
+        <p id="langNoticeText">Sakhiya Laya EN speaks English text. Your Nepali draft is preserved.</p>
+        <button class="btn xs tonal" id="switchNeVoice" type="button">Switch to Nepali voice</button>
+        <button class="btn xs" id="tryEnExample" type="button">Try English example</button>
+      </div>
+      <p id="msg" role="status" aria-live="polite"></p>
+      <div class="transport">
+        <button type="button" class="btn md filled" id="go" title="Ctrl + Enter"><span class="ms i-play_arrow" aria-hidden="true"></span><span id="golbl">Speak</span></button>
+        <div class="state-line" aria-live="polite">
+          <span id="mdl" hidden><i></i></span><span id="rtf" hidden><i></i></span>
+          <m3-wave id="loadWave" hidden></m3-wave>
+        </div>
+        <span class="time count" title="Characters"><span id="count">0</span><span class="sr-only"> characters</span></span>
+      </div>
+      <div class="player" id="player" hidden>
+        <div class="player-row">
+          <button class="icon-btn filled" id="playerToggle" type="button" aria-label="Pause"><span class="ms i-pause" aria-hidden="true"></span></button>
+          <button class="icon-btn tonal" id="playerReplay" type="button" aria-label="Replay" title="Replay"><span class="ms i-restart_alt" aria-hidden="true"></span></button>
+          <div class="seek">
+            <m3-wave id="playerWave" seek></m3-wave>
+            <input id="playerScrub" type="range" min="0" max="1000" value="0" step="50" aria-label="Audio progress" aria-valuetext="0:00 of 0:00">
+          </div>
+          <span class="time" id="playerTime">0:00 / 0:00</span>
+        </div>
+        <div class="player-row">
+          <p class="small muted" id="playerMeta"></p>
+          <div class="split-btn" id="exportSplit" hidden>
+            <button type="button" class="btn tonal" id="dl" disabled><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></button>
+            <span class="split-end"><select id="exportFmt" aria-label="Export audio format">
+              <option value="wav">WAV</option>
+              <option value="mp3">MP3</option>
+              <option value="opus">Opus</option>
+            </select><span class="ms i-expand_more" aria-hidden="true"></span></span>
+          </div>
+        </div>
+        <div class="deva-preview" id="devaPreview" hidden>
+          <span class="small" id="devaPreviewLabel">Devanagari preview</span>
+          <p id="devaPreviewText" lang="ne"></p>
+        </div>
+      </div>
+    </div>
+    <aside class="pane settings">
+      <div class="seg" role="tablist" aria-label="Studio sidebar">
+        <button type="button" id="tabSettings" class="on" role="tab" aria-selected="true" aria-controls="settingsPanel" tabindex="0">Voice</button>
+        <button type="button" id="tabDictionary" role="tab" aria-selected="false" aria-controls="dictionaryPanel" tabindex="-1">Dictionary <span class="tab-badge" id="dictCount" hidden>0</span></button>
+        <button type="button" id="tabHistory" role="tab" aria-selected="false" aria-controls="historyPanel" tabindex="-1">History <span class="tab-badge" id="historyCount" hidden>0</span></button>
+      </div>
+      <div id="settingsPanel" role="tabpanel" aria-labelledby="tabSettings">
+        <details class="menu voice-menu" id="voiceMenu">
+          <summary class="state"><span class="sr-only">Voice model: </span><span class="shape" id="voiceShape" aria-hidden="true"></span><span class="tx"><b id="voiceName">Voice</b> <small id="voiceMeta"></small></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+          <div class="pop" id="tiers" role="radiogroup" aria-label="Voice model"></div>
+        </details>
+        <div id="primarySliders"></div>
+        <p class="small muted" id="controlHint" aria-live="polite" hidden></p>
+        <button type="button" class="btn xs" id="reset"><span class="ms i-restart_alt" aria-hidden="true"></span>Reset</button>
+      </div>
+      <div id="dictionaryPanel" role="tabpanel" aria-labelledby="tabDictionary" hidden>
+        <form id="dictForm" class="dict-form" autocomplete="off">
+          <div class="dict-fields">
+            <label class="dict-field">
+              <span class="small muted">Word or phrase</span>
+              <input type="text" id="dictFrom" placeholder="e.g. OpenAI or QR" required>
+            </label>
+            <label class="dict-field">
+              <span class="small muted">Pronounce as</span>
+              <input type="text" id="dictTo" placeholder="e.g. ओपन एआई or cue are" required>
+            </label>
+          </div>
+          <div class="dict-options">
+            <label class="dict-scope">
+              <span class="sr-only">Voice language scope</span>
+              <span class="sel">
+                <select id="dictLang" class="select dict-select" aria-label="Language scope">
+                  <option value="all">All voices</option>
+                  <option value="ne">Nepali (ne)</option>
+                  <option value="en">English (en)</option>
+                  <option value="ne-en">Bilingual (ne-en)</option>
+                </select>
+                <span class="ms i-expand_more" aria-hidden="true"></span>
+              </span>
+            </label>
+            <div class="dict-checks">
+              <label class="dict-check"><input type="checkbox" id="dictWholeWord" checked><span>Whole word</span></label>
+              <label class="dict-check"><input type="checkbox" id="dictCaseSensitive"><span>Match case</span></label>
+            </div>
+          </div>
+          <div class="dict-form-actions">
+            <button type="submit" class="btn xs tonal" id="dictSaveBtn">Add rule</button>
+            <button type="button" class="btn xs" id="dictCancelBtn" hidden>Cancel</button>
+          </div>
+        </form>
+        <p class="small muted" id="dictNotice" role="status" aria-live="polite" hidden></p>
+        <div id="dictList" class="joined"></div>
+        <div class="title-row" id="dictFooter">
+          <span class="small muted grow" id="dictUsage">0 active rules</span>
+          <button type="button" class="btn xs" id="clearDict" hidden>Clear all</button>
+          <div class="dict-confirm" id="clearDictConfirm" role="group" aria-label="Confirm clearing dictionary" hidden>
+            <span class="small muted" id="clearDictPrompt">Clear all rules?</span>
+            <button type="button" class="btn xs filled" id="confirmClearDict">Confirm</button>
+            <button type="button" class="btn xs quiet" id="cancelClearDict">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
+        <p class="small muted" id="historyNotice" role="status" aria-live="polite" hidden></p>
+        <div id="historyList" class="joined"></div>
+        <div class="title-row" id="historyFooter">
+          <span class="small muted grow" id="historyUsage">0 takes, 0 B</span>
+          <button type="button" class="btn xs" id="clearHistory" hidden>Clear history</button>
+          <div class="history-confirm" id="clearHistoryConfirm" role="group" aria-label="Confirm clearing history" hidden>
+            <span class="small muted" id="clearHistoryPrompt">Clear all takes?</span>
+            <button type="button" class="btn xs filled" id="confirmClearHistory">Confirm</button>
+            <button type="button" class="btn xs quiet" id="cancelClearHistory">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <div id="dictStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div id="historyStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+    </aside>
+  </div>
+</section>
+
+<section id="models">
+  <div class="title-row"><h1>Voice models</h1><p>Nine voices, 55 KB to 10.5 MB</p></div>
+  <div class="gallery" id="modelList"></div>
+  <div class="under">
+    <details class="pane fold" id="storagecard"><summary><span class="ms i-download_done" aria-hidden="true"></span>On this device <span class="muted" id="storageTotal"></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+      <div id="storage" class="joined"></div><button type="button" class="btn xs" id="clearModels">Remove all models</button>
+    </details>
+    <div class="pane"><h2>Use them in your own app</h2>
+    <p class="muted">Weights are published as GGUF and ONNX files on <a href="https://huggingface.co/NikitHamal" rel="noopener">Hugging Face</a>, one folder for each voice. The <a href="integrate.html">integration guide</a> covers the JavaScript SDK, self-hosting and model options.</p></div>
+  </div>
+</section>
+<section id="about">
+  <div class="title-row"><h1>About Sakhiya</h1></div>
+  <div class="about">
+    <div class="pane wide"><h2>Research preview</h2><p>Sakhiya is an ongoing attempt to build good Nepali speech that fits on a phone. The models here are early releases. They are free for noncommercial use, and they will change as the research moves on.</p></div>
+    <div class="pane"><span class="ms i-lock" aria-hidden="true"></span><h2>Private by design</h2><p class="muted">Synthesis runs in WebAssembly in a background thread of your browser. Your text never leaves the page, and models are cached on your device after the first download.</p></div>
+    <div class="pane"><span class="ms i-menu_book" aria-hidden="true"></span><h2>License</h2><p class="muted">Code is MIT. Model weights are under the <a href="https://github.com/NikitHamal/Sakhiya/blob/main/LICENSE-MODELS.md" rel="noopener">Sakhiya Preview Model License</a>: free for noncommercial use only, with attribution, no redistribution of modified weights, no impersonation.</p></div>
+    <div class="pane"><span class="ms i-code" aria-hidden="true"></span><h2>Source</h2><p class="muted"><a href="https://github.com/NikitHamal/Sakhiya" rel="noopener">github.com/NikitHamal/Sakhiya</a><br><a href="https://github.com/NikitHamal/Sakhiya/issues" rel="noopener">Report an issue</a></p></div>
+  </div>
+</section>
+  </main>
+  <footer class="foot"><span><span class="ms i-lock" aria-hidden="true"></span>Text stays on your device</span><a href="#about">About Sakhiya</a><a href="integrate.html#license">License</a></footer>
+  </div>
+</div>
+<noscript><p style="padding:24px">Sakhiya needs JavaScript to run the speech models in your browser.</p></noscript>
+<script src="nav.js?v=130"></script><script src="m3e.js?v=130"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=141"></script><script src="history.js?v=1"></script><script src="dictionary.js?v=1"></script><script src="app.js?v=131"></script><script src="studio.js?v=131"></script>
+</body>
+</html>
