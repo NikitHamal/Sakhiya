@@ -144,7 +144,7 @@ Everything the SDK needs is static files. Download `sakhiya-web-runtime.zip` and
 ```
 
 - `sakhiya.js` derives `base` from its own URL, so no further configuration is needed when the files sit together. If you serve the files from a different origin than your page (a CDN), enable CORS (`Access-Control-Allow-Origin: *`) on them. GitHub Pages already does.
-- Only `model.int8.onnx` is loaded. `model.fp16.onnx` is included for people who want to run the models elsewhere.
+- Only `model.int8.onnx` is loaded. If you want `model.fp16.onnx` to run the models offline elsewhere, download it from the [GitHub Releases](https://github.com/NikitHamal/Sakhiya/releases) page.
 - Serve `.onnx`, `.js` and `.json` with gzip or brotli and `Cache-Control: public, max-age=31536000, immutable` (rename files or add `?v=` when you update).
 - The ONNX Runtime Web files (`ort.wasm.min.js` and a 11 MB `.wasm`) load from jsDelivr by default. To host them yourself, copy them from `onnxruntime-web@1.20.1/dist/` and pass `ort: "/sakhiya/ort/"` to `Sakhiya.load`.
 - A strict Content-Security-Policy needs `worker-src blob:`, `script-src` for the runtime host, `connect-src` for the model host and `'wasm-unsafe-eval'`.

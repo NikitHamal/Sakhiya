@@ -9,7 +9,18 @@
     if (!eng) eng = (async () => {
       if (!window.ort) throw new Error("onnxruntime-web not ready");
       set("loading"); const root = self.SAKHIYA_BASE || ""; const { Transliterator } = await import(root ? root + "translit/tlm.js" : "./translit/tlm.js");
-      const T = await Transliterator.create({ ort: window.ort, base: (self.SAKHIYA_BASE || "") + "translit", sessionOptions: { executionProviders: ["wasm"], graphOptimizationLevel: "all" } });
+      const base = root + "translit";
+      const loader = async n => {
+        const url = base + "/" + n;
+        if (window.MC) {
+          const buf = await window.MC.get(url);
+          return n.endsWith(".onnx") ? new Uint8Array(buf) : new TextDecoder().decode(buf);
+        }
+        const r = await fetch(url);
+        if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
+        return n.endsWith(".onnx") ? new Uint8Array(await r.arrayBuffer()) : await r.text();
+      };
+      const T = await Transliterator.create({ ort: window.ort, base, loader, sessionOptions: { executionProviders: ["wasm"], graphOptimizationLevel: "all" } });
       set("ready"); return T;
     })().catch(e => { console.warn("roman engine unavailable, using lexicon fallback:", e); set("fallback"); eng = null; return null; });
     return eng;
