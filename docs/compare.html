@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Compare · Sakhiya — Side-by-side Nepali TTS Listening Room</title>
+<meta name="description" content="Compare all shipped Sakhiya Nepali TTS models (100 KB to 10.5 MB) side by side with prebuilt loudness-matched audio. Includes A/B blind listening test.">
+<meta name="theme-color" content="#a8272f">
+<script>try{var t=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='11' fill='%23a8272f'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='white'%3E%E0%A4%B8%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=arrow_back,arrow_forward,check_circle,compare_arrows,contrast,graphic_eq,headphones,info,memory,menu_book,pause,play_arrow,playlist_play,repeat,shuffle,stop,visibility,visibility_off&display=block">
+<link rel="stylesheet" href="m3e.css?v=87">
+<style>
+.cmp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0 16px}
+.cmp-top h1{font-size:clamp(28px,4.5vw,44px);line-height:1.06;font-weight:800;letter-spacing:-.035em}
+.cmp-top p{color:var(--on-sv);margin-top:4px;max-width:58ch}
+.seg{display:inline-flex;background:var(--c3);padding:4px;border-radius:99px;gap:4px}
+.seg button{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:99px;font-weight:700;font-size:13.5px;color:var(--on-sv);transition:background .2s,color .2s}
+.seg button.on{background:var(--p);color:var(--on-p)}
+.sent-bar{background:var(--c1);border-radius:var(--r-l);padding:18px 20px;margin-bottom:16px}
+.cat-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.cat-row::-webkit-scrollbar{display:none}
+.cat-chip{flex:none;padding:7px 14px;border-radius:99px;background:var(--c3);color:var(--on-sv);font-size:13px;font-weight:600;transition:background .2s,color .2s}
+.cat-chip:hover{background:var(--c4);color:var(--on-bg)}
+.cat-chip.on{background:var(--p);color:var(--on-p)}
+.sent-text-wrap{display:flex;align-items:center;gap:12px;margin-top:12px}
+.sent-text{flex:1;font-size:clamp(18px,2.4vw,24px);line-height:1.55;font-weight:600;background:var(--c0);padding:14px 18px;border-radius:var(--r-m);min-height:66px;display:flex;align-items:center}
+.sent-nav{display:flex;gap:6px;flex:none}
+.ctrl-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--olv)}
+.util-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.util-btn{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:99px;background:var(--c3);color:var(--on-bg);font-size:13px;font-weight:700;transition:all .2s}
+.util-btn:hover{background:var(--c4)}
+.util-btn.on{background:var(--p);color:var(--on-p)}
+.util-btn .ms{font-size:19px}
+
+.cmp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+@media (max-width:600px){.cmp-grid{grid-template-columns:1fr}.sent-text-wrap{flex-direction:column;align-items:stretch}.sent-nav{justify-content:flex-end}}
+.mcard{background:var(--c1);border-radius:var(--r-l);padding:16px 18px;border:2px solid transparent;transition:border-color .2s,background .2s;display:flex;flex-direction:column;gap:10px}
+.mcard.playing{border-color:var(--p);background:color-mix(in srgb,var(--pc) 30%,var(--c1))}
+.mcard.featured{background:color-mix(in srgb,var(--c1) 92%,var(--p))}
+.mcard-h{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.mcard-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mcard-title h3{font-size:16px;font-weight:800;letter-spacing:-.01em}
+.kbd-tag{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:var(--c4);color:var(--on-sv);font-size:11.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--c3);color:var(--on-sv);white-space:nowrap}
+.badge.top{background:var(--okc);color:var(--ok)}
+.mcard-meta{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--on-sv);font-variant-numeric:tabular-nums}
+.player{display:flex;align-items:center;gap:12px}
+.play-btn{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:var(--p);color:var(--on-p);flex:none;transition:transform .15s var(--sp),border-radius .2s}
+.play-btn:hover{border-radius:16px}
+.play-btn:active{transform:scale(.92)}
+.play-btn .ms{font-size:26px;font-variation-settings:"FILL" 1}
+.track-wrap{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.track{position:relative;height:10px;border-radius:99px;background:var(--c4);overflow:hidden;cursor:pointer;touch-action:none}
+.track-fill{height:100%;width:0%;background:var(--p);border-radius:99px;transition:width .06s linear}
+.track-time{display:flex;justify-content:space-between;font-size:11.5px;color:var(--on-sv);font-variant-numeric:tabular-nums}
+
+.duel-wrap{display:flex;flex-direction:column;gap:14px}
+.duel-pickers{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--c1);padding:14px 18px;border-radius:var(--r-l)}
+.duel-cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:720px){.duel-cards{grid-template-columns:1fr}}
+.duel-card{background:var(--c1);border-radius:var(--r-l);padding:20px;border:2px solid transparent;display:flex;flex-direction:column;gap:14px}
+.duel-card.playing{border-color:var(--p)}
+.duel-card.picked{border-color:var(--ok);background:color-mix(in srgb,var(--okc) 22%,var(--c1))}
+.vote-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;background:var(--c1);padding:14px 18px;border-radius:var(--r-l)}
+.score-box{background:var(--pc);color:var(--on-pc);border-radius:var(--r-l);padding:16px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.kbd-hint{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin-top:18px;font-size:12.5px;color:var(--on-sv)}
+@media (max-width:720px){.kbd-hint{display:none}}
+</style>
+</head>
+<body>
+<header class="appbar" id="appbar"><div class="appbar-in">
+  <a class="brand" href="index.html#studio" aria-label="Sakhiya home"><span class="glyph">स</span><span>Sakhiya</span></a>
+  <span class="pill" title="Prebuilt audio listening room"><i>Compare</i></span>
+  <button class="icon-btn" id="theme" aria-label="Toggle light or dark theme"><span class="ms">contrast</span></button>
+</div></header>
+<nav class="tabs" aria-label="Sections">
+  <a href="index.html#studio"><span class="ms">graphic_eq</span><b>Studio</b></a>
+  <a href="compare.html" class="on" aria-current="page"><span class="ms">compare_arrows</span><b>Compare</b></a>
+  <a href="index.html#models"><span class="ms">memory</span><b>Models</b></a>
+  <a href="integrate.html"><span class="ms">menu_book</span><b>Docs</b></a>
+  <a href="index.html#about"><span class="ms">info</span><b>About</b></a>
+</nav>
+
+<main>
+  <div class="cmp-top">
+    <div>
+      <h1>Listen &amp; Compare.</h1>
+      <p>Every shipped Sakhiya model (100 KB to 10.5 MB) pre-rendered from the exact browser runtime, loudness-matched to -19 LUFS for fair ear testing.</p>
+    </div>
+    <div class="seg" role="tablist" aria-label="Compare mode">
+      <button type="button" id="modeAll" class="on" role="tab" aria-selected="true"><span class="ms" style="font-size:18px">headphones</span>All Models</button>
+      <button type="button" id="modeDuel" role="tab" aria-selected="false"><span class="ms" style="font-size:18px">compare_arrows</span>A / B Duel</button>
+    </div>
+  </div>
+
+  <div class="sent-bar">
+    <div class="cat-row" id="cats" role="tablist" aria-label="Sentence categories"></div>
+    <div class="sent-text-wrap">
+      <div class="sent-text" id="sentText">Loading prebuilt samples…</div>
+      <div class="sent-nav">
+        <button class="icon-btn" id="prevSent" aria-label="Previous sentence"><span class="ms">arrow_back</span></button>
+        <button class="icon-btn" id="nextSent" aria-label="Next sentence"><span class="ms">arrow_forward</span></button>
+      </div>
+    </div>
+    <div class="ctrl-bar">
+      <span class="hint" id="sentCounter">Sentence 1 of 10</span>
+      <div class="util-group">
+        <button class="util-btn" id="playSeq" type="button"><span class="ms">playlist_play</span><span>Play All</span></button>
+        <button class="util-btn" id="loopBtn" type="button" aria-pressed="false"><span class="ms">repeat</span><span>Loop</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="viewAll">
+    <div class="cmp-grid" id="grid"></div>
+  </div>
+
+  <div id="viewDuel" hidden>
+    <div class="duel-wrap">
+      <div class="duel-pickers">
+        <span class="muted" style="font-weight:700;font-size:13px">Side A</span>
+        <select id="pickA" aria-label="Model A"></select>
+        <span class="muted" style="font-weight:800">vs</span>
+        <span class="muted" style="font-weight:700;font-size:13px">Side B</span>
+        <select id="pickB" aria-label="Model B"></select>
+        <span style="flex:1"></span>
+        <button class="util-btn" id="blindBtn" type="button" aria-pressed="false"><span class="ms">visibility_off</span><span>Blind Test</span></button>
+        <button class="util-btn" id="shuffleBtn" type="button"><span class="ms">shuffle</span><span>Swap Sides</span></button>
+      </div>
+      <div class="duel-cards" id="duelCards"></div>
+      <div class="vote-row">
+        <span class="muted" style="font-size:13px;font-weight:600">Which sounded better on this sentence?</span>
+        <button class="btn tonal" id="voteA" type="button">Prefer A</button>
+        <button class="btn text" id="voteTie" type="button">Tie</button>
+        <button class="btn tonal" id="voteB" type="button">Prefer B</button>
+      </div>
+      <div class="score-box" id="scoreBox" hidden></div>
+    </div>
+  </div>
+
+  <div class="kbd-hint">
+    <span><code>1</code>–<code>4</code> Play model</span>
+    <span><code>Space</code> Pause / Resume</span>
+    <span><code>←</code> / <code>→</code> Switch sentence</span>
+  </div>
+</main>
+
+<script src="compare.js?v=87"></script>
+</body>
+</html>
