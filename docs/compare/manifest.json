@@ -1,0 +1,278 @@
+{
+ "sentences": [
+  {
+   "id": "greet",
+   "cat": "Greeting",
+   "text": "नमस्ते! म सखिया हुँ। आज तपाईंलाई कस्तो छ?"
+  },
+  {
+   "id": "home",
+   "cat": "Everyday",
+   "text": "आमा, म आज अलि ढिलो आउँछु, खाना पकाएर राख्नुहोला है।"
+  },
+  {
+   "id": "ask",
+   "cat": "Question",
+   "text": "तपाईंको घर कहाँ हो? यहाँबाट कति टाढा पर्छ?"
+  },
+  {
+   "id": "wow",
+   "cat": "Exclamation",
+   "text": "वाह! कति राम्रो भयो, मलाई त विश्वासै लागेन!"
+  },
+  {
+   "id": "short",
+   "cat": "Short reply",
+   "text": "हजुर, हुन्छ।"
+  },
+  {
+   "id": "nums",
+   "cat": "Numbers",
+   "text": "यो किताबको मूल्य ४५० रुपैयाँ हो, र यो २०८१ साल असार १५ गते प्रकाशित भएको थियो।"
+  },
+  {
+   "id": "tech",
+   "cat": "Code-mix",
+   "text": "मेरो मोबाइलमा इन्टरनेट चलेन, वाइफाइको पासवर्ड फेरि पठाइदिनु न।"
+  },
+  {
+   "id": "story",
+   "cat": "Storytelling",
+   "text": "धेरै वर्षपछि गाउँ फर्किँदा, पुरानो पिपलको रूख देखेर उसका आँखा रसाए।"
+  },
+  {
+   "id": "news",
+   "cat": "News",
+   "text": "काठमाडौँ उपत्यकामा आज बिहानदेखि हल्का वर्षा भइरहेको छ, जसका कारण सडकमा सवारी आवागमन केही ढिलो भएको छ।"
+  },
+  {
+   "id": "long",
+   "cat": "Long read",
+   "text": "नेपाल विद्युत प्राधिकरणले आगामी वर्षायाममा थप चार सय पचास मेगावाट स्वच्छ जलविद्युत ऊर्जा छिमेकी मुलुकहरूमा निर्यात गर्ने योजना सार्वजनिक गरेको छ। यसले देशको व्यापार घाटा घटाउन महत्त्वपूर्ण भूमिका खेल्ने अपेक्षा गरिएको छ।"
+  }
+ ],
+ "clips": {
+  "v2b": {
+   "sakhiya": {
+    "greet": {
+     "file": "audio/v2b--sakhiya--greet.mp3",
+     "dur": 4.54,
+     "rtf": 0.181
+    },
+    "home": {
+     "file": "audio/v2b--sakhiya--home.mp3",
+     "dur": 4.181,
+     "rtf": 0.117
+    },
+    "ask": {
+     "file": "audio/v2b--sakhiya--ask.mp3",
+     "dur": 4.044,
+     "rtf": 0.087
+    },
+    "wow": {
+     "file": "audio/v2b--sakhiya--wow.mp3",
+     "dur": 4.288,
+     "rtf": 0.088
+    },
+    "short": {
+     "file": "audio/v2b--sakhiya--short.mp3",
+     "dur": 1.419,
+     "rtf": 0.096
+    },
+    "nums": {
+     "file": "audio/v2b--sakhiya--nums.mp3",
+     "dur": 8.021,
+     "rtf": 0.113
+    },
+    "tech": {
+     "file": "audio/v2b--sakhiya--tech.mp3",
+     "dur": 4.981,
+     "rtf": 0.101
+    },
+    "story": {
+     "file": "audio/v2b--sakhiya--story.mp3",
+     "dur": 5.675,
+     "rtf": 0.105
+    },
+    "news": {
+     "file": "audio/v2b--sakhiya--news.mp3",
+     "dur": 8.587,
+     "rtf": 0.117
+    },
+    "long": {
+     "file": "audio/v2b--sakhiya--long.mp3",
+     "dur": 18.514,
+     "rtf": 0.124
+    }
+   }
+  },
+  "micro-am2": {
+   "sakhiya": {
+    "greet": {
+     "file": "audio/micro-am2--sakhiya--greet.mp3",
+     "dur": 4.702,
+     "rtf": 0.15
+    },
+    "home": {
+     "file": "audio/micro-am2--sakhiya--home.mp3",
+     "dur": 4,
+     "rtf": 0.099
+    },
+    "ask": {
+     "file": "audio/micro-am2--sakhiya--ask.mp3",
+     "dur": 4.118,
+     "rtf": 0.075
+    },
+    "wow": {
+     "file": "audio/micro-am2--sakhiya--wow.mp3",
+     "dur": 4.18,
+     "rtf": 0.075
+    },
+    "short": {
+     "file": "audio/micro-am2--sakhiya--short.mp3",
+     "dur": 1.483,
+     "rtf": 0.063
+    },
+    "nums": {
+     "file": "audio/micro-am2--sakhiya--nums.mp3",
+     "dur": 7.872,
+     "rtf": 0.064
+    },
+    "tech": {
+     "file": "audio/micro-am2--sakhiya--tech.mp3",
+     "dur": 5.088,
+     "rtf": 0.054
+    },
+    "story": {
+     "file": "audio/micro-am2--sakhiya--story.mp3",
+     "dur": 5.259,
+     "rtf": 0.054
+    },
+    "news": {
+     "file": "audio/micro-am2--sakhiya--news.mp3",
+     "dur": 8.672,
+     "rtf": 0.066
+    },
+    "long": {
+     "file": "audio/micro-am2--sakhiya--long.mp3",
+     "dur": 17.982,
+     "rtf": 0.069
+    }
+   }
+  },
+  "nano": {
+   "sakhiya": {
+    "greet": {
+     "file": "audio/nano--sakhiya--greet.mp3",
+     "dur": 4.614,
+     "rtf": 0.136
+    },
+    "home": {
+     "file": "audio/nano--sakhiya--home.mp3",
+     "dur": 3.733,
+     "rtf": 0.083
+    },
+    "ask": {
+     "file": "audio/nano--sakhiya--ask.mp3",
+     "dur": 4.044,
+     "rtf": 0.068
+    },
+    "wow": {
+     "file": "audio/nano--sakhiya--wow.mp3",
+     "dur": 4.061,
+     "rtf": 0.059
+    },
+    "short": {
+     "file": "audio/nano--sakhiya--short.mp3",
+     "dur": 1.312,
+     "rtf": 0.069
+    },
+    "nums": {
+     "file": "audio/nano--sakhiya--nums.mp3",
+     "dur": 6.933,
+     "rtf": 0.073
+    },
+    "tech": {
+     "file": "audio/nano--sakhiya--tech.mp3",
+     "dur": 4.576,
+     "rtf": 0.038
+    },
+    "story": {
+     "file": "audio/nano--sakhiya--story.mp3",
+     "dur": 5.067,
+     "rtf": 0.038
+    },
+    "news": {
+     "file": "audio/nano--sakhiya--news.mp3",
+     "dur": 8.107,
+     "rtf": 0.038
+    },
+    "long": {
+     "file": "audio/nano--sakhiya--long.mp3",
+     "dur": 16.605,
+     "rtf": 0.042
+    }
+   }
+  },
+  "femto": {
+   "sakhiya": {
+    "greet": {
+     "file": "audio/femto--sakhiya--greet.mp3",
+     "dur": 4.559,
+     "rtf": 0.131
+    },
+    "home": {
+     "file": "audio/femto--sakhiya--home.mp3",
+     "dur": 4.096,
+     "rtf": 0.076
+    },
+    "ask": {
+     "file": "audio/femto--sakhiya--ask.mp3",
+     "dur": 4.023,
+     "rtf": 0.064
+    },
+    "wow": {
+     "file": "audio/femto--sakhiya--wow.mp3",
+     "dur": 3.989,
+     "rtf": 0.055
+    },
+    "short": {
+     "file": "audio/femto--sakhiya--short.mp3",
+     "dur": 1.333,
+     "rtf": 0.062
+    },
+    "nums": {
+     "file": "audio/femto--sakhiya--nums.mp3",
+     "dur": 6.997,
+     "rtf": 0.055
+    },
+    "tech": {
+     "file": "audio/femto--sakhiya--tech.mp3",
+     "dur": 4.512,
+     "rtf": 0.045
+    },
+    "story": {
+     "file": "audio/femto--sakhiya--story.mp3",
+     "dur": 4.885,
+     "rtf": 0.042
+    },
+    "news": {
+     "file": "audio/femto--sakhiya--news.mp3",
+     "dur": 7.968,
+     "rtf": 0.037
+    },
+    "long": {
+     "file": "audio/femto--sakhiya--long.mp3",
+     "dur": 15.637,
+     "rtf": 0.035
+    }
+   }
+  }
+ },
+ "load_ms": {
+  "femto/sakhiya": 1889,
+  "micro-am2/sakhiya": 2371,
+  "nano/sakhiya": 2063,
+  "v2b/sakhiya": 3202
+ }
+}
