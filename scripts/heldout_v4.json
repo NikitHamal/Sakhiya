@@ -1,0 +1,132 @@
+{
+ "rows": [
+  {
+   "cat": "heldout_short",
+   "text": "ल हुन्छ।"
+  },
+  {
+   "cat": "heldout_short",
+   "text": "हजुर, भन्नुस्।"
+  },
+  {
+   "cat": "heldout_short",
+   "text": "अहिले भएन।"
+  },
+  {
+   "cat": "heldout_short",
+   "text": "ए, हो र?"
+  },
+  {
+   "cat": "heldout_short",
+   "text": "ठीकै छ नि।"
+  },
+  {
+   "cat": "heldout_short",
+   "text": "के गर्ने त?"
+  },
+  {
+   "cat": "heldout_short",
+   "text": "आउनुहोस्।"
+  },
+  {
+   "cat": "heldout_short",
+   "text": "पख न।"
+  },
+  {
+   "cat": "heldout_question",
+   "text": "तपाईं कति बजे उठ्नुहुन्छ?"
+  },
+  {
+   "cat": "heldout_question",
+   "text": "यो बाटो कहाँ जान्छ?"
+  },
+  {
+   "cat": "heldout_question",
+   "text": "भोलि पानी पर्ला र?"
+  },
+  {
+   "cat": "heldout_question",
+   "text": "उहाँ को हुनुहुन्छ?"
+  },
+  {
+   "cat": "heldout_question",
+   "text": "तिमीलाई के चाहियो?"
+  },
+  {
+   "cat": "heldout_question",
+   "text": "खाना तयार भयो कि भएन?"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "मलाई आज अलि टाउको दुखेको छ।"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "म त्यो कुरा बिर्सिसकेँ।"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "तपाईंलाई भेटेर मलाई धेरै खुसी लाग्यो।"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "भोलि बिहान सात बजे निस्कौँला।"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "छिटो आउनुस्, हामी पर्खिरहेका छौँ।"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "यो कोठा अलि सानो भयो।"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "म बजार गएर तरकारी किनेर ल्याउँछु।"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "हजुरबुबालाई औषधि खुवाउनुभयो?"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "मेरो साथीले मलाई उपहार दियो।"
+  },
+  {
+   "cat": "heldout_conversation",
+   "text": "आजकल काममा निकै व्यस्त छु।"
+  },
+  {
+   "cat": "heldout_numbers",
+   "text": "यो घरको मूल्य ६५ लाख रुपैयाँ हो।"
+  },
+  {
+   "cat": "heldout_numbers",
+   "text": "भोलि बिहान ६ बजे ट्रेन छुट्छ।"
+  },
+  {
+   "cat": "heldout_numbers",
+   "text": "मैले १२०० रुपैयाँ तिरेँ।"
+  },
+  {
+   "cat": "heldout_numbers",
+   "text": "उनको उमेर ४५ वर्ष भयो।"
+  },
+  {
+   "cat": "heldout_news",
+   "text": "प्रधानमन्त्रीले आज राष्ट्रिय सभालाई सम्बोधन गर्नुभयो।"
+  },
+  {
+   "cat": "heldout_news",
+   "text": "भारी वर्षाका कारण पहिरो जाने जोखिम बढेको छ।"
+  },
+  {
+   "cat": "heldout_news",
+   "text": "नेपाल राष्ट्र बैंकले नयाँ मौद्रिक नीति सार्वजनिक गरेको छ।"
+  },
+  {
+   "cat": "heldout_news",
+   "text": "सडक विभागले पुल निर्माणका लागि टेन्डर आह्वान गरेको छ।"
+  }
+ ]
+}

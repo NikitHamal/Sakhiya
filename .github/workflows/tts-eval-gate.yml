@@ -6,6 +6,7 @@ on:
       - 'docs/models/**'
       - 'docs/tiers.json'
       - 'scripts/tts_eval_gate.py'
+      - 'scripts/heldout_v4.json'
       - '.github/workflows/tts-eval-gate.yml'
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - 'docs/models/**'
       - 'docs/tiers.json'
       - 'scripts/tts_eval_gate.py'
+      - 'scripts/heldout_v4.json'
       - '.github/workflows/tts-eval-gate.yml'
   workflow_dispatch:
 
@@ -26,24 +28,18 @@ jobs:
         with:
           path: Sakhiya
 
-      - name: Checkout tts (benchmark harness & heldout_v4 prompts)
-        uses: actions/checkout@v4
-        with:
-          repository: NikitHamal/tts
-          path: tts
-
-      - name: Sparse-checkout Shrota Base v4 ONNX (22 MB int8)
-        uses: actions/checkout@v4
-        with:
-          repository: NikitHamal/asr
-          sparse-checkout: |
-            model_base_v4
-          sparse-checkout-cone-mode: true
-          path: asr
+      - name: Sparse-clone public Shrota Base v4 ONNX (22 MB int8)
+        run: |
+          git clone --depth=1 --filter=blob:none --sparse https://github.com/NikitHamal/asr.git asr
+          git -C asr sparse-checkout set model_base_v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Install CPU ONNX benchmark dependencies
         run: python3 -m pip install --quiet onnxruntime numpy scipy
@@ -56,7 +52,6 @@ jobs:
         run: |
           python3 Sakhiya/scripts/tts_eval_gate.py \
             --sakhiya-dir Sakhiya \
-            --tts-dir tts \
             --asr-dir asr/model_base_v4 \
             --out-dir eval_reports
 
