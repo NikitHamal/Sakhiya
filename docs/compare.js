@@ -43,11 +43,14 @@
     return (m[v] && m[v][sentId]) ? m[v][sentId] : null;
   }
 
+  const AUDIO_V = "89";
+  const audioUrl = c => "compare/" + c.file + "?v=" + AUDIO_V;
+
   function preloadSentence(sentId) {
     MODELS.forEach(m => {
       const c = clipFor(m.id, sentId);
       if (c && !cache.has(c.file)) {
-        const a = new Audio(); a.preload = "auto"; a.src = "compare/" + c.file;
+        const a = new Audio(); a.preload = "auto"; a.src = audioUrl(c);
         cache.set(c.file, a);
       }
     });
@@ -168,7 +171,7 @@
     const grid = $("#grid"); grid.innerHTML = "";
     MODELS.forEach((m, idx) => {
       const c = clipFor(m.id, sent.id);
-      const url = c ? "compare/" + c.file : "";
+      const url = c ? audioUrl(c) : "";
       const key = `${m.id}:${sent.id}`;
       const card = el("div", "mcard" + (m.featured ? " featured" : ""));
       card.dataset.key = key; card.dataset.url = url;
@@ -230,7 +233,7 @@
 
     [{ slot: "A", id: leftId }, { slot: "B", id: rightId }].forEach(({ slot, id }) => {
       const c = clipFor(id, sent.id);
-      const url = c ? "compare/" + c.file : "";
+      const url = c ? audioUrl(c) : "";
       const key = `duel:${slot}:${id}:${sent.id}`;
       const title = st.blind ? `Candidate ${slot}` : `${slot} · ${labelFor(id)}`;
       const card = el("div", "duel-card" + (curVote && curVote.winner === id ? " picked" : ""));
