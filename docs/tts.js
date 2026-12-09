@@ -4,6 +4,12 @@ async function modelBytes(url) {   // served from the persistent on-device cache
   if (window.MC) return new Uint8Array(await window.MC.get(url));
   const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url); return new Uint8Array(await r.arrayBuffer());
 }
+function resolveUrl(base, rel) {
+  if (/^https?:\/\//i.test(base)) return new URL(rel, base).href;
+  if (typeof location !== "undefined" && location.href) return new URL(rel, new URL(base, location.href)).href;
+  const p = new URL(rel, "http://local/" + base.replace(/^\/+/, "")).pathname;
+  return base.startsWith("/") ? p : p.replace(/^\/+/, "");
+}
 const STYLES = {
   neutral: { style_id: 0, rate: 0.96, pitch_shift: 0.0, pitch_scale: 1.12, energy_scale: 1.0, pause_scale: 1.0 },
   news: { style_id: 0, rate: 0.96, pitch_shift: -0.03, pitch_scale: 1.12, energy_scale: 1.06, pause_scale: 1.0 },
@@ -15,7 +21,13 @@ const STYLES = {
   vedic_chant: { style_id: 5, rate: 0.90, pitch_shift: 0.0, pitch_scale: 0.92, energy_scale: 1.04, pause_scale: 1.28 },
   chant: { style_id: 5, rate: 0.90, pitch_shift: 0.0, pitch_scale: 0.92, energy_scale: 1.04, pause_scale: 1.28 },  // Sanskrit recitation: flat tonic, measured laya, pada pauses
 };
-const TAG_RE = /(<(?:laugh|chuckle|sigh|hmm|uhhuh|surprise|huh)>)/i;
+const TAG_ALIASES = {
+  "<laugh>": "<laugh>", "<laughter>": "<laugh>",
+  "<chuckle>": "<chuckle>", "<snicker>": "<chuckle>",
+  "<sigh>": "<sigh>", "<hmm>": "<hmm>", "<uhhuh>": "<uhhuh>",
+  "<surprise>": "<surprise>", "<gasp>": "<surprise>", "<huh>": "<huh>",
+};
+const TAG_RE = /(<(?:laugh|laughter|chuckle|snicker|sigh|hmm|uhhuh|surprise|gasp|huh)>)/i;
 class FFT {  // radix-2 complex FFT used for the inverse real FFT of every vocoder frame
   constructor(n) { this.n = n; this.cos = new Float32Array(n / 2); this.sin = new Float32Array(n / 2); this.rev = new Uint32Array(n);
     for (let i = 0; i < n / 2; i++) { this.cos[i] = Math.cos(2 * Math.PI * i / n); this.sin[i] = Math.sin(2 * Math.PI * i / n); }
@@ -78,7 +90,8 @@ class SakhiyaWeb {
   async init(variant = "fp16", base = "models/") {
     if (!window.ort) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
     ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;   // GitHub Pages cannot send COOP/COEP -> single thread, no warning
-    if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; }
+    const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
+    if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;   // v22: 68-symbol build with expressive tags   // v20 bilingual (EN+NE) build: own 79-symbol table
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
@@ -96,9 +109,28 @@ class SakhiyaWeb {
       this.sess.single = loaded;
       this.variant = variant; this.loadMs = performance.now() - t0; return;
     }
-    for (const n of ["encoder", "decoder", "vocoder"]) {
+    for (const n of ["encoder", "decoder"]) {
       try { this.sess[n] = await ort.InferenceSession.create(await modelBytes(base + n + suf), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
       catch (_) { this.sess[n] = await ort.InferenceSession.create(await modelBytes(base + n + ".onnx"), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
+    }
+    const vocRel = (this.cfg && this.cfg.vocoder_url) || ("vocoder" + suf);
+    const vocUrl = resolveUrl(base, vocRel);
+    if (prevVoc && prevVocUrl === vocUrl) {
+      this.sess.vocoder = prevVoc; this._vocoderUrl = prevVocUrl;
+    } else if (this.cfg && this.cfg.vocoder_url) {
+      this.sess.vocoder = await ort.InferenceSession.create(await modelBytes(vocUrl), { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+      this._vocoderUrl = vocUrl;
+    } else {
+      const vocFallbacks = [vocUrl];
+      if (suf !== ".int8.onnx") vocFallbacks.push(resolveUrl(base, "vocoder.int8.onnx"));
+      if (suf !== ".onnx") vocFallbacks.push(resolveUrl(base, "vocoder.onnx"));
+      let loadedVoc = null, loadedUrl = null, lastErr = null;
+      for (const u of vocFallbacks) {
+        try { loadedVoc = await ort.InferenceSession.create(await modelBytes(u), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); loadedUrl = u; break; }
+        catch (e) { lastErr = e; }
+      }
+      if (!loadedVoc) throw lastErr || new Error("Failed to load vocoder from " + base);
+      this.sess.vocoder = loadedVoc; this._vocoderUrl = loadedUrl;
     }
     if (!this.sess.sanskrit) {
       try { this.sess.sanskrit = await ort.InferenceSession.create(await modelBytes(base + "sanskrit.onnx"), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
@@ -352,12 +384,13 @@ class SakhiyaWeb {
     return { wav, sr, ms, rtf: ms / 1000 / (wav.length / sr), norm: res.map(r => r.norm).join(" "), phones: res.map(r => r.phones).join(" | "), mel: res.flatMap(r => r.mel), segments: segs.map(x => ({ lang: x[0], text: x[1] })) };
   }
   _enc(ph) { return (this.bi || this.tag) ? ph.map(p => this.symIdx.get(p)).filter(i => i !== undefined) : SK.encode(ph); }
-  async sayTags(text, opt = {}) {   // v22: inline <laugh> <chuckle> <sigh> <hmm> <uhhuh> <surprise> <huh>; speech runs through the normal path, each tag is its own [<s> tag </s>] item (also a trained sample type)
+  async sayTags(text, opt = {}) {   // v22: inline <laugh> <chuckle> <sigh> <hmm> <uhhuh> <surprise> <huh> + aliases; speech runs through the normal path, each tag is its own [<s> tag </s>] item (also a trained sample type)
     const sr = this.cfg.sample_rate, t0 = performance.now(), parts = String(text).split(TAG_RE).filter(x => x && x.trim()), ws = [], phs = [];
     for (const p of parts) {
-      const m = /^<(laugh|chuckle|sigh|hmm|uhhuh|surprise|huh)>$/i.exec(p.trim());
+      const m = /^<(laugh|laughter|chuckle|snicker|sigh|hmm|uhhuh|surprise|gasp|huh)>$/i.exec(p.trim());
       if (m) {
-        const sym = "<" + m[1].toLowerCase() + ">", o = Object.assign({ lang: "ne", spk: Number((this.cfg && this.cfg.default_spk) || 2) }, STYLES[opt.style || "neutral"], opt, { is_last: false });
+        const rawTag = "<" + m[1].toLowerCase() + ">", aliases = (typeof window !== "undefined" && window.SK && window.SK.TAG_ALIASES) || TAG_ALIASES;
+        const sym = aliases[rawTag] || rawTag, o = Object.assign({ lang: "ne", spk: Number((this.cfg && this.cfg.default_spk) || 2) }, STYLES[opt.style || "neutral"], opt, { is_last: false });
         const r = await this.chunk(["<s>", sym, "</s>"], o); ws.push(r.wav); phs.push(sym);
       } else { const r = await this.say(p, Object.assign({}, opt, { _notags: true })); ws.push(r.wav); phs.push(r.phones); }
     }
@@ -402,17 +435,17 @@ class SakhiyaWeb {
     let lastChandas = null;
     for (let i = 0; i < parts.length; i++) {
       if (useSa) { const c = await this.chunkSanskrit(parts[i], o); phs.push(c.phs); outs.push(c); continue; }
+      const isVoca = o.lang !== "sa" && SK.vocaSymbols && this.sess.single && this.sess.single.inputNames && this.sess.single.inputNames.includes("stress");
       let acc = null;
       if (o.lang === "sa" && window.CHANDAS && window.CHANDAS.compileChandas) {
         acc = window.CHANDAS.compileChandas(parts[i], o.bpm || 75.0, o.tonic_hz || 215.0, true);
         lastChandas = acc;
       } else if (o.lang === "sa" && window.SA) {
         acc = window.SA.layaScales ? window.SA.layaScales(parts[i], true, isV2) : window.SA.textToPhonesAcc(parts[i], true, isV2);
-      } else if (SK.textToPhonesAcc) {
+      } else if (!isVoca && SK.textToPhonesAcc) {
         acc = SK.textToPhonesAcc(parts[i], o.lang);
       }
-      const useVoca = !acc && o.lang !== "sa" && SK.vocaSymbols && this.sess.single && this.sess.single.inputNames && this.sess.single.inputNames.includes("stress");
-      const vo = useVoca ? SK.vocaSymbols(parts[i], o.lang) : null;
+      const vo = isVoca ? SK.vocaSymbols(parts[i], o.lang) : null;
       const vplan = (vo && vo.words && SK.planTokens && this.sess.single.inputNames.includes("dur_mult") && o.plan !== false) ? SK.planTokens(vo.sym, vo.words, o.plan_index || 0) : null;   // S6: byte-identical to sakhiya.voca.frontend (training distribution)
       const ph = vo ? vo.sym : (acc ? acc.ph : SK.textToPhones(parts[i], o.lang)), dm = acc ? acc.dm : (SK.phoneDm ? SK.phoneDm(ph) : null); phs.push(ph.join(" ")); outs.push(await this.chunk(ph, Object.assign({}, o, { vstress: vo ? vo.stress : null, vplan: vplan ? { dm: vplan.dm, pa: vplan.pa, ea: vplan.ea } : null, is_last: i === parts.length - 1, off: acc ? acc.off : null, dm, has_vedic_marks: acc ? !!acc.has_vedic_marks : false })));
     }
