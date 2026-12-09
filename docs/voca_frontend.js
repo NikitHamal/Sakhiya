@@ -27,7 +27,7 @@
   for (const [k, spec] of Object.entries(RAW_EN_LEX)) {
     EN_LEX[k] = spec.split(/\s+/).filter(Boolean).map(tok => tok.startsWith("ˈ") ? [tok.slice(1), 1] : (tok.startsWith("ˌ") ? [tok.slice(1), 2] : [tok, 0]));
   }
-  const PREV_V = new Set(["ा", "े", "ो", "ौ", "ै", "अ", "आ", "इ", "ई", "उ", "ऊ", "ए", "ऐ", "ओ", "औ"]);
+  const PREV_V = new Set(["ा", "ु", "ू", "े", "ो", "ौ", "ै", "अ", "आ", "इ", "ई", "उ", "ऊ", "ए", "ऐ", "ओ", "औ"]);
   function v4(w) {
     w = w.normalize("NFC").trim(); if (!w) return [];
     if (w === "बाह्र") return ["b", "a", "r", "ʌ"]; if (w === "तेह्र") return ["t̪", "e", "r", "ʌ"]; if (w === "सोह्र") return ["s", "o", "r", "ʌ"];
@@ -35,6 +35,8 @@
     if (w === "सिंह") return ["s", "i", "ŋ", "h", "ʌ"];
     if (w.startsWith("सिंह")) return ["s", "i", "ŋ", "h", "ʌ"].concat(v4(w.slice(4)));
     if (w === "खर्च") return ["kʰ", "ʌ", "r", "ts", "ʌ"];
+    if (w === "हैन") return ["h", "ʌ", "i", "n", "ʌ"];
+    if (w === "व्हाट्सएप" || w === "व्हाट्सएप्प" || w === "ह्वाट्सएप") return ["w", "a", "ʈ", "s", "e", "p"];
     if (w !== "गणतन्त्र") {
       for (const s2 of STEM2) {
         if (w.length >= s2.length + 2 && w.endsWith(s2)) {
@@ -56,7 +58,9 @@
       return ph;
     }
     if (w.includes("ं")) { w = w.replace(/ंव/g, "म्ब").replace(/ं(?=[सशर])/g, "न्"); }
-    if (w.includes("व") && !LOAN_W.some(lw => w.startsWith(lw))) {
+    const isWhLoan = w.includes("व्ह");
+    if (isWhLoan) w = w.split("व्ह").join("व");
+    if (w.includes("व") && !isWhLoan && !LOAN_W.some(lw => w.startsWith(lw))) {
       const ch = Array.from(w);
       for (let i = 0; i < ch.length; i++) {
         if (ch[i] !== "व") continue;
