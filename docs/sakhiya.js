@@ -213,8 +213,14 @@
     warm: function (model, base) {
       base = base || HOME; model = model || "v2b";
       var go = function () {
-        [ORT + "ort.wasm.min.js", ORT + "ort-wasm-simd-threaded.wasm", base + "models/" + model + "/model.int8.onnx", base + "models/" + model + "/config.json", base + "data/frontend.json"]
-          .forEach(function (u) { try { fetch(u, { mode: "cors", priority: "low" }); } catch (e) {} });
+        var urls = [ORT + "ort.wasm.min.js", ORT + "ort-wasm-simd-threaded.wasm"];
+        if (/^apex-/.test(model)) {
+          urls.push(base + "models/" + model + "/encoder.int8.onnx", base + "models/" + model + "/step.int8.onnx", base + "models/shared/vocoder.int8.onnx");
+        } else {
+          urls.push(base + "models/" + model + "/model.int8.onnx");
+        }
+        urls.push(base + "models/" + model + "/config.json", base + "data/frontend.json");
+        urls.forEach(function (u) { try { fetch(u, { mode: "cors", priority: "low" }); } catch (e) {} });
       };
       if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
     }

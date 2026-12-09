@@ -4,6 +4,12 @@ async function modelBytes(url) {   // served from the persistent on-device cache
   if (window.MC) return new Uint8Array(await window.MC.get(url));
   const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url); return new Uint8Array(await r.arrayBuffer());
 }
+function resolveUrl(base, rel) {
+  if (/^https?:\/\//i.test(base)) return new URL(rel, base).href;
+  if (typeof location !== "undefined" && location.href) return new URL(rel, new URL(base, location.href)).href;
+  const p = new URL(rel, "http://local/" + base.replace(/^\/+/, "")).pathname;
+  return base.startsWith("/") ? p : p.replace(/^\/+/, "");
+}
 const STYLES = {
   neutral: { style_id: 0, rate: 0.96, pitch_shift: 0.0, pitch_scale: 1.12, energy_scale: 1.0, pause_scale: 1.0 },
   news: { style_id: 0, rate: 0.96, pitch_shift: -0.03, pitch_scale: 1.12, energy_scale: 1.06, pause_scale: 1.0 },
@@ -53,7 +59,8 @@ class SakhiyaWeb {
   async init(variant = "fp16", base = "models/") {
     if (!window.ort) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
     ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;   // GitHub Pages cannot send COOP/COEP -> single thread, no warning
-    if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; }
+    const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
+    if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;   // v22: 68-symbol build with expressive tags   // v20 bilingual (EN+NE) build: own 79-symbol table
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
@@ -71,9 +78,28 @@ class SakhiyaWeb {
       this.sess.single = loaded;
       this.variant = variant; this.loadMs = performance.now() - t0; return;
     }
-    for (const n of ["encoder", "decoder", "vocoder"]) {
+    for (const n of ["encoder", "decoder"]) {
       try { this.sess[n] = await ort.InferenceSession.create(await modelBytes(base + n + suf), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
       catch (_) { this.sess[n] = await ort.InferenceSession.create(await modelBytes(base + n + ".onnx"), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
+    }
+    const vocRel = (this.cfg && this.cfg.vocoder_url) || ("vocoder" + suf);
+    const vocUrl = resolveUrl(base, vocRel);
+    if (prevVoc && prevVocUrl === vocUrl) {
+      this.sess.vocoder = prevVoc; this._vocoderUrl = prevVocUrl;
+    } else if (this.cfg && this.cfg.vocoder_url) {
+      this.sess.vocoder = await ort.InferenceSession.create(await modelBytes(vocUrl), { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+      this._vocoderUrl = vocUrl;
+    } else {
+      const vocFallbacks = [vocUrl];
+      if (suf !== ".int8.onnx") vocFallbacks.push(resolveUrl(base, "vocoder.int8.onnx"));
+      if (suf !== ".onnx") vocFallbacks.push(resolveUrl(base, "vocoder.onnx"));
+      let loadedVoc = null, loadedUrl = null, lastErr = null;
+      for (const u of vocFallbacks) {
+        try { loadedVoc = await ort.InferenceSession.create(await modelBytes(u), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); loadedUrl = u; break; }
+        catch (e) { lastErr = e; }
+      }
+      if (!loadedVoc) throw lastErr || new Error("Failed to load vocoder from " + base);
+      this.sess.vocoder = loadedVoc; this._vocoderUrl = loadedUrl;
     }
     if (!this.sess.sanskrit) {
       try { this.sess.sanskrit = await ort.InferenceSession.create(await modelBytes(base + "sanskrit.onnx"), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
