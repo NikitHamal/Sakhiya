@@ -228,7 +228,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 </code></pre>
 <ul>
 <li><code>sakhiya.js</code> derives <code>base</code> from its own URL, so no further configuration is needed when the files sit together. If you serve the files from a different origin than your page (a CDN), enable CORS (<code>Access-Control-Allow-Origin: *</code>) on them. GitHub Pages already does.</li>
-<li>Only <code>model.int8.onnx</code> is loaded. <code>model.fp16.onnx</code> is included for people who want to run the models elsewhere.</li>
+<li>Only <code>model.int8.onnx</code> is loaded. If you want <code>model.fp16.onnx</code> to run the models offline elsewhere, download it from the <a href="https://github.com/NikitHamal/Sakhiya/releases">GitHub Releases</a> page.</li>
 <li>Serve <code>.onnx</code>, <code>.js</code> and <code>.json</code> with gzip or brotli and <code>Cache-Control: public, max-age=31536000, immutable</code> (rename files or add <code>?v=</code> when you update).</li>
 <li>The ONNX Runtime Web files (<code>ort.wasm.min.js</code> and a 11 MB <code>.wasm</code>) load from jsDelivr by default. To host them yourself, copy them from <code>onnxruntime-web@1.20.1/dist/</code> and pass <code>ort: &quot;/sakhiya/ort/&quot;</code> to <code>Sakhiya.load</code>.</li>
 <li>A strict Content-Security-Policy needs <code>worker-src blob:</code>, <code>script-src</code> for the runtime host, <code>connect-src</code> for the model host and <code>&#39;wasm-unsafe-eval&#39;</code>.</li>
