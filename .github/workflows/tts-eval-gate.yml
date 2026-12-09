@@ -1,0 +1,75 @@
+name: Sakhiya CPU ONNX TTS Eval Gate
+
+on:
+  pull_request:
+    paths:
+      - 'docs/models/**'
+      - 'docs/tiers.json'
+      - 'scripts/tts_eval_gate.py'
+      - '.github/workflows/tts-eval-gate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/models/**'
+      - 'docs/tiers.json'
+      - 'scripts/tts_eval_gate.py'
+      - '.github/workflows/tts-eval-gate.yml'
+  workflow_dispatch:
+
+jobs:
+  tts-eval-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Sakhiya
+        uses: actions/checkout@v4
+        with:
+          path: Sakhiya
+
+      - name: Checkout tts (benchmark harness & heldout_v4 prompts)
+        uses: actions/checkout@v4
+        with:
+          repository: NikitHamal/tts
+          path: tts
+
+      - name: Sparse-checkout Shrota Base v4 ONNX (22 MB int8)
+        uses: actions/checkout@v4
+        with:
+          repository: NikitHamal/asr
+          sparse-checkout: |
+            model_base_v4
+          sparse-checkout-cone-mode: true
+          path: asr
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install CPU ONNX benchmark dependencies
+        run: python3 -m pip install --quiet onnxruntime numpy scipy
+
+      - name: Pin & verify Shrota Base v4 ONNX SHA-256
+        run: |
+          echo "759a716a04e7874f73b1c16e329120c3a36647be48dac130b5c4a6463cd015f1  asr/model_base_v4/model.int8.onnx" | sha256sum -c -
+
+      - name: Run CPU ONNX TTS Eval Gate across all shipped tiers
+        run: |
+          python3 Sakhiya/scripts/tts_eval_gate.py \
+            --sakhiya-dir Sakhiya \
+            --tts-dir tts \
+            --asr-dir asr/model_base_v4 \
+            --out-dir eval_reports
+
+      - name: Verify per-tier eval JSON reports are present and passing
+        run: |
+          python3 Sakhiya/scripts/tts_eval_gate.py \
+            --sakhiya-dir Sakhiya \
+            --out-dir eval_reports \
+            --verify-only
+
+      - name: Upload per-tier benchmark JSON reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sakhiya-tts-eval-reports
+          path: eval_reports/*.json
