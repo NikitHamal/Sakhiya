@@ -120,10 +120,12 @@
   };
   Voice.prototype._init = function (opts) {
     var self = this;
-    return this._call({
+    var msg = {
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
       modelUrl: opts.modelUrl || (opts.base + "models/" + opts.model + "/")
-    }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
+    };
+    if (typeof opts.maxThreads === "number") msg.maxThreads = opts.maxThreads;
+    return this._call(msg, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
 
   /** Synthesise the whole text. Resolves { samples: Float32Array, sampleRate, duration, ms, blob(), url() }. */
@@ -168,7 +170,12 @@
     };
     this._current = pb; done.catch(function () {});
     if (!total) { setTimeout(function () { emit("end", {}); res(); }); return pb; }
-    chunks.forEach(function (c, i) {
+    var lookahead = (o.lookahead === Infinity || o.lookahead === null || (typeof o.lookahead === "number" && o.lookahead <= 0))
+      ? total
+      : (typeof o.lookahead === "number" && isFinite(o.lookahead) ? Math.max(1, Math.floor(o.lookahead)) : 2);
+    var dispatched = 0;
+    function dispatch(i) {
+      var c = chunks[i];
       self._call({ type: "speak", text: c.text, opts: o, group: group }).then(function (m) {
         if (stopped) return;
         var sr = m.sr, w = trimSilence(m.wav, sr), buf = ctx.createBuffer(1, w.length, sr);
@@ -182,12 +189,19 @@
         src.onended = function () {
           if (stopped) return; finished++;
           if (finished === total) { if (self._current === pb) self._current = null; emit("end", {}); res(); }
+          else pump();
         };
       }, function (err) {
         if (stopped || err.cancelled) return;
         pb.stop(); emit("error", err); rej(err);
       });
-    });
+    }
+    function pump() {
+      while (!stopped && dispatched < total && (dispatched - finished) < lookahead) {
+        dispatch(dispatched++);
+      }
+    }
+    pump();
     return pb;
   };
 

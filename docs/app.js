@@ -47,7 +47,7 @@ function renderTiers() {
   TIERS.forEach(t => {
     const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)} · ${t.desc.split(". ")[0]}</small></span><span class="ms saved" title="Saved on this device" hidden>check_circle</span>`);
     b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
-    b.onclick = () => { st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "loads on next Speak"); };
+    b.onclick = () => { if (st.tier !== t.id) stopPlayback(); st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "loads on next Speak"); };
     box.appendChild(b);
   });
   const list = $("#modelList"); if (!list) return; list.innerHTML = "";
@@ -55,7 +55,7 @@ function renderTiers() {
     const c = el("div", "card", `<div class="card-h"><span class="ms">memory</span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
       <p>${t.desc}</p><p class="muted">${(t.params / 1e6).toFixed(t.params < 1e6 ? 2 : 1)} M parameters · 24 kHz · runs on CPU in the browser</p>
       <div class="actions"><button class="btn tonal" data-try="${t.id}"><span class="ms">play_arrow</span>Try it</button><span class="grow"></span><a class="btn text" href="${REL}sakhiya-${t.id}.zip" rel="noopener"><span class="ms">download</span>Download</a></div>`);
-    c.querySelector("[data-try]").onclick = () => { st.tier = t.id; renderTiers(); renderStorage(); location.hash = "#studio"; };
+    c.querySelector("[data-try]").onclick = () => { if (st.tier !== t.id) stopPlayback(); st.tier = t.id; renderTiers(); renderStorage(); location.hash = "#studio"; };
     list.appendChild(c);
   });
 }
@@ -80,7 +80,7 @@ function setBusy(on, label) { const b = $("#go"); b.classList.toggle("busy", on)
 function stopPlayback() { if (playback) { playback.stop(); playback = null; } }
 async function speak() {
   const text = $("#text").value.trim(); if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
-  if (playback && playback.playing) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; return; }
+  if (playback) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; return; }
   $("#msg").textContent = ""; $("#dl").hidden = true; setBusy(true, "Starting…");
   try {
     const v = await getVoice();

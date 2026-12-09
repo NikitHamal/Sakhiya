@@ -109,10 +109,13 @@
   }
   // long-form assembly: pause hierarchy, breath, room tone, held tails, continuous gain
   async function sayLong(tts, text, opt) {
+    if (tts._checkCancel) tts._checkCancel(opt);
     const sr = tts.cfg.sample_rate, paras = splitText(text), pieces = []; let k = 0, gPrev = null, tot = 0;
     for (let pi = 0; pi < paras.length; pi++) for (let si = 0; si < paras[pi].length; si++) {
+      if (tts._yieldAndCheck) await tts._yieldAndCheck(opt);
       const [s, kind] = paras[pi][si], [off, rm] = sentenceShift(si, paras[pi].length, si === 0, si === paras[pi].length - 1);
       const r = await tts.say(s, Object.assign({}, opt, { _long: false, plan_index: k, rate: (opt.rate || 1.12) * rm, pitch_shift: (opt.pitch_shift || -0.02) + off }));
+      if (tts._checkCancel) tts._checkCancel(opt);
       let w = r.wav, a0 = 0, a1 = w.length; let pk0 = 1e-6; for (let i = 0; i < w.length; i++) { const v = Math.abs(w[i]); if (v > pk0) pk0 = v; } const pk = pk0 * 0.01;
       while (a0 < a1 && Math.abs(w[a0]) < pk) a0++; while (a1 > a0 && Math.abs(w[a1 - 1]) < pk) a1--;
       a0 = Math.max(0, a0 - Math.round(0.025 * sr)); a1 = Math.min(w.length, a1 + Math.round(0.09 * sr)); w = w.slice(a0, a1);

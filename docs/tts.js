@@ -16,6 +16,23 @@ const STYLES = {
   chant: { style_id: 5, rate: 0.90, pitch_shift: 0.0, pitch_scale: 0.92, energy_scale: 1.04, pause_scale: 1.28 },  // Sanskrit recitation: flat tonic, measured laya, pada pauses
 };
 const TAG_RE = /(<(?:laugh|chuckle|sigh|hmm|uhhuh|surprise|huh)>)/i;
+class SakhiyaCancelledError extends Error {
+  constructor(message = "Synthesis cancelled") {
+    super(message);
+    this.name = "SakhiyaCancelledError";
+    this.cancelled = true;
+  }
+}
+function _yieldMacrotask() {
+  if (typeof MessageChannel !== "undefined") {
+    return new Promise(resolve => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => { ch.port1.close(); ch.port2.close(); resolve(); };
+      ch.port2.postMessage(null);
+    });
+  }
+  return new Promise(resolve => (typeof setTimeout === "function" ? setTimeout(resolve, 0) : Promise.resolve().then(resolve)));
+}
 class FFT {  // radix-2 complex FFT used for the inverse real FFT of every vocoder frame
   constructor(n) { this.n = n; this.cos = new Float32Array(n / 2); this.sin = new Float32Array(n / 2); this.rev = new Uint32Array(n);
     for (let i = 0; i < n / 2; i++) { this.cos[i] = Math.cos(2 * Math.PI * i / n); this.sin[i] = Math.sin(2 * Math.PI * i / n); }
@@ -50,9 +67,21 @@ class SakhiyaWeb {
     if (out.length > 256) for (let i = 0; i < 128; i++) { const r = 0.5 - 0.5 * Math.cos(Math.PI * i / 128); out[i] *= r; out[out.length - 1 - i] *= r; }
     return out;
   }
-  async init(variant = "fp16", base = "models/") {
+  _checkCancel(o) {
+    if (o && typeof o.shouldCancel === "function" && o.shouldCancel()) throw new SakhiyaCancelledError();
+  }
+  async _yieldAndCheck(o) {
+    this._checkCancel(o);
+    if (o && o.yieldStep !== false && typeof o.shouldCancel === "function") {
+      await _yieldMacrotask();
+      this._checkCancel(o);
+    }
+  }
+  async init(variant = "fp16", base = "models/", opts = {}) {
     if (!window.ort) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
-    ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;   // GitHub Pages cannot send COOP/COEP -> single thread, no warning
+    const maxThreads = (opts && typeof opts.maxThreads === "number" && isFinite(opts.maxThreads) && opts.maxThreads >= 1) ? Math.floor(opts.maxThreads) : 4;
+    const hw = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 2;
+    ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(maxThreads, hw)) : 1;   // GitHub Pages cannot send COOP/COEP -> single thread, no warning
     if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;   // v22: 68-symbol build with expressive tags   // v20 bilingual (EN+NE) build: own 79-symbol table
@@ -82,6 +111,7 @@ class SakhiyaWeb {
     this.variant = variant; this.loadMs = performance.now() - t0;
   }
   async chunkSanskrit(text, o) {
+    await this._yieldAndCheck(o);
     const s = window.SA.phonemizeSlp1(text), T = s.ids.length, sv = o.svara ?? 1.0;
     const i64 = a => new ort.Tensor("int64", BigInt64Array.from(a.map(BigInt)), [1, a.length]);
     const f1 = v => new ort.Tensor("float32", Float32Array.of(v), [1]);
@@ -92,6 +122,7 @@ class SakhiyaWeb {
       speed: f1(o.rate), pitch_shift: f1(o.pitch_shift * 0.12), pitch_range: f1(o.pitch_scale),
       pitch_add: new ort.Tensor("float32", pAdd, [1, T])
     });
+    this._checkCancel(o);
     const out = new Float32Array(r.audio.data); let pk = 1e-4;
     for (let i = 0; i < out.length; i++) { const a = Math.abs(out[i]); if (a > pk) pk = a; }
     const sc = 0.90 / pk; for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, out[i] * sc));
@@ -123,6 +154,7 @@ class SakhiyaWeb {
     return { re, im };
   }
   async chunk(ph, o) {
+    await this._yieldAndCheck(o);
     const S = (this.bi || this.tag) ? this.cfg.symbols : SK.F.symbols, ids = BigInt64Array.from(this._enc(ph).map(BigInt)), f32 = v => new ort.Tensor("float32", Float32Array.of(v), []);
     if (this.sess.single) {
       if (this.sess.single.inputNames && this.sess.single.inputNames.includes("tokens") && this.sess.single.inputNames.includes("stress")) {
@@ -163,6 +195,7 @@ class SakhiyaWeb {
           pitch_shift: new ort.Tensor("float32", Float32Array.of(Number(o.pitch_shift || 0.0)), [1]),
           pitch_range: new ort.Tensor("float32", Float32Array.of(Number(o.pitch_scale || 1.0)), [1]),
         }, ctlFeeds));
+        this._checkCancel(o);
         const wav = new Float32Array((r.audio || r.wav).data); let pk = 1e-4;
         for (let i = 0; i < wav.length; i++) pk = Math.max(pk, Math.abs(wav[i]));
         const sc = 0.90 / pk; for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
@@ -189,6 +222,7 @@ class SakhiyaWeb {
         dur_scale: new ort.Tensor("float32", Float32Array.from(dmArr), [dmArr.length]),
         pitch_shift: new ort.Tensor("float32", Float32Array.from(offArr), [offArr.length]),
       });
+      this._checkCancel(o);
       const wav = new Float32Array(r.wav.data); let pk = 1e-4;
       for (let i = 0; i < wav.length; i++) pk = Math.max(pk, Math.abs(wav[i]));
       const sc = 0.90 / pk; for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
@@ -234,6 +268,7 @@ class SakhiyaWeb {
       feeds.contour = new ort.Tensor("float32", cArr, [1, L, 3]);
     }
     const e = await this.sess.encoder.run(feeds);
+    await this._yieldAndCheck(o);
     const T = ids.length, d = e.x.dims[2], ld = e.logdur.data, xs = e.x.data, pause = new Set(["|", ...SK.F.punct].map(p => S.indexOf(p)));
     const phValid = ph.filter(p => S.indexOf(p) >= 0), pSet = new Set(["|", ",", ".", "?", "!", ";"]), dur = new Int32Array(T); let F = 0;
     for (let t = 0; t < T; t++) {
@@ -272,7 +307,9 @@ class SakhiyaWeb {
     if (!o.is_last && T > 0) { F -= dur[T - 1]; dur[T - 1] = Math.max(1, Math.round(7 * o.pause_scale)); F += dur[T - 1]; }
     const xe = new Float32Array(F * d); let f = 0; for (let t = 0; t < T; t++) for (let k = 0; k < dur[t]; k++, f++) xe.set(xs.subarray(t * d, (t + 1) * d), f * d);
     const mel = (await this.sess.decoder.run({ x: new ort.Tensor("float32", xe, [1, F, d]) })).mel;
+    await this._yieldAndCheck(o);
     const sp = await this.sess.vocoder.run({ mel });
+    this._checkCancel(o);
     let wav;
     if (sp.wav) {
       wav = new Float32Array(sp.wav.data); let pk = 1e-4;
@@ -335,16 +372,19 @@ class SakhiyaWeb {
     return out;
   }
   async sayMixed(text, opt) {
+    this._checkCancel(opt);
     const t0 = performance.now(), segs = window.MIX.route(text, opt.tharu || "thr_dangaura"), res = [];
-    for (const [L, seg] of segs) res.push(await this.say(seg, Object.assign({}, opt, { lang: L })));
+    for (const [L, seg] of segs) { await this._yieldAndCheck(opt); res.push(await this.say(seg, Object.assign({}, opt, { lang: L }))); }
     let sr = res[0].sr; const ws = res.map(r => { if (r.sr === sr) return r.wav; const o = new Float32Array(Math.floor(r.wav.length * sr / r.sr)); for (let i = 0; i < o.length; i++) { const x = i * r.sr / sr, i0 = Math.floor(x), f = x - i0; o[i] = r.wav[i0] * (1 - f) + (r.wav[Math.min(i0 + 1, r.wav.length - 1)]) * f; } return o; });
     const wav = this.stitch(ws, sr), ms = performance.now() - t0;
     return { wav, sr, ms, rtf: ms / 1000 / (wav.length / sr), norm: res.map(r => r.norm).join(" "), phones: res.map(r => r.phones).join(" | "), mel: res.flatMap(r => r.mel), segments: segs.map(x => ({ lang: x[0], text: x[1] })) };
   }
   _enc(ph) { return (this.bi || this.tag) ? ph.map(p => this.symIdx.get(p)).filter(i => i !== undefined) : SK.encode(ph); }
   async sayTags(text, opt = {}) {   // v22: inline <laugh> <chuckle> <sigh> <hmm> <uhhuh> <surprise> <huh>; speech runs through the normal path, each tag is its own [<s> tag </s>] item (also a trained sample type)
+    this._checkCancel(opt);
     const sr = this.cfg.sample_rate, t0 = performance.now(), parts = String(text).split(TAG_RE).filter(x => x && x.trim()), ws = [], phs = [];
     for (const p of parts) {
+      await this._yieldAndCheck(opt);
       const m = /^<(laugh|chuckle|sigh|hmm|uhhuh|surprise|huh)>$/i.exec(p.trim());
       if (m) {
         const sym = "<" + m[1].toLowerCase() + ">", o = Object.assign({ lang: "ne", spk: Number((this.cfg && this.cfg.default_spk) || 2) }, STYLES[opt.style || "neutral"], opt, { is_last: false });
@@ -355,6 +395,7 @@ class SakhiyaWeb {
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm: text, phones: phs.join(" | "), mel: [] };
   }
   async sayBi(text, opt = {}) {   // v20: one graph, one voice, Nepali + English + code-switching inside a sentence (port of sakhiya.voca.frontend.phonemize_bilingual)
+    this._checkCancel(opt);
     const o = Object.assign({ lang: "auto", spk: Number((this.cfg && this.cfg.default_spk) || 2) }, STYLES[opt.style || "neutral"], opt), sr = this.cfg.sample_rate, t0 = performance.now();
     if (o.lang !== "en" && o.lang !== "ne") o.lang = "auto";
     if (opt._long !== false && SK.sayLong && /(?:[।॥?!\n]|\.(?=\s))/.test(String(text).trim().replace(/[।॥.?!]+$/, ""))) return SK.sayLong(this, text, Object.assign({}, opt, { lang: o.lang }));
@@ -363,6 +404,7 @@ class SakhiyaWeb {
     if (cur.length) parts.push(cur.join(" "));
     const outs = [], phs = [];
     for (let i = 0; i < parts.length; i++) {
+      await this._yieldAndCheck(o);
       const vo = SK.vocaSymbolsBi(parts[i], o.lang, this.cfg.symbols); phs.push(vo.sym.join(" "));
       const vplan = (o.plan === true && vo.words && SK.planTokens) ? SK.planTokens(vo.sym, vo.words, o.plan_index || 0) : null;   // neutral per-token controls by default: that is what the bilingual teacher was evaluated with
       outs.push(await this.chunk(vo.sym, Object.assign({}, o, { vstress: vo.stress, vplan: vplan ? { dm: vplan.dm, pa: vplan.pa, ea: vplan.ea } : null, is_last: i === parts.length - 1 })));
@@ -371,6 +413,7 @@ class SakhiyaWeb {
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm: text, phones: phs.join(" | "), mel: outs.map(c => ({ d: c.mel, F: c.F })) };
   }
   async say(text, opt = {}) {
+    this._checkCancel(opt);
     if (this.tag && !opt._notags && TAG_RE.test(String(text))) return this.sayTags(text, opt);
     if (this.bi && opt.lang !== "sa") return this.sayBi(text, opt);
     if (opt.lang === "auto") return this.sayMixed(text, opt);
@@ -382,7 +425,9 @@ class SakhiyaWeb {
       else { o.rate *= 0.90; o.pitch_scale = 1.00; o.pause_scale *= 1.00; }
     }
     const FIN = new Set(["छ","छन्","छु","छौ","छैन","छैनन्","हो","हुन्","थियो","थिए","थिएन","भयो","भए","गर्यो","गरे","गर्छ","गर्छन्","हुन्छ","पर्छ","सक्छ","गयो","आयो","दियो","भन्यो","पाइन्छ","मानिन्छ","गरियो","बा","बाटै","बाटु","रहे","है","नाहै","बडयी","बडिय","हलयी"]);
-    const norm = await SK.normalizeAsync(text, o.lang), saSegs = norm.split(/(?<=[।॥])\s*|(?<=[.?!])\s+/).filter(s => /[\u0900-\u097F]/.test(s)), raw = (o.lang === "sa" && norm.trim().split(/\s+/).length <= 45 && saSegs.length <= 2) ? [norm.trim()] : saSegs, parts = [], outs = [], phs = [];
+    const norm = await SK.normalizeAsync(text, o.lang);
+    this._checkCancel(o);
+    const saSegs = norm.split(/(?<=[।॥])\s*|(?<=[.?!])\s+/).filter(s => /[\u0900-\u097F]/.test(s)), raw = (o.lang === "sa" && norm.trim().split(/\s+/).length <= 45 && saSegs.length <= 2) ? [norm.trim()] : saSegs, parts = [], outs = [], phs = [];
     for (const s of raw.length ? raw : [norm]) {
       const ws = s.trim().split(/\s+/); if (ws.length <= 36) { parts.push(s); continue; }
       let cur = []; for (let i = 0; i < ws.length; i++) { cur.push(ws[i]); if (((ws[i].endsWith(",") || ws[i].endsWith(";")) && cur.length >= 14 && ws.length - i - 1 >= 6) || (FIN.has(ws[i]) && cur.length >= 18 && ws.length - i - 1 >= 8)) { parts.push(cur.join(" ")); cur = []; } }
@@ -391,6 +436,7 @@ class SakhiyaWeb {
     const isV2 = /^sakhiya-(v2|v3|v4|v6|v15|nano|atom|pico)/.test(String((this.cfg && this.cfg.arch) || ""));
     let lastChandas = null;
     for (let i = 0; i < parts.length; i++) {
+      await this._yieldAndCheck(o);
       if (useSa) { const c = await this.chunkSanskrit(parts[i], o); phs.push(c.phs); outs.push(c); continue; }
       let acc = null;
       if (o.lang === "sa" && window.CHANDAS && window.CHANDAS.compileChandas) {
@@ -416,4 +462,4 @@ function wavBlob(f32, sr) {
   w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f32[i])) * 32767, true); return new Blob([buf], { type: "audio/wav" });
 }
-window.SakhiyaWeb = SakhiyaWeb; window.wavBlob = wavBlob; window.STYLES = STYLES;
+window.SakhiyaWeb = SakhiyaWeb; window.SakhiyaCancelledError = SakhiyaCancelledError; window.wavBlob = wavBlob; window.STYLES = STYLES;
