@@ -1,4 +1,5 @@
-// Auto mode: routes each clause to Nepali or English handling. An explicit language is never overridden.
+// `Auto (Mixed)` clause router: faithful port of sakhiya/mixed.py (parity-tested by tests/test_mixed.py).
+// A manually chosen language chip is never overridden; only lang === "auto" routes per clause.
 (() => {
   const SA_HARD = /[ॐ॥\u0951\u0952ऽ]/, IAST = /[āīūṛṝḷṅñṭḍṇśṣṃṁḥ]/;
   const NE_VISARGA = new Set(["अतः","प्रायः","पुनः","मूलतः","प्रातः","सम्भवतः","संभवतः","विशेषतः","वस्तुतः","अन्ततः","क्रमशः","मुख्यतः","प्रायशः","स्वतः","सर्वप्रथमतः","प्रथमतः","अन्तःकरण"]);
