@@ -217,7 +217,7 @@
     /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "88" }, opts || {});
+      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "89" }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       if (typeof Worker === "undefined") return Promise.reject(new Error("Web Workers are not supported in this browser"));
@@ -227,8 +227,14 @@
     warm: function (model, base) {
       base = base || HOME; model = model || "v2b";
       var go = function () {
-        [ORT + "ort.wasm.min.js", ORT + "ort-wasm-simd-threaded.wasm", base + "models/" + model + "/model.int8.onnx", base + "models/" + model + "/config.json", base + "data/frontend.json"]
-          .forEach(function (u) { try { fetch(u, { mode: "cors", priority: "low" }); } catch (e) {} });
+        var urls = [ORT + "ort.wasm.min.js", ORT + "ort-wasm-simd-threaded.wasm"];
+        if (/^apex-/.test(model)) {
+          urls.push(base + "models/" + model + "/encoder.int8.onnx", base + "models/" + model + "/step.int8.onnx", base + "models/shared/vocoder.int8.onnx");
+        } else {
+          urls.push(base + "models/" + model + "/model.int8.onnx");
+        }
+        urls.push(base + "models/" + model + "/config.json", base + "data/frontend.json");
+        urls.forEach(function (u) { try { fetch(u, { mode: "cors", priority: "low" }); } catch (e) {} });
       };
       if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
     }

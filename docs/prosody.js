@@ -39,6 +39,7 @@
       if (DOWN.has(w)) { emph = Math.max(emph, 0.9); for (const k of vs) pa[k] -= 0.015; }
       if (emph > 0) { mult *= 1 + 0.10 * emph; energy += 0.26 * emph; for (const k of vs) pa[k] += 0.075 * emph; }
       for (let k = a; k < b; k++) { dm[k] *= mult; ea[k] += energy; }
+      if (b >= a + 2 && sym[b - 1] === "ʌ" && sym[b - 2] === "n" && /(?:ेन|एन|दैन|छैन|होइन|हैन)$/.test(w)) { dm[b - 1] *= 1.60; ea[b - 1] += 0.24; }
       if (b < n && sym[b] === ",") for (const k of vs.slice(-2)) pa[k] += 0.05;
       else if (i + 1 < nw && wt[i + 1] === "र" && i + 2 < nw) for (const k of vs.slice(-1)) pa[k] += 0.03;
       else if (CLAUSE_END.has(w) && i + 2 < nw && b < n && sym[b] === "|") { for (const k of vs.slice(-1)) { pa[k] += 0.04; dm[k] *= 1.08; } dm[b] = Math.max(dm[b], 1.40); }
