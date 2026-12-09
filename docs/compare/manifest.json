@@ -71,8 +71,8 @@
     },
     "wow": {
      "file": "audio/v2b--sakhiya--wow.mp3",
-     "dur": 4.258,
-     "rtf": 0.105
+     "dur": 4.333,
+     "rtf": 0.112
     },
     "short": {
      "file": "audio/v2b--sakhiya--short.mp3",
@@ -86,8 +86,8 @@
     },
     "tech": {
      "file": "audio/v2b--sakhiya--tech.mp3",
-     "dur": 5.077,
-     "rtf": 0.101
+     "dur": 5.184,
+     "rtf": 0.102
     },
     "story": {
      "file": "audio/v2b--sakhiya--story.mp3",
@@ -125,7 +125,7 @@
     },
     "wow": {
      "file": "audio/micro-am2--sakhiya--wow.mp3",
-     "dur": 4.198,
+     "dur": 4.626,
      "rtf": 0.07
     },
     "short": {
@@ -140,8 +140,8 @@
     },
     "tech": {
      "file": "audio/micro-am2--sakhiya--tech.mp3",
-     "dur": 5.077,
-     "rtf": 0.058
+     "dur": 5.387,
+     "rtf": 0.055
     },
     "story": {
      "file": "audio/micro-am2--sakhiya--story.mp3",
@@ -179,8 +179,8 @@
     },
     "wow": {
      "file": "audio/nano--sakhiya--wow.mp3",
-     "dur": 4.081,
-     "rtf": 0.055
+     "dur": 4.473,
+     "rtf": 0.056
     },
     "short": {
      "file": "audio/nano--sakhiya--short.mp3",
@@ -194,8 +194,8 @@
     },
     "tech": {
      "file": "audio/nano--sakhiya--tech.mp3",
-     "dur": 4.757,
-     "rtf": 0.04
+     "dur": 5.216,
+     "rtf": 0.038
     },
     "story": {
      "file": "audio/nano--sakhiya--story.mp3",
@@ -233,8 +233,8 @@
     },
     "wow": {
      "file": "audio/femto--sakhiya--wow.mp3",
-     "dur": 4.042,
-     "rtf": 0.051
+     "dur": 4.489,
+     "rtf": 0.052
     },
     "short": {
      "file": "audio/femto--sakhiya--short.mp3",
@@ -248,8 +248,8 @@
     },
     "tech": {
      "file": "audio/femto--sakhiya--tech.mp3",
-     "dur": 4.629,
-     "rtf": 0.033
+     "dur": 5.067,
+     "rtf": 0.031
     },
     "story": {
      "file": "audio/femto--sakhiya--story.mp3",
