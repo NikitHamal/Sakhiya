@@ -392,17 +392,17 @@ class SakhiyaWeb {
     let lastChandas = null;
     for (let i = 0; i < parts.length; i++) {
       if (useSa) { const c = await this.chunkSanskrit(parts[i], o); phs.push(c.phs); outs.push(c); continue; }
+      const isVoca = o.lang !== "sa" && SK.vocaSymbols && this.sess.single && this.sess.single.inputNames && this.sess.single.inputNames.includes("stress");
       let acc = null;
       if (o.lang === "sa" && window.CHANDAS && window.CHANDAS.compileChandas) {
         acc = window.CHANDAS.compileChandas(parts[i], o.bpm || 75.0, o.tonic_hz || 215.0, true);
         lastChandas = acc;
       } else if (o.lang === "sa" && window.SA) {
         acc = window.SA.layaScales ? window.SA.layaScales(parts[i], true, isV2) : window.SA.textToPhonesAcc(parts[i], true, isV2);
-      } else if (SK.textToPhonesAcc) {
+      } else if (!isVoca && SK.textToPhonesAcc) {
         acc = SK.textToPhonesAcc(parts[i], o.lang);
       }
-      const useVoca = !acc && o.lang !== "sa" && SK.vocaSymbols && this.sess.single && this.sess.single.inputNames && this.sess.single.inputNames.includes("stress");
-      const vo = useVoca ? SK.vocaSymbols(parts[i], o.lang) : null;
+      const vo = isVoca ? SK.vocaSymbols(parts[i], o.lang) : null;
       const vplan = (vo && vo.words && SK.planTokens && this.sess.single.inputNames.includes("dur_mult") && o.plan !== false) ? SK.planTokens(vo.sym, vo.words, o.plan_index || 0) : null;   // S6: byte-identical to sakhiya.voca.frontend (training distribution)
       const ph = vo ? vo.sym : (acc ? acc.ph : SK.textToPhones(parts[i], o.lang)), dm = acc ? acc.dm : (SK.phoneDm ? SK.phoneDm(ph) : null); phs.push(ph.join(" ")); outs.push(await this.chunk(ph, Object.assign({}, o, { vstress: vo ? vo.stress : null, vplan: vplan ? { dm: vplan.dm, pa: vplan.pa, ea: vplan.ea } : null, is_last: i === parts.length - 1, off: acc ? acc.off : null, dm, has_vedic_marks: acc ? !!acc.has_vedic_marks : false })));
     }
