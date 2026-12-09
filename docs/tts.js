@@ -357,7 +357,7 @@ class SakhiyaWeb {
   async sayBi(text, opt = {}) {   // v20: one graph, one voice, Nepali + English + code-switching inside a sentence (port of sakhiya.voca.frontend.phonemize_bilingual)
     const o = Object.assign({ lang: "auto", spk: Number((this.cfg && this.cfg.default_spk) || 2) }, STYLES[opt.style || "neutral"], opt), sr = this.cfg.sample_rate, t0 = performance.now();
     if (o.lang !== "en" && o.lang !== "ne") o.lang = "auto";
-    if (opt._long !== false && SK.sayLong && /[।॥.?!\n]/.test(String(text).trim().replace(/[।॥.?!]+$/, ""))) return SK.sayLong(this, text, Object.assign({}, opt, { lang: o.lang }));
+    if (opt._long !== false && SK.sayLong && /(?:[।॥?!\n]|\.(?=\s))/.test(String(text).trim().replace(/[।॥.?!]+$/, ""))) return SK.sayLong(this, text, Object.assign({}, opt, { lang: o.lang }));
     const words = String(text).trim().split(/\s+/), parts = []; let cur = [];
     for (let i = 0; i < words.length; i++) { cur.push(words[i]); if (cur.length >= 30 && /[,;]$/.test(words[i]) && words.length - i > 6) { parts.push(cur.join(" ")); cur = []; } }
     if (cur.length) parts.push(cur.join(" "));
@@ -374,7 +374,7 @@ class SakhiyaWeb {
     if (this.tag && !opt._notags && TAG_RE.test(String(text))) return this.sayTags(text, opt);
     if (this.bi && opt.lang !== "sa") return this.sayBi(text, opt);
     if (opt.lang === "auto") return this.sayMixed(text, opt);
-    if (opt._long !== false && SK.sayLong && (!opt.lang || opt.lang === "ne") && this.sess.single && this.sess.single.inputNames && this.sess.single.inputNames.includes("dur_mult") && /[।?!\n]/.test(String(text).trim().replace(/[।?!]$/, ""))) return SK.sayLong(this, text, Object.assign({}, opt, { lang: "ne" }));   // v2b long-form: pause hierarchy + continuity
+    if (opt._long !== false && SK.sayLong && (!opt.lang || opt.lang === "ne") && this.sess.single && this.sess.single.inputNames && this.sess.single.inputNames.includes("dur_mult") && /(?:[।॥?!\n]|\.(?=\s))/.test(String(text).trim().replace(/[।॥.?!]+$/, ""))) return SK.sayLong(this, text, Object.assign({}, opt, { lang: "ne" }));   // v2b long-form: pause hierarchy + continuity
     const o = Object.assign({ lang: "ne", spk: Number((this.cfg && this.cfg.default_spk) || 0) }, STYLES[opt.style || "neutral"], opt), useSa = o.lang === "sa" && this.sess.sanskrit && window.SA && window.SA.phonemizeSlp1, sr = useSa ? 24000 : this.cfg.sample_rate, t0 = performance.now();
     if (o.lang === "sa" && !["chant", "vedic_chant", "storytelling"].includes(opt.style) && !opt.rate) { o.rate = useSa ? ([1, 6, 20, 21].includes(Number(o.spk)) ? 1.00 : 0.98) : o.rate * 0.96; o.pause_scale *= 1.05; if (!opt.pitch_scale) o.pitch_scale = 1.00; }
     if (String(o.lang).startsWith("thr")) {

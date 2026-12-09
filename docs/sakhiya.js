@@ -20,12 +20,44 @@
   };
   var SR_DEFAULT = 24000;
 
+  var ABBR_RE = /(?:^|[\s(\["'“‘])(?:रु|रू|ने\.रु|कि\.मि|वि\.सं|ई\.सं|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|mt|no|vs)\.$/i;
+  function splitSentences(para) {
+    var sents = [], start = 0, i = 0, n = para.length;
+    while (i < n) {
+      var ch = para[i];
+      if (ch === "।" || ch === "॥" || ch === "?" || ch === "!") {
+        while (i + 1 < n && "।॥?!.".indexOf(para[i + 1]) >= 0) i++;
+        var s = para.slice(start, i + 1).trim();
+        if (s) sents.push(s);
+        while (i + 1 < n && /\s/.test(para[i + 1])) i++;
+        start = i + 1;
+      } else if (ch === ".") {
+        var j = i;
+        while (j + 1 < n && para[j + 1] === ".") j++;
+        var isEllipsis = j > i;
+        var nextCh = j + 1 < n ? para[j + 1] : "";
+        var atBoundary = nextCh === "" || /\s/.test(nextCh);
+        if (atBoundary && !isEllipsis && !ABBR_RE.test(para.slice(start, j + 1))) {
+          var s2 = para.slice(start, j + 1).trim();
+          if (s2) sents.push(s2);
+          while (j + 1 < n && /\s/.test(para[j + 1])) j++;
+          start = j + 1;
+        }
+        i = j;
+      }
+      i++;
+    }
+    var tail = para.slice(start).trim();
+    if (tail) sents.push(tail);
+    return sents.length ? sents : [para];
+  }
+
   // ---------- text chunking (first chunk is one sentence so speech starts quickly) ----------
   function chunkText(text) {
     var out = [], paras = String(text).replace(/\r/g, "").split(/\n+/);
     for (var p = 0; p < paras.length; p++) {
       var para = paras[p].trim(); if (!para) continue;
-      var sents = para.match(/[^।?!.]+(?:[।?!.]+|$)/g) || [para], cur = "";
+      var sents = splitSentences(para), cur = "";
       sents = sents.map(function (s) { return s.trim(); }).filter(Boolean);
       for (var i = 0; i < sents.length; i++) {
         var first = out.length === 0 && !cur;

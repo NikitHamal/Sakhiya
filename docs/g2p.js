@@ -22,15 +22,21 @@ const numWords = n => { if (n < 100) return F.num_u[n]; for (const [v, w] of BIG
 const digitsWords = s => [...s].map(c => F.num_u[+c]).join(" ");
 const numTok = t => { t = t.replace(/,/g, ""); if (t.includes(".")) { const [a, b] = t.split("."); return numWords(+(a || 0)) + " दशमलव " + digitsWords(b); } if (t.length > 1 && t[0] === "0") return digitsWords(t); if (t.length > 13) return digitsWords(t); return numWords(+t); };
 const NUM = "\\d[\\d,]*(?:\\.\\d+)?";
-function expandNumbers(text) {
+function expandNumbersOnly(text) {
   let t = text.replace(/[०-९]/g, c => DIG[c]);
+  t = t.replace(/(^|[\s(+\-])\.(\d+)/g, "$10.$2");
   t = t.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/g, (m, y, mo, d) => (mo >= 1 && mo <= 12 && d >= 1 && d <= 32) ? `${numWords(+y)} साल ${F.months[mo - 1]} ${numWords(+d)} गते` : m);
   t = t.replace(/\b(\d{1,2}):(\d{2})\b/g, (m, h, mi) => +mi ? `${numWords(+h)} बजेर ${numWords(+mi)} मिनेट` : `${numWords(+h)} बजे`);
   t = t.replace(new RegExp(`(?:रु\\.?|रू\\.?|Rs\\.?|NPR)\\s*(${NUM})`, "g"), (m, n) => numTok(n) + " रुपैयाँ");
   t = t.replace(new RegExp(`(${NUM})\\s*%`, "g"), (m, n) => numTok(n) + " प्रतिशत");
-  t = t.replace(new RegExp(`(${NUM})\\s*(?:किमी|km)\\b`, "g"), (m, n) => numTok(n) + " किलोमिटर");
-  t = t.replace(new RegExp(NUM, "g"), m => numTok(m.replace(/,+$/, "")));
-  return t.replace(/\b([A-Z]{2,5})\b/g, (m, a) => [...a.toLowerCase()].map(c => F.letters[c]).join(" "));
+  t = t.replace(new RegExp(`(${NUM})\\s*(?:कि\\.?\\s*मि\\.?|किमी(?![\\u0900-\\u097F])|km\\b)`, "g"), (m, n) => numTok(n) + " किलोमिटर");
+  t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Cc]|℃)`, "g"), (m, n) => numTok(n) + " डिग्री सेल्सियस");
+  t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Ff]|℉)`, "g"), (m, n) => numTok(n) + " डिग्री फरेनहाइट");
+  t = t.replace(new RegExp(`(${NUM})\\s*°`, "g"), (m, n) => numTok(n) + " डिग्री");
+  return t.replace(new RegExp(NUM, "g"), m => numTok(m.replace(/,+$/, "")));
+}
+function expandNumbers(text) {
+  return expandNumbersOnly(text).replace(/\b([A-Z]{2,5})\b/g, (m, a) => [...a.toLowerCase()].map(c => F.letters[c]).join(" "));
 }
 
 // ---------- roman -> devanagari
@@ -299,5 +305,6 @@ function textToPhonesAcc(text, lang = "ne") {
   return { ph, off: sm, dm: phoneDm(ph) };
 }
 SK.expand = (text) => expandNumbers(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
+SK.expandNumbers = (text) => expandNumbersOnly(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
 SK.textToPhones = textToPhones; SK.textToPhonesAcc = textToPhonesAcc; SK.phoneDm = phoneDm; SK.normalize = normalize; SK.wordToPhones = wordToPhones; SK.encode = ph => ph.map(p => F.symbols.indexOf(p)).filter(i => i >= 0);
 window.SK = SK;
