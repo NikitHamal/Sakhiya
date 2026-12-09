@@ -185,10 +185,11 @@
     return out;
   }
   function vocaSymbolsBi(text, lang = "auto", vocabSymbols = null) {
-    const raw = String(text || "").normalize("NFC");
-    const hasDeva = /[\u0900-\u097F]/.test(raw);
-    const latinWords = raw.match(/[A-Za-z][A-Za-z'\-]*/g) || [];
+    const origRaw = String(text || "").normalize("NFC");
+    const hasDeva = /[\u0900-\u097F]/.test(origRaw);
+    const latinWords = origRaw.match(/[A-Za-z][A-Za-z'\-]*/g) || [];
     const hasEnClause = latinWords.some(lw => isEnglishWord(lw, false, false));
+    const raw = SK.expandNumbers ? SK.expandNumbers(origRaw) : origRaw;
     const pre = raw.replace(/[।॥]/g, " . ").replace(/,/g, " , ").replace(/;/g, " ; ").replace(/\?/g, " ? ").replace(/!/g, " ! ").replace(/[—–]/g, " , ");
     const symList = vocabSymbols && vocabSymbols.length ? vocabSymbols : BI_SYMS;
     const known = new Set(symList), targetVocab = symList.length >= 79 ? "bi81" : "ne63";

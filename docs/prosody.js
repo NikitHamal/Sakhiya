@@ -68,12 +68,31 @@
     let b = ({ sent: 250, q: 300, excl: 270, line: 520, para: 900 })[kind] || 250; b *= 1 + 0.12 * H("pause", k);
     if (["sent", "q", "excl"].includes(kind) && prevWords >= 14) b += 70; return b;
   }
+  const _ABBR = /(?:^|[\s(\["'“‘])(?:रु|रू|ने\.रु|कि\.मि|वि\.सं|ई\.सं|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|no|vs)\.$/i;
+  function splitLineSents(line) {
+    const t = line.trim(), out = []; let st = 0, i = 0;
+    while (i < t.length) {
+      const c = t[i];
+      if (c === "।" || c === "॥" || c === "?" || c === "!") {
+        const s = t.slice(st, i + 1).trim(); if (s) out.push(s);
+        while (i + 1 < t.length && /\s/.test(t[i + 1])) i++;
+        st = i + 1;
+      } else if (c === "." && i + 1 < t.length && /\s/.test(t[i + 1]) && !(i > 0 && t[i - 1] === ".") && !_ABBR.test(t.slice(st, i + 1))) {
+        const s = t.slice(st, i + 1).trim(); if (s) out.push(s);
+        while (i + 1 < t.length && /\s/.test(t[i + 1])) i++;
+        st = i + 1;
+      }
+      i++;
+    }
+    const tail = t.slice(st).trim(); if (tail) out.push(tail);
+    return out;
+  }
   function splitText(text) {   // paragraphs -> [[sentence, kind]]
     const paras = [];
     for (const block of String(text).trim().split(/\n\s*\n/)) {
       const sents = [];
       block.split("\n").filter(l => l.trim()).forEach((line, li) => {
-        line.trim().split(/(?<=[।॥])\s*|(?<=[.?!])\s+/).map(s => s.trim()).filter(Boolean).forEach((s, si) => {
+        splitLineSents(line).forEach((s, si) => {
           const kind = s.endsWith("?") ? "q" : (s.endsWith("!") ? "excl" : "sent");
           if (li > 0 && si === 0 && sents.length) sents[sents.length - 1][1] = "line";
           sents.push([s, kind]);
