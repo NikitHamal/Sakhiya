@@ -1,0 +1,70 @@
+name: Shared JS Parity CI Gate
+
+on:
+  pull_request:
+    paths:
+      - 'docs/*.js'
+      - 'shared_js_manifest.json'
+      - '.github/workflows/parity-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/*.js'
+      - 'shared_js_manifest.json'
+  workflow_dispatch:
+
+jobs:
+  js-parity:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Sakhiya
+        uses: actions/checkout@v4
+        with:
+          path: Sakhiya
+
+      - name: Checkout canonical repo (tts)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: NikitHamal/tts
+          path: tts
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax check shared JS
+        working-directory: Sakhiya
+        run: |
+          for f in docs/*.js; do
+            node --check "$f"
+          done
+
+      - name: Verify SHA-256 parity against manifest and canonical tts/docs
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, sys
+          sakhiya = pathlib.Path("Sakhiya")
+          manifest = json.loads((sakhiya / "shared_js_manifest.json").read_text(encoding="utf-8"))["tts"]
+          bad = 0
+          for name, exp in sorted(manifest.items()):
+              p = sakhiya / "docs" / name
+              got = hashlib.sha256(p.read_bytes()).hexdigest()
+              if got != exp:
+                  print(f"MANIFEST DIFF: {name} expected={exp[:12]} got={got[:12]}")
+                  bad += 1
+          tts_docs = pathlib.Path("tts/docs")
+          if tts_docs.exists():
+              for name in sorted(manifest):
+                  h1 = hashlib.sha256((sakhiya / "docs" / name).read_bytes()).hexdigest()
+                  h2 = hashlib.sha256((tts_docs / name).read_bytes()).hexdigest()
+                  if h1 != h2:
+                      print(f"PEER DIFF: {name} Sakhiya={h1[:12]} tts={h2[:12]}")
+                      bad += 1
+          print(f"Audit complete: {bad} diverged")
+          sys.exit(1 if bad else 0)
+          PY
