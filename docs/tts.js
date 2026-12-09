@@ -21,7 +21,13 @@ const STYLES = {
   vedic_chant: { style_id: 5, rate: 0.90, pitch_shift: 0.0, pitch_scale: 0.92, energy_scale: 1.04, pause_scale: 1.28 },
   chant: { style_id: 5, rate: 0.90, pitch_shift: 0.0, pitch_scale: 0.92, energy_scale: 1.04, pause_scale: 1.28 },  // Sanskrit recitation: flat tonic, measured laya, pada pauses
 };
-const TAG_RE = /(<(?:laugh|chuckle|sigh|hmm|uhhuh|surprise|huh)>)/i;
+const TAG_ALIASES = {
+  "<laugh>": "<laugh>", "<laughter>": "<laugh>",
+  "<chuckle>": "<chuckle>", "<snicker>": "<chuckle>",
+  "<sigh>": "<sigh>", "<hmm>": "<hmm>", "<uhhuh>": "<uhhuh>",
+  "<surprise>": "<surprise>", "<gasp>": "<surprise>", "<huh>": "<huh>",
+};
+const TAG_RE = /(<(?:laugh|laughter|chuckle|snicker|sigh|hmm|uhhuh|surprise|gasp|huh)>)/i;
 class FFT {  // radix-2 complex FFT used for the inverse real FFT of every vocoder frame
   constructor(n) { this.n = n; this.cos = new Float32Array(n / 2); this.sin = new Float32Array(n / 2); this.rev = new Uint32Array(n);
     for (let i = 0; i < n / 2; i++) { this.cos[i] = Math.cos(2 * Math.PI * i / n); this.sin[i] = Math.sin(2 * Math.PI * i / n); }
@@ -368,12 +374,13 @@ class SakhiyaWeb {
     return { wav, sr, ms, rtf: ms / 1000 / (wav.length / sr), norm: res.map(r => r.norm).join(" "), phones: res.map(r => r.phones).join(" | "), mel: res.flatMap(r => r.mel), segments: segs.map(x => ({ lang: x[0], text: x[1] })) };
   }
   _enc(ph) { return (this.bi || this.tag) ? ph.map(p => this.symIdx.get(p)).filter(i => i !== undefined) : SK.encode(ph); }
-  async sayTags(text, opt = {}) {   // v22: inline <laugh> <chuckle> <sigh> <hmm> <uhhuh> <surprise> <huh>; speech runs through the normal path, each tag is its own [<s> tag </s>] item (also a trained sample type)
+  async sayTags(text, opt = {}) {   // v22: inline <laugh> <chuckle> <sigh> <hmm> <uhhuh> <surprise> <huh> + aliases; speech runs through the normal path, each tag is its own [<s> tag </s>] item (also a trained sample type)
     const sr = this.cfg.sample_rate, t0 = performance.now(), parts = String(text).split(TAG_RE).filter(x => x && x.trim()), ws = [], phs = [];
     for (const p of parts) {
-      const m = /^<(laugh|chuckle|sigh|hmm|uhhuh|surprise|huh)>$/i.exec(p.trim());
+      const m = /^<(laugh|laughter|chuckle|snicker|sigh|hmm|uhhuh|surprise|gasp|huh)>$/i.exec(p.trim());
       if (m) {
-        const sym = "<" + m[1].toLowerCase() + ">", o = Object.assign({ lang: "ne", spk: Number((this.cfg && this.cfg.default_spk) || 2) }, STYLES[opt.style || "neutral"], opt, { is_last: false });
+        const rawTag = "<" + m[1].toLowerCase() + ">", aliases = (typeof window !== "undefined" && window.SK && window.SK.TAG_ALIASES) || TAG_ALIASES;
+        const sym = aliases[rawTag] || rawTag, o = Object.assign({ lang: "ne", spk: Number((this.cfg && this.cfg.default_spk) || 2) }, STYLES[opt.style || "neutral"], opt, { is_last: false });
         const r = await this.chunk(["<s>", sym, "</s>"], o); ws.push(r.wav); phs.push(sym);
       } else { const r = await this.say(p, Object.assign({}, opt, { _notags: true })); ws.push(r.wav); phs.push(r.phones); }
     }
