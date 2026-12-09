@@ -4,6 +4,13 @@ async function modelBytes(url) {   // served from the persistent on-device cache
   if (window.MC) return new Uint8Array(await window.MC.get(url));
   const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url); return new Uint8Array(await r.arrayBuffer());
 }
+async function createSessionWithFallback(bytes, label) {
+  try { return await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
+  catch (err) {
+    console.warn(`ORT session create with graphOptimizationLevel="all" failed for ${label}; retrying with "basic":`, err && err.message ? err.message : err);
+    return await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "basic" });
+  }
+}
 function resolveUrl(base, rel) {
   if (/^https?:\/\//i.test(base)) return new URL(rel, base).href;
   if (typeof location !== "undefined" && location.href) return new URL(rel, new URL(base, location.href)).href;
@@ -74,26 +81,33 @@ class SakhiyaWeb {
       const order = variant === "tiny" ? [".int8.onnx", ".fp16.onnx", ".onnx"] : (variant === "fp16" ? [".fp16.onnx", ".onnx", ".int8.onnx"] : [".onnx", ".fp16.onnx", ".int8.onnx"]);
       let loaded = null;
       for (const ext of order) {
-        for (const lvl of ["all", "basic"]) {   // v20: ort-web 1.20.1 rejects the CSE/DCE-compacted v20 graphs at "all" (duplicate fused node name) -> retry with "basic" (same outputs, slightly slower)
-          try { loaded = await ort.InferenceSession.create(await modelBytes(base + "model" + ext), { executionProviders: ["wasm"], graphOptimizationLevel: lvl }); break; }
-          catch (_) {}
-        }
-        if (loaded) break;
+        const url = base + "model" + ext;
+        let bytes;
+        try { bytes = await modelBytes(url); }
+        catch (_) { continue; }
+        try { loaded = await createSessionWithFallback(bytes, url); break; }
+        catch (err) { console.warn(`Failed to load ${url}:`, err && err.message ? err.message : err); }
       }
       if (!loaded) throw new Error("Failed to load single-graph model from " + base);
       this.sess.single = loaded;
       this.variant = variant; this.loadMs = performance.now() - t0; return;
     }
     for (const n of ["encoder", "decoder"]) {
-      try { this.sess[n] = await ort.InferenceSession.create(await modelBytes(base + n + suf), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
-      catch (_) { this.sess[n] = await ort.InferenceSession.create(await modelBytes(base + n + ".onnx"), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
+      const url = base + n + suf;
+      let loaded = null;
+      try { loaded = await createSessionWithFallback(await modelBytes(url), url); }
+      catch (_) {
+        const fbUrl = base + n + ".onnx";
+        loaded = await createSessionWithFallback(await modelBytes(fbUrl), fbUrl);
+      }
+      this.sess[n] = loaded;
     }
     const vocRel = (this.cfg && this.cfg.vocoder_url) || ("vocoder" + suf);
     const vocUrl = resolveUrl(base, vocRel);
     if (prevVoc && prevVocUrl === vocUrl) {
       this.sess.vocoder = prevVoc; this._vocoderUrl = prevVocUrl;
     } else if (this.cfg && this.cfg.vocoder_url) {
-      this.sess.vocoder = await ort.InferenceSession.create(await modelBytes(vocUrl), { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+      this.sess.vocoder = await createSessionWithFallback(await modelBytes(vocUrl), vocUrl);
       this._vocoderUrl = vocUrl;
     } else {
       const vocFallbacks = [vocUrl];
@@ -101,15 +115,17 @@ class SakhiyaWeb {
       if (suf !== ".onnx") vocFallbacks.push(resolveUrl(base, "vocoder.onnx"));
       let loadedVoc = null, loadedUrl = null, lastErr = null;
       for (const u of vocFallbacks) {
-        try { loadedVoc = await ort.InferenceSession.create(await modelBytes(u), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); loadedUrl = u; break; }
+        try { loadedVoc = await createSessionWithFallback(await modelBytes(u), u); loadedUrl = u; break; }
         catch (e) { lastErr = e; }
       }
       if (!loadedVoc) throw lastErr || new Error("Failed to load vocoder from " + base);
       this.sess.vocoder = loadedVoc; this._vocoderUrl = loadedUrl;
     }
     if (!this.sess.sanskrit) {
-      try { this.sess.sanskrit = await ort.InferenceSession.create(await modelBytes(base + "sanskrit.onnx"), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
-      catch (_) { this.sess.sanskrit = null; }
+      try {
+        const url = base + "sanskrit.onnx";
+        this.sess.sanskrit = await createSessionWithFallback(await modelBytes(url), url);
+      } catch (_) { this.sess.sanskrit = null; }
     }
     this.variant = variant; this.loadMs = performance.now() - t0;
   }
