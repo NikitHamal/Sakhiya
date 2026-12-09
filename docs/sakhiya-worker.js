@@ -33,7 +33,15 @@ async function init(cfg) {
 function engineOptions(o) {
   const ctl = !!(tts.sess.single && tts.sess.single.inputNames && tts.sess.single.inputNames.includes("dur_mult"));
   const base = self.STYLES.neutral, n = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
-  const spk = (tts.cfg.spk2id || {})[tts.cfg.default_speaker || "sakhiya"] ?? Number(tts.cfg.default_spk || 0);
+  const spkMap = tts.cfg.spk2id || {};
+  const defaultSpk = spkMap[tts.cfg.default_speaker || "sakhiya"] ?? Number(tts.cfg.default_spk || 0);
+  let spk = defaultSpk;
+  if (o.voice !== undefined && o.voice !== null && o.voice !== "") {
+    if (Object.prototype.hasOwnProperty.call(spkMap, o.voice)) spk = spkMap[o.voice];
+    else if (Number.isFinite(Number(o.voice))) spk = Number(o.voice);
+  } else if (o.spk !== undefined && o.spk !== null && Number.isFinite(Number(o.spk))) {
+    spk = Number(o.spk);
+  }
   return {
     lang: o.lang || "ne", spk, style: "neutral",
     rate: (tts.cfg.base_rate ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),

@@ -72,7 +72,10 @@
  ],
  "spk2id": {
   "sakhiya": 2,
-  "s_sakhiya": 2
+  "s_sakhiya": 2,
+  "female": 0,
+  "male": 1,
+  "m_sagar": 1
  },
  "default_speaker": "sakhiya",
  "default_spk": 2,
@@ -84,6 +87,20 @@
    "label": "Sakhiya",
    "lang": "ne",
    "gender": "f"
+  },
+  {
+   "id": 0,
+   "name": "female",
+   "label": "Rasa Female",
+   "lang": "ne",
+   "gender": "f"
+  },
+  {
+   "id": 1,
+   "name": "male",
+   "label": "Sagar",
+   "lang": "ne",
+   "gender": "m"
   }
  ],
  "style2id": {
@@ -103,5 +120,6 @@
   "energy_add"
  ],
  "ckpt_step": 8000,
- "params": 9710987
+ "params": 9710987,
+ "air_shelf_db": 3.2
 }

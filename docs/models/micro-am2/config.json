@@ -103,5 +103,6 @@
   "energy_add"
  ],
  "ckpt_step": 6000,
- "params": 997515
+ "params": 997515,
+ "air_shelf_db": 3.0
 }

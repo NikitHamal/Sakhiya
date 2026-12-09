@@ -1,7 +1,7 @@
 /* Sakhiya Studio. UI only: synthesis runs in a Web Worker through sakhiya.js. */
 const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 const REL = "https://github.com/NikitHamal/Sakhiya/releases/download/v0.1.0-preview/";
-const st = { tier: "v2b" };
+const st = { tier: "v2b", voice: "sakhiya" };
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
 const PRESETS = [
 ["समाचार · बुलेटिन","नमस्ते सबैजनालाई। म सखिया तपाईंको समाचार वाचक। आजको विशेष प्राविधिक बुलेटिनमा हामी विश्वभर भइरहेका कृत्रिम बुद्धिमत्ता अर्थात एआईका नवीनतम उपलब्धिहरू, नेपाली प्रविधि क्षेत्रको तीव्र विकास र मोबाइल एप्लिकेसन निर्माणमा आएका नयाँ परिवर्तनहरूबारे विस्तृत चर्चा गर्नेछौँ। प्रविधिको दुनियाँ हरेक दिन नयाँ मोड लिइरहेको छ र त्यसको प्रत्यक्ष प्रभाव हाम्रो दैनिक जीवन, शिक्षा र व्यवसायमा पर्न थालेको छ।","ne"],
@@ -41,18 +41,43 @@ async function renderStorage() {
   }
 }
 
-/* ---- model picker and model list ---- */
+/* ---- model picker, voice picker, and model list ---- */
+function renderVoices() {
+  const card = $("#voicecard"), box = $("#voices");
+  if (!card || !box) return;
+  const t = tier(), vs = (t && Array.isArray(t.voices)) ? t.voices : [];
+  if (vs.length <= 1) {
+    card.hidden = true;
+    box.innerHTML = "";
+    st.voice = (vs[0] && vs[0].id) || "sakhiya";
+    return;
+  }
+  if (!vs.some(v => v.id === st.voice)) st.voice = vs[0].id;
+  card.hidden = false;
+  box.innerHTML = "";
+  vs.forEach(v => {
+    const glyph = v.id === "sakhiya" ? "स" : (v.id === "male" ? "सा" : "र");
+    const b = el("button", "voice", `<span class="av">${glyph}</span><b>${v.label}</b><small>${v.note || (v.gender === "m" ? "Male" : "Female")}</small>`);
+    b.dataset.id = v.id; b.dataset.g = v.gender || "f"; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.voice === v.id));
+    b.onclick = () => { st.voice = v.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); stopPlayback(); };
+    box.appendChild(b);
+  });
+}
+
 function renderTiers() {
   const box = $("#tiers"); box.innerHTML = "";
   TIERS.forEach(t => {
-    const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)} · ${t.desc.split(". ")[0]}</small></span><span class="ms saved" title="Saved on this device" hidden>check_circle</span>`);
+    const expBadge = t.experimental ? ' <span class="tag">Experimental</span>' : "";
+    const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}${expBadge}</b><small>${fmtSize(t.int8_bytes)} · ${t.desc.split(". ")[0]}</small></span><span class="ms saved" title="Saved on this device" hidden>check_circle</span>`);
     b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
-    b.onclick = () => { st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "loads on next Speak"); };
+    b.onclick = () => { st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); renderVoices(); put("#mdl", voiceTier === t.id ? t.label + " ready" : "loads on next Speak"); };
     box.appendChild(b);
   });
+  renderVoices();
   const list = $("#modelList"); if (!list) return; list.innerHTML = "";
   TIERS.forEach(t => {
-    const c = el("div", "card", `<div class="card-h"><span class="ms">memory</span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
+    const expBadge = t.experimental ? ' <span class="tag">Experimental</span>' : "";
+    const c = el("div", "card", `<div class="card-h"><span class="ms">memory</span><h2>${t.label}${expBadge}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
       <p>${t.desc}</p><p class="muted">${(t.params / 1e6).toFixed(t.params < 1e6 ? 2 : 1)} M parameters · 24 kHz · runs on CPU in the browser</p>
       <div class="actions"><button class="btn tonal" data-try="${t.id}"><span class="ms">play_arrow</span>Try it</button><span class="grow"></span><a class="btn text" href="${REL}sakhiya-${t.id}.zip" rel="noopener"><span class="ms">download</span>Download</a></div>`);
     c.querySelector("[data-try]").onclick = () => { st.tier = t.id; renderTiers(); renderStorage(); location.hash = "#studio"; };
@@ -84,7 +109,7 @@ async function speak() {
   $("#msg").textContent = ""; $("#dl").hidden = true; setBusy(true, "Starting…");
   try {
     const v = await getVoice();
-    const t0 = performance.now(), opts = Object.assign({ lang: "ne" }, sliderValues());
+    const t0 = performance.now(), opts = Object.assign({ lang: "ne", voice: st.voice }, sliderValues());
     const pb = playback = v.play(text, opts);
     pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").textContent = "stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
     pb.on("chunk", e => { $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : ""; });
@@ -94,7 +119,7 @@ async function speak() {
 }
 async function download() {   // full-length WAV, rendered in the worker
   const a = $("#dl"); if (a.dataset.busy) return; a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
-  try { const v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: "ne" }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
+  try { const v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: "ne", voice: st.voice }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
   catch (e) { $("#msg").textContent = "Error: " + e.message; }
   lab.textContent = old; delete a.dataset.busy;
 }
