@@ -1,7 +1,7 @@
 /* Persistent on-device model cache: keeps downloaded ONNX models across refreshes
    in Cache Storage, and lets the UI list, remove or clear them. */
 (function () {
-  const NAME = "sakhiya-models-v1";
+  const NAME = "sakhiya-models-v2";
   const supported = typeof caches !== "undefined";
   const open = () => caches.open(NAME);
 
