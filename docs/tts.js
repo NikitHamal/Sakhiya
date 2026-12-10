@@ -505,7 +505,7 @@ class SakhiyaWeb {
       } else if (o.lang === "sa" && window.SA) {
         acc = window.SA.layaScales ? window.SA.layaScales(parts[i], true, isV2) : window.SA.textToPhonesAcc(parts[i], true, isV2);
       } else if (!isVoca && SK.textToPhonesAcc) {
-        acc = SK.textToPhonesAcc(parts[i], o.lang);
+        acc = SK.textToPhonesAcc(parts[i], o.lang, (this.cfg && this.cfg.frontend === "champ" && o.lang === "ne") ? SK.champWord : null);   // flagship: v2b word rules + glide fix
       }
       const vo = isVoca ? SK.vocaSymbols(parts[i], o.lang) : null;
       const vplan = (vo && vo.words && SK.planTokens && this.sess.single.inputNames.includes("dur_mult") && o.plan !== false) ? SK.planTokens(vo.sym, vo.words, o.plan_index || 0) : null;   // S6: byte-identical to sakhiya.voca.frontend (training distribution)
