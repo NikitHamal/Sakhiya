@@ -183,6 +183,13 @@ class SakhiyaWeb {
     }
     this.variant = variant; this.loadMs = performance.now() - t0;
   }
+  _computeMel(wav) {
+    const F = Math.max(1, (wav.length / 256) | 0), mel = new Float32Array(80 * F), sre = new Float32Array(513 * F), sim = new Float32Array(513 * F);
+    this._stft(wav, F, sre, sim);
+    for (let m = 0; m < 80; m++) { const k0 = Math.floor(Math.pow(m / 80, 1.6) * 480) + 2, k1 = Math.max(k0 + 1, Math.floor(Math.pow((m + 1) / 80, 1.6) * 480) + 2);
+      for (let f = 0; f < F; f++) { let e = 1e-5; for (let k = k0; k < k1; k++) e += Math.hypot(sre[k * F + f], sim[k * F + f]); mel[m * F + f] = Math.log(e / (k1 - k0)) - 2.2; } }
+    return { mel, F };
+  }
   async chunkSanskrit(text, o) {
     await this._yieldAndCheck(o);
     const s = window.SA.phonemizeSlp1(text), T = s.ids.length, sv = o.svara ?? 1.0;
@@ -197,10 +204,7 @@ class SakhiyaWeb {
     });
     this._checkCancel(o);
     const out = this._masterChunk(new Float32Array(r.audio.data), !!o.eval_clean);
-    const F = Math.max(1, (out.length / 256) | 0), mel = new Float32Array(80 * F), sre = new Float32Array(513 * F), sim = new Float32Array(513 * F);
-    this._stft(out, F, sre, sim);
-    for (let m = 0; m < 80; m++) { const k0 = Math.floor(Math.pow(m / 80, 1.6) * 480) + 2, k1 = Math.max(k0 + 1, Math.floor(Math.pow((m + 1) / 80, 1.6) * 480) + 2);
-      for (let f = 0; f < F; f++) { let e = 1e-5; for (let k = k0; k < k1; k++) e += Math.hypot(sre[k * F + f], sim[k * F + f]); mel[m * F + f] = Math.log(e / (k1 - k0)) - 2.2; } }
+    const { mel, F } = (o && o.includeMel === true) ? this._computeMel(out) : { mel: null, F: 0 };
     return { mel, F, wav: out, phs: s.syms.join(" ") };
   }
   _olaUnitPhasorNoise64(T, seed = 0) {
@@ -267,10 +271,7 @@ class SakhiyaWeb {
         }, ctlFeeds));
         this._checkCancel(o);
         const wav = this._masterChunk(new Float32Array((r.audio || r.wav).data), !!o.eval_clean);
-        const F = Math.max(1, (wav.length / 256) | 0), mel = new Float32Array(80 * F), sre = new Float32Array(513 * F), sim = new Float32Array(513 * F);
-        this._stft(wav, F, sre, sim);
-        for (let m = 0; m < 80; m++) { const k0 = Math.floor(Math.pow(m / 80, 1.6) * 480) + 2, k1 = Math.max(k0 + 1, Math.floor(Math.pow((m + 1) / 80, 1.6) * 480) + 2);
-          for (let f = 0; f < F; f++) { let e = 1e-5; for (let k = k0; k < k1; k++) e += Math.hypot(sre[k * F + f], sim[k * F + f]); mel[m * F + f] = Math.log(e / (k1 - k0)) - 2.2; } }
+        const { mel, F } = (o && o.includeMel === true) ? this._computeMel(wav) : { mel: null, F: 0 };
         return { mel, F, wav };
       }
       const isNews = /news/.test(String((this.cfg && (this.cfg.arch || this.cfg.tier)) || ""));
@@ -293,10 +294,7 @@ class SakhiyaWeb {
       });
       this._checkCancel(o);
       const wav = this._masterChunk(new Float32Array(r.wav.data), !!o.eval_clean);
-      const F = Math.max(1, (wav.length / 256) | 0), mel = new Float32Array(80 * F), sre = new Float32Array(513 * F), sim = new Float32Array(513 * F);
-      this._stft(wav, F, sre, sim);
-      for (let m = 0; m < 80; m++) { const k0 = Math.floor(Math.pow(m / 80, 1.6) * 480) + 2, k1 = Math.max(k0 + 1, Math.floor(Math.pow((m + 1) / 80, 1.6) * 480) + 2);
-        for (let f = 0; f < F; f++) { let e = 1e-5; for (let k = k0; k < k1; k++) e += Math.hypot(sre[k * F + f], sim[k * F + f]); mel[m * F + f] = Math.log(e / (k1 - k0)) - 2.2; } }
+      const { mel, F } = (o && o.includeMel === true) ? this._computeMel(wav) : { mel: null, F: 0 };
       return { mel, F, wav };
     }
     const i64 = v => new ort.Tensor("int64", BigInt64Array.of(BigInt(v)), [1]);
@@ -471,7 +469,7 @@ class SakhiyaWeb {
       outs.push(await this.chunk(vo.sym, Object.assign({}, o, { vstress: vo.stress, vplan: vplan ? { dm: vplan.dm, pa: vplan.pa, ea: vplan.ea } : null, is_last: i === parts.length - 1 })));
     }
     const wav = outs.length > 1 ? this.stitch(outs.map(c => c.wav), sr) : (outs[0] ? outs[0].wav : new Float32Array(0)), ms = performance.now() - t0;
-    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm: text, phones: phs.join(" | "), mel: outs.map(c => ({ d: c.mel, F: c.F })), audio_contract: this.audioContract(sr, !!o.eval_clean, "chunk") };
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm: text, phones: phs.join(" | "), mel: outs.filter(c => c.mel).map(c => ({ d: c.mel, F: c.F })), audio_contract: this.audioContract(sr, !!o.eval_clean, "chunk") };
   }
   async say(text, opt = {}) {
     this._checkCancel(opt);
@@ -516,7 +514,7 @@ class SakhiyaWeb {
     }
     const wav = outs.length > 1 ? this.stitch(outs.map(c => c.wav), sr) : (outs[0] ? outs[0].wav : new Float32Array(0));
     const total = wav.length;
-    const ms = performance.now() - t0; return { wav, sr, ms, rtf: ms / 1000 / (total / sr), norm, phones: phs.join(" | "), mel: outs.map(c => ({ d: c.mel, F: c.F })), audio_contract: this.audioContract(sr, !!o.eval_clean, "chunk") };
+    const ms = performance.now() - t0; return { wav, sr, ms, rtf: ms / 1000 / (total / sr), norm, phones: phs.join(" | "), mel: outs.filter(c => c.mel).map(c => ({ d: c.mel, F: c.F })), audio_contract: this.audioContract(sr, !!o.eval_clean, "chunk") };
   }
 }
 function champPlan(ph, text, k, ps) {   // v3 rhythm: the v2b phrase plan (SK.planTokens) on the champion token stream: pauses, phrase-final lengthening

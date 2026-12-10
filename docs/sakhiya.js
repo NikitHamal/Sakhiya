@@ -227,15 +227,77 @@
     /** Fetch the runtime and a model into the HTTP / Cache Storage caches while the page is idle. */
     warm: function (model, base) {
       base = base || HOME; model = model || "v2b";
+      if (!/\/$/.test(base)) base += "/";
+      var CACHE_NAME = "sakhiya-models-v1";
+      var lowFetch = function (u) {
+        try { var p = fetch(u, { mode: "cors", priority: "low" }); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+      };
+      var warmWeight = function (u) {
+        try {
+          if (window.MC && typeof window.MC.warm === "function") {
+            var p = window.MC.warm(u);
+            if (p && p.catch) p.catch(function () {});
+            return;
+          }
+          if (typeof caches !== "undefined") {
+            caches.open(CACHE_NAME).then(function (c) {
+              return c.match(u).then(function (hit) {
+                if (hit) return;
+                return fetch(u, { mode: "cors", priority: "low" }).then(function (r) {
+                  if (!r || !r.ok) return;
+                  return r.arrayBuffer().then(function (buf) {
+                    var href = (typeof location !== "undefined" && location.href) ? location.href : "http://local/";
+                    var parsed = new URL(u, href);
+                    return c.keys().then(function (reqs) {
+                      var dels = [];
+                      for (var i = 0; i < reqs.length; i++) {
+                        try {
+                          var k = new URL(reqs[i].url, href);
+                          if (k.pathname === parsed.pathname && k.search !== parsed.search) dels.push(c.delete(reqs[i]));
+                        } catch (e) {}
+                      }
+                      return Promise.all(dels);
+                    }).catch(function () {}).then(function () {
+                      var ct = (r.headers && r.headers.get && r.headers.get("content-type")) || "application/octet-stream";
+                      return c.put(u, new Response(buf, { headers: { "content-length": String(buf.byteLength), "content-type": ct } }));
+                    }).catch(function () {});
+                  });
+                });
+              });
+            }).catch(function () {});
+            return;
+          }
+          lowFetch(u);
+        } catch (e) {}
+      };
       var go = function () {
-        var urls = [ORT + "ort.wasm.min.js", ORT + "ort-wasm-simd-threaded.wasm"];
-        if (/^apex-/.test(model)) {
-          urls.push(base + "models/" + model + "/encoder.int8.onnx", base + "models/" + model + "/step.int8.onnx", base + "models/shared/vocoder.int8.onnx");
-        } else {
-          urls.push(base + "models/" + model + "/model.int8.onnx");
-        }
-        urls.push(base + "models/" + model + "/config.json", base + "data/frontend.json");
-        urls.forEach(function (u) { try { fetch(u, { mode: "cors", priority: "low" }); } catch (e) {} });
+        var staticUrls = [ORT + "ort.wasm.min.js", ORT + "ort-wasm-simd-threaded.wasm", base + "data/frontend.json"];
+        staticUrls.forEach(lowFetch);
+        var modelBase = base + "models/" + model + "/";
+        try {
+          fetch(modelBase + "config.json", { cache: "no-cache" }).then(function (r) {
+            if (!r || !r.ok) return null;
+            return r.json();
+          }).then(function (cfg) {
+            if (!cfg) return;
+            var weights;
+            if (cfg.single_graph) {
+              weights = [modelBase + "model.int8.onnx" + (cfg.model_rev ? "?r=" + cfg.model_rev : "")];
+            } else if (/^apex-/.test(model)) {
+              weights = [modelBase + "encoder.int8.onnx", modelBase + "step.int8.onnx", base + "models/shared/vocoder.int8.onnx"];
+            } else {
+              var vocUrl = modelBase + "vocoder.int8.onnx";
+              if (cfg.vocoder_url) {
+                try {
+                  var href = (typeof location !== "undefined" && location.href) ? location.href : "http://local/";
+                  vocUrl = new URL(cfg.vocoder_url, new URL(modelBase, href)).href;
+                } catch (e) { vocUrl = modelBase + cfg.vocoder_url; }
+              }
+              weights = [modelBase + "encoder.int8.onnx", modelBase + "decoder.int8.onnx", vocUrl];
+            }
+            weights.forEach(warmWeight);
+          }).catch(function () {});
+        } catch (e) {}
       };
       if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
     }
