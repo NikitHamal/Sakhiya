@@ -248,8 +248,8 @@ function createWorkerEnv({ failCore404 = false, cachesMock = makeCachesMock(), d
   assert.ok(!env.fetchCalls.some(c => c.url.includes("frontend-roman.json")), "Devanagari synthesis must not fetch frontend-roman.json");
 
   // Verify Cache Storage contains frontend-core.json, config.json, model.int8.onnx
-  const cacheMap = sharedCaches.stores.get("sakhiya-models-v1");
-  assert.ok(cacheMap, "sakhiya-models-v1 cache should exist");
+  const cacheMap = sharedCaches.stores.get("sakhiya-models-v2");
+  assert.ok(cacheMap, "sakhiya-models-v2 cache should exist");
   const cachedUrls = [...cacheMap.keys()];
   assert.ok(cachedUrls.some(u => u.endsWith("data/frontend-core.json")), "frontend-core.json should be cached");
   assert.ok(cachedUrls.some(u => u.endsWith("models/femto/config.json")), "config.json should be cached");
