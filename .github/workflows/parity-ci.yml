@@ -28,13 +28,26 @@ jobs:
         with:
           path: Sakhiya
 
+      - name: Check canonical repo access token
+        id: tts_auth
+        env:
+          TTS_READ_TOKEN: ${{ secrets.TTS_READ_TOKEN }}
+        run: |
+          if [ -n "$TTS_READ_TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::TTS_READ_TOKEN secret is not configured; skipping private NikitHamal/tts peer checkout (manifest SHA-256 and metadata checks still run)."
+          fi
+
       - name: Checkout canonical repo (tts)
-        # Fail closed: peer checkout is mandatory to reject direct PR edits
-        # to synced files that diverge from NikitHamal/tts.
+        if: steps.tts_auth.outputs.has_token == 'true'
+        # Fail closed when TTS_READ_TOKEN is configured: peer checkout is
+        # mandatory to reject direct PR edits diverging from NikitHamal/tts.
         uses: actions/checkout@v4
         with:
           repository: NikitHamal/tts
-          token: ${{ secrets.TTS_READ_TOKEN || github.token }}
+          token: ${{ secrets.TTS_READ_TOKEN }}
           path: tts
 
       - uses: actions/setup-python@v5
@@ -58,13 +71,16 @@ jobs:
           python3 tools/manifest_v1.py validate docs/tiers.json
           python3 tools/manifest_v1.py sync docs/tiers.json --sakhiya-js docs/sakhiya.js --compare-js docs/compare.js --check
 
-      - name: Verify SHA-256 parity against manifest and canonical tts/docs (fail closed)
+      - name: Verify SHA-256 parity against manifest and canonical tts/docs
+        env:
+          HAS_TTS_TOKEN: ${{ steps.tts_auth.outputs.has_token }}
         run: |
           python3 - <<'PY'
-          import hashlib, json, pathlib, sys
+          import hashlib, json, os, pathlib, sys
           sakhiya = pathlib.Path("Sakhiya")
           tts_docs = pathlib.Path("tts/docs")
-          if not tts_docs.is_dir():
+          require_peer = os.environ.get("HAS_TTS_TOKEN") == "true"
+          if require_peer and not tts_docs.is_dir():
               print("ERROR: canonical peer checkout tts/docs is missing (fail closed)", file=sys.stderr)
               sys.exit(1)
 
@@ -79,27 +95,36 @@ jobs:
               print("ERROR: shared_js_manifest.json must record 'source_commit'", file=sys.stderr)
               sys.exit(1)
 
+          check_peer = tts_docs.is_dir()
+          matched = 0
           bad = 0
           for name, exp in sorted(manifest.items()):
+              file_ok = True
               p_sakhiya = sakhiya / "docs" / name
-              p_tts = tts_docs / name
               if not p_sakhiya.is_file():
                   print(f"MISSING IN SAKHIYA: {name}", file=sys.stderr)
                   bad += 1
                   continue
-              if not p_tts.is_file():
-                  print(f"MISSING IN TTS: {name}", file=sys.stderr)
-                  bad += 1
-                  continue
               h_sakhiya = hashlib.sha256(p_sakhiya.read_bytes()).hexdigest()
-              h_tts = hashlib.sha256(p_tts.read_bytes()).hexdigest()
               if h_sakhiya != exp:
                   print(f"MANIFEST DIFF: {name} expected={exp[:12]} got={h_sakhiya[:12]}", file=sys.stderr)
-                  bad += 1
-              if h_sakhiya != h_tts:
-                  print(f"PEER DIFF: {name} Sakhiya={h_sakhiya[:12]} tts={h_tts[:12]} (direct PR edits must come from tts)", file=sys.stderr)
+                  file_ok = False
+              if check_peer:
+                  p_tts = tts_docs / name
+                  if not p_tts.is_file():
+                      print(f"MISSING IN TTS: {name}", file=sys.stderr)
+                      file_ok = False
+                  else:
+                      h_tts = hashlib.sha256(p_tts.read_bytes()).hexdigest()
+                      if h_sakhiya != h_tts:
+                          print(f"PEER DIFF: {name} Sakhiya={h_sakhiya[:12]} tts={h_tts[:12]} (direct PR edits must come from tts)", file=sys.stderr)
+                          file_ok = False
+              if file_ok:
+                  matched += 1
+              else:
                   bad += 1
 
-          print(f"Audit complete: {len(manifest) - bad}/{len(manifest)} matched, {bad} diverged (source_commit={source_commit[:12]})")
+          mode = "peer+manifest" if check_peer else "manifest-only (no TTS_READ_TOKEN)"
+          print(f"Audit complete [{mode}]: {matched}/{len(manifest)} matched, {bad} diverged (source_commit={source_commit[:12]})")
           sys.exit(1 if bad else 0)
           PY
