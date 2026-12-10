@@ -172,6 +172,17 @@ const G2P_LEX = {
 };
 const LOAN_NO_SCHWA = new Set(["टेक्स्ट","टेस्ट","पोस्ट","स्पीच","फास्ट","लिस्ट","कन्टेन्ट","प्रिन्ट","ब्रान्ड","वर्ल्ड","फिल्म","इन्टेलिजेन्स","एम्बुलेन्स","जेम्स","फ्रान्स","पार्क","बसपार्क","मार्क","क्लर्क","नेटवर्क","वर्क","शार्क","वार्ड","कार्ड","बोर्ड","एण्ड","सरपंच","लन्च","हेल्थ","प्रिज्म","भिपिएन","न्युयोर्क","वालमार्ट","सेल्फ","इयरबड्स","सोर्स"]), LOAN_FINAL_CL = ["क्स्ट","स्ट","स्ड","स्क","स्प","क्स","ल्ड","र्ल्ड","न्ड","न्ट","क्ट","न्स","ल्म","म्स","र्ड","र्क","र्ट","न्च","ल्थ","ज्म","फ्ट","ल्फ","ड्स","र्स","न्ज","र्च","ल्भ","र्भ","न्क","ङ्क"];
 const NEG_VERBS_EN = new Set(["भएन","गएन","आएन","पाएन","दिएन","लिएन","थिएन","खाएन","छोडेन","मानेन","जानेन","सकेन","बुझेन","देखेन","भेटेन"]);
+// Generalised Nepali negative past '-ेन/-एन' (चलेन, लागेन, गरेन, बिग्रेन; आएन, धोएन) -> spoken '-ena'. Mirrors sakhiya/g2p.py _is_neg_en_verb.
+const NEG_EN_EXCEPT = new Set(["हुसेन","हुस्सेन","फिनसेन","लेनदेन","सेभेन","इलेभेन","हेलेन","एलेन","स्टिफेन","स्टेफेन","इथेन","मेथेन","प्रोपेन","ब्युटेन","हाइड्रोजेन","अक्सिजेन","नाइट्रोजेन","कार्बोहाइड्रेन","बायोजेन","जापानीजेन","ग्लुटेन","किचेन","चिकेन","टोकेन","ओपेन","हाइफेन","स्क्रिनसेन","सिडेन","स्विडेन","डेनमार्कसेन","मसेन","जोसेन","हायडेन","युक्रेन","हुक्रेन"]);
+const NEG_EN_RE = /^(.*?)([\u0915-\u0939\u0958-\u095F](?:\u094D[\u0915-\u0939\u0958-\u095F])*)\u0947\u0928$/;
+function isNegEnVerb(w) {
+  if (!w || NEG_EN_EXCEPT.has(w) || w.length < 3) return false;
+  if (NEG_VERBS_EN.has(w) || w.endsWith("\u090F\u0928")) return true;
+  const m = NEG_EN_RE.exec(w);
+  return !!(m && /[\u0905-\u0914\u0915-\u0939\u0958-\u095F]/.test(m[1]) && NEG_EN_STEMS.has(m[1] + m[2]));   // names/loans (भीमसेन, क्याप्टेन) stay '-en'
+}
+// verb stems (stem+ेको/ेर/्नु/्छ/्यो/... attested in the 110k lexicon): identical copy of sakhiya/data/neg_en_stems.txt
+const NEG_EN_STEMS = new Set("अँगाल अंगाल अट अड अपनाउनुपर अर्जाप अल्झ अहिल आइपर आइपुग आइरह आइलाग आइसक आईपुग आईरह आउन आउनुपर आफ आम आय उकास उक्लिरह उखेल उचाल उछिन उठ उठिन उठ्नुपर उड उडिरह उतार उत्र उन उफार उफ्र उब्ज उभिनुपर उमाल उम्र उरुग्व उसिन एनिम एमाल ओकल ओगट ओढ ओर्ल ओसार कट कस काँप काट काढ काभ्र काम किट किन किन्नुपर कुँद कुट कुद कुर कोतर कोर कोरल खन खप खस खसाल खाइरह खान खानुपर खिच खुल खुवाउनुपर खेद खेप खेल खेलाईन खेलिन खेलिरह खेलिसक खेल्नुपर खोक खोज खोजिरह खोज्नुपर खोप खोल खोल्नुपर खोस गइरह गइसक गत गन गय गर गररिह गराइरह गराउनुपर गरिदिनुपर गरिन गरिनुपर गरिरह गरिसक गरिसक्नुपर गरीरह गर्न गर्नसक गर्नुपर गर्नुहुन गर्नैपर गल गाँस गाउँल गाउनुपर गाड गाभ गार गाल गास गिर गुजर गुड गुम गैरह गोताम गोर्ख घट घटाइन घटाउनुपर घस घिमिर घुम घुमिरह घुल घुस घेर घोक घोच घोट घोल चड चढ चम्क चर चर्क चल चलाइरह चलाईरह चलाउनुपर चलिरह चाख चाट चाल चालिस चाह चाहार चिन चिनाउनुपर चिम्ल चिर चुँड चुक चुन चुम चुस चोर च्यात च्याप छर छर्क छल छाड छाड्नुपर छान छाप छाम छिचोल छिन छिर छुट छेक छेड छोड छोड्नुपर छोप छोप्नुपर छ्याप जनाइसक जन्म जप जम जल जाँच जाइन जाग जान जानुपर जानुहुन जित जितिसक जिम्बाब्व जिम्बाव जीत जुट जुध जुर जोड जोड्नुपर जोत जोर झर झार झिक झुक झेल टर टल्क टाँग टाँस टार टाल टिक टिप टुट टेक टोक ठग ठहर ठाकर ठान ठोक डढ डस डाँफ डाक डुब डुल ढल ढल्क ढाक ढाल ढाल्नुपर ढोग तर ताक तात तान ताप तार तिर तिर्नुपर तोक तोड त्याग थप थाक थाप थाम थाल थालिसक थिच थुन थुपार थेच थोपर दगुर दल दाँज दिइन दिइरह दिइसक दिन दिनुपर दिनुहुन दुख देख देखाइसक देखापर देखिन देखिरह दौड दौडिरह धकेल धन धान धिक्कार धेर नकार नखुल नखेल नखोल नगन नगर नघट नचल नचाह नचिन नछाड नछोड नजम नजान नझुक नतिर नदेख नपर नपाक नपार नपुग नफाल नफुल नबढ नबन नबस नबुझ नबोल नभन नमान नमार नमिल नरह नराख नर्व नलाग नलेख नसक नसर नसुन नसोच नहार नहेर नाँच नाघ नाच नाचिन नाचिरह नाप निकाल निक्ल निखार निफन निभ नियाल निल निस्क नुपर पक्र पखाल पगाल पग्ल पच पछार पछ्याउनुपर पठाइन पड पढ पढिन पढिरह पढिसक पढेलेख पढ्नुपर पर परिरह परिसक पर्ख पर्खनुपर पर्खाइरह पर्खिरह पर्नसक पल्ट पस पहिल पाँड पाइरह पाइसक पाउन पाउनुपर पाउनुहुन पाक पाण्ड पार पाराग्व पारिरह पाल पिंध पिट पिन पिस पुकार पुग पुगिसक पुग्नुपर पुछ पुज पुर पूज पोख पोत पोल फर्क फर्कनुपर फल फस फाट फाल फिट फिर फुक फुट फुल फूल फेर फेरिरह फेर्नुपर फैल फोर फ्याँक फ्याक बग बगिरह बच बज बटुल बड बढ बढाइरह बढाउनुपर बढिरह बढ्नुपर बदल बदल्नुपर बन बनाइन बनाइरह बनाइसक बनाउनुपर बनिरह बनिसक बन्नुपर बल बस बसाल बसिरह बस्नुपर बाँच बाँचिरह बाँच्नुपर बाँड बाँध बाच बाज बाट बाड बाध बार बाल बास बिक बिगार बिग्र बित बिताइरह बितिसक बिथोल बियोन्स बिर्स बिह बुझ बुझाउनुपर बुझ्नुपर बुन बेच बेच्नुपर बेर बेहोर बेहोर्नुपर बोक बोक्नुपर बोल बोलिन बोल्नुपर ब्युँझ भइरह भइरहन भइसक भइहाल भईरह भईसक भन भनिन भन्नुपर भय भर भाँच भाग भिज भिड भिर भुट भुल भेट भैरह भैसक भोग भोगिरह भोग्नुपर मथ मध्य मन मनपर मनिन मर माग माझ मान मानिन मानिनुपर मानिस मान्छ मान्नुपर मार माल मास मिच मिल मिल्नुपर मुछ मेट मोड मोर मोल याइरह रख रगड रच रह रहन रहनुपर रहिरह रहिरहन रहिसक राख राख्नुपर रुच रेट रेलव रोक रोक्नुपर रोज रोप लखेट लग लगाउनुपर लड लडिरह लड्नुपर लाग लागिपर लागिरह लागिसक लाग्न लाग्नुपर लामखुट्ट लामिछान लिइरह लिइसक लिन लिनुपर लिप लिय लुक लुट लेख लेखिन लेखिरह लेख्नुपर लैजानुपर ल्याउनुपर वन वस व्यहोर सक सकिन सकिरह सक्नुपर सक्नुहुन सड समात समाल समेट समेट्नुपर सम्झ सम्झनुपर सम्हाल सर सराप सह साँच साट सान सार सिक सिक्नुपर सिस सुक सुत सुतिरह सुधार सुन सुम्प सेक सोच सोध सोध्नुपर सोस सोहोर स्विकार स्वीकार हट हटाउनुपर हडप हर हराइसक हाँस हान हामफाल हार हाल हिँड हिँडिरह हिँड्न हिँड्नुपर हिंड हिड हुन हुनथाल हुनपुग हुनसक हुनुपर हुनुहुन हुनेगर हुनैपर हुर्क हेर हेरिरह हेर्नुपर".split(" "));
 function keepFinalSchwa(w, u, idx, nsyl) {
   if (w && KEEP_FINAL.has(w)) return true;
   if (w && (LOAN_NO_SCHWA.has(w) || LOAN_FINAL_CL.some(s => w.endsWith(s)))) return false;
@@ -179,7 +190,7 @@ function keepFinalSchwa(w, u, idx, nsyl) {
   if (idx >= 2 && u[idx - 1][1] === "C" && u[idx - 2][1] === "C") return true;
   if (!w) return false;
   if (w.endsWith("छ") || ["बाट","सँग","संग","तिर","तल","बाहिर","भित्र","ीय","प्रिय","ष्ट्रिय","लय","दय","शय","पख"].some(s => w.endsWith(s))) return true;
-  if (w.length >= 3 && (["उन","एर","ेर","दैन","छैन","होइन","िएन","एनन्"].some(s => w.endsWith(s)) || NEG_VERBS_EN.has(w))) return true;
+  if (w.length >= 3 && (["उन","एर","ेर","दैन","छैन","हैन","होइन","िएन","एनन्"].some(s => w.endsWith(s)) || isNegEnVerb(w))) return true;
   return false;
 }
 function resolve(u, w = "") {
@@ -232,14 +243,24 @@ function wordToPhones(w) {
 }
 const PUNC = {",":",",".":".","।":".","॥":".","?":"?","!":"!",";":";",":":",","—":",","-":","};
 function normalize(text, lang) { let t = text.normalize("NFC").replace(/[\u200d\u200c]/g, ""); t = expandNumbers(t); return t.replace(/[A-Za-z][A-Za-z'~]*/g, m => romanToDeva(m, lang)); }
-function textToPhones(text, lang = "ne") {
+// Flagship word pronunciation (mirror of sakhiya/g2p.py champ_word): v2b's Kathmandu rules (SK.v4Word, voca_frontend.js)
+// on top of wordToPhones, keeping the labial glide after उ/ऊ (बालुवा, खुवाउनु -> 'w').
+function champWord(w) {
+  if (!SK.v4Word) return wordToPhones(w);
+  if (w === "व्हाट्सएप" || w === "व्हाट्सएप्प" || w === "ह्वाट्सएप") return ["w", "a", "ʈ", "s", "e", "p"];
+  if (w.includes("व्ह")) return wordToPhones(w.replace(/व्ह/g, "व"));   // English loans (व्हाइट, व्हिस्की): 'w', as sakhiya/voca/frontend.py
+  let v4 = SK.v4Word(w); const base = wordToPhones(w);
+  if (v4.length === base.length) v4 = v4.map((p, i) => (p === "b" && base[i] === "w" && i > 0 && (v4[i - 1] === "u" || v4[i - 1] === "ũ") && !["i", "ĩ", "e", "ẽ"].includes(v4[i + 1])) ? "w" : p);   // सुविधा stays 'subidha'
+  return v4;
+}
+function textToPhones(text, lang = "ne", wordFn = null) {
   if (lang === "sa" && window.SA) return window.SA.textToPhones(text);
   const t = normalize(text, lang), ph = [], toks = t.match(/[,.?!;।॥]|[\u0900-\u0963\u0966-\u097F]+|[A-Za-z][A-Za-z'~]*|\S/gu) || [];
   for (let idx = 0; idx < toks.length; idx++) {
     const m = toks[idx];
     if (m.length === 1 && m in PUNC) { if (ph.length && ph[ph.length - 1] === "|") ph.pop(); ph.push(PUNC[m], "|"); continue; }
     if (!(m[0] >= "\u0900" && m[0] <= "\u097F")) continue;
-    const p = wordToPhones(m).filter((x, i, a) => !(x === "h" && i > 0 && a[i - 1] === "h"));
+    const p = (wordFn || wordToPhones)(m).filter((x, i, a) => !(x === "h" && i > 0 && a[i - 1] === "h"));
     if (p.length) {
       const nx = toks[idx + 1] || "";
       if (m === "छ" && nx && (NUM_FOLLOWERS.some(u => nx.startsWith(u)) || (F && F.num_u && F.num_u.includes(nx)))) { ph.push(...p); continue; }
@@ -269,9 +290,9 @@ function phoneDm(ph) {
   }
   return dm;
 }
-function textToPhonesAcc(text, lang = "ne") {
+function textToPhonesAcc(text, lang = "ne", wordFn = null) {
   if (lang === "sa" && window.SA) return window.SA.textToPhonesAcc(text);
-  const ph = textToPhones(text, lang), n = ph.length, off = new Array(n).fill(0.0);
+  const ph = textToPhones(text, lang, wordFn), n = ph.length, off = new Array(n).fill(0.0);
   const isV = p => ["ʌ","a","i","u","e","o"].includes(p[0]);
   let cStart = 0;
   for (let i = 0; i < n; i++) {
@@ -306,5 +327,5 @@ function textToPhonesAcc(text, lang = "ne") {
 }
 SK.expand = (text) => expandNumbers(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
 SK.expandNumbers = (text) => expandNumbersOnly(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
-SK.textToPhones = textToPhones; SK.textToPhonesAcc = textToPhonesAcc; SK.phoneDm = phoneDm; SK.normalize = normalize; SK.wordToPhones = wordToPhones; SK.encode = ph => ph.map(p => F.symbols.indexOf(p)).filter(i => i >= 0);
+SK.champWord = champWord; SK.textToPhones = textToPhones; SK.textToPhonesAcc = textToPhonesAcc; SK.phoneDm = phoneDm; SK.normalize = normalize; SK.wordToPhones = wordToPhones; SK.encode = ph => ph.map(p => F.symbols.indexOf(p)).filter(i => i >= 0);
 window.SK = SK;
