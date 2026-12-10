@@ -143,13 +143,22 @@
   }
 
   function renderCats() {
-    const box = $("#cats"); box.innerHTML = "";
-    MANIFEST.sentences.forEach((s, i) => {
-      const b = el("button", "cat-chip" + (i === st.sentIdx ? " on" : ""), s.cat);
-      b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(i === st.sentIdx));
-      b.onclick = () => { st.sentIdx = i; stopAudio(); renderAll(); };
-      box.appendChild(b);
-    });
+    const box = $("#cats");
+    const existing = [...box.querySelectorAll(".cat-chip")];
+    if (existing.length === MANIFEST.sentences.length) {
+      existing.forEach((b, i) => {
+        b.classList.toggle("on", i === st.sentIdx);
+        b.setAttribute("aria-selected", String(i === st.sentIdx));
+      });
+    } else {
+      box.textContent = "";
+      MANIFEST.sentences.forEach((s, i) => {
+        const b = el("button", "cat-chip" + (i === st.sentIdx ? " on" : ""), s.cat);
+        b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(i === st.sentIdx));
+        b.onclick = () => { st.sentIdx = i; stopAudio(); renderAll(); };
+        box.appendChild(b);
+      });
+    }
     $("#sentCounter").textContent = `Sentence ${st.sentIdx + 1} of ${MANIFEST.sentences.length}`;
   }
 
@@ -169,40 +178,57 @@
   function renderGrid() {
     const sent = MANIFEST.sentences[st.sentIdx];
     $("#sentText").textContent = sent.text;
-    const grid = $("#grid"); grid.innerHTML = "";
-    MODELS.forEach((m, idx) => {
-      const c = clipFor(m.id, sent.id);
-      const url = c ? audioUrl(c) : "";
-      const key = `${m.id}:${sent.id}`;
-      const card = el("div", "mcard" + (m.featured ? " featured" : ""));
-      card.dataset.key = key; card.dataset.url = url;
-      card.innerHTML = `
-        <div class="mcard-h">
-          <div class="mcard-title">
-            <span class="kbd-tag">${idx + 1}</span>
-            <h3>${m.label}</h3>
-            <span class="badge ${m.badgeCls}">${m.badge}</span>
+    const grid = $("#grid");
+    const existing = [...grid.querySelectorAll(".mcard")];
+    if (existing.length === MODELS.length) {
+      MODELS.forEach((m, idx) => {
+        const c = clipFor(m.id, sent.id);
+        const url = c ? audioUrl(c) : "";
+        const key = `${m.id}:${sent.id}`;
+        const card = existing[idx];
+        card.dataset.key = key; card.dataset.url = url;
+        const durEl = card.querySelector(".mcard-dur");
+        if (durEl) durEl.textContent = c ? `· ${c.dur.toFixed(1)}s` : "";
+        const totalEl = card.querySelector(".t-tot");
+        if (totalEl) totalEl.textContent = c ? fmtTime(c.dur) : "—";
+        if (c) bindTrack(card, key, url);
+      });
+    } else {
+      grid.textContent = "";
+      MODELS.forEach((m, idx) => {
+        const c = clipFor(m.id, sent.id);
+        const url = c ? audioUrl(c) : "";
+        const key = `${m.id}:${sent.id}`;
+        const card = el("div", "mcard" + (m.featured ? " featured" : ""));
+        card.dataset.key = key; card.dataset.url = url;
+        card.innerHTML = `
+          <div class="mcard-h">
+            <div class="mcard-title">
+              <span class="kbd-tag">${idx + 1}</span>
+              <h2>${m.label}</h2>
+              <span class="badge ${m.badgeCls}">${m.badge}</span>
+            </div>
+            <span class="badge">${m.size}</span>
           </div>
-          <span class="badge">${m.size}</span>
-        </div>
-        <div class="mcard-meta">
-          <span>${m.params} params</span>
-          <span>·</span>
-          <span>24 kHz</span>
-          ${c ? `<span>·</span><span>${c.dur.toFixed(1)}s</span>` : ""}
-        </div>
-        <div class="player">
-          <button class="play-btn" type="button" aria-label="Play ${m.label}"><span class="ms">play_arrow</span></button>
-          <div class="track-wrap">
-            <div class="track"><div class="track-fill"></div></div>
-            <div class="track-time"><span class="t-cur">0:00</span><span>${c ? fmtTime(c.dur) : "—"}</span></div>
+          <div class="mcard-meta">
+            <span>${m.params} params</span>
+            <span>·</span>
+            <span>24 kHz</span>
+            <span class="mcard-dur">${c ? `· ${c.dur.toFixed(1)}s` : ""}</span>
           </div>
-        </div>
-        <div class="hint">${m.note}</div>
-      `;
-      if (c) bindTrack(card, key, url);
-      grid.appendChild(card);
-    });
+          <div class="player">
+            <button class="play-btn" type="button" aria-label="Play ${m.label}"><span class="ms">play_arrow</span></button>
+            <div class="track-wrap">
+              <div class="track"><div class="track-fill"></div></div>
+              <div class="track-time"><span class="t-cur">0:00</span><span class="t-tot">${c ? fmtTime(c.dur) : "—"}</span></div>
+            </div>
+          </div>
+          <div class="hint">${m.note}</div>
+        `;
+        if (c) bindTrack(card, key, url);
+        grid.appendChild(card);
+      });
+    }
     preloadSentence(sent.id);
     syncPlayUI();
   }
@@ -214,11 +240,17 @@
 
   function populatePickers() {
     ["pickA", "pickB"].forEach((id, i) => {
-      const sel = $("#" + id); sel.innerHTML = "";
+      const sel = $("#" + id);
+      const targetVal = i === 0 ? st.sideA : st.sideB;
+      if (sel.options.length === MODELS.length) {
+        sel.value = targetVal;
+        return;
+      }
+      sel.textContent = "";
       MODELS.forEach(m => {
         const op = document.createElement("option");
         op.value = m.id; op.textContent = `${m.label} (${m.size})`;
-        if ((i === 0 && m.id === st.sideA) || (i === 1 && m.id === st.sideB)) op.selected = true;
+        if (m.id === targetVal) op.selected = true;
         sel.appendChild(op);
       });
     });
@@ -229,35 +261,59 @@
     $("#sentText").textContent = sent.text;
     const leftId = st.swapped ? st.sideB : st.sideA;
     const rightId = st.swapped ? st.sideA : st.sideB;
-    const box = $("#duelCards"); box.innerHTML = "";
+    const box = $("#duelCards");
     const curVote = st.votes[sent.id];
+    const slots = [{ slot: "A", id: leftId }, { slot: "B", id: rightId }];
+    const existing = [...box.querySelectorAll(".duel-card")];
 
-    [{ slot: "A", id: leftId }, { slot: "B", id: rightId }].forEach(({ slot, id }) => {
-      const c = clipFor(id, sent.id);
-      const url = c ? audioUrl(c) : "";
-      const key = `duel:${slot}:${id}:${sent.id}`;
-      const title = st.blind ? `Candidate ${slot}` : `${slot} · ${labelFor(id)}`;
-      const card = el("div", "duel-card" + (curVote && curVote.winner === id ? " picked" : ""));
-      card.dataset.key = key; card.dataset.url = url;
-      card.innerHTML = `
-        <div class="mcard-h">
-          <div class="mcard-title">
-            <span class="kbd-tag">${slot}</span>
-            <h3>${title}</h3>
+    if (existing.length === 2) {
+      slots.forEach(({ slot, id }, idx) => {
+        const c = clipFor(id, sent.id);
+        const url = c ? audioUrl(c) : "";
+        const key = `duel:${slot}:${id}:${sent.id}`;
+        const title = st.blind ? `Candidate ${slot}` : `${slot} · ${labelFor(id)}`;
+        const picked = Boolean(curVote && curVote.winner === id);
+        const card = existing[idx];
+        card.classList.toggle("picked", picked);
+        card.dataset.key = key; card.dataset.url = url;
+        card.querySelector("h2").textContent = title;
+        const badge = card.querySelector(".picked-badge");
+        if (badge) badge.hidden = !picked;
+        card.querySelector(".play-btn").setAttribute("aria-label", `Play ${title}`);
+        const totalEl = card.querySelector(".t-tot");
+        if (totalEl) totalEl.textContent = c ? fmtTime(c.dur) : "—";
+        if (c) bindTrack(card, key, url);
+      });
+    } else {
+      box.textContent = "";
+      slots.forEach(({ slot, id }) => {
+        const c = clipFor(id, sent.id);
+        const url = c ? audioUrl(c) : "";
+        const key = `duel:${slot}:${id}:${sent.id}`;
+        const title = st.blind ? `Candidate ${slot}` : `${slot} · ${labelFor(id)}`;
+        const picked = Boolean(curVote && curVote.winner === id);
+        const card = el("div", "duel-card" + (picked ? " picked" : ""));
+        card.dataset.key = key; card.dataset.url = url;
+        card.innerHTML = `
+          <div class="mcard-h">
+            <div class="mcard-title">
+              <span class="kbd-tag">${slot}</span>
+              <h2>${title}</h2>
+            </div>
+            <span class="badge top picked-badge"${picked ? "" : " hidden"}>Picked</span>
           </div>
-          ${curVote && curVote.winner === id ? '<span class="badge top">Picked</span>' : ""}
-        </div>
-        <div class="player">
-          <button class="play-btn" type="button" aria-label="Play ${title}"><span class="ms">play_arrow</span></button>
-          <div class="track-wrap">
-            <div class="track"><div class="track-fill"></div></div>
-            <div class="track-time"><span class="t-cur">0:00</span><span>${c ? fmtTime(c.dur) : "—"}</span></div>
+          <div class="player">
+            <button class="play-btn" type="button" aria-label="Play ${title}"><span class="ms">play_arrow</span></button>
+            <div class="track-wrap">
+              <div class="track"><div class="track-fill"></div></div>
+              <div class="track-time"><span class="t-cur">0:00</span><span class="t-tot">${c ? fmtTime(c.dur) : "—"}</span></div>
+            </div>
           </div>
-        </div>
-      `;
-      if (c) bindTrack(card, key, url);
-      box.appendChild(card);
-    });
+        `;
+        if (c) bindTrack(card, key, url);
+        box.appendChild(card);
+      });
+    }
 
     $("#voteA").textContent = st.blind ? "Prefer Candidate A" : "Prefer A";
     $("#voteB").textContent = st.blind ? "Prefer Candidate B" : "Prefer B";
@@ -276,15 +332,20 @@
 
   function renderScore() {
     const box = $("#scoreBox");
+    const wasInScore = box.contains(document.activeElement);
     const entries = Object.values(st.votes);
-    if (!entries.length) { box.hidden = true; return; }
+    if (!entries.length) {
+      box.hidden = true;
+      if (wasInScore) $("#voteA").focus();
+      return;
+    }
     let wA = 0, wB = 0, ties = 0;
     entries.forEach(v => { if (v.winner === st.sideA) wA++; else if (v.winner === st.sideB) wB++; else ties++; });
     box.hidden = false;
     if (st.blind) {
       box.innerHTML = `<div><b>${entries.length}</b> sentence${entries.length > 1 ? "s" : ""} rated in Blind Mode.</div>
         <button class="btn filled" type="button" id="revealBtn"><span class="ms">visibility</span>Reveal Results</button>`;
-      box.querySelector("#revealBtn").onclick = () => { st.blind = false; updateBlindBtn(); renderDuel(); };
+      box.querySelector("#revealBtn").onclick = () => { st.blind = false; updateBlindBtn(); renderDuel(); $("#blindBtn").focus(); };
     } else {
       box.innerHTML = `<div><b>Score (${entries.length} rated):</b> ${labelFor(st.sideA)}: <b>${wA}</b> · ${labelFor(st.sideB)}: <b>${wB}</b> · Tie: <b>${ties}</b></div>
         <button class="btn text" type="button" id="clearVotes">Reset</button>`;
@@ -315,8 +376,8 @@
       document.documentElement.dataset.theme = n;
       try { localStorage.setItem("theme", n); } catch (e) {}
     };
-    $("#modeAll").onclick = () => { st.mode = "all"; $("#modeAll").classList.add("on"); $("#modeDuel").classList.remove("on"); stopAudio(); renderAll(); };
-    $("#modeDuel").onclick = () => { st.mode = "duel"; $("#modeDuel").classList.add("on"); $("#modeAll").classList.remove("on"); stopAudio(); renderAll(); };
+    $("#modeAll").onclick = () => { st.mode = "all"; $("#modeAll").classList.add("on"); $("#modeDuel").classList.remove("on"); $("#modeAll").setAttribute("aria-selected", "true"); $("#modeDuel").setAttribute("aria-selected", "false"); stopAudio(); renderAll(); };
+    $("#modeDuel").onclick = () => { st.mode = "duel"; $("#modeDuel").classList.add("on"); $("#modeAll").classList.remove("on"); $("#modeDuel").setAttribute("aria-selected", "true"); $("#modeAll").setAttribute("aria-selected", "false"); stopAudio(); renderAll(); };
     $("#prevSent").onclick = () => { st.sentIdx = (st.sentIdx - 1 + MANIFEST.sentences.length) % MANIFEST.sentences.length; stopAudio(); renderAll(); };
     $("#nextSent").onclick = () => { st.sentIdx = (st.sentIdx + 1) % MANIFEST.sentences.length; stopAudio(); renderAll(); };
     $("#loopBtn").onclick = () => {

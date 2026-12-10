@@ -23,38 +23,73 @@ const resetSliders = () => SLIDERS.forEach(([k, , , , , d, u]) => { const r = $(
 const tierForUrl = url => TIERS.find(x => url.includes("/" + x.dir.replace(/\/$/, "") + "/")) || null;
 async function renderStorage() {
   const box = $("#storage"), tot = $("#storageTotal"); if (!box) return;
-  if (!window.MC || !MC.supported) { box.innerHTML = '<p class="muted">This browser cannot keep models between visits.</p>'; tot.textContent = ""; return; }
+  const prevFocus = document.activeElement;
+  const prevBtns = [...box.querySelectorAll("button[data-key]")];
+  const focusIdx = prevBtns.indexOf(prevFocus);
+  const focusKey = focusIdx >= 0 ? prevFocus.dataset.key : null;
+  if (!window.MC || !MC.supported) { box.textContent = ""; const p = el("p", "muted"); p.textContent = "This browser cannot keep models between visits."; box.appendChild(p); tot.textContent = ""; return; }
   const files = await MC.list(), groups = new Map();
   document.querySelectorAll("#tiers .tier").forEach(b => { const t = TIERS.find(x => x.id === b.dataset.id), s = b.querySelector(".saved"); if (s) s.hidden = !(t && files.some(f => f.url.includes("/" + t.dir.replace(/\/$/, "") + "/"))); });
   for (const f of files) {
-    const t = tierForUrl(f.url), key = t ? t.id : "other", g = groups.get(key) || { label: t ? t.label : "Other files", bytes: 0, files: [] };
+    const t = tierForUrl(f.url), key = t ? t.id : "other", g = groups.get(key) || { key, label: t ? t.label : "Other files", bytes: 0, files: [] };
     g.bytes += f.bytes; g.files.push(f.url); groups.set(key, g);
   }
   const total = files.reduce((n, f) => n + f.bytes, 0);
   tot.textContent = total ? fmtBytes(total) : "";
-  if (!groups.size) { box.innerHTML = '<p class="muted">Nothing stored yet. A model is kept after its first use.</p>'; return; }
-  box.innerHTML = "";
-  for (const g of groups.values()) {
-    const row = el("div", "row", `<span class="ms">memory</span><span class="tx"><b>${g.label}</b><small>${fmtBytes(g.bytes)}</small></span><button class="icon-bt" aria-label="Remove ${g.label}"><span class="ms">delete</span></button>`);
-    row.querySelector("button").onclick = async () => { for (const u of g.files) await MC.remove(u); renderStorage(); };
-    box.appendChild(row);
+  if (!groups.size) {
+    box.textContent = "";
+    const p = el("p", "muted"); p.textContent = "Nothing stored yet. A model is kept after its first use."; box.appendChild(p);
+    if (focusIdx >= 0) { const fallback = $("#clearModels"); if (fallback) fallback.focus(); }
+    return;
+  }
+  const existing = new Map([...box.querySelectorAll(".row[data-key]")].map(r => [r.dataset.key, r]));
+  box.querySelectorAll("p.muted").forEach(p => p.remove());
+  for (const [key, row] of existing) { if (!groups.has(key)) row.remove(); }
+  for (const [key, g] of groups) {
+    let row = existing.get(key);
+    if (row) {
+      row.querySelector("b").textContent = g.label;
+      row.querySelector("small").textContent = fmtBytes(g.bytes);
+      const btn = row.querySelector("button");
+      btn.setAttribute("aria-label", `Remove ${g.label}`);
+      btn.onclick = async () => { for (const u of g.files) await MC.remove(u); renderStorage(); };
+    } else {
+      row = el("div", "row", `<span class="ms">memory</span><span class="tx"><b>${g.label}</b><small>${fmtBytes(g.bytes)}</small></span><button class="icon-btn" type="button" data-key="${key}" aria-label="Remove ${g.label}"><span class="ms">delete</span></button>`);
+      row.dataset.key = key;
+      row.querySelector("button").onclick = async () => { for (const u of g.files) await MC.remove(u); renderStorage(); };
+      box.appendChild(row);
+    }
+  }
+  if (focusIdx >= 0 && !box.contains(document.activeElement)) {
+    const nextBtns = [...box.querySelectorAll("button[data-key]")];
+    const target = nextBtns.find(b => b.dataset.key === focusKey) || nextBtns[Math.min(focusIdx, nextBtns.length - 1)] || $("#clearModels");
+    if (target) target.focus();
   }
 }
 
 /* ---- model picker and model list ---- */
 function renderTiers() {
-  const box = $("#tiers"); box.innerHTML = "";
-  TIERS.forEach(t => {
-    const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)} · ${t.desc.split(". ")[0]}</small></span><span class="ms saved" title="Saved on this device" hidden>check_circle</span>`);
-    b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
-    b.onclick = () => { st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "loads on next Speak"); };
-    box.appendChild(b);
-  });
-  const list = $("#modelList"); if (!list) return; list.innerHTML = "";
+  const box = $("#tiers");
+  const existingTiers = [...box.querySelectorAll(".tier")];
+  if (existingTiers.length === TIERS.length && existingTiers.every((b, i) => b.dataset.id === TIERS[i].id)) {
+    existingTiers.forEach(b => b.setAttribute("aria-checked", String(st.tier === b.dataset.id)));
+  } else {
+    box.textContent = "";
+    TIERS.forEach(t => {
+      const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)} · ${t.desc.split(". ")[0]}</small></span><span class="ms saved" title="Saved on this device" hidden>check_circle</span>`);
+      b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
+      b.onclick = () => { st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "loads on next Speak"); };
+      box.appendChild(b);
+    });
+  }
+  const list = $("#modelList"); if (!list) return;
+  const existingCards = [...list.querySelectorAll("[data-try]")];
+  if (existingCards.length === TIERS.length && existingCards.every((b, i) => b.dataset.try === TIERS[i].id)) return;
+  list.textContent = "";
   TIERS.forEach(t => {
     const c = el("div", "card", `<div class="card-h"><span class="ms">memory</span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
       <p>${t.desc}</p><p class="muted">${(t.params / 1e6).toFixed(t.params < 1e6 ? 2 : 1)} M parameters · 24 kHz · runs on CPU in the browser</p>
-      <div class="actions"><button class="btn tonal" data-try="${t.id}"><span class="ms">play_arrow</span>Try it</button><span class="grow"></span><a class="btn text" href="${REL}sakhiya-${t.id}.zip" rel="noopener"><span class="ms">download</span>Download</a></div>`);
+      <div class="actions"><button class="btn tonal" type="button" data-try="${t.id}"><span class="ms">play_arrow</span>Try it</button><span class="grow"></span><a class="btn text" href="${REL}sakhiya-${t.id}.zip" rel="noopener"><span class="ms">download</span>Download</a></div>`);
     c.querySelector("[data-try]").onclick = () => { st.tier = t.id; renderTiers(); renderStorage(); location.hash = "#studio"; };
     list.appendChild(c);
   });
