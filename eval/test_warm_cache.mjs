@@ -7,11 +7,11 @@
  *      issues exactly one fetch for models/v3/model.int8.onnx?r=clean10k (12,708,883 bytes)
  *      and zero fetches for unversioned model.int8.onnx.
  *   2. Returning-visit trace: with models/v3/model.int8.onnx?r=clean10k already in
- *      sakhiya-models-v1 and empty HTTP cache, Sakhiya.warm("v3") + tts.init transfers 0 model bytes.
+ *      sakhiya-models-v2 and empty HTTP cache, Sakhiya.warm("v3") + tts.init transfers 0 model bytes.
  *   3. Revision bump trace: updating model_rev in config.json fetches the new revision URL
- *      and evicts the stale revision from sakhiya-models-v1.
- *   4. Unversioned single_graph model (v2b) caches models/v2b/model.int8.onnx in sakhiya-models-v1.
- *   5. Standalone embed (no window.MC, Cache Storage available) uses caches.open("sakhiya-models-v1").
+ *      and evicts the stale revision from sakhiya-models-v2.
+ *   4. Unversioned single_graph model (v2b) caches models/v2b/model.int8.onnx in sakhiya-models-v2.
+ *   5. Standalone embed (no window.MC, Cache Storage available) uses caches.open("sakhiya-models-v2").
  *   6. No-Cache-Storage fallback (no window.MC, no caches) fetches the versioned URL at low priority.
  *   7. Error resilience: config.json failure, QuotaExceededError on cache.put, and offline mode
  *      produce zero unhandled rejections and never request unversioned weights.
@@ -253,8 +253,8 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.ok(fetchedUrls.has(ORIGIN + "data/frontend.json"), "Expected data/frontend.json prefetch");
 
   // Verify Cache Storage holds exactly the versioned v3 model with 12,708,883 bytes
-  const bucket = env.cachesApi._buckets.get("sakhiya-models-v1");
-  assert.ok(bucket, "Expected sakhiya-models-v1 Cache Storage bucket to exist");
+  const bucket = env.cachesApi._buckets.get("sakhiya-models-v2");
+  assert.ok(bucket, "Expected sakhiya-models-v2 Cache Storage bucket to exist");
   assert.deepEqual([...bucket.keys()], [ORIGIN + "models/v3/model.int8.onnx?r=clean10k"]);
   assert.equal(bucket.get(ORIGIN + "models/v3/model.int8.onnx?r=clean10k").headers.get("content-length"), String(V3_BYTES));
 
@@ -285,7 +285,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.equal(onnxFetches3.length, 1, "Expected 1 fetch for bumped revision");
   assert.equal(onnxFetches3[0].abs, ORIGIN + "models/v3/model.int8.onnx?r=clean20k");
   assert.deepEqual(
-    [...env3.cachesApi._buckets.get("sakhiya-models-v1").keys()],
+    [...env3.cachesApi._buckets.get("sakhiya-models-v2").keys()],
     [ORIGIN + "models/v3/model.int8.onnx?r=clean20k"],
     "Stale ?r=clean10k entry must be evicted when ?r=clean20k is stored"
   );
@@ -301,12 +301,12 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.equal(onnxFetches.length, 1);
   assert.equal(onnxFetches[0].abs, ORIGIN + "models/v2b/model.int8.onnx");
   assert.deepEqual(
-    [...env.cachesApi._buckets.get("sakhiya-models-v1").keys()],
+    [...env.cachesApi._buckets.get("sakhiya-models-v2").keys()],
     [ORIGIN + "models/v2b/model.int8.onnx"]
   );
 }
 
-// ---- Test 5: Standalone embed without window.MC (uses caches.open("sakhiya-models-v1")) ----
+// ---- Test 5: Standalone embed without window.MC (uses caches.open("sakhiya-models-v2")) ----
 {
   const env = createEnv({ withMC: false, withCaches: true });
   assert.equal(env.sandbox.MC, undefined);
@@ -317,7 +317,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.equal(onnxFetches.length, 1);
   assert.equal(onnxFetches[0].abs, ORIGIN + "models/v3/model.int8.onnx?r=clean10k");
   assert.deepEqual(
-    [...env.cachesApi._buckets.get("sakhiya-models-v1").keys()],
+    [...env.cachesApi._buckets.get("sakhiya-models-v2").keys()],
     [ORIGIN + "models/v3/model.int8.onnx?r=clean10k"]
   );
 
@@ -337,7 +337,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   envRev.sandbox.Sakhiya.warm("v3");
   await envRev.runIdle();
   assert.deepEqual(
-    [...envRev.cachesApi._buckets.get("sakhiya-models-v1").keys()],
+    [...envRev.cachesApi._buckets.get("sakhiya-models-v2").keys()],
     [ORIGIN + "models/v3/model.int8.onnx?r=clean30k"]
   );
 }
