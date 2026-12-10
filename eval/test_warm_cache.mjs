@@ -4,14 +4,14 @@
  *
  * Verifies:
  *   1. Cold-start trace: Sakhiya.warm("v3") followed by tts.init("tiny", "models/v3/")
- *      issues exactly one fetch for models/v3/model.int8.onnx?r=clean10k (12,708,883 bytes)
+ *      issues exactly one fetch for models/v3/model.int8.onnx?r=<model_rev>
  *      and zero fetches for unversioned model.int8.onnx.
- *   2. Returning-visit trace: with models/v3/model.int8.onnx?r=clean10k already in
- *      sakhiya-models-v1 and empty HTTP cache, Sakhiya.warm("v3") + tts.init transfers 0 model bytes.
+ *   2. Returning-visit trace: with models/v3/model.int8.onnx?r=<model_rev> already in
+ *      sakhiya-models-v2 and empty HTTP cache, Sakhiya.warm("v3") + tts.init transfers 0 model bytes.
  *   3. Revision bump trace: updating model_rev in config.json fetches the new revision URL
- *      and evicts the stale revision from sakhiya-models-v1.
- *   4. Unversioned single_graph model (v2b) caches models/v2b/model.int8.onnx in sakhiya-models-v1.
- *   5. Standalone embed (no window.MC, Cache Storage available) uses caches.open("sakhiya-models-v1").
+ *      and evicts the stale revision from sakhiya-models-v2.
+ *   4. Unversioned single_graph model (v2b) caches models/v2b/model.int8.onnx in sakhiya-models-v2.
+ *   5. Standalone embed (no window.MC, Cache Storage available) uses caches.open("sakhiya-models-v2").
  *   6. No-Cache-Storage fallback (no window.MC, no caches) fetches the versioned URL at low priority.
  *   7. Error resilience: config.json failure, QuotaExceededError on cache.put, and offline mode
  *      produce zero unhandled rejections and never request unversioned weights.
@@ -32,18 +32,18 @@ const SAKHIYA_SRC = fs.readFileSync(path.join(DOCS, "sakhiya.js"), "utf-8");
 const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
 
 const V3_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v3", "config.json"), "utf-8"));
+const V3_SIZE = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v3", "size.json"), "utf-8"));
+const V3_ONNX_BYTES = fs.statSync(path.join(DOCS, "models", "v3", "model.int8.onnx")).size;
 const V2B_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v2b", "config.json"), "utf-8"));
 const TIERS = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8")).tiers;
 const V3_BYTES = TIERS.find(t => t.id === "v3").int8_bytes;
-const V3_DISK_BYTES = fs.statSync(path.join(DOCS, "models", "v3", "model.int8.onnx")).size;
-assert.equal(V3_BYTES, V3_DISK_BYTES, `Expected v3 int8_bytes (${V3_BYTES}) to match docs/models/v3/model.int8.onnx (${V3_DISK_BYTES})`);
+assert.equal(V3_BYTES, V3_ONNX_BYTES, `Expected v3 int8_bytes (${V3_BYTES}) to match model.int8.onnx size (${V3_ONNX_BYTES})`);
+assert.equal(V3_SIZE.int8_bytes, V3_ONNX_BYTES, `Expected v3 size.json int8_bytes (${V3_SIZE.int8_bytes}) to match model.int8.onnx size (${V3_ONNX_BYTES})`);
 assert.equal(V3_CONFIG.single_graph, true, "Expected v3 single_graph to be true");
-assert.equal(typeof V3_CONFIG.model_rev, "string", "Expected v3 model_rev to be a string");
-assert.ok(V3_CONFIG.model_rev.length > 0, "Expected v3 model_rev to be non-empty");
+assert.ok(typeof V3_CONFIG.model_rev === "string" && V3_CONFIG.model_rev.length > 0, "Expected v3 model_rev to be a non-empty string");
 
 const ORIGIN = "https://sakhiya.test/app/";
-const V3_REV_QUERY = `?r=${encodeURIComponent(V3_CONFIG.model_rev)}`;
-const V3_REV_URL = `${ORIGIN}models/v3/model.int8.onnx${V3_REV_QUERY}`;
+const V3_REV_URL = `${ORIGIN}models/v3/model.int8.onnx?r=${encodeURIComponent(V3_CONFIG.model_rev)}`;
 
 class MockHeaders {
   constructor(init = {}) {
@@ -240,7 +240,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   const onnxFetches = env.fetches.filter(f => f.abs.includes(".onnx"));
   assert.equal(onnxFetches.length, 1, `Expected exactly 1 ONNX fetch on cold start, got ${onnxFetches.length}: ${JSON.stringify(onnxFetches)}`);
-  assert.equal(onnxFetches[0].abs, V3_REV_URL, `Warm must fetch versioned ${V3_REV_QUERY} URL`);
+  assert.equal(onnxFetches[0].abs, V3_REV_URL, `Warm must fetch versioned ?r=${V3_CONFIG.model_rev} URL`);
   assert.equal(onnxFetches[0].opts.mode, "cors");
   assert.equal(onnxFetches[0].opts.priority, "low");
 
@@ -262,7 +262,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.deepEqual([...bucket.keys()], [V3_REV_URL]);
   assert.equal(bucket.get(V3_REV_URL).headers.get("content-length"), String(V3_BYTES));
 
-  // Verify ORT received the full V3_BYTES model from Cache Storage
+  // Verify ORT received the full V3_BYTES-byte model from Cache Storage
   assert.equal(env.ortSessions.length, 1);
   assert.equal(env.ortSessions[0].byteLength, V3_BYTES);
 
@@ -291,7 +291,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.deepEqual(
     [...env3.cachesApi._buckets.get("sakhiya-models-v2").keys()],
     [ORIGIN + "models/v3/model.int8.onnx?r=clean20k"],
-    `Stale ${V3_REV_QUERY} entry must be evicted when ?r=clean20k is stored`
+    `Stale ?r=${V3_CONFIG.model_rev} entry must be evicted when ?r=clean20k is stored`
   );
 }
 
