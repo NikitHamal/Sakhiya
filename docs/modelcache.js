@@ -12,9 +12,11 @@
     try { return !!(navigator.storage && navigator.storage.persisted && await navigator.storage.persisted()); } catch (e) { return false; }
   }
 
+  const baseHref = () => (typeof self !== "undefined" && self.SAKHIYA_BASE) || (typeof location !== "undefined" && /^https?:/.test(location.href) ? location.href : "http://local/");
+
   async function evictOlder(c, url) {
     try {   // drop older revisions of the same file (same path, different ?r=)
-      const base = typeof location !== "undefined" && location.href ? location.href : "http://local/";
+      const base = baseHref();
       const u = new URL(url, base);
       for (const req of await c.keys()) { const k = new URL(req.url, base); if (k.pathname === u.pathname && k.search !== u.search) await c.delete(req); }
     } catch (e) {}
@@ -69,7 +71,23 @@
   }
 
   async function cachedBytes(prefix) { return (await list()).filter(f => f.url.includes(prefix)).reduce((n, f) => n + f.bytes, 0); }
-  async function remove(url) { if (supported) { const c = await open(); await c.delete(url); } }
+  async function remove(url) {
+    if (!supported) return;
+    const c = await open();
+    const base = baseHref();
+    let target = url, targetPath = url;
+    try {
+      const u = new URL(url, base);
+      target = u.href;
+      targetPath = u.pathname;
+    } catch (e) {}
+    try { await c.delete(target, { ignoreSearch: true }); } catch (e) {}
+    try {
+      for (const req of await c.keys()) {
+        if (new URL(req.url, base).pathname === targetPath) await c.delete(req);
+      }
+    } catch (e) {}
+  }
   async function clear() { if (supported) await caches.delete(NAME); }
 
   window.MC = { supported, get, warm, list, cachedBytes, remove, clear, persist, persisted };

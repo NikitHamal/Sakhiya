@@ -1,4 +1,4 @@
-// transliterationlm v2 — 3-layer hybrid Nepali keyboard engine (browser / Node). Mirrors model/hybrid.py 1:1.
+// transliterationlm v2, 3-layer hybrid Nepali keyboard engine (browser / Node). Mirrors model/hybrid.py 1:1.
 //  L1: verified Nepali lexicon (frequency) + phonetic skeleton keys + vibhakti/plural morphology  -> candidates
 //  L2: tiny ONNX seq2seq: teacher-forced rescoring of every lexicon candidate; beam search only when unsure / OOV
 //  L3: sentence post-processing: Padayog/Padabiyog joining, hraswa/dirgha snapping, English keep tokens
@@ -21,13 +21,17 @@ const DEVL = /[\u0900-\u0963\u0971-\u097F]/;
 const SUBJ1P = new Set(['हामी', 'हामीले']), SUBJ1S = new Set(['म', 'मैले']), SUBJ2 = new Set(['तिमी', 'तिमीले']);
 const RESET = new Set(['ऊ', 'उनी', 'उसले', 'उनले', 'यसले', 'त्यसले', 'तिनीहरू', 'उनीहरू', 'यो', 'त्यो', 'तपाईं', 'तपाईंले']);
 const FSM_CONS = new Set([...'कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहळ']), FSM_IV = new Set([...'अआइईउऊऋएऐओऔ']), FSM_M = new Set([...'ािीुूृेैोौॉ']);
-const FSM_OK = { '^': 'CV', C: 'CMHNXZV', V: 'CNXV', M: 'CNXV', H: 'C', N: 'CV', X: 'CV', Z: 'CMHN', O: 'CVO' };
-/** s21: Devanagari orthotactic FSM - beam candidates must be well-formed (mirrors model/hybrid.py fsm_ok) */
-function fsmOk(w) { let p = '^'; for (const c of w) { const k = FSM_CONS.has(c) ? 'C' : FSM_IV.has(c) ? 'V' : FSM_M.has(c) ? 'M' : c === '्' ? 'H' : (c === 'ं' || c === 'ँ') ? 'N' : c === 'ः' ? 'X' : c === '़' ? 'Z' : 'O'; if (!FSM_OK[p].includes(k)) return false; p = k; } return p !== '^'; }
-const VERBISH = ['छु', 'छ', 'छौं', 'छौँ', 'छौ', 'छन्', 'यो', 'एँ', 'ए', 'ये', 'यौ', 'यौं', 'यौँ', 'एको', 'थियो', 'हुन्छ', 'ेर', 'दै', 'ने', 'ला', 'ली', 'इन्', 'इयो', 'ेँ'];
-const PARTICLES = new Set(['र', 'तर', 'कि', 'अनि', 'भने', 'जब', 'अब', 'त', 'नि', 'पनि', 'के', 'कसरी', 'किन', 'भोलि', 'आज', 'हिजो', 'अहिले', 'फेरि', 'चाहिँ', 'बिना', 'लागि']);
+const FSM_OK = { '^': 'CV', C: 'CMHNXZV', V: 'CNXV', M: 'CNXV', H: 'CJ', J: 'C', N: 'CV', X: 'CV', Z: 'CMHN', O: 'CVO' };
+/** Devanagari orthotactic FSM - beam candidates must be well-formed (mirrors model/hybrid.py fsm_ok) */
+function fsmOk(w) { let p = '^'; for (const c of w) { const k = FSM_CONS.has(c) ? 'C' : FSM_IV.has(c) ? 'V' : FSM_M.has(c) ? 'M' : c === '्' ? 'H' : c === '‍' ? 'J' : (c === 'ं' || c === 'ँ') ? 'N' : c === 'ः' ? 'X' : c === '़' ? 'Z' : 'O'; if (!FSM_OK[p].includes(k)) return false; p = k; } return p !== '^'; }
+const VERBISH = ['छु', 'छ', 'छौं', 'छौँ', 'छौ', 'छन्', 'यो', 'एँ', 'ए', 'ये', 'यौ', 'यौं', 'यौँ', 'एको', 'थियो', 'हुन्छ', 'ेर', 'दै', 'ने', 'ला', 'ली', 'इन्', 'इयो', 'ेँ', 'होस्', 'नुस्', 'नुभयो', 'नुहुन्छ', 'काले', 'एपछि', 'सकेपछि'];
+const PARTICLES = new Set(['र', 'तर', 'कि', 'अनि', 'भने', 'जब', 'अब', 'त', 'नि', 'पनि', 'के', 'कसरी', 'किन', 'भोलि', 'आज', 'हिजो', 'अहिले', 'फेरि', 'चाहिँ', 'बिना', 'लागि', 'त्यसैले', 'किनभने', 'किनकि', 'जसले', 'तैपनि', 'अर्थात्', 'पछि', 'अगाडि', 'अघि', 'गर्दा', 'हुँदा', 'भनेर']);
 const KHAN_NEXT = new Set(['man', 'jana', 'jane', 'gaye', 'gayo', 'gayau', 'gaya', 'janxu', 'jaanxu', 'janchu', 'janchhu', 'jaanchhu', 'jaanchu', 'janxa', 'janchha', 'jaanchha', 'gayeko']);
-const SANGAI_NOT = ['मा', 'देखि', 'बाट', 'सम्म', 'लाई', 'भन्दा'];
+const SANGAI_NOT = ['मा', 'देखि', 'बाट', 'सम्म', 'लाई', 'भन्दा', 'एर'];
+const PRATI_NOT = new Set(['एक', 'दुई', 'तीन', 'चार', 'पाँच', 'छ', 'सात', 'आठ', 'नौ', 'दस', 'अन्तिम', 'डिजिटल', 'नयाँ', 'अर्को', 'पहिलो', 'सक्कल', 'छाया']);
+const BHANDA_NOT = new Set(['राम्ररी', 'भनेर', 'गरेर']);
+const MA_JOIN_NOT = ['ले', 'लाई', 'बाट', 'देखि', 'सम्म', 'होस्', 'नुस्', 'पछि'];
+const MA_PUNCT = new Set(['।', '?', '!', ',', ';', '"', "'", '“', '‘', '(', ':', '-', '—']);
 const POSS = new Set(['मेरो', 'तिम्रो', 'हाम्रो', 'उसको', 'यसको', 'उनको', 'तपाईंको', 'तिनको', 'उहाँको']);
 const SAK_RE = /^सक(ेको|ेका|्यो|ियो|ेँ|्यौं|ेछ|्छ|्छु|ेन)/;
 const NOT_SUBJ_NEXT = new Set(['लाई', 'को', 'का', 'की', 'सँग', 'बाट', 'देखि', 'भन्दा', 'सित', 'प्रति']);
@@ -86,7 +90,7 @@ export function lmSkel(s) {
   s = s.replace(/ङ्/g, 'ं').replace(/ञ्/g, 'ं').replace(/ण/g, 'न').replace(/व/g, 'ब').replace(/ं(?=[कखगघचछजझटठडढतथदधपफबभ])/g, 'न');
   return s.replace(/ृ/g, 'रि').replace(/्+$/, '').replace(/्$/, '');
 }
-export const ENS = { pan_primary: false, conf: -0.55, defer: 0.25, w: 0.30, w_a4: null, std_lp: null, cap: 0.6, cap_conf: -1.2, cap_multi: true, cap_common_f: 15, cap_dial: null, dial_tier: 1 }; // s34 Dual-Core a4_pan-primary weighting (mirrors model/hybrid.py ENS)
+export const ENS = { pan_primary: false, conf: -0.55, defer: 0.25, w: 0.30, w_a4: null, std_lp: null, cap: 0.25, cap_conf: -1.2, cap_multi: true, cap_common_f: 15, cap_dial: null, dial_tier: 1, sw_bm: -0.10, sw_dm: 0.80 }; // s43 Dual-Core weighting + cap=0.25 + single-word common threshold (mirrors model/hybrid.py ENS)
 class CompactLM {
   constructor(text) {
     this.u = new Map(); this.b = new Map(); this.suf = []; this._sk = new Map(); this._lp = new Map(); let sec = '';
@@ -151,44 +155,18 @@ class Seq2Seq {
     this.ort = ort; this.enc = enc; this.dec = dec;
     this.s2i = new Map(vocab.src.map((c, i) => [c, i])); this.tgt = vocab.tgt; this.t2i = new Map(vocab.tgt.map((c, i) => [c, i]));
     this.maxSrc = cfg.max_src; this.D = cfg.d; this.rev = !!cfg.rev; this.lower = vocab.src.length < 50;
-    const decIns = dec.inputNames || [], encOuts = enc.outputNames || [];
-    this.hasKV = decIns.includes('past_k_0') && encOuts.includes('ca_k_0');
-    this.nLayers = this.hasKV ? decIns.filter((n) => n.startsWith('past_k_')).length : 0;
   }
   _ids(word, lang) { if (this.lower) word = word.toLowerCase(); const ids = [this.s2i.get(`<${lang}>`)]; for (const c of word) if (this.s2i.has(c)) ids.push(this.s2i.get(c)); ids.length = Math.min(ids.length, this.maxSrc); return ids; }
   async encode(word, lang) {
     const ids = this._ids(word, lang), T = this.ort.Tensor;
-    const res = await this.enc.run({ src: new T('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]) });
-    const mem = res.mem.data;
-    let caKV = null;
-    if (this.hasKV) {
-      caKV = [];
-      for (let i = 0; i < this.nLayers; i++) {
-        const kt = res[`ca_k_${i}`], vt = res[`ca_v_${i}`];
-        caKV.push({ k: kt.data, v: vt.data, dims: kt.dims });
-      }
-    }
-    return { ids, mem, caKV, S: ids.length, word, lang };
+    const mem = (await this.enc.run({ src: new T('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]) })).mem.data;
+    return { ids, mem, S: ids.length, word, lang };
   }
   _tile(e, K) {
     const T = this.ort.Tensor, { ids, mem, S } = e, D = this.D;
     const memK = new Float32Array(K * S * D); for (let k = 0; k < K; k++) memK.set(mem, k * S * D);
     const one = BigInt64Array.from(ids, BigInt), srcK = new BigInt64Array(K * S); for (let k = 0; k < K; k++) srcK.set(one, k * S);
     return { memT: new T('float32', memK, [K, S, D]), srcT: new T('int64', srcK, [K, S]) };
-  }
-  _tileKV(e, B) {
-    const T = this.ort.Tensor, { ids, caKV, S } = e;
-    const one = BigInt64Array.from(ids, BigInt), srcB = new BigInt64Array(B * S);
-    for (let b = 0; b < B; b++) srcB.set(one, b * S);
-    const [, H, , dk] = caKV[0].dims, stride = H * S * dk;
-    const caK = [], caV = [];
-    for (let i = 0; i < this.nLayers; i++) {
-      const kBuf = new Float32Array(B * stride), vBuf = new Float32Array(B * stride);
-      for (let b = 0; b < B; b++) { kBuf.set(caKV[i].k, b * stride); vBuf.set(caKV[i].v, b * stride); }
-      caK.push(new T('float32', kBuf, [B, H, S, dk]));
-      caV.push(new T('float32', vBuf, [B, H, S, dk]));
-    }
-    return { srcT: new T('int64', srcB, [B, S]), caK, caV, H, dk };
   }
   /** teacher-forced log P(native | roman) for a list of candidate words.
    *  s38 parity: int8 dynamic quantisation makes the score depend on the decoder batch composition, so (like model/onnx_backend.py
@@ -206,95 +184,25 @@ class Seq2Seq {
     const ok = []; for (let i = 0; i < N; i++) if ([...cands[i]].every((c) => this.t2i.has(c)) && cands[i].length <= 32) ok.push(i);
     if (!ok.length) return out;
     const Lm = Math.max(...ok.map((i) => [...cands[i]].length)) + 1, M = ok.length;
-    const tg = new BigInt64Array(M * Lm), lab = new Int32Array(M * Lm);
+    const { memT, srcT } = this._tile(e, M), tg = new BigInt64Array(M * Lm), lab = new Int32Array(M * Lm);
     ok.forEach((ci, a) => {
       const t = [1, ...[...cands[ci]].map((c) => this.t2i.get(c)), 2];
       for (let j = 0; j < t.length - 1; j++) { tg[a * Lm + j] = BigInt(t[j]); lab[a * Lm + j] = t[j + 1]; }
     });
-    let lp;
-    if (this.hasKV) {
-      const { srcT, caK, caV, H, dk } = this._tileKV(e, M);
-      const feeds = { src: srcT, tgt: new T('int64', tg, [M, Lm]) };
-      for (let i = 0; i < this.nLayers; i++) {
-        feeds[`past_k_${i}`] = new T('float32', new Float32Array(0), [M, H, 0, dk]);
-        feeds[`past_v_${i}`] = new T('float32', new Float32Array(0), [M, H, 0, dk]);
-        feeds[`ca_k_${i}`] = caK[i];
-        feeds[`ca_v_${i}`] = caV[i];
-      }
-      lp = (await this.dec.run(feeds)).logp.data;
-    } else {
-      const { memT, srcT } = this._tile(e, M);
-      lp = (await this.dec.run({ mem: memT, src: srcT, tgt: new T('int64', tg, [M, Lm]) })).logp.data;
-    }
+    const lp = (await this.dec.run({ mem: memT, src: srcT, tgt: new T('int64', tg, [M, Lm]) })).logp.data;
     ok.forEach((ci, a) => { let s = 0; for (let j = 0; j < Lm; j++) { if (lab[a * Lm + j] === 0) break; s += lp[(a * Lm + j) * V + lab[a * Lm + j]]; } out[ci] = s; });
     return out;
   }
-  async _beamKV(e, K) {
-    const T = this.ort.Tensor, V = this.tgt.length, nL = this.nLayers;
-    const tileCache = new Map();
-    const getTile = (B) => {
-      let t = tileCache.get(B);
-      if (!t) { t = this._tileKV(e, B); tileCache.set(B, t); }
-      return t;
-    };
-    const t0 = getTile(1), { H, dk } = t0;
-    const feeds0 = { src: t0.srcT, tgt: new T('int64', BigInt64Array.from([1n]), [1, 1]) };
-    for (let i = 0; i < nL; i++) {
-      feeds0[`past_k_${i}`] = new T('float32', new Float32Array(0), [1, H, 0, dk]);
-      feeds0[`past_v_${i}`] = new T('float32', new Float32Array(0), [1, H, 0, dk]);
-      feeds0[`ca_k_${i}`] = t0.caK[i];
-      feeds0[`ca_v_${i}`] = t0.caV[i];
-    }
-    let res = await this.dec.run(feeds0);
-    let lp = res.logp.data;
-    const topS0 = new Float64Array(K).fill(-1e30), topV0 = new Int32Array(K);
-    for (let v = 2; v < V; v++) {
-      const s = lp[v];
-      if (s > topS0[K - 1] || (s === topS0[K - 1] && v < topV0[K - 1])) {
-        let p = K - 1;
-        while (p > 0 && (s > topS0[p - 1] || (s === topS0[p - 1] && v < topV0[p - 1]))) {
-          topS0[p] = topS0[p - 1]; topV0[p] = topV0[p - 1]; p--;
-        }
-        topS0[p] = s; topV0[p] = v;
-      }
-    }
-    let ys = Array.from({ length: K }, (_, j) => [1, topV0[j]]);
-    let sc = Float32Array.from(topS0);
-    let fin = Array.from({ length: K }, (_, j) => topV0[j] === 2);
-    let cacheSlot = Array.from({ length: K }, (_, j) => (fin[j] ? -1 : 0));
-    let prevK = Array.from({ length: nL }, (_, i) => res[`present_k_${i}`].data);
-    let prevV = Array.from({ length: nL }, (_, i) => res[`present_v_${i}`].data);
-
-    for (let step = 1; step < 34; step++) {
-      if (fin.every(Boolean)) break;
-      const active = [];
-      for (let k = 0; k < K; k++) if (!fin[k] && sc[k] > -1e8) active.push(k);
-      const A = active.length;
-      if (A === 0) break;
-      const tA = getTile(A);
-      const tg = new BigInt64Array(A);
-      for (let a = 0; a < A; a++) tg[a] = BigInt(ys[active[a]][step]);
-      const feeds = { src: tA.srcT, tgt: new T('int64', tg, [A, 1]) };
-      const stride = H * step * dk;
-      for (let i = 0; i < nL; i++) {
-        const pk = new Float32Array(A * stride), pv = new Float32Array(A * stride);
-        const srcK = prevK[i], srcV = prevV[i];
-        for (let a = 0; a < A; a++) {
-          const sl = cacheSlot[active[a]] * stride;
-          pk.set(srcK.subarray(sl, sl + stride), a * stride);
-          pv.set(srcV.subarray(sl, sl + stride), a * stride);
-        }
-        feeds[`past_k_${i}`] = new T('float32', pk, [A, H, step, dk]);
-        feeds[`past_v_${i}`] = new T('float32', pv, [A, H, step, dk]);
-        feeds[`ca_k_${i}`] = tA.caK[i];
-        feeds[`ca_v_${i}`] = tA.caV[i];
-      }
-      res = await this.dec.run(feeds);
-      lp = res.logp.data;
+  async beam(e, K) {
+    const T = this.ort.Tensor, V = this.tgt.length, { memT, srcT } = this._tile(e, K);
+    let ys = Array.from({ length: K }, () => [1]); let sc = new Float32Array(K).fill(-1e9); sc[0] = 0; let fin = new Array(K).fill(false);
+    for (let step = 0; step < 34; step++) {
+      const L = ys[0].length, tg = new BigInt64Array(K * L);
+      for (let k = 0; k < K; k++) for (let j = 0; j < L; j++) tg[k * L + j] = BigInt(ys[k][j]);
+      const lp = (await this.dec.run({ mem: memT, src: srcT, tgt: new T('int64', tg, [K, L]) })).logp.data;
       const topS = new Float64Array(K).fill(-1e30), topK = new Int32Array(K), topV = new Int32Array(K);
-      const activeIdx = new Int32Array(K).fill(-1);
-      for (let a = 0; a < A; a++) activeIdx[active[a]] = a;
       for (let k = 0; k < K; k++) {
+        const base = (k * L + L - 1) * V;
         if (fin[k]) {
           const s = sc[k], tie = k * V;
           if (s > topS[K - 1] || (s === topS[K - 1] && tie < topK[K - 1] * V + topV[K - 1])) {
@@ -306,9 +214,8 @@ class Seq2Seq {
           }
           continue;
         }
-        const a = activeIdx[k];
-        if (a < 0) continue;
-        const sk = sc[k], base = a * V;
+        const sk = sc[k];
+        if (sk <= -1e8) continue;
         for (let v = 2; v < V; v++) {
           const s = sk + lp[base + v], tie = k * V + v;
           if (s > topS[K - 1] || (s === topS[K - 1] && tie < topK[K - 1] * V + topV[K - 1])) {
@@ -320,43 +227,7 @@ class Seq2Seq {
           }
         }
       }
-      const nextYs = new Array(K), nextFin = new Array(K), nextSlot = new Array(K);
-      const nextSc = new Float32Array(K);
-      for (let j = 0; j < K; j++) {
-        const pk = topK[j], pv = topV[j];
-        nextYs[j] = ys[pk].concat([pv]);
-        nextSc[j] = topS[j];
-        nextFin[j] = fin[pk] || pv === 2;
-        nextSlot[j] = nextFin[j] ? -1 : activeIdx[pk];
-      }
-      ys = nextYs; sc = nextSc; fin = nextFin; cacheSlot = nextSlot;
-      prevK = Array.from({ length: nL }, (_, i) => res[`present_k_${i}`].data);
-      prevV = Array.from({ length: nL }, (_, i) => res[`present_v_${i}`].data);
-    }
-    const out = [], seen = new Set();
-    for (let k = 0; k < K; k++) {
-      let w = ''; for (const t of ys[k].slice(1)) { if (t === 0 || t === 2) break; w += this.tgt[t]; }
-      if (this.rev) w = [...w].reverse().join('');
-      if (w && !seen.has(w) && sc[k] > -1e8) { seen.add(w); out.push([w, sc[k]]); }
-    }
-    return out;
-  }
-  async beam(e, K) {
-    if (this.hasKV) return this._beamKV(e, K);
-    const T = this.ort.Tensor, V = this.tgt.length, { memT, srcT } = this._tile(e, K);
-    let ys = Array.from({ length: K }, () => [1]); let sc = new Float32Array(K).fill(-1e9); sc[0] = 0; let fin = new Array(K).fill(false);
-    for (let step = 0; step < 34; step++) {
-      const L = ys[0].length, tg = new BigInt64Array(K * L);
-      for (let k = 0; k < K; k++) for (let j = 0; j < L; j++) tg[k * L + j] = BigInt(ys[k][j]);
-      const lp = (await this.dec.run({ mem: memT, src: srcT, tgt: new T('int64', tg, [K, L]) })).logp.data;
-      const cand = [];
-      for (let k = 0; k < K; k++) for (let v = 0; v < V; v++) {
-        let s; const x = lp[(k * L + L - 1) * V + v];
-        if (fin[k]) s = v === 0 ? sc[k] : -1e9; else s = v <= 1 ? -1e9 : sc[k] + x;
-        cand.push([s, k, v]);
-      }
-      cand.sort((a, b) => b[0] - a[0] || (a[1] * V + a[2]) - (b[1] * V + b[2]));
-      const top = cand.slice(0, K);
+      const top = Array.from({ length: K }, (_, j) => [topS[j], topK[j], topV[j]]);
       ys = top.map(([, k, v]) => ys[k].concat([v])); fin = top.map(([, k, v]) => fin[k] || v === 2); sc = Float32Array.from(top, (x) => x[0]);
       if (fin.every(Boolean)) break;
     }
@@ -428,7 +299,8 @@ export class Transliterator {
       if (a > mxA) mxA = a; if (b > mxB) mxB = b;
       return [a, b];
     });
-    const w = midUp ? 0.08 : (ENS.w_a4 !== null && !(ENS.std_lp !== null && mxA >= ENS.std_lp && mxB < mxA - 0.3)) ? ENS.w_a4 : (ENS.pan_primary && mxB >= ENS.conf && (mxA - mxB) <= ENS.defer) ? ENS.w : (((mxA < -0.95 && mxB >= -0.85 && mxB > mxA + 0.55) || (mxB >= -0.42 && mxB > mxA + 0.32)) ? 0.85 : (mxA < -1.25 ? 0.20 : 0.15));
+    const bm = es.swc ? ENS.sw_bm : -0.42, dm = es.swc ? ENS.sw_dm : 0.32;
+    const w = midUp ? 0.08 : (ENS.w_a4 !== null && !(ENS.std_lp !== null && mxA >= ENS.std_lp && mxB < mxA - 0.3)) ? ENS.w_a4 : (ENS.pan_primary && mxB >= ENS.conf && (mxA - mxB) <= ENS.defer) ? ENS.w : (((mxA < -0.95 && mxB >= -0.85 && mxB > mxA + 0.55) || (mxB >= bm && mxB > mxA + dm)) ? (es.swc ? 0.70 : 0.85) : (mxA < -1.25 ? 0.20 : 0.15));
     return ab.map((x) => (x === null ? -1e9 : (1 - w) * x[0] + w * x[1]));
   }
   /** union of every member's beam, re-scored by the ensemble mean */
@@ -452,12 +324,15 @@ export class Transliterator {
     for (const [sr, sd] of this.suf) {
       if (rl.endsWith(sr) && rl.length - sr.length >= 2) {
         const sk = rkey(rl.slice(0, -sr.length)); if (!sk) continue;
+        const stemR = rl.slice(0, -sr.length);
         const stems = (L.full.get(sk) || []).slice(0, P.n_stem);
         for (const w of (L.nn.get(nokey(sk)) || []).slice(0, 2)) if (!stems.includes(w)) stems.push(w);
+        for (const w of (this.direct.get(stemR) || [])) if (!stems.includes(w)) stems.push(w);
         for (const st of stems) {
           if (this.JOIN.has(st)) continue;
           const w = st + sd;
-          if (!out.has(w)) out.set(w, ['comp', L.freq.has(w) ? Math.max(L.freq.get(w), L.freq.get(st)) : L.freq.get(st)]);
+          const sf = L.freq.has(st) ? L.freq.get(st) : 500;
+          if (!out.has(w)) out.set(w, ['comp', L.freq.has(w) ? Math.max(L.freq.get(w), sf) : sf]);
         }
       }
     }
@@ -482,7 +357,7 @@ export class Transliterator {
     if (n.endsWith('उन्छु')) n = n.slice(0, -4) + 'उँछु';
     if (n.startsWith('तपाईँ')) return 'तपाईं' + n.slice(5);
     if (n.startsWith('तपाई') && !n.startsWith('तपाईं') && !n.startsWith('तपाईँ')) return 'तपाईं' + n.slice(4);
-    const mye = /^(.*(?:[ािीुू]|[गभआ]))ये(र|को|का|की|कै|न|)$/u.exec(n);   // s12: खायेर -> खाएर (ties go to the standard form)
+    const mye = /^(.*(?:[ािीुू]|[गभआ]))ये(र|को|का|की|कै|न|पछि|मा|छ|थियो|)$/u.exec(n);   // s12: खायेर -> खाएर (ties go to the standard form)
     if (mye) { const alt = mye[1] + 'ए' + mye[2]; if ((this.lex.ne.freq.get(alt) || 0) >= (this.lex.ne.freq.get(n) || 0)) n = alt; }
     const L = this.lex.ne;
     if (n.endsWith('द्') && (L.freq.get(n.slice(0, -1)) || 0) >= 2 * (L.freq.get(n) || 0) && (L.freq.get(n.slice(0, -1)) || 0) >= 200) n = n.slice(0, -1);
@@ -574,7 +449,7 @@ export class Transliterator {
     let res = this.cache.get(ck);
     if (!res) {
       const P = this.P, e = await this._encode(w, lang), pool = new Map();
-      const capOn = ENS.cap !== null && sent && lang === 'ne' && !this._capCommon(w); e.cap = capOn; e.capv = capOn ? this._capVal(w) : null;   // s38 multi-word tail/OOV/dialectal gate for ENS.cap
+      const isCom = lang === 'ne' && this._capCommon(w), capOn = ENS.cap !== null && sent && lang === 'ne' && !isCom; e.cap = capOn; e.capv = capOn ? this._capVal(w) : null; e.swc = !sent && isCom;   // s38/s41 multi-word cap gate + single-word common protection
       if (lang === 'ne') {
         for (const [n, [kind, f]] of this.lexCands(w)) pool.set(n, [kind, f, null]);
         (this.direct.get(w) || []).forEach((n, pos) => { if (pool.has(n)) { pool.get(n)[0] = 'direct'; pool.get(n)[1] = pos; } else pool.set(n, ['direct', pos, null]); });
@@ -583,7 +458,7 @@ export class Transliterator {
       }
       // s14: informal-typing view (v->bh, ye->ya, te->tya, -Co->-Cyo): candidates from both views, lp = max(lp(w), lp(alt) - alt_pen)
       let alt = null, ea = null;
-      if (lang === 'ne') { const a = altRoman(w); if (a !== w) { alt = a; ea = await this._encode(a, lang); ea.cap = capOn; ea.capv = e.capv; } }
+      if (lang === 'ne') { const a = altRoman(w); if (a !== w) { alt = a; ea = await this._encode(a, lang); ea.cap = capOn; ea.capv = e.capv; ea.swc = e.swc; } }
       if (alt) {
         for (const [n, [kind, f]] of this.lexCands(alt)) if (!pool.has(n)) pool.set(n, [kind, f, null]);
         const nul = [...pool.keys()].filter((n) => pool.get(n)[2] === null);
@@ -592,7 +467,7 @@ export class Transliterator {
         (await this._score(ea, all)).forEach((s, i) => { const v = pool.get(all[i]); v[2] = Math.max(v[2], s - P.alt_pen); });
       }
       let mx = -1e9; for (const v of pool.values()) mx = Math.max(mx, v[2]);
-      if (alwaysBeam || lang !== 'ne' || !pool.size || mx < ((sent && P.sh_beam != null) ? Math.max(P.beam_thr, P.sh_beam) : P.beam_thr)) {
+      if (alwaysBeam || lang !== 'ne' || !pool.size || (!sent && pool.size < 3) || mx < ((sent && P.sh_beam != null) ? Math.max(P.beam_thr, P.sh_beam) : P.beam_thr)) {
         this.stats.beam++;
         if (lang === 'ne') {
           const c2 = [...this.comp2Cands(w)].filter(([n]) => !pool.has(n)); for (const [n, v] of c2) pool.set(n, [v[0], v[1], null]);
@@ -631,6 +506,15 @@ export class Transliterator {
             if (kind !== 'direct' && gbn != null && n !== gbn && w.includes('b') && !w.includes('v') && !w.includes('w') && gbn.slice(1).includes('ब') && !gbn.slice(1).includes('व') && n.slice(1).includes('व') && !n.slice(1).includes('ब') && gmx > -0.65 && (gmx - lp) > 1.2 && f < 100) sc -= 2.0 * (gmx - lp);
           }
           if (!best.has(m) || sc > best.get(m)[0]) best.set(m, [sc, kind]);
+          if (m !== n && (!best.has(n) || sc - 0.15 > best.get(n)[0])) best.set(n, [sc - 0.15, kind]);
+        }
+        if (lang === 'ne' && !sent && best.size) {
+          let tw = null, ts = -1e9;
+          for (const [k, v] of best) if (v[0] > ts) { ts = v[0]; tw = k; }
+          if (tw && tw.includes('\u0901')) {
+            const altNas = tw.replace(/\u0901/g, '\u0902');
+            if (!best.has(altNas)) best.set(altNas, [ts - 0.85, 'alt']);
+          }
         }
       }
       const lst = [...best].map(([n, [sc, kind]]) => [n, sc, kind]); lst.sort((a, b) => b[1] - a[1]); res = lst.slice(0, 12);
@@ -664,7 +548,7 @@ export class Transliterator {
         segs.push({ src: t, out, word: true, alts, low: mode !== 'fast' && !this.lex[lang].freq.has(out) });
       } else if (/^\d+(?:[.,]\d+)*$/.test(t) && lang === 'ne') segs.push({ src: t, out: t.replace(/\d/g, (d) => DEV_DIGITS[+d]), word: false });
       else if (t === '.') {
-        const nxt = i + 1 < toks.length ? toks[i + 1] : '', prev = segs.length ? segs[segs.length - 1].out : '';
+        const nxt = i + 1 < toks.length ? toks[i + 1] : ''; let prev = ''; for (let j = segs.length - 1; j >= 0; j--) { if (segs[j].out.includes('\n')) break; if (!/^\s+$/.test(segs[j].out)) { prev = segs[j].out; break; } }
         segs.push({ src: t, out: (nxt === '' || /^\s+$/.test(nxt)) && prev && DEVA.test(prev.slice(-1)) ? '।' : t, word: false });
       } else segs.push({ src: t, out: t, word: false });
     }
@@ -684,7 +568,14 @@ export class Transliterator {
         res.pop(); const p = res[res.length - 1]; p.out = p.out.replace(/ी$/, 'ि') + g.out; p.src += ' ' + g.src; p.alts = [p.out]; where.set(i, res.length - 1);
       } else if (g.word && this.JOIN.has(g.out) && n >= 2 && /^\s+$/.test(res[n - 1].out) && res[n - 1].out.length === 1 && DEVL.test(res[n - 2].out.slice(-1)) && !this.JOIN.has(res[n - 2].out)) {
         let nxt = ''; for (let j = i + 1; j < segs.length; j++) if (!/^\s+$/.test(segs[j].out)) { nxt = segs[j].out; break; }
-        if ((g.out === 'को' && PRONOUN.has(res[n - 2].out) && WHO_NEXT.has(nxt)) || (g.out === 'सँग' && (res[n - 2].out === 'राम्रो' || res[n - 2].out === 'नराम्रो')) || (g.out === 'सँगै' && SANGAI_NOT.some((x) => res[n - 2].out.endsWith(x))) || (g.out === 'तिर' && POSS.has(res[n - 2].out))) { res.push(g); where.set(i, res.length - 1); head.set(res.length - 1, i); }
+        const prev = res[n - 2].out;
+        if ((g.out === 'को' && PRONOUN.has(prev) && WHO_NEXT.has(nxt))
+            || (g.out === 'सँग' && (prev === 'राम्रो' || prev === 'नराम्रो'))
+            || (g.out === 'सँगै' && (SANGAI_NOT.some((x) => prev.endsWith(x)) || PARTICLES.has(prev)))
+            || (g.out === 'तिर' && POSS.has(prev))
+            || (g.out === 'प्रति' && (PRATI_NOT.has(prev) || prev.endsWith('एको') || prev.endsWith('एका') || prev.endsWith('एकी') || PARTICLES.has(prev)))
+            || (g.out === 'भन्दा' && (PARTICLES.has(prev) || BHANDA_NOT.has(prev) || prev.endsWith('एर')))
+            || (g.out === 'मा' && (PARTICLES.has(prev) || MA_JOIN_NOT.some((x) => prev.endsWith(x))))) { res.push(g); where.set(i, res.length - 1); head.set(res.length - 1, i); }
         else { res.pop(); const p = res[res.length - 1]; const sfx = g.out; p.out += sfx; p.src += ' ' + g.src; p.alts = [p.out, ...(p.alts || []).slice(1).map((a) => a + sfx)]; p.word = p.word || false; where.set(i, res.length - 1); }
       } else { res.push(g); where.set(i, res.length - 1); head.set(res.length - 1, i); }
     }
@@ -750,17 +641,41 @@ export class Transliterator {
   }
   async _ctx(segs, ranked) {
     const P = this.P, V = this.cx.vocab;
+    let cached = null;
     for (const i of [...ranked.keys()].sort((a, b) => a - b)) {
       const cands = ranked.get(i);
-      if (cands.length < 2 || ['ma', 'k', 'baba', 'paani', 'sir'].includes(segs[i].src.toLowerCase()) || this.JOIN.has(cands[0][0])) continue;
-      { const dl = this.direct.get(segs[i].src.toLowerCase()); if (dl && this.definitive.has(segs[i].src.toLowerCase()) && cands[0][0] === dl[0]) continue; }   // s14: a single-valued curated entry is definitive
-      const top = cands[0][1], cs = cands.filter(([c, s]) => top - s <= P.ctx_margin && !this.JOIN.has(c)).slice(0, 5);
+      const tl = segs[i].src.toLowerCase();
+      if (cands.length < 2 || ['ma', 'k', 'baba', 'paani', 'sir'].includes(tl)) continue;
+      { const dl = this.direct.get(tl); if (dl && this.definitive.has(tl) && cands[0][0] === dl[0]) continue; }
+      const top = cands[0][1];
+      let cs;
+      if (this.JOIN.has(cands[0][0])) {
+        cs = cands.filter(([c, s]) => top - s <= P.ctx_margin).slice(0, 5);
+        if (!cs.some(([c]) => !this.JOIN.has(c))) continue;
+      } else {
+        cs = cands.filter(([c, s]) => top - s <= P.ctx_margin && !this.JOIN.has(c)).slice(0, 5);
+      }
       if (cs.length < 2) continue;
-      const clone = segs.map((g) => ({ ...g, alts: g.alts ? [...g.alts] : g.alts }));
-      this._agree(clone); const { res, where, head } = this._join(clone, true), k = where.get(i);
+      if (!cached) {
+        const clone = segs.map((g) => ({ ...g, alts: g.alts ? [...g.alts] : g.alts }));
+        this._agree(clone);
+        const jn = this._join(clone, true);
+        const seq = this._ctxSeq(jn.res);
+        cached = { clone, res: jn.res, where: jn.where, head: jn.head, ids: seq.ids, sid: seq.sid, pos: seq.pos };
+      }
+      let { clone, res, where, head, ids, sid, pos } = cached;
+      let own = clone[i].out;
+      if (this.JOIN.has(own)) {
+        const tmp = clone.map((g) => ({ ...g, alts: g.alts ? [...g.alts] : g.alts }));
+        const nonJoin = cs.find(([c]) => !this.JOIN.has(c));
+        if (nonJoin) tmp[i].out = nonJoin[0];
+        const jn = this._join(tmp, true);
+        const seq = this._ctxSeq(jn.res);
+        res = jn.res; where = jn.where; head = jn.head; ids = seq.ids; sid = seq.sid; pos = seq.pos; own = tmp[i].out;
+      }
+      const k = where.get(i);
       if (head.get(k) !== i) continue;
-      const own = clone[i].out, suffix = res[k].out.startsWith(own) ? res[k].out.slice(own.length) : '';
-      const { ids, sid, pos } = this._ctxSeq(res);
+      const suffix = res[k].out.startsWith(own) ? res[k].out.slice(own.length) : '';
       if (!pos.has(k)) continue;
       const p = pos.get(k), win = [];
       for (let o = -5; o <= 5; o++) { const q = p + o; win.push(o === 0 ? 2 : (q >= 0 && q < ids.length && sid[q] === sid[p] ? ids[q] : 0)); }
@@ -770,7 +685,11 @@ export class Transliterator {
       const lp = cid.map((x, j) => (x !== 1 ? lg[j] - z : null)), floor = Math.max(...lp.filter((x) => x !== null)) - P.ctx_unk;
       const sc = cs.map(([, s], j) => s + P.ctx_beta * (lp[j] !== null ? lp[j] : floor));
       let b = 0; for (let j = 1; j < cs.length; j++) if (sc[j] > sc[b]) b = j;
-      const g = segs[i]; g.out = cs[b][0]; g.alts = [g.out, ...cands.map((x) => x[0]).filter((a) => a !== g.out)]; g.low = !this.lex.ne.freq.has(g.out);
+      const g = segs[i];
+      if (cs[b][0] !== g.out) {
+        g.out = cs[b][0]; g.alts = [g.out, ...cands.map((x) => x[0]).filter((a) => a !== g.out)]; g.low = !this.lex.ne.freq.has(g.out);
+        cached = null;
+      }
     }
   }
   _nextSrc(segs, i) { for (let j = i + 1; j < segs.length; j++) { if (/^\s+$/.test(segs[j].out)) continue; return segs[j].word ? segs[j].src.toLowerCase() : ''; } return ''; }
@@ -784,7 +703,7 @@ export class Transliterator {
       if (g.word && g.src.toLowerCase() === 'ma' && (t === 'म' || t === 'मा')) {
         const prev = this._prev(segs, i);
         let nx = ''; for (let j = i + 1; j < segs.length; j++) if (!/^\s+$/.test(segs[j].out)) { nx = segs[j].out; break; }
-        g.out = (!(prev.endsWith('एको') && ['धन्यवाद', 'आभारी'].includes(nx)) && (MA_NEXT.has(nx) || nx === 'र' || prev === '' || ['।', '?', '!', ',', ';'].includes(prev) || PARTICLES.has(prev) || this.JOIN.has(prev) || VERBISH.some((v) => prev.endsWith(v)))) ? 'म' : 'मा';   // s14: nx==र (म र ...), 'एकोमा धन्यवाद'
+        g.out = (!(prev.endsWith('एको') && ['धन्यवाद', 'आभारी'].includes(nx)) && (MA_NEXT.has(nx) || nx === 'र' || prev === '' || MA_PUNCT.has(prev) || PARTICLES.has(prev) || this.JOIN.has(prev) || VERBISH.some((v) => prev.endsWith(v)))) ? 'म' : 'मा';   // s14: nx==र (म र ...), 'एकोमा धन्यवाद'
         if (g.out !== t) g.alts = [g.out, ...g.alts.filter((a) => a !== g.out)]; t = g.out;
       }
       if (g.word && /^paraa?$/.test(normRoman(g.src.toLowerCase())) && ['पर', 'परा', 'पार', 'पारा'].includes(t)) {   // s14: "heroic para ma" (manner, पारा) vs "alik para" (far, पर)
@@ -823,4 +742,121 @@ export class Transliterator {
     });
   }
   async transliterate(text, opts = {}) { return (await this.analyze(text, opts)).map((s) => s.out).join(''); }
+}
+
+/* ---------- UniTLM-v2: context-conditioned transducer (arch: unitlm_v2) ----------
+   Input is 'left words # target # right words' (or the bare word for IME queries).
+   Same interface the app expects from Transliterator: candidates() and analyze(). */
+export class UniTLM {
+  constructor(ort, enc, dec, vocab, cfg) {
+    this.ort = ort; this.enc = enc; this.dec = dec;
+    this.src = vocab.src; this.tgt = vocab.tgt;
+    this.s2i = new Map(this.src.map((c, i) => [c, i]));
+    this.maxSrc = cfg.max_src || 64; this.maxTgt = 34;
+    this.cache = new Map();
+  }
+  static async create({ ort, base = './model', loader, sessionOptions = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }, quant = 'int8' }) {
+    const L = loader || (async (n) => { const r = await fetch(`${base}/${n}`); if (!r.ok) throw new Error(n); return n.endsWith('.onnx') ? new Uint8Array(await r.arrayBuffer()) : await r.text(); });
+    const [encB, decB, vocab, cfg] = await Promise.all([L(`encoder.${quant}.onnx`), L(`decoder.${quant}.onnx`), L('vocab.json'), L('config.json')]);
+    const J = (x) => (typeof x === 'string' ? JSON.parse(x) : JSON.parse(new TextDecoder().decode(x)));
+    return new UniTLM(ort, await ort.InferenceSession.create(encB, sessionOptions), await ort.InferenceSession.create(decB, sessionOptions), J(vocab), J(cfg));
+  }
+  encSrc(lang, text) {
+    const ids = [this.s2i.get(`<${lang}>`) ?? 1], cf = [0];
+    let atStart = true;
+    for (const ch of text) {
+      if (ch === ' ' || ch === '#') { if (this.s2i.has(ch)) { ids.push(this.s2i.get(ch)); cf.push(0); } atStart = true; continue; }
+      const cl = ch.toLowerCase();
+      if (this.s2i.has(cl)) { ids.push(this.s2i.get(cl)); cf.push(!atStart && ch !== cl ? 1 : 0); atStart = false; }
+      if (ids.length >= this.maxSrc) break;
+    }
+    return [ids.slice(0, this.maxSrc), cf.slice(0, this.maxSrc)];
+  }
+  formatWindow(word, left = [], right = []) {
+    if (!left.length && !right.length) return word;
+    const l = left.slice(-2).map((w) => w.slice(-9).toLowerCase()).join(' ');
+    const r = right.slice(0, 2).map((w) => w.slice(0, 9).toLowerCase()).join(' ');
+    return `${l}#${word}#${r}`;
+  }
+  decTgt(ids) {
+    let out = '';
+    for (const i of ids) { if (i === 0 || i === 2) break; if (i !== 1) out += this.tgt[i] || ''; }
+    return out;
+  }
+  /** windows: string[]; returns per window [[word, logp], ...] best-first (K beams). */
+  async decode(windows, lang = 'ne', K = 1) {
+    const B = windows.length; if (!B) return [];
+    const E = windows.map((w) => this.encSrc(lang, w));
+    const L = Math.max(...E.map((e) => e[0].length));
+    const src = new BigInt64Array(B * L), cf = new BigInt64Array(B * L);
+    E.forEach((e, i) => { src.set(BigInt64Array.from(e[0], BigInt), i * L); cf.set(BigInt64Array.from(e[1], BigInt), i * L); });
+    const Tn = this.ort.Tensor;
+    const mem1 = (await this.enc.run({ src: new Tn('int64', src, [B, L]), case_flags: new Tn('int64', cf, [B, L]) })).mem.data;
+    const D = mem1.length / (B * L), memK = new Float32Array(B * K * L * D), srcK = new BigInt64Array(B * K * L);
+    for (let b = 0; b < B; b++) for (let k = 0; k < K; k++) {
+      memK.set(mem1.subarray(b * L * D, (b + 1) * L * D), (b * K + k) * L * D);
+      srcK.set(src.subarray(b * L, (b + 1) * L), (b * K + k) * L);
+    }
+    const memT = new Tn('float32', memK, [B * K, L, D]), srcT = new Tn('int64', srcK, [B * K, L]);
+    let ys = Array.from({ length: B * K }, () => [1]);
+    let sc = new Float32Array(B * K).fill(-1e9); for (let b = 0; b < B; b++) sc[b * K] = 0;
+    let fin = new Array(B * K).fill(false);
+    const V = this.tgt.length;
+    for (let step = 0; step < this.maxTgt; step++) {
+      const Ln = ys[0].length, tg = new BigInt64Array(B * K * Ln);
+      for (let r = 0; r < B * K; r++) for (let j = 0; j < Ln; j++) tg[r * Ln + j] = BigInt(ys[r][j]);
+      const lp = (await this.dec.run({ mem: memT, src: srcT, tgt: new Tn('int64', tg, [B * K, Ln]) })).logp.data;
+      const out = [];
+      for (let b = 0; b < B; b++) {
+        const cand = [];
+        for (let k = 0; k < K; k++) {
+          const r = b * K + k;
+          for (let v = 0; v < V; v++) {
+            const s = fin[r] ? (v === 0 ? sc[r] : -1e9) : (v <= 1 ? -1e9 : sc[r] + lp[r * Ln * V + (Ln - 1) * V + v]);
+            cand.push([s, k, v]);
+          }
+        }
+        cand.sort((a, z) => z[0] - a[0] || (a[1] * V + a[2]) - (z[1] * V + z[2]));
+        for (let j = 0; j < K; j++) out.push([b, cand[j][1], cand[j][2], cand[j][0]]);
+      }
+      const nys = new Array(B * K);
+      for (let b = 0; b < B; b++) for (let j = 0; j < K; j++) {
+        const [, k, v, s] = out[b * K + j];
+        nys[b * K + j] = ys[b * K + k].concat([v]);
+        fin[b * K + j] = fin[b * K + k] || v === 2;
+        sc[b * K + j] = s;
+      }
+      ys = nys;
+      if (fin.every(Boolean)) break;
+    }
+    const res = [];
+    for (let b = 0; b < B; b++) {
+      const out = [], seen = new Set();
+      for (let k = 0; k < K; k++) { const r = b * K + k, w = this.decTgt(ys[r]); if (w && !seen.has(w) && sc[r] > -1e8) { seen.add(w); out.push([w, sc[r]]); } }
+      res.push(out);
+    }
+    return res;
+  }
+  async candidates(tok, { lang = 'ne', n = 5 } = {}) {
+    const key = `${lang}|${n}|${tok}`;
+    if (this.cache.has(key)) return this.cache.get(key);
+    const [best] = await this.decode([tok], lang, Math.max(1, n));
+    const out = (best || []).map((x) => x[0]);
+    this.cache.set(key, out); if (this.cache.size > 4000) this.cache.delete(this.cache.keys().next().value);
+    return out;
+  }
+  async analyze(text, { lang = 'ne', mode = 'byakaran' } = {}) {
+    const toks = text.match(TOKEN_RE) || [];
+    const isW = toks.map((t) => /^[A-Za-z][A-Za-z0-9_']*$/.test(t) && !/\d/.test(t));
+    const idx = []; isW.forEach((v, i) => { if (v) idx.push(i); });
+    const words = idx.map((i) => toks[i]);
+    const windows = idx.map((i, j) => this.formatWindow(toks[i], words.slice(Math.max(0, j - 2), j), words.slice(j + 1, j + 3)));
+    // one window per ONNX call: int8 logits depend on batch composition, so this keeps JS bit-equal with Python
+    const dec = [];
+    for (const w of windows) dec.push((await this.decode([w], lang, 3))[0] || []);
+    const out = toks.slice(), alts = new Map();
+    idx.forEach((i, j) => { const d = dec[j] || []; if (d.length) { out[i] = d[0][0]; alts.set(i, d.slice(1).map((x) => x[0])); } });
+    for (let i = 0; i < toks.length; i++) if (!isW[i] && /^\d+([.,]\d+)*$/.test(toks[i])) out[i] = toks[i].replace(/\d/g, (d) => DEV_DIGITS[+d]);
+    return toks.map((t, i) => isW[i] ? { word: t, src: t, out: out[i], alts: alts.get(i) || [] } : { word: t, src: t, out: out[i], alts: [] });
+  }
 }

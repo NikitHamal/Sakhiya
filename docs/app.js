@@ -27,7 +27,9 @@ async function renderStorage() {
   const files = await MC.list(), groups = new Map();
   document.querySelectorAll("#tiers .tier").forEach(b => { const t = TIERS.find(x => x.id === b.dataset.id), s = b.querySelector(".saved"); if (s) s.hidden = !(t && files.some(f => f.url.includes("/" + t.dir.replace(/\/$/, "") + "/"))); });
   for (const f of files) {
-    const t = tierForUrl(f.url), key = t ? t.id : "other", g = groups.get(key) || { label: t ? t.label : "Other files", bytes: 0, files: [] };
+    const t = tierForUrl(f.url), isTranslit = !t && f.url.includes("/translit/");
+    const key = t ? t.id : (isTranslit ? "translit" : "other");
+    const g = groups.get(key) || { label: t ? t.label : (isTranslit ? "Romanized Nepali input" : "Other files"), bytes: 0, files: [] };
     g.bytes += f.bytes; g.files.push(f.url); groups.set(key, g);
   }
   const total = files.reduce((n, f) => n + f.bytes, 0);
@@ -86,7 +88,7 @@ async function speak() {
     const v = await getVoice();
     const t0 = performance.now(), opts = Object.assign({ lang: "ne" }, sliderValues());
     const pb = playback = v.play(text, opts);
-    pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").textContent = "stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
+    pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").textContent = "stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; renderStorage(); });
     pb.on("chunk", e => { $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : ""; });
     pb.on("end", () => { if (playback === pb) playback = null; setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; $("#msg").textContent = ""; });
     pb.on("error", e => { $("#msg").textContent = "Error: " + e.message; setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; });
