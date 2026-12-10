@@ -120,24 +120,42 @@
     for (let i = 0; i < n; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; const x = (s / 2147483648) - 1; y += lp * (x - y); o[i] = y; }
     return o;
   }
-  // long-form assembly: pause hierarchy, breath, room tone, held tails, continuous gain
+  function audioContract(sr, evalClean, scope) {
+    return {
+      schema_version: "audio-contract.v1",
+      sample_rate_hz: sr,
+      channels: 1,
+      amplitude_range: [-1, 1],
+      eval_clean: !!evalClean,
+      scope: scope || "long_form",
+      peak_norm: evalClean ? null : (scope === "chunk" ? 0.90 : 0.89),
+      rms_leveling_target: evalClean ? null : (scope === "long_form" ? 0.085 : null),
+      room_tone_db: evalClean ? null : (scope === "long_form" ? -62 : null),
+      breath_noise: !evalClean && scope === "long_form",
+    };
+  }
+  // long-form assembly: pause hierarchy, breath, room tone, held tails, continuous gain (bypassed when opt.eval_clean is true)
   async function sayLong(tts, text, opt) {
+    const o = opt || {}, evalClean = !!o.eval_clean;
     const sr = tts.cfg.sample_rate, paras = splitText(text), pieces = []; let k = 0, gPrev = null, tot = 0;
     for (let pi = 0; pi < paras.length; pi++) for (let si = 0; si < paras[pi].length; si++) {
       const [s, kind] = paras[pi][si], [off, rm] = sentenceShift(si, paras[pi].length, si === 0, si === paras[pi].length - 1);
-      const r = await tts.say(s, Object.assign({}, opt, { _long: false, plan_index: k, rate: (opt.rate || 1.12) * rm, pitch_shift: (opt.pitch_shift || -0.02) + off }));
+      const r = await tts.say(s, Object.assign({}, o, { _long: false, eval_clean: evalClean, plan_index: k, rate: (o.rate || 1.12) * rm, pitch_shift: (o.pitch_shift || -0.02) + off }));
       let w = r.wav, a0 = 0, a1 = w.length, mx = 1e-6; for (let i = 0; i < a1; i++) { const a = Math.abs(w[i]); if (a > mx) mx = a; } const pk = mx * 0.01;
       while (a0 < a1 && Math.abs(w[a0]) < pk) a0++; while (a1 > a0 && Math.abs(w[a1 - 1]) < pk) a1--;
       a0 = Math.max(0, a0 - Math.round(0.025 * sr)); a1 = Math.min(w.length, a1 + Math.round(0.09 * sr)); w = w.slice(a0, a1);
-      let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i]; const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9, g = clamp(0.085 / rms, 0.6, 1.6);
-      gPrev = gPrev === null ? g : 0.45 * gPrev + 0.55 * g;
+      if (!evalClean) {
+        let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i]; const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9, g = clamp(0.085 / rms, 0.6, 1.6);
+        gPrev = gPrev === null ? g : 0.45 * gPrev + 0.55 * g;
+        for (let i = 0; i < w.length; i++) w[i] *= gPrev;
+      }
       const nf = Math.min(Math.round(0.045 * sr), w.length >> 1), ni = Math.min(Math.round(0.006 * sr), w.length >> 1);
-      for (let i = 0; i < w.length; i++) w[i] *= gPrev; for (let i = 0; i < nf; i++) w[w.length - 1 - i] *= 0.5 - 0.5 * Math.cos(Math.PI * i / nf); for (let i = 0; i < ni; i++) w[i] *= 0.5 - 0.5 * Math.cos(Math.PI * i / ni);
+      for (let i = 0; i < nf; i++) w[w.length - 1 - i] *= 0.5 - 0.5 * Math.cos(Math.PI * i / nf); for (let i = 0; i < ni; i++) w[i] *= 0.5 - 0.5 * Math.cos(Math.PI * i / ni);
       pieces.push(w); tot += w.length;
       const lastS = pi === paras.length - 1 && si === paras[pi].length - 1;
       if (!lastS) {
-        const para = si === paras[pi].length - 1, gk = para ? "para" : kind, gap = Math.round(pauseMs(gk, s.split(/\s+/).length, k) * (opt.pause_scale || 1) * sr / 1000), seg = new Float32Array(gap);
-        if (para || gk === "line" || s.split(/\s+/).length >= 13 || H("br", k) > 0.45) {
+        const para = si === paras[pi].length - 1, gk = para ? "para" : kind, gap = Math.round(pauseMs(gk, s.split(/\s+/).length, k) * (o.pause_scale || 1) * sr / 1000), seg = new Float32Array(gap);
+        if (!evalClean && (para || gk === "line" || s.split(/\s+/).length >= 13 || H("br", k) > 0.45)) {
           const bl = Math.round(0.34 * sr), amp = Math.pow(10, (-40 + 3 * H("bl", k)) / 20) * 3.2, nz = noise(bl, 17 + k, 0.35), st = gap - bl - Math.round(0.08 * sr);
           if (st > 0) for (let i = 0; i < bl; i++) { const t = i / bl, env = Math.pow(t < 0.55 ? 0.5 - 0.5 * Math.cos(Math.PI * t / 0.55) : 0.5 + 0.5 * Math.cos(Math.PI * (t - 0.55) / 0.45), 1.5); seg[st + i] += nz[i] * env * amp; }
         }
@@ -147,9 +165,13 @@
     }
     const lead = Math.round(0.12 * sr), tail = Math.round(0.45 * sr), out = new Float32Array(lead + tot + tail); let p = lead;
     for (const w of pieces) { out.set(w, p); p += w.length; }
-    const rt = noise(out.length, 11, 0.06), ra = Math.pow(10, -62 / 20) * 6; for (let i = 0; i < out.length; i++) out[i] += rt[i] * ra;
-    let pkk = 1e-6; for (let i = 0; i < out.length; i++) pkk = Math.max(pkk, Math.abs(out[i])); const sc = 0.89 / pkk; for (let i = 0; i < out.length; i++) out[i] = clamp(out[i] * sc, -1, 1);
-    return { wav: out, sr, norm: text, phones: "", ms: 0, rtf: 0, mel: [] };
+    if (!evalClean) {
+      const rt = noise(out.length, 11, 0.06), ra = Math.pow(10, -62 / 20) * 6; for (let i = 0; i < out.length; i++) out[i] += rt[i] * ra;
+      let pkk = 1e-6; for (let i = 0; i < out.length; i++) pkk = Math.max(pkk, Math.abs(out[i])); const sc = 0.89 / pkk; for (let i = 0; i < out.length; i++) out[i] = clamp(out[i] * sc, -1, 1);
+    } else {
+      for (let i = 0; i < out.length; i++) out[i] = clamp(out[i], -1, 1);
+    }
+    return { wav: out, sr, norm: text, phones: "", ms: 0, rtf: 0, mel: [], audio_contract: audioContract(sr, evalClean, "long_form") };
   }
-  SK.planTokens = planTokens; SK.sentenceShift = sentenceShift; SK.pauseMs = pauseMs; SK.splitText = splitText; SK.sayLong = sayLong;
+  SK.planTokens = planTokens; SK.sentenceShift = sentenceShift; SK.pauseMs = pauseMs; SK.splitText = splitText; SK.sayLong = sayLong; SK.audioContract = audioContract;
 })();
