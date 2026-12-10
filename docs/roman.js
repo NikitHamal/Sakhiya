@@ -12,13 +12,14 @@
       const base = root + "translit";
       const loader = async n => {
         const url = base + "/" + n;
+        const bin = n.endsWith(".onnx") || n.endsWith(".bin");
         if (window.MC) {
           const buf = await window.MC.get(url);
-          return n.endsWith(".onnx") ? new Uint8Array(buf) : new TextDecoder().decode(buf);
+          return bin ? new Uint8Array(buf) : new TextDecoder().decode(buf);
         }
         const r = await fetch(url);
         if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
-        return n.endsWith(".onnx") ? new Uint8Array(await r.arrayBuffer()) : await r.text();
+        return bin ? new Uint8Array(await r.arrayBuffer()) : await r.text();
       };
       const T = await Transliterator.create({ ort: window.ort, base, loader, sessionOptions: { executionProviders: ["wasm"], graphOptimizationLevel: "all" } });
       set("ready"); return T;

@@ -45,10 +45,29 @@ function engineOptions(o) {
   };
 }
 
+async function switchModel(cfg) {
+  if (!tts) throw new Error("Model is not loaded");
+  post({ type: "status", id: cfg.id, stage: "model" });
+  await tts.init("tiny", cfg.modelUrl);
+  const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
+  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+}
+
 self.onmessage = e => {
   const m = e.data;
   if (m.type === "init") {
     ready = init(m).then(info => post({ type: "ready", id: m.id, info }), err => { ready = null; post({ type: "error", id: m.id, message: String(err && err.message || err) }); });
+  } else if (m.type === "switchModel") {
+    const prevReady = ready;
+    ready = queue.then(async () => {
+      await prevReady;
+      return switchModel(m);
+    });
+    queue = ready.catch(() => {});
+    ready.then(
+      info => post({ type: "ready", id: m.id, info }),
+      err => post({ type: "error", id: m.id, message: String(err && err.message || err) })
+    );
   } else if (m.type === "cancel") {
     cancelled.add(m.group);
   } else if (m.type === "speak") {

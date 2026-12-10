@@ -87,9 +87,108 @@ export function lmSkel(s) {
   return s.replace(/ृ/g, 'रि').replace(/्+$/, '').replace(/्$/, '');
 }
 export const ENS = { pan_primary: false, conf: -0.55, defer: 0.25, w: 0.30, w_a4: null, std_lp: null, cap: 0.6, cap_conf: -1.2, cap_multi: true, cap_common_f: 15, cap_dial: null, dial_tier: 1 }; // s34 Dual-Core a4_pan-primary weighting (mirrors model/hybrid.py ENS)
-class CompactLM {
+const _te = new TextEncoder(), _td = new TextDecoder();
+let _scratch = new Uint8Array(256);
+function _encodeKey(s) {
+  if (s.length * 3 > _scratch.length) _scratch = new Uint8Array(Math.max(_scratch.length * 2, s.length * 3));
+  return _te.encodeInto(s, _scratch).written;
+}
+function _asAlignedU8(buf) {
+  const u8 = buf instanceof Uint8Array ? buf : (buf instanceof ArrayBuffer ? new Uint8Array(buf) : null);
+  if (!u8) throw new TypeError('Expected Uint8Array or ArrayBuffer');
+  return (u8.byteOffset & 7) === 0 ? u8 : new Uint8Array(u8);
+}
+function _cmpKeyAt(bytes, start, end, keyBuf, keyLen) {
+  const len = end - start, n = len < keyLen ? len : keyLen;
+  for (let i = 0; i < n; i++) { const d = bytes[start + i] - keyBuf[i]; if (d !== 0) return d; }
+  return len - keyLen;
+}
+function _findKey(bytes, off, count, keyStr) {
+  const keyLen = _encodeKey(keyStr), keyBuf = _scratch;
+  let lo = 0, hi = count - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const c = _cmpKeyAt(bytes, off[mid], off[mid + 1], keyBuf, keyLen);
+    if (c === 0) return mid;
+    if (c < 0) lo = mid + 1; else hi = mid - 1;
+  }
+  return -1;
+}
+function _findAsciiKey(bytes, off, count, keyStr) {
+  const keyLen = keyStr.length;
+  let lo = 0, hi = count - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const s = off[mid], e = off[mid + 1], len = e - s, n = len < keyLen ? len : keyLen;
+    let c = 0;
+    for (let i = 0; i < n; i++) { c = bytes[s + i] - keyStr.charCodeAt(i); if (c !== 0) break; }
+    if (c === 0) c = len - keyLen;
+    if (c === 0) return mid;
+    if (c < 0) lo = mid + 1; else hi = mid - 1;
+  }
+  return -1;
+}
+class BinWordFreq {
+  constructor(wordBytes, wordOff, wordFreq, sortedIds) {
+    this._wb = wordBytes; this._wo = wordOff; this._wf = wordFreq; this._ids = sortedIds; this.size = sortedIds.length;
+  }
+  _idx(w) {
+    const keyLen = _encodeKey(w), keyBuf = _scratch, ids = this._ids, wb = this._wb, wo = this._wo;
+    let lo = 0, hi = ids.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1, id = ids[mid];
+      const c = _cmpKeyAt(wb, wo[id], wo[id + 1], keyBuf, keyLen);
+      if (c === 0) return id;
+      if (c < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return -1;
+  }
+  has(w) { return this._idx(w) >= 0; }
+  get(w) { const id = this._idx(w); return id >= 0 ? this._wf[id] : undefined; }
+}
+class BinBucketMap {
+  constructor(keyBytes, keyOff, bktOff, wordIds, wordBytes, wordOff) {
+    this._kb = keyBytes; this._ko = keyOff; this._bo = bktOff; this._wids = wordIds; this._wb = wordBytes; this._wo = wordOff;
+    this.size = keyOff.length - 1;
+  }
+  has(k) { return _findAsciiKey(this._kb, this._ko, this.size, k) >= 0; }
+  get(k) {
+    const idx = _findAsciiKey(this._kb, this._ko, this.size, k);
+    if (idx < 0) return undefined;
+    const s = this._bo[idx], e = this._bo[idx + 1], out = new Array(e - s);
+    for (let i = s; i < e; i++) { const id = this._wids[i]; out[i - s] = _td.decode(this._wb.subarray(this._wo[id], this._wo[id + 1])); }
+    return out;
+  }
+}
+class BinSnapMap {
+  constructor(keyBytes, keyOff, snapWordIds, wordBytes, wordOff) {
+    this._kb = keyBytes; this._ko = keyOff; this._wids = snapWordIds; this._wb = wordBytes; this._wo = wordOff;
+    this.size = snapWordIds.length;
+  }
+  has(h) { return _findKey(this._kb, this._ko, this.size, h) >= 0; }
+  get(h) {
+    const idx = _findKey(this._kb, this._ko, this.size, h);
+    if (idx < 0) return undefined;
+    const id = this._wids[idx];
+    return _td.decode(this._wb.subarray(this._wo[id], this._wo[id + 1]));
+  }
+}
+class BinUnigramMap {
+  constructor(keyBytes, keyOff, vals) { this._kb = keyBytes; this._ko = keyOff; this._v = vals; this.size = keyOff.length - 1; }
+  has(k) { return _findKey(this._kb, this._ko, this.size, k) >= 0; }
+  get(k) { const idx = _findKey(this._kb, this._ko, this.size, k); if (idx < 0) return undefined; const o = idx * 3; return [this._v[o], this._v[o + 1], this._v[o + 2]]; }
+}
+class BinBigramMap {
+  constructor(keyBytes, keyOff, vals) { this._kb = keyBytes; this._ko = keyOff; this._v = vals; this.size = keyOff.length - 1; }
+  has(k) { return _findKey(this._kb, this._ko, this.size, k) >= 0; }
+  get(k) { const idx = _findKey(this._kb, this._ko, this.size, k); return idx >= 0 ? this._v[idx] : undefined; }
+}
+
+export class CompactLM {
   constructor(text) {
-    this.u = new Map(); this.b = new Map(); this.suf = []; this._sk = new Map(); this._lp = new Map(); let sec = '';
+    this.u = new Map(); this.b = new Map(); this.suf = []; this._sk = new Map(); this._lp = new Map();
+    if (text === null) return;
+    let sec = '';
     for (const ln of text.split('\n')) {
       if (!ln) continue;
       if (ln.startsWith('#H')) { const p = ln.split('\t'); this.N = parseFloat(p[1]); this.NB = parseFloat(p[2]); this.d = parseFloat(p[3]); continue; }
@@ -99,6 +198,33 @@ class CompactLM {
       if (sec === '#U') this.u.set(p[0], [parseFloat(p[1]), parseFloat(p[2]), parseFloat(p[3])]); else this.b.set(p[0] + '\t' + p[1], parseFloat(p[2]));
     }
     this.suf.sort((a, b) => b[0].length - a[0].length);
+  }
+  static fromBinary(buf) {
+    const u8 = _asAlignedU8(buf);
+    if (u8.byteLength < 88) throw new Error('Invalid CompactLM binary: too short');
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (dv.getUint32(0, true) !== 0x314d4c53 || dv.getUint32(4, true) !== 1) throw new Error('Invalid CompactLM binary header/version');
+    const totalBytes = dv.getUint32(80, true);
+    if (totalBytes > u8.byteLength) throw new Error('Invalid CompactLM binary: truncated');
+    const lm = new CompactLM(null);
+    lm.N = dv.getFloat64(8, true); lm.NB = dv.getFloat64(16, true); lm.d = dv.getFloat64(24, true);
+    const sufCount = dv.getUint32(32, true), uCount = dv.getUint32(36, true), bCount = dv.getUint32(40, true);
+    const offSufKeyOff = dv.getUint32(44, true), offSufKeyBytes = dv.getUint32(48, true), offSufVals = dv.getUint32(52, true);
+    const offUKeyOff = dv.getUint32(56, true), offUKeyBytes = dv.getUint32(60, true), offUVals = dv.getUint32(64, true);
+    const offBKeyOff = dv.getUint32(68, true), offBKeyBytes = dv.getUint32(72, true), offBVals = dv.getUint32(76, true);
+    const sufKeyOff = new Uint32Array(u8.buffer, u8.byteOffset + offSufKeyOff, sufCount + 1);
+    const sufKeyBytes = u8.subarray(offSufKeyBytes, offSufKeyBytes + sufKeyOff[sufCount]);
+    const sufVals = new Float64Array(u8.buffer, u8.byteOffset + offSufVals, sufCount);
+    for (let i = 0; i < sufCount; i++) lm.suf.push([_td.decode(sufKeyBytes.subarray(sufKeyOff[i], sufKeyOff[i + 1])), sufVals[i]]);
+    const uKeyOff = new Uint32Array(u8.buffer, u8.byteOffset + offUKeyOff, uCount + 1);
+    const uKeyBytes = u8.subarray(offUKeyBytes, offUKeyBytes + uKeyOff[uCount]);
+    const uVals = new Float64Array(u8.buffer, u8.byteOffset + offUVals, uCount * 3);
+    const bKeyOff = new Uint32Array(u8.buffer, u8.byteOffset + offBKeyOff, bCount + 1);
+    const bKeyBytes = u8.subarray(offBKeyBytes, offBKeyBytes + bKeyOff[bCount]);
+    const bVals = new Float64Array(u8.buffer, u8.byteOffset + offBVals, bCount);
+    lm.u = new BinUnigramMap(uKeyBytes, uKeyOff, uVals);
+    lm.b = new BinBigramMap(bKeyBytes, bKeyOff, bVals);
+    return lm;
   }
   sk(w) { let r = this._sk.get(w); if (r === undefined) { if (this._sk.size > 100000) this._sk.clear(); r = lmSkel(w); this._sk.set(w, r); } return r; }
   pk(s) { const u = this.u.get(s); return u ? Math.max(u[2], 0.5) / this.NB : 1e-7; }
@@ -134,14 +260,49 @@ export class CtxScorer {
   }
 }
 
-class Lexicon {
+export class Lexicon {
   constructor(text) {
     this.freq = new Map(); this.full = new Map(); this.nn = new Map(); this.snap = new Map();
+    if (text === null) return;
     const rows = [];
     for (const l of text.split('\n')) { const p = l.split('\t'); if (p.length < 2) continue; const c = parseInt(p[1], 10); this.freq.set(p[0], c); rows.push([p[0], c]); }
     rows.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     const push = (m, k, w) => { const a = m.get(k); if (a) a.push(w); else m.set(k, [w]); };
     for (const [w] of rows) { const k = dkey(w); push(this.full, k, w); push(this.nn, nokey(k), w); const h = hdkey(w); if (!this.snap.has(h)) this.snap.set(h, w); }
+  }
+  static fromBinary(buf) {
+    const u8 = _asAlignedU8(buf);
+    if (u8.byteLength < 96) throw new Error('Invalid Lexicon binary: too short');
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (dv.getUint32(0, true) !== 0x31584c53 || dv.getUint32(4, true) !== 1) throw new Error('Invalid Lexicon binary header/version');
+    const N = dv.getUint32(8, true), Kf = dv.getUint32(12, true), Kn = dv.getUint32(16, true), Ks = dv.getUint32(20, true);
+    const offWordOff = dv.getUint32(24, true), offWordBytes = dv.getUint32(28, true), offWordFreq = dv.getUint32(32, true), offFreqSortedIds = dv.getUint32(36, true);
+    const offFullKeyOff = dv.getUint32(40, true), offFullKeyBytes = dv.getUint32(44, true), offFullBktOff = dv.getUint32(48, true), offFullWordIds = dv.getUint32(52, true);
+    const offNnKeyOff = dv.getUint32(56, true), offNnKeyBytes = dv.getUint32(60, true), offNnBktOff = dv.getUint32(64, true), offNnWordIds = dv.getUint32(68, true);
+    const offSnapKeyOff = dv.getUint32(72, true), offSnapKeyBytes = dv.getUint32(76, true), offSnapWordIds = dv.getUint32(80, true);
+    const totalBytes = dv.getUint32(84, true), freqCount = dv.getUint32(88, true);
+    if (totalBytes > u8.byteLength) throw new Error('Invalid Lexicon binary: truncated');
+    const wordOff = new Uint32Array(u8.buffer, u8.byteOffset + offWordOff, N + 1);
+    const wordBytes = u8.subarray(offWordBytes, offWordBytes + wordOff[N]);
+    const wordFreq = new Uint32Array(u8.buffer, u8.byteOffset + offWordFreq, N);
+    const freqSortedIds = new Uint32Array(u8.buffer, u8.byteOffset + offFreqSortedIds, freqCount);
+    const fullKeyOff = new Uint32Array(u8.buffer, u8.byteOffset + offFullKeyOff, Kf + 1);
+    const fullKeyBytes = u8.subarray(offFullKeyBytes, offFullKeyBytes + fullKeyOff[Kf]);
+    const fullBktOff = new Uint32Array(u8.buffer, u8.byteOffset + offFullBktOff, Kf + 1);
+    const fullWordIds = new Uint32Array(u8.buffer, u8.byteOffset + offFullWordIds, fullBktOff[Kf]);
+    const nnKeyOff = new Uint32Array(u8.buffer, u8.byteOffset + offNnKeyOff, Kn + 1);
+    const nnKeyBytes = u8.subarray(offNnKeyBytes, offNnKeyBytes + nnKeyOff[Kn]);
+    const nnBktOff = new Uint32Array(u8.buffer, u8.byteOffset + offNnBktOff, Kn + 1);
+    const nnWordIds = new Uint32Array(u8.buffer, u8.byteOffset + offNnWordIds, nnBktOff[Kn]);
+    const snapKeyOff = new Uint32Array(u8.buffer, u8.byteOffset + offSnapKeyOff, Ks + 1);
+    const snapKeyBytes = u8.subarray(offSnapKeyBytes, offSnapKeyBytes + snapKeyOff[Ks]);
+    const snapWordIds = new Uint32Array(u8.buffer, u8.byteOffset + offSnapWordIds, Ks);
+    const lex = new Lexicon(null);
+    lex.freq = new BinWordFreq(wordBytes, wordOff, wordFreq, freqSortedIds);
+    lex.full = new BinBucketMap(fullKeyBytes, fullKeyOff, fullBktOff, fullWordIds, wordBytes, wordOff);
+    lex.nn = new BinBucketMap(nnKeyBytes, nnKeyOff, nnBktOff, nnWordIds, wordBytes, wordOff);
+    lex.snap = new BinSnapMap(snapKeyBytes, snapKeyOff, snapWordIds, wordBytes, wordOff);
+    return lex;
   }
 }
 
@@ -233,24 +394,36 @@ export class Transliterator {
   }
   /** loader(name) -> Uint8Array | string ; defaults to fetch(base + '/' + name) */
   static async create({ ort, base = './model', loader, sessionOptions = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }, quant = 'int8', useCtx = true }) {
-    const L = loader || (async (n) => { const r = await fetch(`${base}/${n}`); if (!r.ok) throw new Error(n); return n.endsWith('.onnx') ? new Uint8Array(await r.arrayBuffer()) : await r.text(); });
-    const [encB, decB, vocab, cfg, lne, lhi, dne] = await Promise.all([L(`encoder.${quant}.onnx`), L(`decoder.${quant}.onnx`), L('vocab.json'), L('config.json'), L('lex_ne.tsv'), L('lex_hi.tsv'), L('direct_ne.tsv')]);
-    const enc = await ort.InferenceSession.create(encB, sessionOptions), dec = await ort.InferenceSession.create(decB, sessionOptions);
-    const S = (x) => (typeof x === 'string' ? x : new TextDecoder().decode(x)), J = (x) => JSON.parse(S(x));
+    const isBin = (n) => n.endsWith('.onnx') || n.endsWith('.bin');
+    const L = loader || (async (n) => { const r = await fetch(`${base}/${n}`); if (!r.ok) throw new Error(n); return isBin(n) ? new Uint8Array(await r.arrayBuffer()) : await r.text(); });
+    const S = (x) => (typeof x === 'string' ? x : _td.decode(x)), J = (x) => JSON.parse(S(x));
+    const loadSess = (n) => L(n).then((b) => ort.InferenceSession.create(b, sessionOptions));
+    const cfgo = J(await L('config.json'));
+    const subs = cfgo.ensemble || [];
+    const lmFile = cfgo.lm_file || null;
+    const lmBin = lmFile && /\.tsv$/i.test(lmFile) ? lmFile.replace(/\.tsv$/i, '.bin') : null;
+    const loadLexNe = L('lex_ne.bin').then((b) => Lexicon.fromBinary(b)).catch(() => L('lex_ne.tsv').then((t) => new Lexicon(S(t))));
+    const loadLm = !lmFile ? Promise.resolve(null) : (lmBin ? L(lmBin).then((b) => CompactLM.fromBinary(b)) : Promise.reject(new Error('no bin'))).catch(() => L(lmFile).then((t) => new CompactLM(S(t)))).catch(() => null);
+    const [enc, dec, vocab, lexNe, lhi, dne, subRes, rrRaw, ctxRes, lm] = await Promise.all([
+      loadSess(`encoder.${quant}.onnx`),
+      loadSess(`decoder.${quant}.onnx`),
+      L('vocab.json'),
+      loadLexNe,
+      L('lex_hi.tsv'),
+      L('direct_ne.tsv'),
+      Promise.all(subs.map((sub) => Promise.all([loadSess(`${sub}/encoder.${quant}.onnx`), loadSess(`${sub}/decoder.${quant}.onnx`), L(`${sub}/vocab.json`), L(`${sub}/config.json`)]))),
+      cfgo.rerank ? L('rerank.json') : Promise.resolve(null),
+      (cfgo.ctx && useCtx) ? Promise.all([loadSess(`ctx.${quant}.onnx`), L('ctx_vocab.txt')]) : Promise.resolve(null),
+      loadLm,
+    ]);
     const direct = new Map(), definitive = new Set(); for (const l of S(dne).split('\n')) { const p = l.split('\t'); if (p.length >= 2) { const v = p.slice(1); if (v[0].startsWith('!')) { v[0] = v[0].slice(1); definitive.add(p[0]); } direct.set(p[0], v); } }   // '!' = definitive entry (Stage 2 never overrides it)
-    const cfgo = J(cfg), members = [new Seq2Seq(ort, enc, dec, J(vocab), cfgo)];
-    for (const sub of cfgo.ensemble || []) {   // extra ensemble members live in <base>/<sub>/ (own vocab); score = mean log-prob
-      const [eB, dB, vB, cB] = await Promise.all([L(`${sub}/encoder.${quant}.onnx`), L(`${sub}/decoder.${quant}.onnx`), L(`${sub}/vocab.json`), L(`${sub}/config.json`)]);
-      members.push(new Seq2Seq(ort, await ort.InferenceSession.create(eB, sessionOptions), await ort.InferenceSession.create(dB, sessionOptions), J(vB), J(cB)));
-    }
-    const T = new Transliterator(ort, members, cfgo, { ne: new Lexicon(S(lne)), hi: new Lexicon(S(lhi)) }, direct);
+    const members = [new Seq2Seq(ort, enc, dec, J(vocab), cfgo)];
+    for (const [eS, dS, vB, cB] of subRes) members.push(new Seq2Seq(ort, eS, dS, J(vB), J(cB)));
+    const T = new Transliterator(ort, members, cfgo, { ne: lexNe, hi: new Lexicon(S(lhi)) }, direct);
     T.definitive = definitive;
-    if (cfgo.rerank) { T.rr = J(await L('rerank.json')); T.P.beam_thr = T.rr.beam_thr; }
-    if (cfgo.ctx && useCtx) {
-      const [cb, cv] = await Promise.all([L(`ctx.${quant}.onnx`), L('ctx_vocab.txt')]);
-      T.cx = new CtxScorer(ort, await ort.InferenceSession.create(cb, sessionOptions), S(cv).split('\n'));
-    }
-    if (cfgo.lm_file) { try { T.lm = new CompactLM(S(await L(cfgo.lm_file))); } catch (e) { T.lm = null; } }
+    if (rrRaw !== null) { T.rr = J(rrRaw); T.P.beam_thr = T.rr.beam_thr; }
+    if (ctxRes !== null) { T.cx = new CtxScorer(ort, ctxRes[0], S(ctxRes[1]).split('\n')); }
+    T.lm = lm;
     return T;
   }
 

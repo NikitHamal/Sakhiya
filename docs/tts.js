@@ -94,15 +94,35 @@ class SakhiyaWeb {
     for (let i = 0; i < out.length; i++) out[i] = y[i + p] / Math.max(env[i + p], 1e-8);
     return this._masterChunk(out, evalClean);
   }
+  async _releaseSessions(sess, keep) {
+    if (!sess) return;
+    for (const s of Object.values(sess)) {
+      if (s && s !== keep && typeof s.release === "function") {
+        try { await s.release(); } catch (_) {}
+      }
+    }
+  }
   async init(variant = "fp16", base = "models/") {
     if (!window.ort) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
     ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;   // GitHub Pages cannot send COOP/COEP -> single thread, no warning
-    const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
-    if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
+    let prevVoc = this.sess.vocoder;
+    const prevVocUrl = this._vocoderUrl;
+    if (this.base !== base) {
+      const prevSess = this.sess;
+      this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null;
+      await this._releaseSessions(prevSess, prevVoc);
+    }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;   // v22: 68-symbol build with expressive tags   // v20 bilingual (EN+NE) build: own 79-symbol table
-    if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
+    if (this.variant === variant) return;
+    if (Object.keys(this.sess).length) {
+      const prevSess = this.sess;
+      this.sess = {}; this._vocoderUrl = null;
+      await this._releaseSessions(prevSess, prevVoc);
+    }
+    const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
     if (this.cfg && this.cfg.single_graph) {
+      if (prevVoc && typeof prevVoc.release === "function") { try { await prevVoc.release(); } catch (_) {} prevVoc = null; }
       const order = variant === "tiny" ? [".int8.onnx", ".fp16.onnx", ".onnx"] : (variant === "fp16" ? [".fp16.onnx", ".onnx", ".int8.onnx"] : [".onnx", ".fp16.onnx", ".int8.onnx"]);
       let loaded = null;
       for (const ext of order) {
@@ -117,6 +137,10 @@ class SakhiyaWeb {
       this.sess.single = loaded;
       this.variant = variant; this.loadMs = performance.now() - t0; return;
     }
+    const vocRel = (this.cfg && this.cfg.vocoder_url) || ("vocoder" + suf);
+    const vocUrl = resolveUrl(base, vocRel);
+    const reuseVoc = !!(prevVoc && prevVocUrl === vocUrl);
+    if (prevVoc && !reuseVoc && typeof prevVoc.release === "function") { try { await prevVoc.release(); } catch (_) {} prevVoc = null; }
     for (const n of ["encoder", "decoder"]) {
       const url = base + n + suf;
       let loaded = null;
@@ -127,9 +151,7 @@ class SakhiyaWeb {
       }
       this.sess[n] = loaded;
     }
-    const vocRel = (this.cfg && this.cfg.vocoder_url) || ("vocoder" + suf);
-    const vocUrl = resolveUrl(base, vocRel);
-    if (prevVoc && prevVocUrl === vocUrl) {
+    if (reuseVoc) {
       this.sess.vocoder = prevVoc; this._vocoderUrl = prevVocUrl;
     } else if (this.cfg && this.cfg.vocoder_url) {
       this.sess.vocoder = await createSessionWithFallback(await modelBytes(vocUrl), vocUrl);

@@ -126,6 +126,23 @@
       modelUrl: opts.modelUrl || (opts.base + "models/" + opts.model + "/")
     }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
+  Voice.prototype.switchModel = function (opts) {
+    var self = this;
+    opts = Object.assign({ base: this.base }, typeof opts === "string" ? { model: opts } : (opts || {}));
+    if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
+    if (!/\/$/.test(opts.base)) opts.base += "/";
+    this.stop();
+    return this._call({
+      type: "switchModel",
+      modelUrl: opts.modelUrl || (opts.base + "models/" + opts.model + "/")
+    }, [], opts.onStatus).then(function (m) {
+      self.model = opts.model || self.model;
+      self.base = opts.base;
+      self.info = m.info;
+      self.sampleRate = m.info.sampleRate || SR_DEFAULT;
+      return self;
+    });
+  };
 
   /** Synthesise the whole text. Resolves { samples: Float32Array, sampleRate, duration, ms, blob(), url() }. */
   Voice.prototype.speak = function (text, o) {
