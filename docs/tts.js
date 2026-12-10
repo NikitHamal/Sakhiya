@@ -279,10 +279,12 @@ class SakhiyaWeb {
       const idsS = BigInt64Array.from(SK.encode(phS).map(BigInt));
       const keep = ph.map(p => S.indexOf(p) >= 0), rate = o.rate || 1, basePitch = o.pitch_shift || 0, svDepth = o.svara ?? 1;
       const svScale = (o.lang === "sa" ? (o.has_vedic_marks ? 0.65 : 0.52) : 0.35) * svDepth;
-      const dmBase = o.lang === "sa" ? (o.dm || ph.map(() => 1)).filter((_, i) => keep[i]).map(v => (0.75 + 0.25 * Math.min(1.35, Math.max(0.85, v))) / rate) : [0.94 / rate];
-      const dmArr = (o.lang === "sa" && dmBase.length === ids.length) ? [0.88 / rate, ...dmBase] : dmBase;
-      const offBase = o.lang === "sa" ? (o.off || ph.map(() => 0)).filter((_, i) => keep[i]).map(v => basePitch + v * svScale) : [basePitch + 0.04];
-      const offArr = (o.lang === "sa" && offBase.length === ids.length) ? [basePitch, ...offBase] : offBase;
+      const cp = (o.lang !== "sa" && o.cplan && o.cplan.dm.length === ph.length) ? o.cplan : null;   // v3: per-token rhythm plan (phrase-final lengthening, comma pauses)
+      const dmBase = o.lang === "sa" ? (o.dm || ph.map(() => 1)).filter((_, i) => keep[i]).map(v => (0.75 + 0.25 * Math.min(1.35, Math.max(0.85, v))) / rate) : (cp ? cp.dm.filter((_, i) => keep[i]).map(v => 0.94 * v / rate) : [0.94 / rate]);
+      let dmArr = (o.lang === "sa" && dmBase.length === ids.length) ? [0.88 / rate, ...dmBase] : (cp ? [0.94 / rate, ...dmBase] : dmBase);
+      const offBase = o.lang === "sa" ? (o.off || ph.map(() => 0)).filter((_, i) => keep[i]).map(v => basePitch + v * svScale) : (cp ? cp.pa.filter((_, i) => keep[i]).map(v => basePitch + 0.04 + v) : [basePitch + 0.04]);
+      let offArr = (o.lang === "sa" && offBase.length === ids.length) ? [basePitch, ...offBase] : (cp ? [basePitch + 0.04, ...offBase] : offBase);
+      if (cp && (dmArr.length !== idsS.length || offArr.length !== idsS.length)) { dmArr = [0.94 / rate]; offArr = [basePitch + 0.04]; }
       const r = await this.sess.single.run({
         ids: new ort.Tensor("int64", idsS, [1, idsS.length]),
         lang: new ort.Tensor("int64", BigInt64Array.of(o.lang === "sa" ? 1n : 0n), [1]),
@@ -476,7 +478,7 @@ class SakhiyaWeb {
     if (this.tag && !opt._notags && TAG_RE.test(String(text))) return this.sayTags(text, opt);
     if (this.bi && opt.lang !== "sa") return this.sayBi(text, opt);
     if (opt.lang === "auto") return this.sayMixed(text, opt);
-    if (opt._long !== false && SK.sayLong && (!opt.lang || opt.lang === "ne") && this.sess.single && this.sess.single.inputNames && this.sess.single.inputNames.includes("dur_mult") && /(?:[।॥?!\n]|\.(?=\s))/.test(String(text).trim().replace(/[।॥.?!]+$/, ""))) return SK.sayLong(this, text, Object.assign({}, opt, { lang: "ne" }));   // v2b long-form: pause hierarchy + continuity
+    if (opt._long !== false && SK.sayLong && (!opt.lang || opt.lang === "ne") && this.sess.single && this.sess.single.inputNames && (this.sess.single.inputNames.includes("dur_mult") || (this.cfg && this.cfg.frontend === "champ")) && /(?:[।॥?!\n]|\.(?=\s))/.test(String(text).trim().replace(/[।॥.?!]+$/, ""))) return SK.sayLong(this, text, Object.assign({}, opt, { lang: "ne" }));   // v2b long-form: pause hierarchy + continuity
     const o = Object.assign({ lang: "ne", spk: Number((this.cfg && this.cfg.default_spk) || 0) }, STYLES[opt.style || "neutral"], opt), useSa = o.lang === "sa" && this.sess.sanskrit && window.SA && window.SA.phonemizeSlp1, sr = useSa ? 24000 : this.cfg.sample_rate, t0 = performance.now();
     if (o.lang === "sa" && !["chant", "vedic_chant", "storytelling"].includes(opt.style) && !opt.rate) { o.rate = useSa ? ([1, 6, 20, 21].includes(Number(o.spk)) ? 1.00 : 0.98) : o.rate * 0.96; o.pause_scale *= 1.05; if (!opt.pitch_scale) o.pitch_scale = 1.00; }
     if (String(o.lang).startsWith("thr")) {
@@ -507,14 +509,25 @@ class SakhiyaWeb {
       } else if (!isVoca && SK.textToPhonesAcc) {
         acc = SK.textToPhonesAcc(parts[i], o.lang, (this.cfg && this.cfg.frontend === "champ" && o.lang === "ne") ? SK.champWord : null);   // flagship: v2b word rules + glide fix
       }
+      const cplan = (acc && !isVoca && this.cfg && this.cfg.frontend === "champ" && o.lang === "ne" && o.plan !== false && SK.planTokens) ? champPlan(acc.ph, parts[i], (o.plan_index || 0) + i, o.pause_scale ?? 1) : null;
       const vo = isVoca ? SK.vocaSymbols(parts[i], o.lang) : null;
       const vplan = (vo && vo.words && SK.planTokens && this.sess.single.inputNames.includes("dur_mult") && o.plan !== false) ? SK.planTokens(vo.sym, vo.words, o.plan_index || 0) : null;   // S6: byte-identical to sakhiya.voca.frontend (training distribution)
-      const ph = vo ? vo.sym : (acc ? acc.ph : SK.textToPhones(parts[i], o.lang)), dm = acc ? acc.dm : (SK.phoneDm ? SK.phoneDm(ph) : null); phs.push(ph.join(" ")); outs.push(await this.chunk(ph, Object.assign({}, o, { vstress: vo ? vo.stress : null, vplan: vplan ? { dm: vplan.dm, pa: vplan.pa, ea: vplan.ea } : null, is_last: i === parts.length - 1, off: acc ? acc.off : null, dm, has_vedic_marks: acc ? !!acc.has_vedic_marks : false })));
+      const ph = vo ? vo.sym : (acc ? acc.ph : SK.textToPhones(parts[i], o.lang)), dm = acc ? acc.dm : (SK.phoneDm ? SK.phoneDm(ph) : null); phs.push(ph.join(" ")); outs.push(await this.chunk(ph, Object.assign({}, o, { vstress: vo ? vo.stress : null, vplan: vplan ? { dm: vplan.dm, pa: vplan.pa, ea: vplan.ea } : null, is_last: i === parts.length - 1, off: acc ? acc.off : null, dm, cplan, has_vedic_marks: acc ? !!acc.has_vedic_marks : false })));
     }
     const wav = outs.length > 1 ? this.stitch(outs.map(c => c.wav), sr) : (outs[0] ? outs[0].wav : new Float32Array(0));
     const total = wav.length;
     const ms = performance.now() - t0; return { wav, sr, ms, rtf: ms / 1000 / (total / sr), norm, phones: phs.join(" | "), mel: outs.map(c => ({ d: c.mel, F: c.F })), audio_contract: this.audioContract(sr, !!o.eval_clean, "chunk") };
   }
+}
+function champPlan(ph, text, k, ps) {   // v3 rhythm: the v2b phrase plan (SK.planTokens) on the champion token stream: pauses, phrase-final lengthening
+  const PU = new Set([",", ".", "?", "!", ";"]), words = [];
+  const tw = String(text).split(/\s+/).map(w => w.replace(/[।॥.,?!;:"'“”‘’()]/g, "")).filter(Boolean);
+  for (let i = 0, a = 0; i <= ph.length; i++) {
+    if (i === ph.length || ph[i] === "|") { let b = i; while (b > a && PU.has(ph[b - 1])) b--; if (b > a) words.push(["", a, b]); a = i + 1; }
+  }
+  if (words.length === tw.length) words.forEach((w, j) => { w[0] = tw[j]; });
+  const p = SK.planTokens(ph, words, k);
+  return { dm: p.dm.map((v, j) => PU.has(ph[j]) ? Math.min(2.6, v * ps) : (v < 1 ? 1 - (1 - v) * 0.4 : v)), pa: p.pa.map(() => 0) };   // light shortening only; no pitch accents (word-accuracy tested)
 }
 function wavBlob(f32, sr) {
   const n = f32.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));

@@ -136,13 +136,13 @@
   }
   // long-form assembly: pause hierarchy, breath, room tone, held tails, continuous gain (bypassed when opt.eval_clean is true)
   async function sayLong(tts, text, opt) {
-    const o = opt || {}, evalClean = !!o.eval_clean;
+    const o = opt || {}, evalClean = !!o.eval_clean, champ = !!(tts.cfg && tts.cfg.frontend === "champ");
     if (tts._checkCancel) tts._checkCancel(o);
     const sr = tts.cfg.sample_rate, paras = splitText(text), pieces = []; let k = 0, gPrev = null, tot = 0;
     for (let pi = 0; pi < paras.length; pi++) for (let si = 0; si < paras[pi].length; si++) {
       if (tts._yieldAndCheck) await tts._yieldAndCheck(o);
       const [s, kind] = paras[pi][si], [off, rm] = sentenceShift(si, paras[pi].length, si === 0, si === paras[pi].length - 1);
-      const r = await tts.say(s, Object.assign({}, o, { _long: false, eval_clean: evalClean, plan_index: k, rate: (o.rate || 1.12) * rm, pitch_shift: (o.pitch_shift || -0.02) + off }));
+      const r = await tts.say(s, Object.assign({}, o, { _long: false, eval_clean: evalClean, plan_index: k, rate: (o.rate || 1.12) * rm, pitch_shift: (champ ? (o.pitch_shift || 0) : (o.pitch_shift || -0.02)) + off }));
       if (tts._checkCancel) tts._checkCancel(o);
       let w = r.wav, a0 = 0, a1 = w.length, mx = 1e-6; for (let i = 0; i < a1; i++) { const a = Math.abs(w[i]); if (a > mx) mx = a; } const pk = mx * 0.01;
       while (a0 < a1 && Math.abs(w[a0]) < pk) a0++; while (a1 > a0 && Math.abs(w[a1 - 1]) < pk) a1--;
@@ -169,7 +169,7 @@
     const lead = Math.round(0.12 * sr), tail = Math.round(0.45 * sr), out = new Float32Array(lead + tot + tail); let p = lead;
     for (const w of pieces) { out.set(w, p); p += w.length; }
     if (!evalClean) {
-      const rt = noise(out.length, 11, 0.06), ra = Math.pow(10, -62 / 20) * 6; for (let i = 0; i < out.length; i++) out[i] += rt[i] * ra;
+      const rt = noise(out.length, 11, 0.06), ra = champ ? 0 : Math.pow(10, -62 / 20) * 6; for (let i = 0; i < out.length; i++) out[i] += rt[i] * ra;   // v3 (champ): no added room tone, pauses stay clean
       let pkk = 1e-6; for (let i = 0; i < out.length; i++) pkk = Math.max(pkk, Math.abs(out[i])); const sc = 0.89 / pkk; for (let i = 0; i < out.length; i++) out[i] = clamp(out[i] * sc, -1, 1);
     } else {
       for (let i = 0; i < out.length; i++) out[i] = clamp(out[i], -1, 1);
