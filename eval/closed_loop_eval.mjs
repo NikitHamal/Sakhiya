@@ -3,20 +3,21 @@
  * Closed-loop TTS-to-ASR evaluation harness (Sakhiya 24 kHz -> 16 kHz bridge -> Shrota ASR).
  *
  * Runs a fixed Nepali benchmark sentence set through:
- *   1. Sakhiya TTS ONNX (default: docs/models/v2b/model.int8.onnx) in BOTH:
- *        - `eval_clean: true` (clean audio, bypassing -62 dB room tone, 0.085 RMS leveling, 0.89/0.90 peak norm)
+ *   1. Sakhiya TTS ONNX (default: docs/models/v3/model.int8.onnx, with clean fallback) in BOTH:
+ *        - `eval_clean: true` (clean audio, bypassing room tone, 0.085 RMS leveling, 0.89/0.90 peak norm)
  *        - `eval_clean: false` (production mastering)
  *   2. Deterministic 24 kHz -> 16 kHz audio bridge (`eval/audio_bridge.mjs`)
- *   3. Shrota ASR ONNX (default: asr/model_base_v4/model.int8.onnx via asr/vendor/ort.wasm.min.mjs + asr/js/features.js + asr/js/ctc.js)
+ *   3. Shrota ASR ONNX (default: asr/model_tiny_v5/model.int8.onnx via asr/vendor/ort.wasm.min.mjs + asr/js/features.js + asr/js/ctc.js + asr/js/lm.js)
  *
  * Reports WER, CER, lenient WER, and latency/RTF in both modes alongside baseline ASR/TTS manifest metrics.
  *
  * Usage:
- *   node eval/closed_loop_eval.mjs --asr-dir ../asr [--tts-tier v2b] [--out /tmp/closed_loop_report.json]
+ *   node eval/closed_loop_eval.mjs --asr-dir ../asr [--tts-tier v3] [--asr-tier model_tiny_v5] [--decoder beam|greedy] [--max-prompts N] [--out /tmp/closed_loop_report.json]
  */
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { gunzipSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 
@@ -35,15 +36,27 @@ const FIXED_PROMPTS = [
 function parseArgs(argv) {
   const args = {
     asrDir: path.resolve(SAKHIYA_ROOT, "..", "asr"),
-    ttsTier: "v2b",
-    asrTier: "model_base_v4",
+    ttsTier: "v3",
+    asrTier: "model_tiny_v5",
+    decoder: "beam",
+    maxPrompts: null,
     out: null,
   };
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === "--asr-dir" && argv[i + 1]) args.asrDir = path.resolve(argv[++i]);
     else if (argv[i] === "--tts-tier" && argv[i + 1]) args.ttsTier = argv[++i];
     else if (argv[i] === "--asr-tier" && argv[i + 1]) args.asrTier = argv[++i];
-    else if (argv[i] === "--out" && argv[i + 1]) args.out = path.resolve(argv[++i]);
+    else if (argv[i] === "--decoder" && argv[i + 1]) args.decoder = argv[++i];
+    else if (argv[i] === "--max-prompts" && argv[i + 1]) {
+      const n = Number.parseInt(argv[++i], 10);
+      if (!Number.isFinite(n) || n < 1) {
+        throw new Error(`Invalid --max-prompts value: expected a positive integer, got "${argv[i]}"`);
+      }
+      args.maxPrompts = n;
+    } else if (argv[i] === "--out" && argv[i + 1]) args.out = path.resolve(argv[++i]);
+  }
+  if (args.decoder !== "beam" && args.decoder !== "greedy") {
+    throw new Error(`Invalid --decoder "${args.decoder}": expected "beam" or "greedy"`);
   }
   return args;
 }
@@ -178,25 +191,87 @@ async function createSakhiyaEngine(ort, docsDir, tierDir) {
   return tts;
 }
 
-async function createShrotaAsr(ort, asrDir, tierName) {
+function resolveTtsTier(sakhiyaTiers, requestedId) {
+  const tiers = Array.isArray(sakhiyaTiers.tiers) ? sakhiyaTiers.tiers : [];
+  const readyTiers = tiers.filter((t) => t.ready !== false);
+  const exact = tiers.find((t) => t.id === requestedId && t.ready !== false);
+  if (exact) {
+    return { entry: exact, fallbackUsed: false, fallbackReason: null };
+  }
+  const defaultId = sakhiyaTiers.manifest_v1 && sakhiyaTiers.manifest_v1.default_model;
+  const fallback =
+    readyTiers.find((t) => t.id === "v2b") ||
+    readyTiers.find((t) => t.id === "sakhiya_new_v2b") ||
+    (defaultId ? readyTiers.find((t) => t.id === defaultId) : null) ||
+    readyTiers[0] ||
+    tiers[0];
+  if (!fallback) {
+    throw new Error(`No TTS tiers available in docs/tiers.json (requested "${requestedId}")`);
+  }
+  const reason = `Requested TTS tier "${requestedId}" not found/ready; fell back to "${fallback.id}"`;
+  console.error(`[closed_loop_eval] ${reason}`);
+  return { entry: fallback, fallbackUsed: true, fallbackReason: reason };
+}
+
+function readJsonRequired(filePath, label) {
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`Missing required ${label}: ${filePath}`);
+  }
+  return JSON.parse(fs.readFileSync(filePath, "utf-8"));
+}
+
+async function createShrotaAsr(ort, asrDir, tierName, decoderMode = "beam") {
   const tierDir = path.join(asrDir, tierName);
-  const meta = JSON.parse(fs.readFileSync(path.join(tierDir, "meta.json"), "utf-8"));
-  const pieces = JSON.parse(fs.readFileSync(path.join(tierDir, "tokenizer.json"), "utf-8")).pieces;
-  const cmvn = JSON.parse(fs.readFileSync(path.join(tierDir, "cmvn.json"), "utf-8"));
-  const modelBytes = new Uint8Array(fs.readFileSync(path.join(tierDir, "model.int8.onnx")));
+  const metaPath = path.join(tierDir, "meta.json");
+  const tokPath = path.join(tierDir, "tokenizer.json");
+  const cmvnPath = path.join(tierDir, "cmvn.json");
+  const modelPath = path.join(tierDir, "model.int8.onnx");
+
+  const meta = readJsonRequired(metaPath, "ASR model metadata (meta.json)");
+  const pieces = readJsonRequired(tokPath, "ASR tokenizer (tokenizer.json)").pieces;
+  const cmvn = readJsonRequired(cmvnPath, "ASR CMVN stats (cmvn.json)");
+  if (!fs.existsSync(modelPath)) {
+    throw new Error(`Missing required ASR ONNX model: ${modelPath}`);
+  }
+  const modelBytes = new Uint8Array(fs.readFileSync(modelPath));
   const session = await ort.InferenceSession.create(modelBytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
   const { logMel } = await import(pathToFileURL(path.join(asrDir, "js", "features.js")).href);
-  const { greedy } = await import(pathToFileURL(path.join(asrDir, "js", "ctc.js")).href);
+  const { greedy, beamSearch } = await import(pathToFileURL(path.join(asrDir, "js", "ctc.js")).href);
+  const { parseBinaryLM, NgramLM } = await import(pathToFileURL(path.join(asrDir, "js", "lm.js")).href);
+
+  const alpha = meta.alpha ?? 0.25;
+  const beta = meta.beta ?? 2.0;
+  const lmRel = meta.lm_url || path.join(tierName, "lm.bin.gz");
+  let lm = null;
+
+  if (decoderMode === "beam") {
+    const lmPath = path.resolve(asrDir, lmRel);
+    if (!fs.existsSync(lmPath)) {
+      throw new Error(`Missing required ASR language model for beam decoding: ${lmPath} (pass --decoder greedy to decode without LM)`);
+    }
+    const raw = gunzipSync(fs.readFileSync(lmPath));
+    const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    const isSlm1 = raw.byteLength >= 4 && raw[0] === 0x53 && raw[1] === 0x4c && raw[2] === 0x4d && raw[3] === 0x31;
+    lm = isSlm1 ? new NgramLM(parseBinaryLM(ab)) : new NgramLM(JSON.parse(raw.toString("utf-8")));
+  }
+
+  const decoderLabel = decoderMode === "beam" ? "beam+LM" : "greedy";
 
   return {
     meta,
+    decoder: decoderLabel,
+    lmUrl: decoderMode === "beam" ? lmRel : null,
+    alpha,
+    beta,
     async transcribe(wav16k) {
       const t0 = performance.now();
       const { data, frames } = logMel(wav16k, cmvn);
       if (frames < 8) return { text: "", ms: performance.now() - t0 };
       const out = await session.run({ feats: new ort.Tensor("float32", data, [1, frames, 80]) });
       const lp = out.logp;
-      const text = greedy(lp.data, lp.dims[1], pieces.length, pieces);
+      const text = decoderMode === "beam"
+        ? beamSearch(lp.data, lp.dims[1], pieces.length, pieces, lm, { alpha, beta })
+        : greedy(lp.data, lp.dims[1], pieces.length, pieces, { postprocess: true });
       return { text, ms: performance.now() - t0 };
     },
   };
@@ -205,14 +280,27 @@ async function createShrotaAsr(ort, asrDir, tierName) {
 async function main() {
   const args = parseArgs(process.argv);
   const docsDir = path.join(SAKHIYA_ROOT, "docs");
-  const sakhiyaTiers = JSON.parse(fs.readFileSync(path.join(docsDir, "tiers.json"), "utf-8"));
-  const asrTiers = JSON.parse(fs.readFileSync(path.join(args.asrDir, "tiers.json"), "utf-8"));
-  const ttsEntry = sakhiyaTiers.tiers.find((t) => t.id === args.ttsTier) || sakhiyaTiers.tiers[0];
+  const sakhiyaTiers = readJsonRequired(path.join(docsDir, "tiers.json"), "TTS tiers manifest");
+  const asrBenchmarks = readJsonRequired(path.join(args.asrDir, "benchmarks.json"), "ASR benchmarks manifest (benchmarks.json)");
+  const { entry: ttsEntry, fallbackUsed, fallbackReason } = resolveTtsTier(sakhiyaTiers, args.ttsTier);
+
+  const benchSystems = Array.isArray(asrBenchmarks.systems) ? asrBenchmarks.systems : [];
+  const benchSystem =
+    benchSystems.find((s) => typeof s.evidence === "string" && s.evidence.startsWith(`${args.asrTier}/`)) ||
+    benchSystems.find((s) => s.id === "shrota_tiny_v5") ||
+    benchSystems.find((s) => s.mine) ||
+    null;
+
+  const benchDetailsPath = path.join(args.asrDir, args.asrTier, "bench.json");
+  const benchDetails = fs.existsSync(benchDetailsPath)
+    ? JSON.parse(fs.readFileSync(benchDetailsPath, "utf-8"))
+    : null;
 
   const ort = await loadOrt(args.asrDir);
   const tts = await createSakhiyaEngine(ort, docsDir, ttsEntry.dir);
-  const asr = await createShrotaAsr(ort, args.asrDir, args.asrTier);
+  const asr = await createShrotaAsr(ort, args.asrDir, args.asrTier, args.decoder);
 
+  const prompts = args.maxPrompts ? FIXED_PROMPTS.slice(0, args.maxPrompts) : FIXED_PROMPTS;
   const modes = [
     { name: "eval_clean", eval_clean: true },
     { name: "production_mastering", eval_clean: false },
@@ -225,7 +313,7 @@ async function main() {
     const items = [];
     let totalTtsMs = 0, totalBridgeMs = 0, totalAsrMs = 0, totalAudioSec = 0;
 
-    for (const p of FIXED_PROMPTS) {
+    for (const p of prompts) {
       const t0 = performance.now();
       const syn = await tts.say(p.text, { lang: "ne", rate: 1.0, eval_clean: mode.eval_clean });
       const ttsMs = performance.now() - t0;
@@ -275,14 +363,32 @@ async function main() {
     };
   }
 
+  const baselineBenchmarks = {
+    schema_version: asrBenchmarks.schema_version || null,
+    system_id: benchSystem ? benchSystem.id : null,
+    metrics: benchSystem ? benchSystem.metrics : null,
+    ...(benchDetails && benchDetails.tests ? { detailed_tests: benchDetails.tests } : {}),
+  };
+
   const report = {
-    schema_version: "closed-loop-eval.v1",
-    tts_model: { id: ttsEntry.id, label: ttsEntry.label, mb: ttsEntry.mb, rtf_manifest: ttsEntry.rtf },
+    schema_version: "closed-loop-eval.v2",
+    tts_model: {
+      id: ttsEntry.id,
+      label: ttsEntry.label,
+      mb: ttsEntry.mb,
+      rtf_manifest: ttsEntry.rtf,
+      requested_id: args.ttsTier,
+      fallback_used: fallbackUsed,
+      ...(fallbackReason ? { fallback_reason: fallbackReason } : {}),
+    },
     asr_model: {
       id: args.asrTier,
       label: asr.meta.label,
-      baseline_pro_mean_wer: asrTiers.pro_mean_wer,
-      baseline_fast_mean_wer: asrTiers.fast_mean_wer,
+      decoder: asr.decoder,
+      lm_url: asr.lmUrl,
+      alpha: asr.alpha,
+      beta: asr.beta,
+      baseline_benchmarks: baselineBenchmarks,
     },
     modes: results,
   };

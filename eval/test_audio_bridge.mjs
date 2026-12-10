@@ -91,4 +91,39 @@ assert.ok(Math.abs(cleanPeak - 0.25) < 1e-4, `eval_clean should bypass 0.89 peak
 assert.equal(clean.audio_contract.eval_clean, true);
 assert.equal(clean.audio_contract.room_tone_db, null);
 
-console.log("PASS: audio_bridge.mjs and prosody.js eval_clean/production contract tests succeeded.");
+// 4. Test champ (v3) sayLong in production vs eval_clean mode
+const mockChampTts = {
+  cfg: { sample_rate: 24000, frontend: "champ" },
+  async say(_s, _opt) {
+    const w = new Float32Array(12000);
+    for (let i = 1000; i < 11000; i++) w[i] = 0.25 * Math.sin((2 * Math.PI * 440 * i) / 24000);
+    return { wav: w, sr: 24000 };
+  },
+};
+
+const champProd1 = await SK.sayLong(mockChampTts, "नमस्ते। म सखिया हुँ।", {});
+const champProd2 = await SK.sayLong(mockChampTts, "नमस्ते। म सखिया हुँ।", { eval_clean: false });
+const champClean = await SK.sayLong(mockChampTts, "नमस्ते। म सखिया हुँ।", { eval_clean: true });
+
+assert.deepEqual(champProd1.wav, champProd2.wav, "champ eval_clean=false must match omitted eval_clean bit-for-bit");
+
+let champProdPeak = 0;
+for (let i = 0; i < champProd1.wav.length; i++) champProdPeak = Math.max(champProdPeak, Math.abs(champProd1.wav[i]));
+assert.ok(Math.abs(champProdPeak - 0.89) < 1e-4, `champ production peak should be 0.89, got ${champProdPeak}`);
+assert.equal(champProd1.audio_contract.eval_clean, false);
+
+let champProdLeadEnergy = 0, champCleanLeadEnergy = 0;
+for (let i = 0; i < 1000; i++) {
+  champProdLeadEnergy += Math.abs(champProd1.wav[i]);
+  champCleanLeadEnergy += Math.abs(champClean.wav[i]);
+}
+assert.equal(champProdLeadEnergy, 0, "champ production mode must keep leading silence at exact zero (ra = 0)");
+assert.equal(champCleanLeadEnergy, 0, "champ eval_clean mode must keep leading silence at exact zero");
+
+let champCleanPeak = 0;
+for (let i = 0; i < champClean.wav.length; i++) champCleanPeak = Math.max(champCleanPeak, Math.abs(champClean.wav[i]));
+assert.ok(Math.abs(champCleanPeak - 0.25) < 1e-4, `champ eval_clean should bypass 0.89 peak norm & RMS leveling (got peak ${champCleanPeak})`);
+assert.equal(champClean.audio_contract.eval_clean, true);
+assert.equal(champClean.audio_contract.room_tone_db, null);
+
+console.log("PASS: audio_bridge.mjs and prosody.js eval_clean/production contract tests (standard + champ) succeeded.");

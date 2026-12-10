@@ -9,8 +9,17 @@ on:
 jobs:
   validate-contracts:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Sakhiya
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: Sakhiya
+      - uses: actions/checkout@v4
+        with:
+          repository: NikitHamal/asr
+          path: asr
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -18,6 +27,7 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+          cache-dependency-path: Sakhiya/package-lock.json
       - name: Install locked Node dependencies
         run: npm ci
       - name: Validate docs/tiers.json against model-manifest.v1
@@ -26,3 +36,5 @@ jobs:
         run: node eval/test_audio_bridge.mjs
       - name: Run config-driven cache warming regression tests
         run: node eval/test_warm_cache.mjs
+      - name: Run closed-loop TTS-to-ASR smoke check
+        run: node eval/closed_loop_eval.mjs --asr-dir ../asr --max-prompts 1 --out /tmp/closed_loop_smoke.json
