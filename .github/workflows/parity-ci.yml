@@ -4,13 +4,17 @@ on:
   pull_request:
     paths:
       - 'docs/*.js'
+      - 'docs/translit/**'
       - 'shared_js_manifest.json'
+      - 'tools/verify_translit_parity.py'
       - '.github/workflows/parity-ci.yml'
   push:
     branches: [main]
     paths:
       - 'docs/*.js'
+      - 'docs/translit/**'
       - 'shared_js_manifest.json'
+      - 'tools/verify_translit_parity.py'
   workflow_dispatch:
 
 jobs:
@@ -68,3 +72,9 @@ jobs:
           print(f"Audit complete: {bad} diverged")
           sys.exit(1 if bad else 0)
           PY
+
+      - name: Verify SHA-256 parity of docs/translit against tts
+        run: |
+          if [ -d tts/docs/translit ]; then
+            python3 Sakhiya/tools/verify_translit_parity.py --sakhiya-dir Sakhiya --tts-dir tts
+          fi

@@ -19,6 +19,7 @@
     nano: { label: "Sakhiya Nano", bytes: 242441, note: "250 KB." },
     femto: { label: "Sakhiya Femto", bytes: 93494, note: "100 KB." }
   };
+  var COMPACT_MODELS = { "micro-am2": true, nano: true, femto: true };
   var SR_DEFAULT = 24000;
 
   var ABBR_RE = /(?:^|[\s(\["'“‘])(?:रु|रू|ने\.रु|कि\.मि|वि\.सं|ई\.सं|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|mt|no|vs)\.$/i;
@@ -123,7 +124,8 @@
     var self = this;
     return this._call({
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
-      modelUrl: opts.modelUrl || (opts.base + "models/" + opts.model + "/")
+      modelUrl: opts.modelUrl || (opts.base + "models/" + opts.model + "/"),
+      translitProfile: opts.translitProfile
     }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
 
@@ -202,9 +204,11 @@
     chunkText: chunkText,
     wavBlob: wavBlob,
     /** Load a model. Options: model ("v3" | "v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
-     *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
+     *  modelUrl (override), translitProfile ("lite" | "full" | "none", defaults to "lite" for compact tiers and "full" for flagship tiers),
+     *  onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
       opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "93" }, opts || {});
+      if (opts.translitProfile === undefined) opts.translitProfile = COMPACT_MODELS[opts.model] ? "lite" : "full";
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       if (typeof Worker === "undefined") return Promise.reject(new Error("Web Workers are not supported in this browser"));
@@ -220,7 +224,7 @@
         } else {
           urls.push(base + "models/" + model + "/model.int8.onnx");
         }
-        urls.push(base + "models/" + model + "/config.json", base + "data/frontend.json");
+        urls.push(base + "models/" + model + "/config.json", base + "data/frontend-core.json");
         urls.forEach(function (u) { try { fetch(u, { mode: "cors", priority: "low" }); } catch (e) {} });
       };
       if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);

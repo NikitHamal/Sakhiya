@@ -21,12 +21,14 @@ function load(cfg) {
 async function init(cfg) {
   post({ type: "status", id: cfg.id, stage: "runtime" });
   load(cfg);
-  await self.SK.load(cfg.base + "data/frontend.json");
+  self.SAKHIYA_TRANSLIT_PROFILE = cfg.translitProfile !== undefined ? cfg.translitProfile : "full";
+  if (self.SK && self.SK.setTranslitProfile) self.SK.setTranslitProfile(self.SAKHIYA_TRANSLIT_PROFILE);
+  await self.SK.load(cfg.base + "data/frontend-core.json");
   post({ type: "status", id: cfg.id, stage: "model" });
   tts = new self.SakhiyaWeb();
   await tts.init("tiny", cfg.modelUrl);
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
-  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0, translitProfile: self.SAKHIYA_TRANSLIT_PROFILE };
 }
 
 // Multipliers (1 = recommended) -> engine options.
