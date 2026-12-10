@@ -66,7 +66,8 @@ function engineOptions(o) {
     pause_scale: base.pause_scale * n(o.pause, 1),
     pitch_scale: base.pitch_scale * n(o.expression, 1),
     pitch_shift: (ctl ? -0.02 : base.pitch_shift) + n(o.pitch, 0),
-    energy_scale: base.energy_scale * n(o.energy, 1)
+    energy_scale: base.energy_scale * n(o.energy, 1),
+    eval_clean: !!o.eval_clean
   };
   if (typeof o.yieldStep === "boolean") out.yieldStep = o.yieldStep;
   return out;
