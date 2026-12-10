@@ -29,10 +29,11 @@ function expandNumbersOnly(text) {
   t = t.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/g, (m, y, mo, d) => (mo >= 1 && mo <= 12 && d >= 1 && d <= 32) ? `${numWords(+y)} साल ${F.months[mo - 1]} ${numWords(+d)} गते` : m);
   // 8:30 / 8:30 बजे -> "आठ बजेर तिस मिनेट" (a following बजे is absorbed, never doubled)
   t = t.replace(/\b(\d{1,2}):(\d{2})\b(?:\s*बजे(?![\u0900-\u097F]))?/g, (m, h, mi) => +mi ? `${numWords(+h)} बजेर ${numWords(+mi)} मिनेट` : `${numWords(+h)} बजे`);
-  // currency before the number; रु/रू must start a word (मानिसहरू ५ is not "five rupees")
-  t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])(?:रु\\.?|रू\\.?|Rs\\.?|NPR)\\s*(${NUM})`, "g"), (m, p, n) => p + numTok(n) + " रुपैयाँ");
-  t = t.replace(new RegExp(`(${NUM})\\s*(?:रु|रू)\\.?(?![\\u0900-\\u097F])`, "g"), (m, n) => numTok(n) + " रुपैयाँ");
-  t = t.replace(new RegExp(`\\$\\s*(${NUM})`, "g"), (m, n) => numTok(n) + " डलर");
+  // currency before/after the number; रु/रू must start a word (मानिसहरू ५ is not "five rupees")
+  t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])(?:रु\\.?|रू\\.?|rs\\.?|npr|nrs)\\s*(${NUM})`, "gi"), (m, p, n) => p + numTok(n) + " रुपैयाँ");
+  t = t.replace(new RegExp(`(${NUM})\\s*(?:(?:रु|रू)\\.?|rs\\.?|npr|nrs)(?![\\u0900-\\u097FA-Za-z])`, "gi"), (m, n) => numTok(n) + " रुपैयाँ");
+  t = t.replace(new RegExp(`(?:(^|[^\\u0900-\\u097FA-Za-z])usd|\\$)\\s*(${NUM})`, "gi"), (m, p, n) => (p || "") + numTok(n) + " डलर");
+  t = t.replace(new RegExp(`(${NUM})\\s*usd(?![\\u0900-\\u097FA-Za-z])`, "gi"), (m, n) => numTok(n) + " डलर");
   // Nepali mobile numbers are read digit by digit
   t = t.replace(/(^|\D)(9[678]\d{8})(?!\d)/g, (m, p, n) => p + digitsWords(n));
   t = t.replace(/\+\s*(\d{1,4})(?=[\s\-]|$)/g, (m, n) => digitsWords(n));
@@ -41,7 +42,14 @@ function expandNumbersOnly(text) {
   t = t.replace(/(सन्\s*)(1[1-9]\d\d)(?!\d)/g, (m, p, y) => p + yearWords(+y));
   t = t.replace(/(^|\D)(1[1-9]\d\d)(?=\s*(?:साल|ई\.|मा(?![\u0900-\u097F])|को\s+दशक))/g, (m, p, y) => p + yearWords(+y));
   t = t.replace(new RegExp(`(${NUM})\\s*%`, "g"), (m, n) => numTok(n) + " प्रतिशत");
-  t = t.replace(new RegExp(`(${NUM})\\s*(?:कि\\.?\\s*मि\\.?|किमी(?![\\u0900-\\u097F])|km\\b)`, "g"), (m, n) => numTok(n) + " किलोमिटर");
+  t = t.replace(new RegExp(`(${NUM})\\s*(?:कि\\.?\\s*मि\\.?|किमी(?![\\u0900-\\u097F])|km(?![\\u0900-\\u097FA-Za-z]))`, "gi"), (m, n) => numTok(n) + " किलोमिटर");
+  t = t.replace(new RegExp(`(${NUM})\\s*kg(?![\\u0900-\\u097FA-Za-z])`, "gi"), (m, n) => numTok(n) + " किलोग्राम");
+  t = t.replace(new RegExp(`(${NUM})\\s*gm(?![\\u0900-\\u097FA-Za-z])`, "gi"), (m, n) => numTok(n) + " ग्राम");
+  t = t.replace(new RegExp(`(${NUM})\\s*mg(?![\\u0900-\\u097FA-Za-z])`, "gi"), (m, n) => numTok(n) + " मिलिग्राम");
+  t = t.replace(new RegExp(`(${NUM})\\s*ml(?![\\u0900-\\u097FA-Za-z])`, "gi"), (m, n) => numTok(n) + " मिलिलिटर");
+  t = t.replace(new RegExp(`(${NUM})\\s*cm(?![\\u0900-\\u097FA-Za-z])`, "gi"), (m, n) => numTok(n) + " सेन्टिमिटर");
+  t = t.replace(new RegExp(`(${NUM})\\s*mm(?![\\u0900-\\u097FA-Za-z])`, "gi"), (m, n) => numTok(n) + " मिलिमिटर");
+  t = t.replace(new RegExp(`(${NUM})\\s*hr(?![\\u0900-\\u097FA-Za-z])`, "gi"), (m, n) => numTok(n) + " घण्टा");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Cc]|℃)`, "g"), (m, n) => numTok(n) + " डिग्री सेल्सियस");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Ff]|℉)`, "g"), (m, n) => numTok(n) + " डिग्री फरेनहाइट");
   t = t.replace(new RegExp(`(${NUM})\\s*°`, "g"), (m, n) => numTok(n) + " डिग्री");
@@ -67,10 +75,17 @@ function romanKey(r) {
 }
 function rules(r) { let out = "", pc = false; for (const t of rtok(r)) { if (t in RC) { if (pc) out += HAL; out += RC[t]; pc = true; } else { out += pc ? MAT[t] : IND[t]; pc = false; } } return out; }
 function tharu(lang) { return { thr: "thr_dangaura", thr_dangaura: "thr_dangaura", thr_rana: "thr_rana", thr_chitwania: "thr_chitwania", thr_chit: "thr_chitwania" }[lang]; }
-function lookup(w, k, t) { if (t) { const h = F.thr[t].exact[w] || F.thr[t].key[k]; if (h) return h; } if (F.direct[w]) return F.direct[w]; return k ? F.ne[k] : undefined; }
+function lookup(w, k, t) {
+  if (t) { const h = F.thr[t].exact[w] || F.thr[t].key[k]; if (h) return h; }
+  if (F.direct[w]) return F.direct[w].replace(/^!+/, "");
+  if (F.keep_deva && F.keep_deva[w]) return F.keep_deva[w].replace(/^!+/, "");
+  return k ? F.ne[k] : undefined;
+}
 function romanToDeva(word, lang = "ne") {
   if (/[\u0900-\u097F]/.test(word)) return word;
-  const hasTilde = word.includes("~"), t = tharu(lang), w = word.toLowerCase().replace(/[^a-z]/g, ""), k = romanKey(w);
+  const raw = word.toLowerCase();
+  if (F.keep_deva && F.keep_deva[raw] && /[^a-z]/.test(raw)) return F.keep_deva[raw].replace(/^!+/, "");
+  const hasTilde = word.includes("~"), t = tharu(lang), w = raw.replace(/[^a-z]/g, ""), k = romanKey(w);
   const split = () => { for (const sf of Object.keys(F.sfx).sort((a, b) => b.length - a.length)) if (w.endsWith(sf) && w.length - sf.length >= 2) { const st = w.slice(0, -sf.length); let h = lookup(st, romanKey(st), t); if (h) { if (hasTilde && word.slice(0, -sf.length).includes("~") && !h.endsWith("ँ")) h += "ँ"; return h + F.sfx[sf]; } } };
   let out = (t ? (F.thr[t].exact[w] || F.thr[t].exact[word.toLowerCase()] || split() || lookup(w, k, t)) : (lookup(w, k, t) || split())) || rules(w);
   if (hasTilde && !out.includes("ँ") && !out.includes("ं")) out += "ँ";
@@ -256,7 +271,7 @@ function wordToPhones(w) {
   return wordCore(w);
 }
 const PUNC = {",":",",".":".","।":".","॥":".","?":"?","!":"!",";":";",":":",","—":",","-":","};
-function normalize(text, lang) { let t = text.normalize("NFC").replace(/[\u200d\u200c]/g, ""); t = expandNumbers(t); return t.replace(/[A-Za-z][A-Za-z'~]*/g, m => romanToDeva(m, lang)); }
+function normalize(text, lang) { let t = text.normalize("NFC").replace(/[\u200d\u200c]/g, ""); t = expandNumbers(t); return t.replace(/(?:[Cc]\+\+|[A-Za-z][A-Za-z'~]*)/g, m => romanToDeva(m, lang)); }
 // Flagship word pronunciation (mirror of sakhiya/g2p.py champ_word): v2b's Kathmandu rules (SK.v4Word, voca_frontend.js)
 // on top of wordToPhones, keeping the labial glide after उ/ऊ (बालुवा, खुवाउनु -> 'w').
 function champWord(w) {
