@@ -173,5 +173,5 @@
     }
     return { wav: out, sr, norm: text, phones: "", ms: 0, rtf: 0, mel: [], audio_contract: audioContract(sr, evalClean, "long_form") };
   }
-  SK.planTokens = planTokens; SK.sentenceShift = sentenceShift; SK.pauseMs = pauseMs; SK.splitText = splitText; SK.sayLong = sayLong; SK.audioContract = audioContract;
+  SK.planTokens = planTokens; SK.sentenceShift = sentenceShift; SK.pauseMs = pauseMs; SK.splitLineSents = splitLineSents; SK.splitText = splitText; SK.sayLong = sayLong; SK.audioContract = audioContract;
 })();

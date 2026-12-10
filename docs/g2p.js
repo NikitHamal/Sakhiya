@@ -29,7 +29,9 @@ function expandNumbersOnly(text) {
   t = t.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/g, (m, y, mo, d) => (mo >= 1 && mo <= 12 && d >= 1 && d <= 32) ? `${numWords(+y)} साल ${F.months[mo - 1]} ${numWords(+d)} गते` : m);
   // 8:30 / 8:30 बजे -> "आठ बजेर तिस मिनेट" (a following बजे is absorbed, never doubled)
   t = t.replace(/\b(\d{1,2}):(\d{2})\b(?:\s*बजे(?![\u0900-\u097F]))?/g, (m, h, mi) => +mi ? `${numWords(+h)} बजेर ${numWords(+mi)} मिनेट` : `${numWords(+h)} बजे`);
-  // currency before the number; रु/रू must start a word (मानिसहरू ५ is not "five rupees")
+  // currency before the number; ने.रु./ने.रू. matched before रु./रू. so ने. is never orphaned
+  t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])ने\\.?\\s*(?:रु|रू)\\.?\\s*(${NUM})`, "g"), (m, p, n) => p + "नेपाली रुपैयाँ " + numTok(n));
+  t = t.replace(new RegExp(`(${NUM})\\s*ने\\.?\\s*(?:रु|रू)\\.?(?![\\u0900-\\u097F])`, "g"), (m, n) => numTok(n) + " नेपाली रुपैयाँ");
   t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])(?:रु\\.?|रू\\.?|Rs\\.?|NPR)\\s*(${NUM})`, "g"), (m, p, n) => p + numTok(n) + " रुपैयाँ");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:रु|रू)\\.?(?![\\u0900-\\u097F])`, "g"), (m, n) => numTok(n) + " रुपैयाँ");
   t = t.replace(new RegExp(`\\$\\s*(${NUM})`, "g"), (m, n) => numTok(n) + " डलर");
@@ -41,6 +43,7 @@ function expandNumbersOnly(text) {
   t = t.replace(/(सन्\s*)(1[1-9]\d\d)(?!\d)/g, (m, p, y) => p + yearWords(+y));
   t = t.replace(/(^|\D)(1[1-9]\d\d)(?=\s*(?:साल|ई\.|मा(?![\u0900-\u097F])|को\s+दशक))/g, (m, p, y) => p + yearWords(+y));
   t = t.replace(new RegExp(`(${NUM})\\s*%`, "g"), (m, n) => numTok(n) + " प्रतिशत");
+  t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])(?:कि\\.?\\s*मि\\.?|किमी(?![\\u0900-\\u097F]))\\s*(${NUM})`, "g"), (m, p, n) => p + "किलोमिटर " + numTok(n));
   t = t.replace(new RegExp(`(${NUM})\\s*(?:कि\\.?\\s*मि\\.?|किमी(?![\\u0900-\\u097F])|km\\b)`, "g"), (m, n) => numTok(n) + " किलोमिटर");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Cc]|℃)`, "g"), (m, n) => numTok(n) + " डिग्री सेल्सियस");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Ff]|℉)`, "g"), (m, n) => numTok(n) + " डिग्री फरेनहाइट");
@@ -182,7 +185,9 @@ const G2P_LEX = {
   "सरोकारवाला":["s","ʌ","r","o","k","a","r","w","a","l","a"],"सरोकारवालासँग":["s","ʌ","r","o","k","a","r","w","a","l","a","s","ʌ̃","g","ʌ"],
   "छलफल":["tsʰ","ʌ","l","pʰ","ʌ","l"],"छोटकरीमा":["tsʰ","o","ʈ","k","ʌ","r","i","m","a"],
   "बालबालिकाको":["b","a","l","b","a","l","i","k","a","k","o"],"दक्षिणपूर्वी":["d̪","ʌ","k","ʃ","i","ɳ","p","u","r","w","i"],
-  "शुक्रबार":["ʃ","u","k","r","ʌ","b","a","r"],"शनिबार":["ʃ","ʌ","n","i","b","a","r"],"बिहीबार":["b","i","h","i","b","a","r"]
+  "शुक्रबार":["ʃ","u","k","r","ʌ","b","a","r"],"शनिबार":["ʃ","ʌ","n","i","b","a","r"],"बिहीबार":["b","i","h","i","b","a","r"],
+  "सखिया":["s","ʌ","kʰ","i","j","a"],"वाइफाइ":["w","a","i","pʰ","a","j","i"],"वाइफाइको":["w","a","i","pʰ","a","j","i","k","o"],"रूख":["r","u","kʰ"],"रुख":["r","u","kʰ"],"पहिरो":["p","ʌ","h","i","r","o"],
+  "काठमाडौँको":["k","a","ʈʰ","m","a","ɖ","ʌ̃","ũ","k","o"],"काठमाडौँमा":["k","a","ʈʰ","m","a","ɖ","ʌ̃","ũ","m","a"],"काठमाडौँबाट":["k","a","ʈʰ","m","a","ɖ","ʌ̃","ũ","b","a","ʈ","ʌ"],"काठमाडौँलाई":["k","a","ʈʰ","m","a","ɖ","ʌ̃","ũ","l","a","i"],"काठमाडौँले":["k","a","ʈʰ","m","a","ɖ","ʌ̃","ũ","l","e"],"काठमाडौँका":["k","a","ʈʰ","m","a","ɖ","ʌ̃","ũ","k","a"]
 };
 const LOAN_NO_SCHWA = new Set(["टेक्स्ट","टेस्ट","पोस्ट","स्पीच","फास्ट","लिस्ट","कन्टेन्ट","प्रिन्ट","ब्रान्ड","वर्ल्ड","फिल्म","इन्टेलिजेन्स","एम्बुलेन्स","जेम्स","फ्रान्स","पार्क","बसपार्क","मार्क","क्लर्क","नेटवर्क","वर्क","शार्क","वार्ड","कार्ड","बोर्ड","एण्ड","सरपंच","लन्च","हेल्थ","प्रिज्म","भिपिएन","न्युयोर्क","वालमार्ट","सेल्फ","इयरबड्स","सोर्स"]), LOAN_FINAL_CL = ["क्स्ट","स्ट","स्ड","स्क","स्प","क्स","ल्ड","र्ल्ड","न्ड","न्ट","क्ट","न्स","ल्म","म्स","र्ड","र्क","र्ट","न्च","ल्थ","ज्म","फ्ट","ल्फ","ड्स","र्स","न्ज","र्च","ल्भ","र्भ","न्क","ङ्क"];
 const NEG_VERBS_EN = new Set(["भएन","गएन","आएन","पाएन","दिएन","लिएन","थिएन","खाएन","छोडेन","मानेन","जानेन","सकेन","बुझेन","देखेन","भेटेन"]);
@@ -256,10 +261,16 @@ function wordToPhones(w) {
   return wordCore(w);
 }
 const PUNC = {",":",",".":".","।":".","॥":".","?":"?","!":"!",";":";",":":",","—":",","-":","};
-function normalize(text, lang) { let t = text.normalize("NFC").replace(/[\u200d\u200c]/g, ""); t = expandNumbers(t); return t.replace(/[A-Za-z][A-Za-z'~]*/g, m => romanToDeva(m, lang)); }
+function normalize(text, lang) { let t = text.normalize("NFC").replace(/[\u200d\u200c]/g, ""); if ((!lang || lang === "ne") && SK.expandNepaliAbbreviations) t = SK.expandNepaliAbbreviations(t); t = expandNumbers(t); return t.replace(/[A-Za-z][A-Za-z'~]*/g, m => romanToDeva(m, lang)); }
 // Flagship word pronunciation (mirror of sakhiya/g2p.py champ_word): v2b's Kathmandu rules (SK.v4Word, voca_frontend.js)
 // on top of wordToPhones, keeping the labial glide after उ/ऊ (बालुवा, खुवाउनु -> 'w').
 function champWord(w) {
+  w = w.normalize("NFC");
+  if (w === "सखिया") return ["s", "ʌ", "kʰ", "i", "j", "a"];
+  if (w === "वाइफाइ") return ["w", "a", "i", "pʰ", "a", "j", "i"];
+  if (w === "वाइफाइको") return ["w", "a", "i", "pʰ", "a", "j", "i", "k", "o"];
+  if (w === "रूख" || w === "रुख") return ["r", "u", "kʰ", "ʌ"];
+  if (w === "पहिरो") return ["p", "ʌ", "h", "i", "r", "o"];
   if (!SK.v4Word) return wordToPhones(w);
   if (w === "व्हाट्सएप" || w === "व्हाट्सएप्प" || w === "ह्वाट्सएप") return ["w", "a", "ʈ", "s", "e", "p"];
   if (w.includes("व्ह")) return wordToPhones(w.replace(/व्ह/g, "व"));   // English loans (व्हाइट, व्हिस्की): 'w', as sakhiya/voca/frontend.py
