@@ -151,18 +151,44 @@ class Seq2Seq {
     this.ort = ort; this.enc = enc; this.dec = dec;
     this.s2i = new Map(vocab.src.map((c, i) => [c, i])); this.tgt = vocab.tgt; this.t2i = new Map(vocab.tgt.map((c, i) => [c, i]));
     this.maxSrc = cfg.max_src; this.D = cfg.d; this.rev = !!cfg.rev; this.lower = vocab.src.length < 50;
+    const decIns = dec.inputNames || [], encOuts = enc.outputNames || [];
+    this.hasKV = decIns.includes('past_k_0') && encOuts.includes('ca_k_0');
+    this.nLayers = this.hasKV ? decIns.filter((n) => n.startsWith('past_k_')).length : 0;
   }
   _ids(word, lang) { if (this.lower) word = word.toLowerCase(); const ids = [this.s2i.get(`<${lang}>`)]; for (const c of word) if (this.s2i.has(c)) ids.push(this.s2i.get(c)); ids.length = Math.min(ids.length, this.maxSrc); return ids; }
   async encode(word, lang) {
     const ids = this._ids(word, lang), T = this.ort.Tensor;
-    const mem = (await this.enc.run({ src: new T('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]) })).mem.data;
-    return { ids, mem, S: ids.length, word, lang };
+    const res = await this.enc.run({ src: new T('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]) });
+    const mem = res.mem.data;
+    let caKV = null;
+    if (this.hasKV) {
+      caKV = [];
+      for (let i = 0; i < this.nLayers; i++) {
+        const kt = res[`ca_k_${i}`], vt = res[`ca_v_${i}`];
+        caKV.push({ k: kt.data, v: vt.data, dims: kt.dims });
+      }
+    }
+    return { ids, mem, caKV, S: ids.length, word, lang };
   }
   _tile(e, K) {
     const T = this.ort.Tensor, { ids, mem, S } = e, D = this.D;
     const memK = new Float32Array(K * S * D); for (let k = 0; k < K; k++) memK.set(mem, k * S * D);
     const one = BigInt64Array.from(ids, BigInt), srcK = new BigInt64Array(K * S); for (let k = 0; k < K; k++) srcK.set(one, k * S);
     return { memT: new T('float32', memK, [K, S, D]), srcT: new T('int64', srcK, [K, S]) };
+  }
+  _tileKV(e, B) {
+    const T = this.ort.Tensor, { ids, caKV, S } = e;
+    const one = BigInt64Array.from(ids, BigInt), srcB = new BigInt64Array(B * S);
+    for (let b = 0; b < B; b++) srcB.set(one, b * S);
+    const [, H, , dk] = caKV[0].dims, stride = H * S * dk;
+    const caK = [], caV = [];
+    for (let i = 0; i < this.nLayers; i++) {
+      const kBuf = new Float32Array(B * stride), vBuf = new Float32Array(B * stride);
+      for (let b = 0; b < B; b++) { kBuf.set(caKV[i].k, b * stride); vBuf.set(caKV[i].v, b * stride); }
+      caK.push(new T('float32', kBuf, [B, H, S, dk]));
+      caV.push(new T('float32', vBuf, [B, H, S, dk]));
+    }
+    return { srcT: new T('int64', srcB, [B, S]), caK, caV, H, dk };
   }
   /** teacher-forced log P(native | roman) for a list of candidate words.
    *  s38 parity: int8 dynamic quantisation makes the score depend on the decoder batch composition, so (like model/onnx_backend.py
@@ -180,16 +206,143 @@ class Seq2Seq {
     const ok = []; for (let i = 0; i < N; i++) if ([...cands[i]].every((c) => this.t2i.has(c)) && cands[i].length <= 32) ok.push(i);
     if (!ok.length) return out;
     const Lm = Math.max(...ok.map((i) => [...cands[i]].length)) + 1, M = ok.length;
-    const { memT, srcT } = this._tile(e, M), tg = new BigInt64Array(M * Lm), lab = new Int32Array(M * Lm);
+    const tg = new BigInt64Array(M * Lm), lab = new Int32Array(M * Lm);
     ok.forEach((ci, a) => {
       const t = [1, ...[...cands[ci]].map((c) => this.t2i.get(c)), 2];
       for (let j = 0; j < t.length - 1; j++) { tg[a * Lm + j] = BigInt(t[j]); lab[a * Lm + j] = t[j + 1]; }
     });
-    const lp = (await this.dec.run({ mem: memT, src: srcT, tgt: new T('int64', tg, [M, Lm]) })).logp.data;
+    let lp;
+    if (this.hasKV) {
+      const { srcT, caK, caV, H, dk } = this._tileKV(e, M);
+      const feeds = { src: srcT, tgt: new T('int64', tg, [M, Lm]) };
+      for (let i = 0; i < this.nLayers; i++) {
+        feeds[`past_k_${i}`] = new T('float32', new Float32Array(0), [M, H, 0, dk]);
+        feeds[`past_v_${i}`] = new T('float32', new Float32Array(0), [M, H, 0, dk]);
+        feeds[`ca_k_${i}`] = caK[i];
+        feeds[`ca_v_${i}`] = caV[i];
+      }
+      lp = (await this.dec.run(feeds)).logp.data;
+    } else {
+      const { memT, srcT } = this._tile(e, M);
+      lp = (await this.dec.run({ mem: memT, src: srcT, tgt: new T('int64', tg, [M, Lm]) })).logp.data;
+    }
     ok.forEach((ci, a) => { let s = 0; for (let j = 0; j < Lm; j++) { if (lab[a * Lm + j] === 0) break; s += lp[(a * Lm + j) * V + lab[a * Lm + j]]; } out[ci] = s; });
     return out;
   }
+  async _beamKV(e, K) {
+    const T = this.ort.Tensor, V = this.tgt.length, nL = this.nLayers;
+    const tileCache = new Map();
+    const getTile = (B) => {
+      let t = tileCache.get(B);
+      if (!t) { t = this._tileKV(e, B); tileCache.set(B, t); }
+      return t;
+    };
+    const t0 = getTile(1), { H, dk } = t0;
+    const feeds0 = { src: t0.srcT, tgt: new T('int64', BigInt64Array.from([1n]), [1, 1]) };
+    for (let i = 0; i < nL; i++) {
+      feeds0[`past_k_${i}`] = new T('float32', new Float32Array(0), [1, H, 0, dk]);
+      feeds0[`past_v_${i}`] = new T('float32', new Float32Array(0), [1, H, 0, dk]);
+      feeds0[`ca_k_${i}`] = t0.caK[i];
+      feeds0[`ca_v_${i}`] = t0.caV[i];
+    }
+    let res = await this.dec.run(feeds0);
+    let lp = res.logp.data;
+    const topS0 = new Float64Array(K).fill(-1e30), topV0 = new Int32Array(K);
+    for (let v = 2; v < V; v++) {
+      const s = lp[v];
+      if (s > topS0[K - 1] || (s === topS0[K - 1] && v < topV0[K - 1])) {
+        let p = K - 1;
+        while (p > 0 && (s > topS0[p - 1] || (s === topS0[p - 1] && v < topV0[p - 1]))) {
+          topS0[p] = topS0[p - 1]; topV0[p] = topV0[p - 1]; p--;
+        }
+        topS0[p] = s; topV0[p] = v;
+      }
+    }
+    let ys = Array.from({ length: K }, (_, j) => [1, topV0[j]]);
+    let sc = Float32Array.from(topS0);
+    let fin = Array.from({ length: K }, (_, j) => topV0[j] === 2);
+    let cacheSlot = Array.from({ length: K }, (_, j) => (fin[j] ? -1 : 0));
+    let prevK = Array.from({ length: nL }, (_, i) => res[`present_k_${i}`].data);
+    let prevV = Array.from({ length: nL }, (_, i) => res[`present_v_${i}`].data);
+
+    for (let step = 1; step < 34; step++) {
+      if (fin.every(Boolean)) break;
+      const active = [];
+      for (let k = 0; k < K; k++) if (!fin[k] && sc[k] > -1e8) active.push(k);
+      const A = active.length;
+      if (A === 0) break;
+      const tA = getTile(A);
+      const tg = new BigInt64Array(A);
+      for (let a = 0; a < A; a++) tg[a] = BigInt(ys[active[a]][step]);
+      const feeds = { src: tA.srcT, tgt: new T('int64', tg, [A, 1]) };
+      const stride = H * step * dk;
+      for (let i = 0; i < nL; i++) {
+        const pk = new Float32Array(A * stride), pv = new Float32Array(A * stride);
+        const srcK = prevK[i], srcV = prevV[i];
+        for (let a = 0; a < A; a++) {
+          const sl = cacheSlot[active[a]] * stride;
+          pk.set(srcK.subarray(sl, sl + stride), a * stride);
+          pv.set(srcV.subarray(sl, sl + stride), a * stride);
+        }
+        feeds[`past_k_${i}`] = new T('float32', pk, [A, H, step, dk]);
+        feeds[`past_v_${i}`] = new T('float32', pv, [A, H, step, dk]);
+        feeds[`ca_k_${i}`] = tA.caK[i];
+        feeds[`ca_v_${i}`] = tA.caV[i];
+      }
+      res = await this.dec.run(feeds);
+      lp = res.logp.data;
+      const topS = new Float64Array(K).fill(-1e30), topK = new Int32Array(K), topV = new Int32Array(K);
+      const activeIdx = new Int32Array(K).fill(-1);
+      for (let a = 0; a < A; a++) activeIdx[active[a]] = a;
+      for (let k = 0; k < K; k++) {
+        if (fin[k]) {
+          const s = sc[k], tie = k * V;
+          if (s > topS[K - 1] || (s === topS[K - 1] && tie < topK[K - 1] * V + topV[K - 1])) {
+            let p = K - 1;
+            while (p > 0 && (s > topS[p - 1] || (s === topS[p - 1] && tie < topK[p - 1] * V + topV[p - 1]))) {
+              topS[p] = topS[p - 1]; topK[p] = topK[p - 1]; topV[p] = topV[p - 1]; p--;
+            }
+            topS[p] = s; topK[p] = k; topV[p] = 0;
+          }
+          continue;
+        }
+        const a = activeIdx[k];
+        if (a < 0) continue;
+        const sk = sc[k], base = a * V;
+        for (let v = 2; v < V; v++) {
+          const s = sk + lp[base + v], tie = k * V + v;
+          if (s > topS[K - 1] || (s === topS[K - 1] && tie < topK[K - 1] * V + topV[K - 1])) {
+            let p = K - 1;
+            while (p > 0 && (s > topS[p - 1] || (s === topS[p - 1] && tie < topK[p - 1] * V + topV[p - 1]))) {
+              topS[p] = topS[p - 1]; topK[p] = topK[p - 1]; topV[p] = topV[p - 1]; p--;
+            }
+            topS[p] = s; topK[p] = k; topV[p] = v;
+          }
+        }
+      }
+      const nextYs = new Array(K), nextFin = new Array(K), nextSlot = new Array(K);
+      const nextSc = new Float32Array(K);
+      for (let j = 0; j < K; j++) {
+        const pk = topK[j], pv = topV[j];
+        nextYs[j] = ys[pk].concat([pv]);
+        nextSc[j] = topS[j];
+        nextFin[j] = fin[pk] || pv === 2;
+        nextSlot[j] = nextFin[j] ? -1 : activeIdx[pk];
+      }
+      ys = nextYs; sc = nextSc; fin = nextFin; cacheSlot = nextSlot;
+      prevK = Array.from({ length: nL }, (_, i) => res[`present_k_${i}`].data);
+      prevV = Array.from({ length: nL }, (_, i) => res[`present_v_${i}`].data);
+    }
+    const out = [], seen = new Set();
+    for (let k = 0; k < K; k++) {
+      let w = ''; for (const t of ys[k].slice(1)) { if (t === 0 || t === 2) break; w += this.tgt[t]; }
+      if (this.rev) w = [...w].reverse().join('');
+      if (w && !seen.has(w) && sc[k] > -1e8) { seen.add(w); out.push([w, sc[k]]); }
+    }
+    return out;
+  }
   async beam(e, K) {
+    if (this.hasKV) return this._beamKV(e, K);
     const T = this.ort.Tensor, V = this.tgt.length, { memT, srcT } = this._tile(e, K);
     let ys = Array.from({ length: K }, () => [1]); let sc = new Float32Array(K).fill(-1e9); sc[0] = 0; let fin = new Array(K).fill(false);
     for (let step = 0; step < 34; step++) {
