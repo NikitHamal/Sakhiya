@@ -35,9 +35,10 @@ const V3_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v3", "co
 const V2B_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v2b", "config.json"), "utf-8"));
 const TIERS = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8")).tiers;
 const V3_BYTES = TIERS.find(t => t.id === "v3").int8_bytes;
-assert.equal(V3_BYTES, 12708883, "Expected v3 int8_bytes to be 12,708,883");
+const V3_REV = V3_CONFIG.model_rev;
+assert.equal(V3_BYTES, 11203979, "Expected v3 int8_bytes to be 11,203,979");
 assert.equal(V3_CONFIG.single_graph, true, "Expected v3 single_graph to be true");
-assert.equal(V3_CONFIG.model_rev, "clean10k", "Expected v3 model_rev to be clean10k");
+assert.equal(V3_REV, "clean10k-istftfp16-int8qdq", "Expected v3 model_rev to be clean10k-istftfp16-int8qdq");
 
 const ORIGIN = "https://sakhiya.test/app/";
 
@@ -236,7 +237,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   const onnxFetches = env.fetches.filter(f => f.abs.includes(".onnx"));
   assert.equal(onnxFetches.length, 1, `Expected exactly 1 ONNX fetch on cold start, got ${onnxFetches.length}: ${JSON.stringify(onnxFetches)}`);
-  assert.equal(onnxFetches[0].abs, ORIGIN + "models/v3/model.int8.onnx?r=clean10k", "Warm must fetch versioned ?r=clean10k URL");
+  assert.equal(onnxFetches[0].abs, ORIGIN + `models/v3/model.int8.onnx?r=${V3_REV}`, `Warm must fetch versioned ?r=${V3_REV} URL`);
   assert.equal(onnxFetches[0].opts.mode, "cors");
   assert.equal(onnxFetches[0].opts.priority, "low");
 
@@ -252,11 +253,11 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.ok(fetchedUrls.has("https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort-wasm-simd-threaded.wasm"), "Expected ort wasm prefetch");
   assert.ok(fetchedUrls.has(ORIGIN + "data/frontend.json"), "Expected data/frontend.json prefetch");
 
-  // Verify Cache Storage holds exactly the versioned v3 model with 12,708,883 bytes
-  const bucket = env.cachesApi._buckets.get("sakhiya-models-v1");
-  assert.ok(bucket, "Expected sakhiya-models-v1 Cache Storage bucket to exist");
-  assert.deepEqual([...bucket.keys()], [ORIGIN + "models/v3/model.int8.onnx?r=clean10k"]);
-  assert.equal(bucket.get(ORIGIN + "models/v3/model.int8.onnx?r=clean10k").headers.get("content-length"), String(V3_BYTES));
+  // Verify Cache Storage holds exactly the versioned v3 model
+  const bucket = env.cachesApi._buckets.get("sakhiya-models-v2");
+  assert.ok(bucket, "Expected sakhiya-models-v2 Cache Storage bucket to exist");
+  assert.deepEqual([...bucket.keys()], [ORIGIN + `models/v3/model.int8.onnx?r=${V3_REV}`]);
+  assert.equal(bucket.get(ORIGIN + `models/v3/model.int8.onnx?r=${V3_REV}`).headers.get("content-length"), String(V3_BYTES));
 
   // Verify ORT received the full 12,708,883-byte model from Cache Storage
   assert.equal(env.ortSessions.length, 1);
@@ -285,9 +286,9 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.equal(onnxFetches3.length, 1, "Expected 1 fetch for bumped revision");
   assert.equal(onnxFetches3[0].abs, ORIGIN + "models/v3/model.int8.onnx?r=clean20k");
   assert.deepEqual(
-    [...env3.cachesApi._buckets.get("sakhiya-models-v1").keys()],
+    [...env3.cachesApi._buckets.get("sakhiya-models-v2").keys()],
     [ORIGIN + "models/v3/model.int8.onnx?r=clean20k"],
-    "Stale ?r=clean10k entry must be evicted when ?r=clean20k is stored"
+    "Stale revision entry must be evicted when ?r=clean20k is stored"
   );
 }
 
@@ -301,7 +302,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.equal(onnxFetches.length, 1);
   assert.equal(onnxFetches[0].abs, ORIGIN + "models/v2b/model.int8.onnx");
   assert.deepEqual(
-    [...env.cachesApi._buckets.get("sakhiya-models-v1").keys()],
+    [...env.cachesApi._buckets.get("sakhiya-models-v2").keys()],
     [ORIGIN + "models/v2b/model.int8.onnx"]
   );
 }
@@ -315,10 +316,10 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   const onnxFetches = env.fetches.filter(f => f.abs.includes(".onnx"));
   assert.equal(onnxFetches.length, 1);
-  assert.equal(onnxFetches[0].abs, ORIGIN + "models/v3/model.int8.onnx?r=clean10k");
+  assert.equal(onnxFetches[0].abs, ORIGIN + `models/v3/model.int8.onnx?r=${V3_REV}`);
   assert.deepEqual(
     [...env.cachesApi._buckets.get("sakhiya-models-v1").keys()],
-    [ORIGIN + "models/v3/model.int8.onnx?r=clean10k"]
+    [ORIGIN + `models/v3/model.int8.onnx?r=${V3_REV}`]
   );
 
   // Returning visit without MC skips network fetch on Cache Storage hit
@@ -350,7 +351,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   const onnxFetches = env.fetches.filter(f => f.abs.includes(".onnx"));
   assert.equal(onnxFetches.length, 1);
-  assert.equal(onnxFetches[0].abs, ORIGIN + "models/v3/model.int8.onnx?r=clean10k");
+  assert.equal(onnxFetches[0].abs, ORIGIN + `models/v3/model.int8.onnx?r=${V3_REV}`);
   assert.equal(onnxFetches[0].opts.mode, "cors");
   assert.equal(onnxFetches[0].opts.priority, "low");
 }
