@@ -26,20 +26,22 @@ async function init(cfg) {
   tts = new self.SakhiyaWeb();
   await tts.init("tiny", cfg.modelUrl);
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
-  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+  const hasDurMult = names.includes("dur_mult"), isChamp = !!(tts.cfg && tts.cfg.frontend === "champ");
+  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: hasDurMult || names.includes("dur_scale") || isChamp, params: tts.cfg.params || 0 };
 }
 
 // Multipliers (1 = recommended) -> engine options.
 function engineOptions(o) {
-  const ctl = !!(tts.sess.single && tts.sess.single.inputNames && tts.sess.single.inputNames.includes("dur_mult"));
+  const names = (tts.sess && tts.sess.single && tts.sess.single.inputNames) || [];
+  const hasDurMult = names.includes("dur_mult"), isChamp = !!(tts.cfg && tts.cfg.frontend === "champ");
   const base = self.STYLES.neutral, n = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
   const spk = (tts.cfg.spk2id || {})[tts.cfg.default_speaker || "sakhiya"] ?? Number(tts.cfg.default_spk || 0);
   return {
     lang: o.lang || "ne", spk, style: "neutral",
-    rate: (tts.cfg.base_rate ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),
+    rate: (tts.cfg.base_rate ?? (hasDurMult ? 1.12 : 1.0)) * n(o.speed, 1),
     pause_scale: base.pause_scale * n(o.pause, 1),
     pitch_scale: base.pitch_scale * n(o.expression, 1),
-    pitch_shift: (ctl ? -0.02 : base.pitch_shift) + n(o.pitch, 0),
+    pitch_shift: (hasDurMult ? -0.02 : (isChamp ? 0 : base.pitch_shift)) + n(o.pitch, 0),
     energy_scale: base.energy_scale * n(o.energy, 1),
     eval_clean: !!o.eval_clean
   };

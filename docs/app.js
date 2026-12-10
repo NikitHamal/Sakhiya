@@ -1,7 +1,7 @@
 /* Sakhiya Studio. UI only: synthesis runs in a Web Worker through sakhiya.js. */
 const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 const REL = "https://github.com/NikitHamal/Sakhiya/releases/download/v0.1.0-preview/";
-const st = { tier: "v3" };
+const st = { tier: (window.Sakhiya && Sakhiya.defaultModel) || "v3" };
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
 const PRESETS = [
 ["समाचार · बुलेटिन","नमस्ते सबैजनालाई। म सखिया तपाईंको समाचार वाचक। आजको विशेष प्राविधिक बुलेटिनमा हामी विश्वभर भइरहेका कृत्रिम बुद्धिमत्ता अर्थात एआईका नवीनतम उपलब्धिहरू, नेपाली प्रविधि क्षेत्रको तीव्र विकास र मोबाइल एप्लिकेसन निर्माणमा आएका नयाँ परिवर्तनहरूबारे विस्तृत चर्चा गर्नेछौँ। प्रविधिको दुनियाँ हरेक दिन नयाँ मोड लिइरहेको छ र त्यसको प्रत्यक्ष प्रभाव हाम्रो दैनिक जीवन, शिक्षा र व्यवसायमा पर्न थालेको छ।","ne"],

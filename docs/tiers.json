@@ -70,9 +70,68 @@
   "manifest_v1": {
     "schema_version": "model-manifest.v1",
     "modality": "tts",
-    "default_model": "v2b",
+    "default_model": "v3",
     "note": null,
     "models": [
+      {
+        "id": "v3",
+        "label": "Sakhiya v3",
+        "modality": "tts",
+        "dir": "models/v3/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "Newest and most natural. Clean, warm studio-quality voice distilled from Sakhiya's large studio model, with fixed pronunciation.",
+        "size": {
+          "bytes": 14791895,
+          "int8_bytes": 14791895,
+          "fp16_bytes": null,
+          "mb": 14.792,
+          "onnx_mb": 14.792,
+          "gguf_exact_mb": null,
+          "gguf_f16_mb": null
+        },
+        "latency": {
+          "rtf": 0.027,
+          "rtf_onnx": 0.027,
+          "rtf_ggml_mt": null
+        },
+        "metrics": {
+          "wer": null,
+          "wer_all": null,
+          "cer": null,
+          "utmos": null,
+          "ne_pcer": null,
+          "sa_pcer": null,
+          "ggml_min_cosine_exact": null,
+          "closed_loop_wer": null,
+          "closed_loop_cer": null
+        },
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 9287150,
+          "gguf_file": null,
+          "parts": null
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
+          "eval_clean_supported": true
+        }
+      },
       {
         "id": "v2b",
         "label": "Sakhiya v2b",
@@ -80,7 +139,7 @@
         "dir": "models/v2b/",
         "precision": "int8",
         "ready": true,
-        "desc": "Best quality. Natural pacing, pauses and emphasis. Recommended for news and long text.",
+        "desc": "Previous flagship. Natural pacing, pauses and emphasis. Recommended for news and long text.",
         "size": {
           "bytes": 10503454,
           "int8_bytes": 10503454,

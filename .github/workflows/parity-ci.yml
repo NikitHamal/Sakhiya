@@ -4,12 +4,18 @@ on:
   pull_request:
     paths:
       - 'docs/*.js'
+      - 'docs/data/frontend.json'
+      - 'docs/tiers.json'
+      - 'tools/manifest_v1.py'
       - 'shared_js_manifest.json'
       - '.github/workflows/parity-ci.yml'
   push:
     branches: [main]
     paths:
       - 'docs/*.js'
+      - 'docs/data/frontend.json'
+      - 'docs/tiers.json'
+      - 'tools/manifest_v1.py'
       - 'shared_js_manifest.json'
   workflow_dispatch:
 
@@ -23,10 +29,12 @@ jobs:
           path: Sakhiya
 
       - name: Checkout canonical repo (tts)
+        # Fail closed: peer checkout is mandatory to reject direct PR edits
+        # to synced files that diverge from NikitHamal/tts.
         uses: actions/checkout@v4
-        continue-on-error: true
         with:
           repository: NikitHamal/tts
+          token: ${{ secrets.TTS_READ_TOKEN || github.token }}
           path: tts
 
       - uses: actions/setup-python@v5
@@ -44,27 +52,54 @@ jobs:
             node --check "$f"
           done
 
-      - name: Verify SHA-256 parity against manifest and canonical tts/docs
+      - name: Verify sakhiya.js and compare.js metadata match tiers.json
+        working-directory: Sakhiya
+        run: |
+          python3 tools/manifest_v1.py validate docs/tiers.json
+          python3 tools/manifest_v1.py sync docs/tiers.json --sakhiya-js docs/sakhiya.js --compare-js docs/compare.js --check
+
+      - name: Verify SHA-256 parity against manifest and canonical tts/docs (fail closed)
         run: |
           python3 - <<'PY'
           import hashlib, json, pathlib, sys
           sakhiya = pathlib.Path("Sakhiya")
-          manifest = json.loads((sakhiya / "shared_js_manifest.json").read_text(encoding="utf-8"))["tts"]
+          tts_docs = pathlib.Path("tts/docs")
+          if not tts_docs.is_dir():
+              print("ERROR: canonical peer checkout tts/docs is missing (fail closed)", file=sys.stderr)
+              sys.exit(1)
+
+          raw = json.loads((sakhiya / "shared_js_manifest.json").read_text(encoding="utf-8"))
+          manifest = raw.get("tts") or {}
+          if "data/frontend.json" not in manifest:
+              print("ERROR: shared_js_manifest.json['tts'] must track 'data/frontend.json'", file=sys.stderr)
+              sys.exit(1)
+
+          source_commit = raw.get("source_commit")
+          if not isinstance(source_commit, str) or len(source_commit) < 7:
+              print("ERROR: shared_js_manifest.json must record 'source_commit'", file=sys.stderr)
+              sys.exit(1)
+
           bad = 0
           for name, exp in sorted(manifest.items()):
-              p = sakhiya / "docs" / name
-              got = hashlib.sha256(p.read_bytes()).hexdigest()
-              if got != exp:
-                  print(f"MANIFEST DIFF: {name} expected={exp[:12]} got={got[:12]}")
+              p_sakhiya = sakhiya / "docs" / name
+              p_tts = tts_docs / name
+              if not p_sakhiya.is_file():
+                  print(f"MISSING IN SAKHIYA: {name}", file=sys.stderr)
                   bad += 1
-          tts_docs = pathlib.Path("tts/docs")
-          if tts_docs.exists():
-              for name in sorted(manifest):
-                  h1 = hashlib.sha256((sakhiya / "docs" / name).read_bytes()).hexdigest()
-                  h2 = hashlib.sha256((tts_docs / name).read_bytes()).hexdigest()
-                  if h1 != h2:
-                      print(f"PEER DIFF: {name} Sakhiya={h1[:12]} tts={h2[:12]}")
-                      bad += 1
-          print(f"Audit complete: {bad} diverged")
+                  continue
+              if not p_tts.is_file():
+                  print(f"MISSING IN TTS: {name}", file=sys.stderr)
+                  bad += 1
+                  continue
+              h_sakhiya = hashlib.sha256(p_sakhiya.read_bytes()).hexdigest()
+              h_tts = hashlib.sha256(p_tts.read_bytes()).hexdigest()
+              if h_sakhiya != exp:
+                  print(f"MANIFEST DIFF: {name} expected={exp[:12]} got={h_sakhiya[:12]}", file=sys.stderr)
+                  bad += 1
+              if h_sakhiya != h_tts:
+                  print(f"PEER DIFF: {name} Sakhiya={h_sakhiya[:12]} tts={h_tts[:12]} (direct PR edits must come from tts)", file=sys.stderr)
+                  bad += 1
+
+          print(f"Audit complete: {len(manifest) - bad}/{len(manifest)} matched, {bad} diverged (source_commit={source_commit[:12]})")
           sys.exit(1 if bad else 0)
           PY

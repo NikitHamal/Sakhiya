@@ -2,7 +2,7 @@
  *  Research preview. Code: MIT. Model weights: Sakhiya Preview Model License (see LICENSE-MODELS.md).
  *
  *    <script src="https://nikithamal.github.io/Sakhiya/sakhiya.js"></script>
- *    const voice = await Sakhiya.load({ model: "v2b" });
+ *    const voice = await Sakhiya.load();
  *    voice.play("नमस्ते, म सखिया हुँ।");
  *
  *  Synthesis runs in a Web Worker, so the page never blocks. Nothing is uploaded.
@@ -12,13 +12,16 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+  /* BEGIN GENERATED MANIFEST METADATA (tools/manifest_v1.py sync) */
+  var DEFAULT_MODEL = "v3";
   var MODELS = {
-    v3: { label: "Sakhiya v3", bytes: 14791895, note: "Newest voice: clean sound without room echo, natural pauses, fixed pronunciation." },
-    v2b: { label: "Sakhiya v2b", bytes: 10503489, note: "Previous flagship. Recommended for news and long text." },
-    "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1579322, note: "1M parameters. Good quality, small download." },
-    nano: { label: "Sakhiya Nano", bytes: 242441, note: "250 KB." },
-    femto: { label: "Sakhiya Femto", bytes: 93494, note: "100 KB." }
+    v3: { label: "Sakhiya v3", bytes: 14791895, note: "Newest and most natural. Clean, warm studio-quality voice distilled from Sakhiya's large studio model, with fixed pronunciation." },
+    v2b: { label: "Sakhiya v2b", bytes: 10503454, note: "Previous flagship. Natural pacing, pauses and emphasis. Recommended for news and long text." },
+    "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1579287, note: "1M parameters. Good quality at a fraction of the size." },
+    nano: { label: "Sakhiya Nano", bytes: 242432, note: "250 KB. Loads instantly on slow connections." },
+    femto: { label: "Sakhiya Femto", bytes: 93485, note: "100 KB. The smallest Nepali voice we ship." }
   };
+  /* END GENERATED MANIFEST METADATA */
   var SR_DEFAULT = 24000;
 
   var ABBR_RE = /(?:^|[\s(\["'“‘])(?:रु|रू|ने\.रु|कि\.मि|वि\.सं|ई\.सं|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|mt|no|vs)\.$/i;
@@ -197,14 +200,15 @@
 
   var Sakhiya = {
     version: "0.1.0-preview",
+    defaultModel: DEFAULT_MODEL,
     models: MODELS,
     base: HOME,
     chunkText: chunkText,
     wavBlob: wavBlob,
-    /** Load a model. Options: model ("v3" | "v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
+    /** Load a model. Options: model (defaults to DEFAULT_MODEL), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "93" }, opts || {});
+      opts = Object.assign({ model: DEFAULT_MODEL, base: HOME, ort: ORT, v: "93" }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       if (typeof Worker === "undefined") return Promise.reject(new Error("Web Workers are not supported in this browser"));
@@ -212,7 +216,7 @@
     },
     /** Fetch the runtime and a model into the HTTP / Cache Storage caches while the page is idle. */
     warm: function (model, base) {
-      base = base || HOME; model = model || "v2b";
+      base = base || HOME; model = model || DEFAULT_MODEL;
       if (!/\/$/.test(base)) base += "/";
       var CACHE_NAME = "sakhiya-models-v1";
       var lowFetch = function (u) {

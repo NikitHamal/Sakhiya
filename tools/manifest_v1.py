@@ -399,7 +399,146 @@ def validate_manifest(doc: Any) -> list[str]:
                 if not (isinstance(ar, list) and len(ar) == 2 and all(_is_num(x) for x in ar)):
                     errors.append(f"{pfx}.audio_contract.amplitude_range must be [min, max]")
 
+    # Enforce tiers <-> manifest_v1 parity for TTS manifests
+    if doc.get("modality") == "tts" and isinstance(doc.get("tiers"), list):
+        tiers = doc["tiers"]
+        tier_ids = [str(t.get("id")) for t in tiers if isinstance(t, dict) and t.get("id")]
+        model_ids = [str(e.get("id")) for e in models if isinstance(e, dict) and e.get("id")]
+        if tier_ids != model_ids:
+            errors.append(
+                f"tiers and manifest_v1.models IDs/order diverge: tiers={tier_ids} vs manifest_v1={model_ids}"
+            )
+        if tier_ids and m.get("default_model") != tier_ids[0]:
+            errors.append(
+                f"manifest_v1.default_model must match first tier {tier_ids[0]!r}, got {m.get('default_model')!r}"
+            )
+        if len(tiers) == len(models):
+            for idx, (t, cm) in enumerate(zip(tiers, models)):
+                if not isinstance(t, dict) or not isinstance(cm, dict):
+                    continue
+                pfx = f"tiers[{idx}]<->manifest_v1.models[{idx}] ({t.get('id')})"
+                exp_label = t.get("label") or str(t.get("id"))
+                if cm.get("label") != exp_label:
+                    errors.append(f"{pfx}.label mismatch: {t.get('label')!r} vs {cm.get('label')!r}")
+                if cm.get("dir") != t.get("dir"):
+                    errors.append(f"{pfx}.dir mismatch: {t.get('dir')!r} vs {cm.get('dir')!r}")
+                if bool(cm.get("ready", True)) != bool(t.get("ready", True)):
+                    errors.append(f"{pfx}.ready mismatch: {t.get('ready')!r} vs {cm.get('ready')!r}")
+                if cm.get("desc") != t.get("desc"):
+                    errors.append(f"{pfx}.desc mismatch")
+                sz = cm.get("size") if isinstance(cm.get("size"), dict) else {}
+                if t.get("int8_bytes") is not None and sz.get("int8_bytes") != t.get("int8_bytes"):
+                    errors.append(
+                        f"{pfx}.int8_bytes mismatch: {t.get('int8_bytes')!r} vs {sz.get('int8_bytes')!r}"
+                    )
+                if t.get("mb") is not None and sz.get("mb") != float(t["mb"]):
+                    errors.append(f"{pfx}.mb mismatch: {t.get('mb')!r} vs {sz.get('mb')!r}")
+                art = cm.get("artifacts") if isinstance(cm.get("artifacts"), dict) else {}
+                if t.get("params") is not None and art.get("params") != t.get("params"):
+                    errors.append(
+                        f"{pfx}.params mismatch: {t.get('params')!r} vs {art.get('params')!r}"
+                    )
+
     return errors
+
+
+BEGIN_MARKER = "/* BEGIN GENERATED MANIFEST METADATA (tools/manifest_v1.py sync) */"
+END_MARKER = "/* END GENERATED MANIFEST METADATA */"
+
+
+def _fmt_size(n_bytes: int | None, mb: float | None) -> str:
+    if n_bytes is not None:
+        if n_bytes < 1_000_000:
+            return f"{round(n_bytes / 1000)} KB"
+        return f"{n_bytes / 1_000_000:.1f} MB"
+    if mb is not None:
+        if mb < 1.0:
+            return f"{round(mb * 1000)} KB"
+        return f"{mb:.1f} MB"
+    return "0 KB"
+
+
+def _fmt_params(params: int | None) -> str:
+    if params is None:
+        return "—"
+    if params >= 1_000_000:
+        return f"{params / 1_000_000:.1f}M"
+    return f"{round(params / 1000)}K"
+
+
+def render_sakhiya_js_metadata(manifest_v1: dict[str, Any], indent: str = "  ") -> str:
+    default_model = manifest_v1["default_model"]
+    lines = [
+        f"{indent}{BEGIN_MARKER}",
+        f"{indent}var DEFAULT_MODEL = {json.dumps(default_model, ensure_ascii=False)};",
+        f"{indent}var MODELS = {{",
+    ]
+    models = manifest_v1["models"]
+    for idx, m in enumerate(models):
+        mid = m["id"]
+        key = mid if mid.isidentifier() else json.dumps(mid, ensure_ascii=False)
+        n_bytes = (m.get("size") or {}).get("bytes")
+        note = m.get("desc") or ""
+        comma = "," if idx + 1 < len(models) else ""
+        lines.append(
+            f"{indent}  {key}: {{ label: {json.dumps(m['label'], ensure_ascii=False)}, "
+            f"bytes: {json.dumps(n_bytes)}, note: {json.dumps(note, ensure_ascii=False)} }}{comma}"
+        )
+    lines.append(f"{indent}}};")
+    lines.append(f"{indent}{END_MARKER}")
+    return "\n".join(lines)
+
+
+def render_compare_js_metadata(manifest_v1: dict[str, Any], indent: str = "  ") -> str:
+    default_model = manifest_v1["default_model"]
+    lines = [
+        f"{indent}{BEGIN_MARKER}",
+        f"{indent}const DEFAULT_MODEL = {json.dumps(default_model, ensure_ascii=False)};",
+        f"{indent}const MODELS = [",
+    ]
+    models = manifest_v1["models"]
+    for idx, m in enumerate(models):
+        sz = m.get("size") or {}
+        art = m.get("artifacts") or {}
+        size_str = _fmt_size(sz.get("bytes"), sz.get("mb"))
+        params = art.get("params")
+        params_str = _fmt_params(params)
+        if idx == 0:
+            badge, badge_cls, featured = "Flagship", "top", True
+        elif idx == 1:
+            badge, badge_cls, featured = "Previous", "", False
+        elif params is not None and params >= 500_000:
+            badge, badge_cls, featured = f"{params / 1_000_000:.0f}M tiny", "", False
+        else:
+            badge, badge_cls, featured = size_str, "", False
+        parts = [
+            f"id: {json.dumps(m['id'], ensure_ascii=False)}",
+            f"label: {json.dumps(m['label'], ensure_ascii=False)}",
+            f"badge: {json.dumps(badge, ensure_ascii=False)}",
+            f"badgeCls: {json.dumps(badge_cls, ensure_ascii=False)}",
+            f"size: {json.dumps(size_str, ensure_ascii=False)}",
+            f"params: {json.dumps(params_str, ensure_ascii=False)}",
+        ]
+        if featured:
+            parts.append("featured: true")
+        parts.append(f"note: {json.dumps(m.get('desc') or '', ensure_ascii=False)}")
+        lines.append(f"{indent}  {{ {', '.join(parts)} }},")
+    lines.append(f"{indent}];")
+    lines.append(f"{indent}{END_MARKER}")
+    return "\n".join(lines)
+
+
+def replace_generated_block(content: str, rendered_block: str, path_label: str) -> str:
+    start = content.find(BEGIN_MARKER)
+    end = content.find(END_MARKER)
+    if start == -1 or end == -1 or end < start:
+        raise ValueError(
+            f"{path_label} is missing generated metadata markers ({BEGIN_MARKER!r} ... {END_MARKER!r})"
+        )
+    line_start = content.rfind("\n", 0, start)
+    line_start = 0 if line_start == -1 else line_start + 1
+    block_end = end + len(END_MARKER)
+    return content[:line_start] + rendered_block + content[block_end:]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -414,6 +553,15 @@ def main(argv: list[str] | None = None) -> int:
     p_up.add_argument("file", help="Path to tiers.json")
     p_up.add_argument("--repo-dir", default=None, help="Repo root for inspecting ASR meta.json/sizes")
     p_up.add_argument("--in-place", action="store_true", help="Write back in place")
+
+    p_sync = sub.add_parser(
+        "sync",
+        help="Sync manifest_v1 from tiers.json and inject derived metadata into sakhiya.js and compare.js",
+    )
+    p_sync.add_argument("file", help="Path to tiers.json")
+    p_sync.add_argument("--sakhiya-js", default=None, help="Path to docs/sakhiya.js")
+    p_sync.add_argument("--compare-js", default=None, help="Path to docs/compare.js")
+    p_sync.add_argument("--check", action="store_true", help="Check parity without modifying files")
 
     args = ap.parse_args(argv)
 
@@ -450,6 +598,53 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Upgraded {p} ({upgraded['modality']}, {len(upgraded['manifest_v1']['models'])} models)")
         else:
             sys.stdout.write(txt)
+        return 0
+
+    if args.cmd == "sync":
+        p = Path(args.file)
+        raw_text = p.read_text(encoding="utf-8")
+        doc = json.loads(raw_text)
+        upgraded = upgrade_tts_manifest(doc)
+        errs = validate_manifest(upgraded)
+        if errs:
+            print("Generated manifest failed validation:", errs, file=sys.stderr)
+            return 1
+        expected_tiers_txt = json.dumps(upgraded, indent=2, ensure_ascii=False) + "\n"
+        manifest_v1 = upgraded["manifest_v1"]
+
+        drifted: list[str] = []
+        if args.check:
+            val_errs = validate_manifest(doc)
+            if val_errs:
+                drifted.append(f"{p}: manifest validation errors: {val_errs}")
+        elif raw_text != expected_tiers_txt:
+            p.write_text(expected_tiers_txt, encoding="utf-8")
+            print(f"Updated {p} (default_model={manifest_v1['default_model']}, {len(manifest_v1['models'])} models)")
+
+        targets = [
+            (args.sakhiya_js, render_sakhiya_js_metadata),
+            (args.compare_js, render_compare_js_metadata),
+        ]
+        for target_str, renderer in targets:
+            if not target_str:
+                continue
+            tp = Path(target_str)
+            cur = tp.read_text(encoding="utf-8")
+            rendered = renderer(manifest_v1)
+            nxt = replace_generated_block(cur, rendered, str(tp))
+            if args.check:
+                if cur != nxt:
+                    drifted.append(f"{tp}: generated metadata block diverges from {p}")
+            elif cur != nxt:
+                tp.write_text(nxt, encoding="utf-8")
+                print(f"Updated {tp} from {p}")
+
+        if args.check:
+            if drifted:
+                for msg in drifted:
+                    print(f"FAIL {msg}", file=sys.stderr)
+                return 1
+            print(f"OK   manifest sync check passed ({manifest_v1['default_model']}, {len(manifest_v1['models'])} models)")
         return 0
 
     return 1

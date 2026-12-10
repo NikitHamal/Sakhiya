@@ -4,13 +4,16 @@
   const $ = s => document.querySelector(s);
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
+  /* BEGIN GENERATED MANIFEST METADATA (tools/manifest_v1.py sync) */
+  const DEFAULT_MODEL = "v3";
   const MODELS = [
-    { id: "v3", label: "Sakhiya v3", badge: "Flagship", badgeCls: "top", size: "12.7 MB", params: "9.3M", featured: true, note: "Newest. Clean, warm voice distilled from the large studio model, with fixed pronunciation." },
-    { id: "v2b", label: "Sakhiya v2b", badge: "Previous", badgeCls: "", size: "10.5 MB", params: "9.7M", note: "Natural pacing, pauses, and emphasis." },
-    { id: "micro-am2", label: "Sakhiya Micro AM2", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "1.0M", note: "1M parameters. Good quality at a fraction of the size." },
-    { id: "nano", label: "Sakhiya Nano", badge: "250 KB", badgeCls: "", size: "242 KB", params: "152K", note: "Loads instantly on slow connections." },
-    { id: "femto", label: "Sakhiya Femto", badge: "100 KB", badgeCls: "", size: "93 KB", params: "38K", note: "Smallest Nepali voice we ship." },
+    { id: "v3", label: "Sakhiya v3", badge: "Flagship", badgeCls: "top", size: "14.8 MB", params: "9.3M", featured: true, note: "Newest and most natural. Clean, warm studio-quality voice distilled from Sakhiya's large studio model, with fixed pronunciation." },
+    { id: "v2b", label: "Sakhiya v2b", badge: "Previous", badgeCls: "", size: "10.5 MB", params: "9.7M", note: "Previous flagship. Natural pacing, pauses and emphasis. Recommended for news and long text." },
+    { id: "micro-am2", label: "Sakhiya Micro AM2", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "998K", note: "1M parameters. Good quality at a fraction of the size." },
+    { id: "nano", label: "Sakhiya Nano", badge: "242 KB", badgeCls: "", size: "242 KB", params: "152K", note: "250 KB. Loads instantly on slow connections." },
+    { id: "femto", label: "Sakhiya Femto", badge: "93 KB", badgeCls: "", size: "93 KB", params: "38K", note: "100 KB. The smallest Nepali voice we ship." },
   ];
+  /* END GENERATED MANIFEST METADATA */
 
   let MANIFEST = null;
   const st = {
@@ -19,8 +22,8 @@
     loop: false,
     seqPlaying: false,
     activeKey: null,
-    sideA: "v3",
-    sideB: "v2b",
+    sideA: DEFAULT_MODEL,
+    sideB: (MODELS[1] && MODELS[1].id) || DEFAULT_MODEL,
     blind: false,
     swapped: false,
     votes: {},
@@ -357,10 +360,13 @@
         $("#nextSent").click();
       } else if (e.key === "ArrowLeft") {
         $("#prevSent").click();
-      } else if (/^[1-4]$/.test(e.key) && st.mode === "all") {
+      } else if (/^[1-9]$/.test(e.key) && st.mode === "all") {
         const cards = document.querySelectorAll("#grid .mcard[data-key]");
-        const c = cards[Number(e.key) - 1];
-        if (c) { st.seqPlaying = false; updateSeqBtn(); playKey(c.dataset.key, c.dataset.url); }
+        const idx = Number(e.key) - 1;
+        if (idx < cards.length) {
+          const c = cards[idx];
+          st.seqPlaying = false; updateSeqBtn(); playKey(c.dataset.key, c.dataset.url);
+        }
       }
     });
   }
@@ -369,6 +375,8 @@
     .then(r => r.json())
     .then(j => {
       MANIFEST = j;
+      const kbdMax = $("#kbdMax");
+      if (kbdMax) kbdMax.textContent = String(Math.min(9, MODELS.length));
       populatePickers();
       wire();
       renderAll();

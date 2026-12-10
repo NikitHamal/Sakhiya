@@ -200,8 +200,8 @@ class SakhiyaWeb {
     const S = (this.bi || this.tag) ? this.cfg.symbols : SK.F.symbols, ids = BigInt64Array.from(this._enc(ph).map(BigInt)), f32 = v => new ort.Tensor("float32", Float32Array.of(v), []);
     if (this.sess.single) {
       if (this.sess.single.inputNames && this.sess.single.inputNames.includes("tokens") && this.sess.single.inputNames.includes("stress")) {
-        const vowSet = new Set(["ʌ", "a", "i", "u", "e", "o", "ɛ", "ɔ", "ʌ̃", "ã", "ĩ", "ũ", "ẽ", "õ", "ɛ̃", "ɔ̃"]);
-        const longVow = new Set(["a", "i", "u", "e", "o", "ã", "ĩ", "ũ", "ẽ", "õ", "ɛ̃", "ɔ̃"]);
+        const vowSet = new Set(["ʌ", "a", "i", "u", "e", "o", "ɛ", "ɔ", "ʌ̃", "ã", "ĩ", "ũ", "ẽ", "õ", "ɛ̃", "ɔ̃", "ã", "ĩ", "ũ", "ẽ", "õ"]);
+        const nasalVow = new Set(["ʌ̃", "ã", "ĩ", "ũ", "ẽ", "õ", "ɛ̃", "ɔ̃", "ã", "ĩ", "ũ", "ẽ", "õ"]);
         const bndSet = new Set(["<s>", "</s>", "|", ",", ".", "?", "!", ";", "<breath>"]);
         const phV = ["<s>"];
         for (const p of ph) if (p !== "<s>" && p !== "</s>") phV.push(p);
@@ -214,8 +214,9 @@ class SakhiyaWeb {
           const p = phV[i];
           if (bndSet.has(p)) { firstVow = true; stressV[i] = 0n; }
           else if (vowSet.has(p)) {
-            if (firstVow) { stressV[i] = 1n; firstVow = false; }
-            else stressV[i] = longVow.has(p) ? 2n : 0n;
+            if (p.includes("\u0303") || nasalVow.has(p)) stressV[i] = 2n;
+            else if (firstVow) { stressV[i] = 1n; firstVow = false; }
+            else stressV[i] = 0n;
           } else if (i + 1 < phV.length && phV[i + 1] === p) {
             stressV[i] = 2n;
           } else stressV[i] = 0n;
