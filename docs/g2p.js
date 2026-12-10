@@ -20,19 +20,33 @@ SK.load = async (url = "data/frontend.json") => { F = await (await fetch(url)).j
 const BIG = [[1e11,"खर्ब"],[1e9,"अर्ब"],[1e7,"करोड"],[1e5,"लाख"],[1000,"हजार"],[100,"सय"]];
 const numWords = n => { if (n < 100) return F.num_u[n]; for (const [v, w] of BIG) if (n >= v) { const q = Math.floor(n / v), r = n % v; return numWords(q) + " " + w + (r ? " " + numWords(r) : ""); } return ""; };
 const digitsWords = s => [...s].map(c => F.num_u[+c]).join(" ");
+const yearWords = y => numWords(Math.floor(y / 100)) + " सय" + (y % 100 ? " " + numWords(y % 100) : "");
 const numTok = t => { t = t.replace(/,/g, ""); if (t.includes(".")) { const [a, b] = t.split("."); return numWords(+(a || 0)) + " दशमलव " + digitsWords(b); } if (t.length > 1 && t[0] === "0") return digitsWords(t); if (t.length > 13) return digitsWords(t); return numWords(+t); };
 const NUM = "\\d[\\d,]*(?:\\.\\d+)?";
 function expandNumbersOnly(text) {
   let t = text.replace(/[०-९]/g, c => DIG[c]);
   t = t.replace(/(^|[\s(+\-])\.(\d+)/g, "$10.$2");
   t = t.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/g, (m, y, mo, d) => (mo >= 1 && mo <= 12 && d >= 1 && d <= 32) ? `${numWords(+y)} साल ${F.months[mo - 1]} ${numWords(+d)} गते` : m);
-  t = t.replace(/\b(\d{1,2}):(\d{2})\b/g, (m, h, mi) => +mi ? `${numWords(+h)} बजेर ${numWords(+mi)} मिनेट` : `${numWords(+h)} बजे`);
-  t = t.replace(new RegExp(`(?:रु\\.?|रू\\.?|Rs\\.?|NPR)\\s*(${NUM})`, "g"), (m, n) => numTok(n) + " रुपैयाँ");
+  // 8:30 / 8:30 बजे -> "आठ बजेर तिस मिनेट" (a following बजे is absorbed, never doubled)
+  t = t.replace(/\b(\d{1,2}):(\d{2})\b(?:\s*बजे(?![\u0900-\u097F]))?/g, (m, h, mi) => +mi ? `${numWords(+h)} बजेर ${numWords(+mi)} मिनेट` : `${numWords(+h)} बजे`);
+  // currency before the number; रु/रू must start a word (मानिसहरू ५ is not "five rupees")
+  t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])(?:रु\\.?|रू\\.?|Rs\\.?|NPR)\\s*(${NUM})`, "g"), (m, p, n) => p + numTok(n) + " रुपैयाँ");
+  t = t.replace(new RegExp(`(${NUM})\\s*(?:रु|रू)\\.?(?![\\u0900-\\u097F])`, "g"), (m, n) => numTok(n) + " रुपैयाँ");
+  t = t.replace(new RegExp(`\\$\\s*(${NUM})`, "g"), (m, n) => numTok(n) + " डलर");
+  // Nepali mobile numbers are read digit by digit
+  t = t.replace(/(^|\D)(9[678]\d{8})(?!\d)/g, (m, p, n) => p + digitsWords(n));
+  t = t.replace(/\+\s*(\d{1,4})(?=[\s\-]|$)/g, (m, n) => digitsWords(n));
+  t = t.replace(/(^|\D)(0\d{1,2})[-\s]?(\d{6,8})(?!\d)/g, (m, p, a, b) => p + digitsWords(a) + ", " + digitsWords(b));
+  // years 1100-1999 the way people say them: सन् १९९० -> उन्नाइस सय नब्बे
+  t = t.replace(/(सन्\s*)(1[1-9]\d\d)(?!\d)/g, (m, p, y) => p + yearWords(+y));
+  t = t.replace(/(^|\D)(1[1-9]\d\d)(?=\s*(?:साल|ई\.|मा(?![\u0900-\u097F])|को\s+दशक))/g, (m, p, y) => p + yearWords(+y));
   t = t.replace(new RegExp(`(${NUM})\\s*%`, "g"), (m, n) => numTok(n) + " प्रतिशत");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:कि\\.?\\s*मि\\.?|किमी(?![\\u0900-\\u097F])|km\\b)`, "g"), (m, n) => numTok(n) + " किलोमिटर");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Cc]|℃)`, "g"), (m, n) => numTok(n) + " डिग्री सेल्सियस");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Ff]|℉)`, "g"), (m, n) => numTok(n) + " डिग्री फरेनहाइट");
   t = t.replace(new RegExp(`(${NUM})\\s*°`, "g"), (m, n) => numTok(n) + " डिग्री");
+  // ranges: २८-३० -> अट्ठाइस देखि तिस
+  t = t.replace(/(^|[^\d/\-.,:])([1-9]\d{0,3})\s*[-–]\s*([1-9]\d{0,3})(?![\d/\-])/g, (m, p, a, b) => p + numTok(a) + " देखि " + numTok(b));
   return t.replace(new RegExp(NUM, "g"), m => numTok(m.replace(/,+$/, "")));
 }
 function expandNumbers(text) {
