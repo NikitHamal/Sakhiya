@@ -1,7 +1,7 @@
 /* Persistent on-device model cache: keeps downloaded ONNX models across refreshes
    in Cache Storage, and lets the UI list, remove or clear them. */
 (function () {
-  const NAME = "sakhiya-models-v1";
+  const NAME = "sakhiya-models-v2";
   const supported = typeof caches !== "undefined";
   const open = () => caches.open(NAME);
 
@@ -12,6 +12,24 @@
     try { return !!(navigator.storage && navigator.storage.persisted && await navigator.storage.persisted()); } catch (e) { return false; }
   }
 
+  async function evictOlder(c, url) {
+    try {   // drop older revisions of the same file (same path, different ?r=)
+      const base = typeof location !== "undefined" && location.href ? location.href : "http://local/";
+      const u = new URL(url, base);
+      for (const req of await c.keys()) { const k = new URL(req.url, base); if (k.pathname === u.pathname && k.search !== u.search) await c.delete(req); }
+    } catch (e) {}
+  }
+
+  async function store(c, url, buf, r) {
+    try {
+      await c.put(url, new Response(buf, { headers: {
+        "content-length": String(buf.byteLength),
+        "content-type": (r.headers && r.headers.get && r.headers.get("content-type")) || "application/octet-stream"
+      } }));
+      persist();
+    } catch (e) {}
+  }
+
   async function get(url) {                       // bytes for url, stored after the first download
     if (!supported) { const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url); return r.arrayBuffer(); }
     const c = await open();
@@ -20,18 +38,22 @@
     const r = await fetch(url);
     if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
     const buf = await r.arrayBuffer();
-    try {   // drop older revisions of the same file (same path, different ?r=)
-      const u = new URL(url, location.href);
-      for (const req of await c.keys()) { const k = new URL(req.url); if (k.pathname === u.pathname && k.search !== u.search) await c.delete(req); }
-    } catch (e) {}
-    try {
-      await c.put(url, new Response(buf, { headers: {
-        "content-length": String(buf.byteLength),
-        "content-type": r.headers.get("content-type") || "application/octet-stream"
-      } }));
-      persist();
-    } catch (e) {}
+    await evictOlder(c, url);
+    await store(c, url, buf, r);
     return buf;
+  }
+
+  async function warm(url) {                      // low-priority prefetch into Cache Storage; silent on errors
+    try {
+      if (!supported) { await fetch(url, { mode: "cors", priority: "low" }); return; }
+      const c = await open();
+      if (await c.match(url)) return;
+      const r = await fetch(url, { mode: "cors", priority: "low" });
+      if (!r.ok) return;
+      const buf = await r.arrayBuffer();
+      await evictOlder(c, url);
+      await store(c, url, buf, r);
+    } catch (e) {}
   }
 
   async function list() {                        // [{url: pathname, bytes}]
@@ -50,5 +72,5 @@
   async function remove(url) { if (supported) { const c = await open(); await c.delete(url); } }
   async function clear() { if (supported) await caches.delete(NAME); }
 
-  window.MC = { supported, get, list, cachedBytes, remove, clear, persist, persisted };
+  window.MC = { supported, get, warm, list, cachedBytes, remove, clear, persist, persisted };
 })();
