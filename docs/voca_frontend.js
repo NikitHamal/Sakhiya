@@ -4,7 +4,10 @@
 // stress {1 first oral vowel, 2 nasal vowel / geminate, 0 else}, no "|" after punctuation, no invented final ".").
 (function () {
   const SK = window.SK; if (!SK) return;
-  const LOAN_W = ["आवश्यक", "आवाज", "किवर्ड", "कुवा", "जवाफ", "जुवा", "तिवारी", "देवर", "धुवा", "नवाब", "नेटवर्क", "पासवर्ड", "फायरवाल", "बुवा", "मेवा", "वर्क", "वर्ल्ड", "वाइफाइ", "वाइल्ड", "वाक्य", "वाच", "वाचक", "वाणी", "वातावरण", "वान", "वायु", "वार", "वार्ता", "वालमार्ट", "वालेट", "वाशिंगटन", "वाह", "वाहवाही", "विकिपिडिया", "विकी", "विन्डोज", "वेब", "वेबसाइट", "सफ्टवेयर", "सवाल", "सेवा", "हवाइ", "हवाई", "हार्डवेयर"];
+  SK.FEATURE_FLAGS = Object.assign({ sharedLinguisticRules: true }, SK.FEATURE_FLAGS || {});
+  let LOAN_W = ["आवश्यक", "आवाज", "किवर्ड", "कुवा", "जवाफ", "जुवा", "तिवारी", "देवर", "धुवा", "नवाब", "नेटवर्क", "पासवर्ड", "फायरवाल", "बुवा", "मेवा", "वर्क", "वर्ल्ड", "वाइफाइ", "वाइल्ड", "वाक्य", "वाच", "वाचक", "वाणी", "वातावरण", "वान", "वायु", "वार", "वार्ता", "वालमार्ट", "वालेट", "वाशिंगटन", "वाह", "वाहवाही", "विकिपिडिया", "विकी", "विन्डोज", "वेब", "वेबसाइट", "सफ्टवेयर", "सवाल", "सेवा", "हवाइ", "हवाई", "हार्डवेयर"];
+  let EN_KEEP = new Set(["acid", "algebra", "android", "answer", "api", "app", "apps", "assignment", "atm", "atom", "audio", "bbs", "bca", "biology", "bsc", "c++", "calculus", "cee", "cgpa", "chapter", "chatgpt", "chemistry", "cm", "code", "coding", "computer", "cpu", "css", "csv", "dna", "doc", "docx", "download", "electron", "email", "english", "equation", "exam", "facebook", "file", "folder", "formula", "gb", "geometry", "ghz", "github", "gm", "gmail", "google", "gpa", "gpu", "grade", "graph", "hardware", "hdd", "homework", "hr", "html", "http", "https", "hz", "ict", "image", "instagram", "internet", "ioe", "ios", "java", "js", "json", "kb", "kg", "khz", "km", "kotlin", "lan", "lemma", "linux", "login", "logout", "math", "maths", "matrix", "mb", "mcq", "mcqs", "messenger", "mg", "mhz", "ml", "mm", "mock", "model", "molecule", "msc", "neb", "neutron", "npr", "nrs", "numerical", "otp", "paper", "password", "pdf", "php", "physics", "pls", "plz", "ppt", "programming", "proof", "proton", "python", "qr", "question", "quiz", "react", "rna", "rollno", "rs", "science", "screenshot", "signup", "sms", "software", "solution", "sql", "ssd", "syllabus", "tb", "tcp", "teams", "thanks", "theorem", "thx", "tiktok", "tissue", "trigonometry", "twitter", "udp", "ui", "unit", "upload", "url", "usb", "usd", "username", "ux", "vector", "wan", "web", "whatsapp", "wifi", "windows", "www", "xls", "youtube", "zoom"]);
+  let NE_SUFFIXES = ["हरूलाई", "हरुलाई", "हरूको", "हरुको", "हरूले", "हरुले", "हरूका", "हरूबाट", "हरूमा", "हरूसँग", "चाहिँ", "जस्ता", "जस्तो", "द्वारा", "देखि", "प्रति", "भन्दा", "बाट", "लाई", "वाला", "सँग", "सँगै", "संग", "सम्म", "हरु", "हरू", "तिर", "पनि", "का", "की", "को", "त", "नै", "मा", "मै", "ले"];
   const STEM2 = ["कारी", "दार", "बाही", "नीति", "तन्त्र", "गन्ज", "घाट", "दान", "वार", "फुक", "फोन", "बुक", "टक", "सफाइ", "बड", "मल", "जल", "चाल", "पात", "काज", "भाउ", "विद्युत", "मन्त्री", "सभा", "पति", "पालिका", "शाला", "वाला", "करी", "नगर", "पुर", "गढ", "कोट", "चोक", "टोल", "बजार", "ग्राम", "बार"].map((s, i) => [s, i]).sort((a, b) => (b[0].length - a[0].length) || (a[1] - b[1])).map(x => x[0]);
   const NE_ABBREV_RULES = [["(?<![\\u0900-\\u097F])वि\\.\\s*सं\\.","विक्रम संवत्"],["(?<![\\u0900-\\u097F])ई\\.\\s*सं\\.","ईस्वी संवत्"],["(?<![\\u0900-\\u097F])ने\\.\\s*रु\\.","नेपाली रुपैयाँ"],["(?<![\\u0900-\\u097F])कि\\.\\s*मि\\.","किलोमिटर"],["(?<![\\u0900-\\u097F])डा\\.","डाक्टर"],["(?<![\\u0900-\\u097F])प्रो\\.","प्रोफेसर"],["(?<![\\u0900-\\u097F])रु\\.","रुपैयाँ"],["(?<![\\u0900-\\u097F])स्व\\.","स्वर्गीय"],["(?<![\\u0900-\\u097F])पं\\.","पण्डित"]].map(([pat, repl]) => [new RegExp(pat, "g"), repl]);
   const TAG_ALIASES = {"<laugh>":"<laugh>","<laughter>":"<laugh>","<chuckle>":"<chuckle>","<snicker>":"<chuckle>","<sigh>":"<sigh>","<hmm>":"<hmm>","<uhhuh>":"<uhhuh>","<surprise>":"<surprise>","<gasp>":"<surprise>","<huh>":"<huh>"};
@@ -27,7 +30,34 @@
   for (const [k, spec] of Object.entries(RAW_EN_LEX)) {
     EN_LEX[k] = spec.split(/\s+/).filter(Boolean).map(tok => tok.startsWith("ˈ") ? [tok.slice(1), 1] : (tok.startsWith("ˌ") ? [tok.slice(1), 2] : [tok, 0]));
   }
-  const PREV_V = new Set(["ा", "ु", "ू", "े", "ो", "ौ", "ै", "अ", "आ", "इ", "ई", "उ", "ऊ", "ए", "ऐ", "ओ", "औ"]);
+  let PREV_V = new Set(["ा", "ु", "ू", "े", "ो", "ौ", "ै", "अ", "आ", "इ", "ई", "उ", "ऊ", "ए", "ऐ", "ओ", "औ"]);
+  function setLinguisticRules(rules) {
+    if (!rules || typeof rules !== "object") return;
+    SK.LINGUISTIC_RULES = rules;
+    if (Array.isArray(rules.va_loanword_exceptions)) LOAN_W = rules.va_loanword_exceptions.slice();
+    if (Array.isArray(rules.va_prev_vowels)) PREV_V = new Set(rules.va_prev_vowels);
+    if (Array.isArray(rules.english_keep_list)) EN_KEEP = new Set(rules.english_keep_list.map(w => String(w).toLowerCase()));
+    if (rules.nepali_suffixes && Array.isArray(rules.nepali_suffixes.devanagari)) NE_SUFFIXES = rules.nepali_suffixes.devanagari.slice();
+  }
+  async function loadLinguisticRules(url = "data/linguistic-rules.v1.json") {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
+    const rules = await r.json();
+    setLinguisticRules(rules);
+    return rules;
+  }
+  function shouldMapVaToBa(w, charIdx) {
+    w = String(w || "").normalize("NFC");
+    if (!w || !w.includes("व") || LOAN_W.some(lw => w.startsWith(lw))) return false;
+    const ch = Array.from(w);
+    if (charIdx < 0 || charIdx >= ch.length || ch[charIdx] !== "व") return false;
+    const pv = charIdx > 0 ? ch[charIdx - 1] : "";
+    return pv !== "्" && !PREV_V.has(pv);
+  }
+  function isEnglishKeep(word) {
+    const w = String(word || "").replace(/^[^A-Za-z0-9+]+|[^A-Za-z0-9+]+$/g, "").toLowerCase();
+    return !!w && EN_KEEP.has(w);
+  }
   function v4(w) {
     w = w.normalize("NFC").trim(); if (!w) return [];
     if (w === "बाह्र") return ["b", "a", "r", "ʌ"]; if (w === "तेह्र") return ["t̪", "e", "r", "ʌ"]; if (w === "सोह्र") return ["s", "o", "r", "ʌ"];
@@ -63,10 +93,7 @@
     if (w.includes("व") && !isWhLoan && !LOAN_W.some(lw => w.startsWith(lw))) {
       const ch = Array.from(w);
       for (let i = 0; i < ch.length; i++) {
-        if (ch[i] !== "व") continue;
-        const pv = i > 0 ? ch[i - 1] : "";
-        if (pv === "्" || PREV_V.has(pv)) continue;
-        ch[i] = "ब";
+        if (shouldMapVaToBa(w, i)) ch[i] = "ब";
       }
       w = ch.join("");
     }
@@ -108,6 +135,7 @@
   function isEnglishWord(word, contextHasDeva = false, contextHasEn = false) {
     const w = String(word || "").replace(/[^A-Za-z']/g, "").toLowerCase();
     if (!w) return false;
+    if (SK.FEATURE_FLAGS.sharedLinguisticRules && isEnglishKeep(word)) return true;
     if (ROMAN_NE_HINTS.has(w)) return !!(contextHasEn && !contextHasDeva && w in EN_LEX);
     if (w in EN_LEX) return true;
     if (/(chh|chha|chhu|haru|lai|bata|sanga|eko|inchha|hunch)$/.test(w) && !contextHasDeva) return false;
@@ -258,4 +286,7 @@
   }
   SK.v4Word = v4; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
   SK.expandNepaliAbbreviations = expandNepaliAbbreviations; SK.TAG_ALIASES = TAG_ALIASES; SK.TAG_RE = TAG_RE;
+  SK.setLinguisticRules = setLinguisticRules; SK.loadLinguisticRules = loadLinguisticRules;
+  SK.shouldMapVaToBa = shouldMapVaToBa; SK.isEnglishKeep = isEnglishKeep; SK.isEnglishWord = isEnglishWord;
+  SK.getNepaliSuffixes = () => NE_SUFFIXES.slice();
 })();
