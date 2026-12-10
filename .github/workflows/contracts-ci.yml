@@ -2,6 +2,8 @@ name: Contracts CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -15,6 +17,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+      - name: Install locked Node dependencies
+        run: npm ci
       - name: Validate docs/tiers.json against model-manifest.v1
         run: python3 tools/manifest_v1.py validate docs/tiers.json
       - name: Run audio bridge and eval_clean contract tests
