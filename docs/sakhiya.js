@@ -231,7 +231,7 @@
     warm: function (model, base) {
       base = base || HOME; model = model || "v2b";
       if (!/\/$/.test(base)) base += "/";
-      var CACHE_NAME = "sakhiya-models-v1";
+      var CACHE_NAME = "sakhiya-models-v2";
       var lowFetch = function (u) {
         try { var p = fetch(u, { mode: "cors", priority: "low" }); if (p && p.catch) p.catch(function () {}); } catch (e) {}
       };
