@@ -1,0 +1,14 @@
+{
+  "name": "sakhiya",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sakhiya Nepali TTS web demo and contract tests",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node eval/test_audio_bridge.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}
