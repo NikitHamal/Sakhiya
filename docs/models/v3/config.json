@@ -99,5 +99,5 @@
  "params": 9287150,
  "frontend": "champ",
  "ckpt_step": 10000,
- "model_rev": "clean10k"
+ "model_rev": "clean10k-istftfp16"
 }
