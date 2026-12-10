@@ -193,6 +193,16 @@
   };
 
   Voice.prototype.stop = function () { if (this._current) this._current.stop(); };
+  /** Switch to another model in the same worker without reloading the runtime or G2P tables. */
+  Voice.prototype.switchModel = function (model, opts) {
+    opts = opts || {};
+    var modelUrl = opts.modelUrl || (this.base + "models/" + model + "/");
+    if (!opts.modelUrl && !MODELS[model]) return Promise.reject(new Error("Unknown model: " + model));
+    this.stop();
+    var self = this;
+    return this._call({ type: "switchModel", modelUrl: modelUrl, cancelGroup: this._group }, [], opts.onStatus)
+      .then(function (m) { self.model = model; self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
+  };
   Voice.prototype.dispose = function () { this.stop(); try { this._worker.terminate(); } catch (e) {} if (this._ctx) { try { this._ctx.close(); } catch (e) {} this._ctx = null; } };
 
   var Sakhiya = {
@@ -220,7 +230,7 @@
         } else {
           urls.push(base + "models/" + model + "/model.int8.onnx");
         }
-        urls.push(base + "models/" + model + "/config.json", base + "data/frontend.json");
+        urls.push(base + "models/" + model + "/config.json", base + "data/frontend-core.json");
         urls.forEach(function (u) { try { fetch(u, { mode: "cors", priority: "low" }); } catch (e) {} });
       };
       if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);

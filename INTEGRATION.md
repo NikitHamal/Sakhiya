@@ -133,7 +133,7 @@ Everything the SDK needs is static files. Download `sakhiya-web-runtime.zip` and
 /sakhiya/
   sakhiya.js  sakhiya-worker.js  g2p.js  voca_frontend.js  prosody.js
   mixed.js  roman.js  modelcache.js  tts.js
-  data/frontend.json
+  data/frontend-core.json  data/frontend-roman.json   (data/frontend.json optional fallback)
   models/v2b/{config.json, model.int8.onnx}
   models/nano/{config.json, model.int8.onnx}
 ```

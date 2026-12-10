@@ -4,29 +4,45 @@
    Started by sakhiya.js; not meant to be loaded directly. */
 "use strict";
 self.window = self;
-let tts = null, ready = null, queue = Promise.resolve();
+let tts = null, ready = null, queue = Promise.resolve(), loaded = false, switchGen = 0;
 const cancelled = new Set();
 const post = (m, t) => self.postMessage(m, t || []);
 
 function load(cfg) {
-  const B = cfg.base, W = (cfg.workerBase || B);
+  const B = cfg.base, W = (cfg.workerBase || B), q = cfg.v ? "?v=" + cfg.v : "";
   self.SAKHIYA_BASE = B;
   self.SAKHIYA_ORT = cfg.ort;
-  importScripts(cfg.ort + "ort.wasm.min.js");
+  importScripts(
+    cfg.ort + "ort.wasm.min.js",
+    ...["g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"].map(f => W + f + q)
+  );
   self.ort.env.wasm.wasmPaths = cfg.ort;
   self.ort.env.wasm.numThreads = 1;
-  for (const f of ["g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"]) importScripts(W + f + (cfg.v ? "?v=" + cfg.v : ""));
+}
+
+function modelInfo() {
+  const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
+  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+}
+
+async function loadFrontend(base) {
+  try { return await self.SK.load(base + "data/frontend-core.json"); }
+  catch (_) { return await self.SK.load(base + "data/frontend.json"); }
 }
 
 async function init(cfg) {
-  post({ type: "status", id: cfg.id, stage: "runtime" });
-  load(cfg);
-  await self.SK.load(cfg.base + "data/frontend.json");
+  if (!loaded) {
+    post({ type: "status", id: cfg.id, stage: "runtime" });
+    load(cfg);
+    loaded = true;
+  }
   post({ type: "status", id: cfg.id, stage: "model" });
   tts = new self.SakhiyaWeb();
-  await tts.init("tiny", cfg.modelUrl);
-  const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
-  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+  await Promise.all([
+    loadFrontend(cfg.base),
+    tts.init("tiny", cfg.modelUrl)
+  ]);
+  return modelInfo();
 }
 
 // Multipliers (1 = recommended) -> engine options.
@@ -51,12 +67,32 @@ self.onmessage = e => {
     ready = init(m).then(info => post({ type: "ready", id: m.id, info }), err => { ready = null; post({ type: "error", id: m.id, message: String(err && err.message || err) }); });
   } else if (m.type === "cancel") {
     cancelled.add(m.group);
+  } else if (m.type === "switchModel") {
+    const gen = ++switchGen;
+    if (m.cancelGroup !== undefined) cancelled.add(m.cancelGroup);
+    const p = queue.then(async () => {
+      if (gen !== switchGen) { post({ type: "cancelled", id: m.id }); return null; }
+      post({ type: "status", id: m.id, stage: "model" });
+      if (tts && typeof tts.release === "function") await tts.release();
+      else if (tts && tts.sess) {
+        for (const s of Object.values(tts.sess)) { if (s && typeof s.release === "function") try { await s.release(); } catch (_) {} }
+      }
+      if (!tts) tts = new self.SakhiyaWeb();
+      await tts.init("tiny", m.modelUrl);
+      return modelInfo();
+    });
+    ready = p;
+    queue = p.then(
+      info => { if (info) post({ type: "ready", id: m.id, info }); },
+      err => { post({ type: "error", id: m.id, message: String(err && err.message || err) }); }
+    );
   } else if (m.type === "speak") {
+    const gen = switchGen;
     queue = queue.then(async () => {
-      if (cancelled.has(m.group)) return post({ type: "cancelled", id: m.id });
+      if (cancelled.has(m.group) || gen !== switchGen) return post({ type: "cancelled", id: m.id });
       try {
         await ready;
-        if (!tts) throw new Error("Model is not loaded");
+        if (!tts || (!tts.sess.single && !tts.sess.encoder)) throw new Error("Model is not loaded");
         const r = await tts.say(m.text, engineOptions(m.opts || {}));
         const wav = r.wav;
         post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones }, [wav.buffer]);

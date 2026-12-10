@@ -66,11 +66,15 @@ async function getVoice() {
   const t = tier();
   if (voice && voiceTier === t.id) return voice;
   if (loading && loading.id === t.id) return loading.p;
-  if (voice) { voice.dispose(); voice = null; voiceTier = null; }
   const cached = window.MC && MC.supported ? await MC.cachedBytes("/" + t.dir.replace(/\/$/, "") + "/") : 0;
   status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
-  const p = Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, onStatus: s => { if (s === "runtime") status("starting engine…"); } })
+  const switching = !!(voice && typeof voice.switchModel === "function");
+  if (switching) voiceTier = null;
+  const req = switching
+    ? voice.switchModel(t.id)
+    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, onStatus: s => { if (s === "runtime") status("starting engine…"); } });
+  const p = req
     .then(v => { voice = v; voiceTier = t.id; loading = null; status(`${t.label} · ready` + (v.info && v.info.loadMs ? ` · ${(v.info.loadMs / 1000).toFixed(1)} s` : "")); renderStorage(); return v; },
           e => { loading = null; throw e; });
   loading = { id: t.id, p };

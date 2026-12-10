@@ -4,6 +4,10 @@ async function modelBytes(url) {   // served from the persistent on-device cache
   if (window.MC) return new Uint8Array(await window.MC.get(url));
   const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url); return new Uint8Array(await r.arrayBuffer());
 }
+async function configJson(url) {
+  if (window.MC && window.MC.supported) return JSON.parse(new TextDecoder().decode(await window.MC.get(url)));
+  const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url); return r.json();
+}
 async function createSessionWithFallback(bytes, label) {
   try { return await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
   catch (err) {
@@ -94,23 +98,44 @@ class SakhiyaWeb {
     for (let i = 0; i < out.length; i++) out[i] = y[i + p] / Math.max(env[i + p], 1e-8);
     return this._masterChunk(out, evalClean);
   }
+  async release() {
+    const sessions = Object.values(this.sess || {});
+    this.sess = {}; this.variant = null; this.base = null; this.cfg = null; this._vocoderUrl = null;
+    for (const s of sessions) {
+      if (s && typeof s.release === "function") {
+        try { await s.release(); } catch (_) {}
+      }
+    }
+  }
   async init(variant = "fp16", base = "models/") {
     if (!window.ort) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
     ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;   // GitHub Pages cannot send COOP/COEP -> single thread, no warning
     const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
     if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
-    this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
+    const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
+    const primaryUrl = base + "model" + suf;
+    let prefetched = null;
+    if (!this.cfg) {
+      const [cfg, bytes] = await Promise.all([
+        configJson(base + "config.json"),
+        modelBytes(primaryUrl).catch(() => null),
+      ]);
+      this.cfg = cfg;
+      prefetched = bytes;
+    }
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;   // v22: 68-symbol build with expressive tags   // v20 bilingual (EN+NE) build: own 79-symbol table
-    if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
+    if (this.variant === variant) return;
     if (this.cfg && this.cfg.single_graph) {
       const order = variant === "tiny" ? [".int8.onnx", ".fp16.onnx", ".onnx"] : (variant === "fp16" ? [".fp16.onnx", ".onnx", ".int8.onnx"] : [".onnx", ".fp16.onnx", ".int8.onnx"]);
       let loaded = null;
       for (const ext of order) {
         const url = base + "model" + ext + (this.cfg.model_rev ? "?r=" + this.cfg.model_rev : "");   // model_rev: new weights at the same path reach returning visitors
-        let bytes;
-        try { bytes = await modelBytes(url); }
-        catch (_) { continue; }
-        try { loaded = await createSessionWithFallback(bytes, url); break; }
+        let bytes = (ext === suf && prefetched) ? prefetched : null;
+        if (!bytes) {
+          try { bytes = await modelBytes(url); }
+          catch (_) { continue; }
+        }
+        try { loaded = await createSessionWithFallback(bytes, ext === suf && prefetched ? primaryUrl : url); break; }
         catch (err) { console.warn(`Failed to load ${url}:`, err && err.message ? err.message : err); }
       }
       if (!loaded) throw new Error("Failed to load single-graph model from " + base);

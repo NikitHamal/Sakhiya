@@ -13,8 +13,37 @@ const RV = ["aa","ai","au","ee","ii","oo","uu","a","i","u","e","o"];
 const IND = {a:"अ",aa:"आ",i:"इ",ii:"ई",ee:"ई",u:"उ",uu:"ऊ",oo:"ऊ",e:"ए",ai:"ऐ",o:"ओ",au:"औ"}, MAT = {a:"",aa:"ा",i:"ि",ii:"ी",ee:"ी",u:"ु",uu:"ू",oo:"ू",e:"े",ai:"ै",o:"ो",au:"ौ"};
 const KEYMAP = {"ʈ":"t̪","ʈʰ":"t̪ʰ","ɖ":"d̪","ɖʱ":"d̪ʱ","ɳ":"n","ŋ":"n","ɲ":"n","ʃ":"s","w":"b","ɽ":"r","ɽʱ":"r","ɔ":"o","ɛ":"e","z":"dz","f":"pʰ"};
 const DIG = {"०":0,"१":1,"२":2,"३":3,"४":4,"५":5,"६":6,"७":7,"८":8,"९":9};
-let F = null;
-SK.load = async (url = "data/frontend.json") => { F = await (await fetch(url)).json(); SK.F = F; return F; };
+let F = null, _romanUrl = "data/frontend-roman.json", _romanP = null;
+async function loadJson(url) {
+  if (typeof window !== "undefined" && window.MC && window.MC.supported) {
+    return JSON.parse(new TextDecoder().decode(await window.MC.get(url)));
+  }
+  const r = await fetch(url);
+  if (r && r.ok === false) throw new Error("HTTP " + r.status + " " + url);
+  return await r.json();
+}
+SK.load = async (url = "data/frontend.json") => {
+  const s = String(url);
+  _romanUrl = s.replace(/[^/]*$/, "") + "frontend-roman.json";
+  _romanP = null;
+  F = await loadJson(s);
+  SK.F = F;
+  return F;
+};
+SK.loadRoman = (url) => {
+  if (F && F.ne && F.direct && F.thr) return Promise.resolve(F);
+  if (!_romanP) {
+    const target = url || _romanUrl;
+    const fb = target.replace(/[^/]*$/, "") + "frontend.json";
+    _romanP = loadJson(target).catch(e => target !== fb ? loadJson(fb) : Promise.reject(e)).then(r => {
+      if (!F) F = {};
+      F.ne = r.ne; F.direct = r.direct; F.thr = r.thr;
+      SK.F = F;
+      return F;
+    }).catch(e => { _romanP = null; throw e; });
+  }
+  return _romanP;
+};
 
 // ---------- numbers
 const BIG = [[1e11,"खर्ब"],[1e9,"अर्ब"],[1e7,"करोड"],[1e5,"लाख"],[1000,"हजार"],[100,"सय"]];
@@ -67,12 +96,13 @@ function romanKey(r) {
 }
 function rules(r) { let out = "", pc = false; for (const t of rtok(r)) { if (t in RC) { if (pc) out += HAL; out += RC[t]; pc = true; } else { out += pc ? MAT[t] : IND[t]; pc = false; } } return out; }
 function tharu(lang) { return { thr: "thr_dangaura", thr_dangaura: "thr_dangaura", thr_rana: "thr_rana", thr_chitwania: "thr_chitwania", thr_chit: "thr_chitwania" }[lang]; }
-function lookup(w, k, t) { if (t) { const h = F.thr[t].exact[w] || F.thr[t].key[k]; if (h) return h; } if (F.direct[w]) return F.direct[w]; return k ? F.ne[k] : undefined; }
+function lookup(w, k, t) { if (t && F.thr && F.thr[t]) { const h = F.thr[t].exact[w] || F.thr[t].key[k]; if (h) return h; } if (F.direct && F.direct[w]) return F.direct[w]; return (k && F.ne) ? F.ne[k] : undefined; }
 function romanToDeva(word, lang = "ne") {
   if (/[\u0900-\u097F]/.test(word)) return word;
   const hasTilde = word.includes("~"), t = tharu(lang), w = word.toLowerCase().replace(/[^a-z]/g, ""), k = romanKey(w);
   const split = () => { for (const sf of Object.keys(F.sfx).sort((a, b) => b.length - a.length)) if (w.endsWith(sf) && w.length - sf.length >= 2) { const st = w.slice(0, -sf.length); let h = lookup(st, romanKey(st), t); if (h) { if (hasTilde && word.slice(0, -sf.length).includes("~") && !h.endsWith("ँ")) h += "ँ"; return h + F.sfx[sf]; } } };
-  let out = (t ? (F.thr[t].exact[w] || F.thr[t].exact[word.toLowerCase()] || split() || lookup(w, k, t)) : (lookup(w, k, t) || split())) || rules(w);
+  const thrTab = t && F.thr && F.thr[t];
+  let out = (thrTab ? (thrTab.exact[w] || thrTab.exact[word.toLowerCase()] || split() || lookup(w, k, t)) : (lookup(w, k, t) || split())) || rules(w);
   if (hasTilde && !out.includes("ँ") && !out.includes("ं")) out += "ँ";
   return out;
 }
@@ -287,7 +317,7 @@ function textToPhones(text, lang = "ne", wordFn = null) {
   return ph;
 }
 // Tharu: only trust verified dialect-lexicon hits (exact word or stem+clitic); everything else goes to the neural transliterator.
-SK.strong = (word, lang) => { const t = tharu(lang); if (!t) return undefined; const hasTilde = word.includes("~"), w = word.toLowerCase().replace(/[^a-z]/g, "");
+SK.strong = (word, lang) => { const t = tharu(lang); if (!t || !F || !F.thr || !F.thr[t]) return undefined; const hasTilde = word.includes("~"), w = word.toLowerCase().replace(/[^a-z]/g, "");
   let h = F.thr[t].exact[word.toLowerCase()] || F.thr[t].exact[w]; if (h) return (hasTilde && !h.includes("ँ") && !h.includes("ं")) ? h + "ँ" : h;
   for (const sf of Object.keys(F.sfx).sort((a, b) => b.length - a.length)) if (w.endsWith(sf) && w.length - sf.length >= 2) { const st = w.slice(0, -sf.length); let x = F.thr[t].exact[st]; if (x) { if (hasTilde && word.slice(0, -sf.length).includes("~") && !x.endsWith("ँ")) x += "ँ"; return x + F.sfx[sf]; } } return undefined; };
 const END_TOK = new Set(["|", ".", ",", "?", "!", ";"]), VOW_SET = new Set(["ʌ","a","i","u","e","o","ɛ","ɔ","ʌ̃","ã","ĩ","ũ","ẽ","õ","ɛ̃","ɔ̃"]);
