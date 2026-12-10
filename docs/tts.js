@@ -4,6 +4,13 @@ async function modelBytes(url) {   // served from the persistent on-device cache
   if (window.MC) return new Uint8Array(await window.MC.get(url));
   const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url); return new Uint8Array(await r.arrayBuffer());
 }
+async function createSessionWithFallback(bytes, label) {
+  try { return await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
+  catch (err) {
+    console.warn(`ORT session create with graphOptimizationLevel="all" failed for ${label}; retrying with "basic":`, err && err.message ? err.message : err);
+    return await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "basic" });
+  }
+}
 function resolveUrl(base, rel) {
   if (/^https?:\/\//i.test(base)) return new URL(rel, base).href;
   if (typeof location !== "undefined" && location.href) return new URL(rel, new URL(base, location.href)).href;
@@ -48,7 +55,34 @@ class SakhiyaWeb {
     this.eq = Float32Array.from({ length: 513 }, (_, k) => { const x = k * (EQ_PTS.length - 1) / 512, i = Math.min(EQ_PTS.length - 2, x | 0), f = x - i; return Math.pow(EQ_PTS[i] * (1 - f) + EQ_PTS[i + 1] * f, 0.78); });
     this.variant = null;
   }
-  _ola64(re, im, T) {
+  _masterChunk(wav, evalClean) {
+    if (evalClean) {
+      for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
+      return wav;
+    }
+    let pk = 1e-4;
+    for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > pk) pk = a; }
+    const sc = 0.90 / pk;
+    for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
+    if (wav.length > 256) for (let i = 0; i < 128; i++) { const w = 0.5 - 0.5 * Math.cos(Math.PI * i / 128); wav[i] *= w; wav[wav.length - 1 - i] *= w; }
+    return wav;
+  }
+  audioContract(sr, evalClean, scope = "chunk") {
+    if (window.SK && window.SK.audioContract) return window.SK.audioContract(sr, evalClean, scope);
+    return {
+      schema_version: "audio-contract.v1",
+      sample_rate_hz: sr,
+      channels: 1,
+      amplitude_range: [-1, 1],
+      eval_clean: !!evalClean,
+      scope,
+      peak_norm: evalClean ? null : (scope === "chunk" ? 0.90 : 0.89),
+      rms_leveling_target: evalClean ? null : (scope === "long_form" ? 0.085 : null),
+      room_tone_db: evalClean ? null : (scope === "long_form" ? -62 : null),
+      breath_noise: !evalClean && scope === "long_form",
+    };
+  }
+  _ola64(re, im, T, evalClean = false) {
     const N = 64, H = 16, L = (T - 1) * H + N, y = new Float32Array(L), env = new Float32Array(L), a = new Float32Array(N), b = new Float32Array(N);
     for (let t = 0; t < T; t++) {
       for (let k = 0; k <= 32; k++) { a[k] = re[k * T + t]; b[k] = im[k * T + t]; }
@@ -56,11 +90,9 @@ class SakhiyaWeb {
       this.fft64.transform(a, b);
       for (let n = 0; n < N; n++) { const w = this.win64[n]; y[t * H + n] += (a[n] / N) * w; env[t * H + n] += w * w; }
     }
-    const p = (N - H) / 2, out = new Float32Array(L - 2 * p); let pk = 1e-4;
-    for (let i = 0; i < out.length; i++) { out[i] = y[i + p] / Math.max(env[i + p], 1e-8); const ab = Math.abs(out[i]); if (ab > pk) pk = ab; }
-    const sc = 0.90 / pk; for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, out[i] * sc));
-    if (out.length > 256) for (let i = 0; i < 128; i++) { const r = 0.5 - 0.5 * Math.cos(Math.PI * i / 128); out[i] *= r; out[out.length - 1 - i] *= r; }
-    return out;
+    const p = (N - H) / 2, out = new Float32Array(L - 2 * p);
+    for (let i = 0; i < out.length; i++) out[i] = y[i + p] / Math.max(env[i + p], 1e-8);
+    return this._masterChunk(out, evalClean);
   }
   async init(variant = "fp16", base = "models/") {
     if (!window.ort) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
@@ -74,26 +106,33 @@ class SakhiyaWeb {
       const order = variant === "tiny" ? [".int8.onnx", ".fp16.onnx", ".onnx"] : (variant === "fp16" ? [".fp16.onnx", ".onnx", ".int8.onnx"] : [".onnx", ".fp16.onnx", ".int8.onnx"]);
       let loaded = null;
       for (const ext of order) {
-        for (const lvl of ["all", "basic"]) {   // v20: ort-web 1.20.1 rejects the CSE/DCE-compacted v20 graphs at "all" (duplicate fused node name) -> retry with "basic" (same outputs, slightly slower)
-          try { loaded = await ort.InferenceSession.create(await modelBytes(base + "model" + ext), { executionProviders: ["wasm"], graphOptimizationLevel: lvl }); break; }
-          catch (_) {}
-        }
-        if (loaded) break;
+        const url = base + "model" + ext;
+        let bytes;
+        try { bytes = await modelBytes(url); }
+        catch (_) { continue; }
+        try { loaded = await createSessionWithFallback(bytes, url); break; }
+        catch (err) { console.warn(`Failed to load ${url}:`, err && err.message ? err.message : err); }
       }
       if (!loaded) throw new Error("Failed to load single-graph model from " + base);
       this.sess.single = loaded;
       this.variant = variant; this.loadMs = performance.now() - t0; return;
     }
     for (const n of ["encoder", "decoder"]) {
-      try { this.sess[n] = await ort.InferenceSession.create(await modelBytes(base + n + suf), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
-      catch (_) { this.sess[n] = await ort.InferenceSession.create(await modelBytes(base + n + ".onnx"), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
+      const url = base + n + suf;
+      let loaded = null;
+      try { loaded = await createSessionWithFallback(await modelBytes(url), url); }
+      catch (_) {
+        const fbUrl = base + n + ".onnx";
+        loaded = await createSessionWithFallback(await modelBytes(fbUrl), fbUrl);
+      }
+      this.sess[n] = loaded;
     }
     const vocRel = (this.cfg && this.cfg.vocoder_url) || ("vocoder" + suf);
     const vocUrl = resolveUrl(base, vocRel);
     if (prevVoc && prevVocUrl === vocUrl) {
       this.sess.vocoder = prevVoc; this._vocoderUrl = prevVocUrl;
     } else if (this.cfg && this.cfg.vocoder_url) {
-      this.sess.vocoder = await ort.InferenceSession.create(await modelBytes(vocUrl), { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+      this.sess.vocoder = await createSessionWithFallback(await modelBytes(vocUrl), vocUrl);
       this._vocoderUrl = vocUrl;
     } else {
       const vocFallbacks = [vocUrl];
@@ -101,15 +140,17 @@ class SakhiyaWeb {
       if (suf !== ".onnx") vocFallbacks.push(resolveUrl(base, "vocoder.onnx"));
       let loadedVoc = null, loadedUrl = null, lastErr = null;
       for (const u of vocFallbacks) {
-        try { loadedVoc = await ort.InferenceSession.create(await modelBytes(u), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); loadedUrl = u; break; }
+        try { loadedVoc = await createSessionWithFallback(await modelBytes(u), u); loadedUrl = u; break; }
         catch (e) { lastErr = e; }
       }
       if (!loadedVoc) throw lastErr || new Error("Failed to load vocoder from " + base);
       this.sess.vocoder = loadedVoc; this._vocoderUrl = loadedUrl;
     }
     if (!this.sess.sanskrit) {
-      try { this.sess.sanskrit = await ort.InferenceSession.create(await modelBytes(base + "sanskrit.onnx"), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
-      catch (_) { this.sess.sanskrit = null; }
+      try {
+        const url = base + "sanskrit.onnx";
+        this.sess.sanskrit = await createSessionWithFallback(await modelBytes(url), url);
+      } catch (_) { this.sess.sanskrit = null; }
     }
     this.variant = variant; this.loadMs = performance.now() - t0;
   }
@@ -124,10 +165,7 @@ class SakhiyaWeb {
       speed: f1(o.rate), pitch_shift: f1(o.pitch_shift * 0.12), pitch_range: f1(o.pitch_scale),
       pitch_add: new ort.Tensor("float32", pAdd, [1, T])
     });
-    const out = new Float32Array(r.audio.data); let pk = 1e-4;
-    for (let i = 0; i < out.length; i++) { const a = Math.abs(out[i]); if (a > pk) pk = a; }
-    const sc = 0.90 / pk; for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, out[i] * sc));
-    if (out.length > 256) for (let i = 0; i < 128; i++) { const w = 0.5 - 0.5 * Math.cos(Math.PI * i / 128); out[i] *= w; out[out.length - 1 - i] *= w; }
+    const out = this._masterChunk(new Float32Array(r.audio.data), !!o.eval_clean);
     const F = Math.max(1, (out.length / 256) | 0), mel = new Float32Array(80 * F), sre = new Float32Array(513 * F), sim = new Float32Array(513 * F);
     this._stft(out, F, sre, sim);
     for (let m = 0; m < 80; m++) { const k0 = Math.floor(Math.pow(m / 80, 1.6) * 480) + 2, k1 = Math.max(k0 + 1, Math.floor(Math.pow((m + 1) / 80, 1.6) * 480) + 2);
@@ -195,10 +233,7 @@ class SakhiyaWeb {
           pitch_shift: new ort.Tensor("float32", Float32Array.of(Number(o.pitch_shift || 0.0)), [1]),
           pitch_range: new ort.Tensor("float32", Float32Array.of(Number(o.pitch_scale || 1.0)), [1]),
         }, ctlFeeds));
-        const wav = new Float32Array((r.audio || r.wav).data); let pk = 1e-4;
-        for (let i = 0; i < wav.length; i++) pk = Math.max(pk, Math.abs(wav[i]));
-        const sc = 0.90 / pk; for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
-        if (wav.length > 256) for (let i = 0; i < 128; i++) { const w = 0.5 - 0.5 * Math.cos(Math.PI * i / 128); wav[i] *= w; wav[wav.length - 1 - i] *= w; }
+        const wav = this._masterChunk(new Float32Array((r.audio || r.wav).data), !!o.eval_clean);
         const F = Math.max(1, (wav.length / 256) | 0), mel = new Float32Array(80 * F), sre = new Float32Array(513 * F), sim = new Float32Array(513 * F);
         this._stft(wav, F, sre, sim);
         for (let m = 0; m < 80; m++) { const k0 = Math.floor(Math.pow(m / 80, 1.6) * 480) + 2, k1 = Math.max(k0 + 1, Math.floor(Math.pow((m + 1) / 80, 1.6) * 480) + 2);
@@ -221,10 +256,7 @@ class SakhiyaWeb {
         dur_scale: new ort.Tensor("float32", Float32Array.from(dmArr), [dmArr.length]),
         pitch_shift: new ort.Tensor("float32", Float32Array.from(offArr), [offArr.length]),
       });
-      const wav = new Float32Array(r.wav.data); let pk = 1e-4;
-      for (let i = 0; i < wav.length; i++) pk = Math.max(pk, Math.abs(wav[i]));
-      const sc = 0.90 / pk; for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
-      if (wav.length > 256) for (let i = 0; i < 128; i++) { const w = 0.5 - 0.5 * Math.cos(Math.PI * i / 128); wav[i] *= w; wav[wav.length - 1 - i] *= w; }
+      const wav = this._masterChunk(new Float32Array(r.wav.data), !!o.eval_clean);
       const F = Math.max(1, (wav.length / 256) | 0), mel = new Float32Array(80 * F), sre = new Float32Array(513 * F), sim = new Float32Array(513 * F);
       this._stft(wav, F, sre, sim);
       for (let m = 0; m < 80; m++) { const k0 = Math.floor(Math.pow(m / 80, 1.6) * 480) + 2, k1 = Math.max(k0 + 1, Math.floor(Math.pow((m + 1) / 80, 1.6) * 480) + 2);
@@ -307,12 +339,9 @@ class SakhiyaWeb {
     const sp = await this.sess.vocoder.run({ mel });
     let wav;
     if (sp.wav) {
-      wav = new Float32Array(sp.wav.data); let pk = 1e-4;
-      for (let i = 0; i < wav.length; i++) pk = Math.max(pk, Math.abs(wav[i]));
-      const sc = 0.90 / pk; for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
-      if (wav.length > 256) for (let i = 0; i < 128; i++) { const r = 0.5 - 0.5 * Math.cos(Math.PI * i / 128); wav[i] *= r; wav[wav.length - 1 - i] *= r; }
+      wav = this._masterChunk(new Float32Array(sp.wav.data), !!o.eval_clean);
     } else {
-      wav = sp.real.dims[1] === 33 ? this._ola64(sp.real.data, sp.imag.data, sp.real.dims[2]) : this.istft(sp.real.data, sp.imag.data, F);
+      wav = sp.real.dims[1] === 33 ? this._ola64(sp.real.data, sp.imag.data, sp.real.dims[2], !!o.eval_clean) : this.istft(sp.real.data, sp.imag.data, F, !!o.eval_clean);
     }
     return { mel: mel.data, F, wav };
   }
@@ -336,9 +365,9 @@ class SakhiyaWeb {
       for (let k = 0; k <= 512; k++) { sre[k * T + t] = a[k]; sim[k * T + t] = -b[k]; }
     }
   }
-  istft(re, im, T) {  // Voicedness-gated consistent-phase harmonic reconstruction (identical to sakhiya.vocoder.istft_same)
+  istft(re, im, T, evalClean = false) {  // Voicedness-gated consistent-phase harmonic reconstruction (identical to sakhiya.vocoder.istft_same)
     const w0 = this._ola(re, im, T), nBins = 513, tot = nBins * T;
-    if (w0.length < 1024) { let pk = 1e-4; for (let i = 0; i < w0.length; i++) pk = Math.max(pk, Math.abs(w0[i])); const sc = 0.90 / pk; for (let i = 0; i < w0.length; i++) w0[i] = Math.max(-1, Math.min(1, w0[i] * sc)); return w0; }
+    if (w0.length < 1024) { return this._masterChunk(w0, evalClean); }
     const sre = new Float32Array(tot), sim = new Float32Array(tot), pRe = new Float32Array(tot), pIm = new Float32Array(tot), mc = new Float32Array(tot), mbCol = new Float32Array(nBins), mpCol = new Float32Array(nBins);
     this._stft(w0, T, sre, sim); pRe.set(sre); pIm.set(sim);
     for (let t = 0; t < T; t++) {
@@ -353,11 +382,8 @@ class SakhiyaWeb {
       const wi = this._ola(sre, sim, T); this._stft(wi, T, sre, sim);
       for (let i = 0; i < tot; i++) { const cr = sre[i], ci = sim[i], er = cr + 0.27 * (cr - pRe[i]), ei = ci + 0.27 * (ci - pIm[i]), ang = Math.atan2(ei, er), m = mc[i]; pRe[i] = cr; pIm[i] = ci; sre[i] = m * Math.cos(ang); sim[i] = m * Math.sin(ang); }
     }
-    const out = this._ola(sre, sim, T); let pk = 1e-4;
-    for (let i = 0; i < out.length; i++) { const a = Math.abs(out[i]); if (a > pk) pk = a; }
-    const sc = 0.90 / pk; for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, out[i] * sc));
-    if (out.length > 256) for (let i = 0; i < 128; i++) { const r = 0.5 - 0.5 * Math.cos(Math.PI * i / 128); out[i] *= r; out[out.length - 1 - i] *= r; }
-    return out;
+    const out = this._ola(sre, sim, T);
+    return this._masterChunk(out, evalClean);
   }
   stitch(wavs, sr, xfMs = 25, edgeMs = 90) {   // port of sakhiya.onnx_tts.stitch: deterministic 256-sample edge trim + equal-power crossfade
     const clips = wavs.map(w => (w.length > 8192 ? w.slice(512, w.length - 1024) : w));
@@ -401,7 +427,7 @@ class SakhiyaWeb {
       outs.push(await this.chunk(vo.sym, Object.assign({}, o, { vstress: vo.stress, vplan: vplan ? { dm: vplan.dm, pa: vplan.pa, ea: vplan.ea } : null, is_last: i === parts.length - 1 })));
     }
     const wav = outs.length > 1 ? this.stitch(outs.map(c => c.wav), sr) : (outs[0] ? outs[0].wav : new Float32Array(0)), ms = performance.now() - t0;
-    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm: text, phones: phs.join(" | "), mel: outs.map(c => ({ d: c.mel, F: c.F })) };
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm: text, phones: phs.join(" | "), mel: outs.map(c => ({ d: c.mel, F: c.F })), audio_contract: this.audioContract(sr, !!o.eval_clean, "chunk") };
   }
   async say(text, opt = {}) {
     if (this.tag && !opt._notags && TAG_RE.test(String(text))) return this.sayTags(text, opt);
@@ -441,7 +467,7 @@ class SakhiyaWeb {
     }
     const wav = outs.length > 1 ? this.stitch(outs.map(c => c.wav), sr) : (outs[0] ? outs[0].wav : new Float32Array(0));
     const total = wav.length;
-    const ms = performance.now() - t0; return { wav, sr, ms, rtf: ms / 1000 / (total / sr), norm, phones: phs.join(" | "), mel: outs.map(c => ({ d: c.mel, F: c.F })) };
+    const ms = performance.now() - t0; return { wav, sr, ms, rtf: ms / 1000 / (total / sr), norm, phones: phs.join(" | "), mel: outs.map(c => ({ d: c.mel, F: c.F })), audio_contract: this.audioContract(sr, !!o.eval_clean, "chunk") };
   }
 }
 function wavBlob(f32, sr) {

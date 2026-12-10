@@ -1,80 +1,338 @@
 {
- "tiers": [
-  {
-   "id": "v2b",
-   "label": "Sakhiya v2b",
-   "dir": "models/v2b/",
-   "variant": "tiny",
-   "ready": true,
-   "params": 9710987,
-   "int8_bytes": 10505553,
-   "fp16_bytes": 19876305,
-   "mb": 10.506,
-   "rtf": 0.02018,
-   "desc": "Best quality. Natural pacing, pauses and emphasis. Recommended for news and long text.",
-   "voices": [
+  "tiers": [
     {
-     "id": "sakhiya",
-     "spk": 2,
-     "label": "Sakhiya",
-     "gender": "f",
-     "note": "Default"
+      "id": "v2b",
+      "label": "Sakhiya v2b",
+      "dir": "models/v2b/",
+      "variant": "tiny",
+      "ready": true,
+      "params": 9710987,
+      "int8_bytes": 10505553,
+      "fp16_bytes": 19876305,
+      "mb": 10.506,
+      "rtf": 0.02018,
+      "desc": "Best quality. Natural pacing, pauses and emphasis. Recommended for news and long text.",
+      "voices": [
+        {
+          "id": "sakhiya",
+          "spk": 2,
+          "label": "Sakhiya",
+          "gender": "f",
+          "note": "Default"
+        },
+        {
+          "id": "female",
+          "spk": 0,
+          "label": "Rasa Female",
+          "gender": "f",
+          "note": "Female"
+        },
+        {
+          "id": "male",
+          "spk": 1,
+          "label": "Sagar",
+          "gender": "m",
+          "note": "Male"
+        }
+      ]
     },
     {
-     "id": "female",
-     "spk": 0,
-     "label": "Rasa Female",
-     "gender": "f",
-     "note": "Female"
+      "id": "micro-am2",
+      "label": "Sakhiya Micro AM2",
+      "dir": "models/micro-am2/",
+      "variant": "tiny",
+      "ready": true,
+      "experimental": true,
+      "params": 997515,
+      "int8_bytes": 1579322,
+      "fp16_bytes": 2460165,
+      "mb": 1.579,
+      "rtf": 0.01013,
+      "desc": "Experimental (sibilant gate NO-GO vs v2b). 1M parameters. Good quality at a fraction of the size."
     },
     {
-     "id": "male",
-     "spk": 1,
-     "label": "Sagar",
-     "gender": "m",
-     "note": "Male"
+      "id": "nano",
+      "label": "Sakhiya Nano",
+      "dir": "models/nano/",
+      "variant": "tiny",
+      "ready": true,
+      "params": 152134,
+      "int8_bytes": 242441,
+      "fp16_bytes": 725035,
+      "mb": 0.242,
+      "rtf": 0.00761,
+      "desc": "250 KB. Loads instantly on slow connections."
+    },
+    {
+      "id": "femto",
+      "label": "Sakhiya Femto",
+      "dir": "models/femto/",
+      "variant": "tiny",
+      "ready": true,
+      "params": 38222,
+      "int8_bytes": 93494,
+      "fp16_bytes": 326876,
+      "mb": 0.093,
+      "rtf": 0.00626,
+      "desc": "100 KB. The smallest Nepali voice we ship."
     }
-   ]
-  },
-  {
-   "id": "micro-am2",
-   "label": "Sakhiya Micro AM2",
-   "dir": "models/micro-am2/",
-   "variant": "tiny",
-   "ready": true,
-   "experimental": true,
-   "params": 997515,
-   "int8_bytes": 1579322,
-   "fp16_bytes": 2460165,
-   "mb": 1.579,
-   "rtf": 0.01013,
-   "desc": "Experimental (sibilant gate NO-GO vs v2b). 1M parameters. Good quality at a fraction of the size."
-  },
-  {
-   "id": "nano",
-   "label": "Sakhiya Nano",
-   "dir": "models/nano/",
-   "variant": "tiny",
-   "ready": true,
-   "params": 152134,
-   "int8_bytes": 242441,
-   "fp16_bytes": 725035,
-   "mb": 0.242,
-   "rtf": 0.00761,
-   "desc": "250 KB. Loads instantly on slow connections."
-  },
-  {
-   "id": "femto",
-   "label": "Sakhiya Femto",
-   "dir": "models/femto/",
-   "variant": "tiny",
-   "ready": true,
-   "params": 38222,
-   "int8_bytes": 93494,
-   "fp16_bytes": 326876,
-   "mb": 0.093,
-   "rtf": 0.00626,
-   "desc": "100 KB. The smallest Nepali voice we ship."
+  ],
+  "schema_version": "model-manifest.v1",
+  "modality": "tts",
+  "manifest_v1": {
+    "schema_version": "model-manifest.v1",
+    "modality": "tts",
+    "default_model": "v2b",
+    "note": null,
+    "models": [
+      {
+        "id": "v2b",
+        "label": "Sakhiya v2b",
+        "modality": "tts",
+        "dir": "models/v2b/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "Best quality. Natural pacing, pauses and emphasis. Recommended for news and long text.",
+        "size": {
+          "bytes": 10505553,
+          "int8_bytes": 10505553,
+          "fp16_bytes": 19876305,
+          "mb": 10.506,
+          "onnx_mb": 10.506,
+          "gguf_exact_mb": null,
+          "gguf_f16_mb": null
+        },
+        "latency": {
+          "rtf": 0.02018,
+          "rtf_onnx": 0.02018,
+          "rtf_ggml_mt": null
+        },
+        "metrics": {
+          "wer": null,
+          "wer_all": null,
+          "cer": null,
+          "utmos": null,
+          "ne_pcer": null,
+          "sa_pcer": null,
+          "ggml_min_cosine_exact": null,
+          "closed_loop_wer": null,
+          "closed_loop_cer": null
+        },
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          },
+          {
+            "id": "female",
+            "label": "Rasa Female",
+            "gender": "f",
+            "language": "ne"
+          },
+          {
+            "id": "male",
+            "label": "Sagar",
+            "gender": "m",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 9710987,
+          "gguf_file": null,
+          "parts": null
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
+          "eval_clean_supported": true
+        }
+      },
+      {
+        "id": "micro-am2",
+        "label": "Sakhiya Micro AM2",
+        "modality": "tts",
+        "dir": "models/micro-am2/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "Experimental (sibilant gate NO-GO vs v2b). 1M parameters. Good quality at a fraction of the size.",
+        "size": {
+          "bytes": 1579322,
+          "int8_bytes": 1579322,
+          "fp16_bytes": 2460165,
+          "mb": 1.579,
+          "onnx_mb": 1.579,
+          "gguf_exact_mb": null,
+          "gguf_f16_mb": null
+        },
+        "latency": {
+          "rtf": 0.01013,
+          "rtf_onnx": 0.01013,
+          "rtf_ggml_mt": null
+        },
+        "metrics": {
+          "wer": null,
+          "wer_all": null,
+          "cer": null,
+          "utmos": null,
+          "ne_pcer": null,
+          "sa_pcer": null,
+          "ggml_min_cosine_exact": null,
+          "closed_loop_wer": null,
+          "closed_loop_cer": null
+        },
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 997515,
+          "gguf_file": null,
+          "parts": null
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
+          "eval_clean_supported": true
+        }
+      },
+      {
+        "id": "nano",
+        "label": "Sakhiya Nano",
+        "modality": "tts",
+        "dir": "models/nano/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "250 KB. Loads instantly on slow connections.",
+        "size": {
+          "bytes": 242441,
+          "int8_bytes": 242441,
+          "fp16_bytes": 725035,
+          "mb": 0.242,
+          "onnx_mb": 0.242,
+          "gguf_exact_mb": null,
+          "gguf_f16_mb": null
+        },
+        "latency": {
+          "rtf": 0.00761,
+          "rtf_onnx": 0.00761,
+          "rtf_ggml_mt": null
+        },
+        "metrics": {
+          "wer": null,
+          "wer_all": null,
+          "cer": null,
+          "utmos": null,
+          "ne_pcer": null,
+          "sa_pcer": null,
+          "ggml_min_cosine_exact": null,
+          "closed_loop_wer": null,
+          "closed_loop_cer": null
+        },
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 152134,
+          "gguf_file": null,
+          "parts": null
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
+          "eval_clean_supported": true
+        }
+      },
+      {
+        "id": "femto",
+        "label": "Sakhiya Femto",
+        "modality": "tts",
+        "dir": "models/femto/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "100 KB. The smallest Nepali voice we ship.",
+        "size": {
+          "bytes": 93494,
+          "int8_bytes": 93494,
+          "fp16_bytes": 326876,
+          "mb": 0.093,
+          "onnx_mb": 0.093,
+          "gguf_exact_mb": null,
+          "gguf_f16_mb": null
+        },
+        "latency": {
+          "rtf": 0.00626,
+          "rtf_onnx": 0.00626,
+          "rtf_ggml_mt": null
+        },
+        "metrics": {
+          "wer": null,
+          "wer_all": null,
+          "cer": null,
+          "utmos": null,
+          "ne_pcer": null,
+          "sa_pcer": null,
+          "ggml_min_cosine_exact": null,
+          "closed_loop_wer": null,
+          "closed_loop_cer": null
+        },
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 38222,
+          "gguf_file": null,
+          "parts": null
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
+          "eval_clean_supported": true
+        }
+      }
+    ]
   }
- ]
 }
