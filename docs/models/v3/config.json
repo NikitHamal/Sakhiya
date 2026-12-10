@@ -98,5 +98,6 @@
  "single_graph": true,
  "params": 9287150,
  "frontend": "champ",
- "ckpt_step": 20000
+ "ckpt_step": 10000,
+ "model_rev": "clean10k"
 }

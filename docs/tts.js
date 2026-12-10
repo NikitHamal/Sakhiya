@@ -135,7 +135,7 @@ class SakhiyaWeb {
       const order = variant === "tiny" ? [".int8.onnx", ".fp16.onnx", ".onnx"] : (variant === "fp16" ? [".fp16.onnx", ".onnx", ".int8.onnx"] : [".onnx", ".fp16.onnx", ".int8.onnx"]);
       let loaded = null;
       for (const ext of order) {
-        const url = base + "model" + ext;
+        const url = base + "model" + ext + (this.cfg.model_rev ? "?r=" + this.cfg.model_rev : "");   // model_rev: new weights at the same path reach returning visitors
         let bytes;
         try { bytes = await modelBytes(url); }
         catch (_) { continue; }

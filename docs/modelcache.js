@@ -20,6 +20,10 @@
     const r = await fetch(url);
     if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
     const buf = await r.arrayBuffer();
+    try {   // drop older revisions of the same file (same path, different ?r=)
+      const u = new URL(url, location.href);
+      for (const req of await c.keys()) { const k = new URL(req.url); if (k.pathname === u.pathname && k.search !== u.search) await c.delete(req); }
+    } catch (e) {}
     try {
       await c.put(url, new Response(buf, { headers: {
         "content-length": String(buf.byteLength),
