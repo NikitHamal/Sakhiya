@@ -3,13 +3,12 @@
  * Regression tests for config-driven Cache Storage warming in Sakhiya.warm and MC.warm.
  *
  * Verifies:
- *   1. Cold-start trace: Sakhiya.warm("v3") followed by tts.init("tiny", "models/v3/")
- *      issues exactly one fetch for models/v3/model.int8.onnx?r=<model_rev>
- *      and zero fetches for unversioned model.int8.onnx.
- *   2. Returning-visit trace: with models/v3/model.int8.onnx?r=<model_rev> already in
- *      sakhiya-models-v2 and empty HTTP cache, Sakhiya.warm("v3") + tts.init transfers 0 model bytes.
- *   3. Revision bump trace: updating model_rev in config.json fetches the new revision URL
- *      and evicts the stale revision from sakhiya-models-v2.
+ *   1. Cold-start trace: Sakhiya.warm("v2b") followed by tts.init("tiny", "models/v2b/")
+ *      issues exactly one fetch for models/v2b/model.int8.onnx and serves tts.init from Cache Storage.
+ *   2. Returning-visit trace: with models/v2b/model.int8.onnx already in
+ *      sakhiya-models-v2 and empty HTTP cache, Sakhiya.warm("v2b") + tts.init transfers 0 model bytes.
+ *   3. Revisioned warm + bump trace: when model_rev is set, Sakhiya.warm fetches ?r=<model_rev>
+ *      (zero unversioned fetches) and updating model_rev evicts the stale revision from sakhiya-models-v2.
  *   4. Unversioned single_graph model (v2b) caches models/v2b/model.int8.onnx in sakhiya-models-v2.
  *   5. Standalone embed (no window.MC, Cache Storage available) uses caches.open("sakhiya-models-v2").
  *   6. No-Cache-Storage fallback (no window.MC, no caches) fetches the versioned URL at low priority.
@@ -31,19 +30,16 @@ const MODELCACHE_SRC = fs.readFileSync(path.join(DOCS, "modelcache.js"), "utf-8"
 const SAKHIYA_SRC = fs.readFileSync(path.join(DOCS, "sakhiya.js"), "utf-8");
 const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
 
-const V3_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v3", "config.json"), "utf-8"));
-const V3_SIZE = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v3", "size.json"), "utf-8"));
-const V3_ONNX_BYTES = fs.statSync(path.join(DOCS, "models", "v3", "model.int8.onnx")).size;
 const V2B_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v2b", "config.json"), "utf-8"));
+const V2B_ONNX_BYTES = fs.statSync(path.join(DOCS, "models", "v2b", "model.int8.onnx")).size;
 const TIERS = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8")).tiers;
-const V3_BYTES = TIERS.find(t => t.id === "v3").int8_bytes;
-assert.equal(V3_BYTES, V3_ONNX_BYTES, `Expected v3 int8_bytes (${V3_BYTES}) to match model.int8.onnx size (${V3_ONNX_BYTES})`);
-assert.equal(V3_SIZE.int8_bytes, V3_ONNX_BYTES, `Expected v3 size.json int8_bytes (${V3_SIZE.int8_bytes}) to match model.int8.onnx size (${V3_ONNX_BYTES})`);
-assert.equal(V3_CONFIG.single_graph, true, "Expected v3 single_graph to be true");
-assert.ok(typeof V3_CONFIG.model_rev === "string" && V3_CONFIG.model_rev.length > 0, "Expected v3 model_rev to be a non-empty string");
+const V2B_BYTES = TIERS.find(t => t.id === "v2b").int8_bytes;
+assert.equal(V2B_BYTES, V2B_ONNX_BYTES, `Expected v2b int8_bytes (${V2B_BYTES}) to match model.int8.onnx size (${V2B_ONNX_BYTES})`);
+assert.equal(V2B_CONFIG.single_graph, true, "Expected v2b single_graph to be true");
 
+const V2B_REV_CONFIG = { ...V2B_CONFIG, model_rev: V2B_CONFIG.model_rev || "rev1" };
 const ORIGIN = "https://sakhiya.test/app/";
-const V3_REV_URL = `${ORIGIN}models/v3/model.int8.onnx?r=${encodeURIComponent(V3_CONFIG.model_rev)}`;
+const V2B_REV_URL = `${ORIGIN}models/v2b/model.int8.onnx?r=${encodeURIComponent(V2B_REV_CONFIG.model_rev)}`;
 
 class MockHeaders {
   constructor(init = {}) {
@@ -125,8 +121,8 @@ function createEnv({
   withCaches = true,
   failPut = false,
   existingCaches = null,
-  configs = { v3: V3_CONFIG, v2b: V2B_CONFIG },
-  modelSizes = { v3: V3_BYTES, v2b: 10503489 },
+  configs = { v2b: V2B_REV_CONFIG },
+  modelSizes = { v2b: V2B_BYTES },
   failConfig = false,
   offline = false,
 } = {}) {
@@ -229,25 +225,23 @@ function createEnv({
 const unhandled = [];
 process.on("unhandledRejection", err => unhandled.push(err));
 
-// ---- Test 1: Cold-start trace (Sakhiya.warm("v3") -> tts.init("tiny", "models/v3/")) ----
+// ---- Test 1: Cold-start trace (Sakhiya.warm("v2b") -> tts.init("tiny", "models/v2b/")) ----
 {
-  const env = createEnv();
-  env.sandbox.Sakhiya.warm("v3");
+  const env = createEnv({ configs: { v2b: V2B_CONFIG } });
+  env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
 
   const tts = new env.sandbox.SakhiyaWeb();
-  await tts.init("tiny", "models/v3/");
+  await tts.init("tiny", "models/v2b/");
 
+  const v2bUrl = ORIGIN + "models/v2b/model.int8.onnx";
   const onnxFetches = env.fetches.filter(f => f.abs.includes(".onnx"));
   assert.equal(onnxFetches.length, 1, `Expected exactly 1 ONNX fetch on cold start, got ${onnxFetches.length}: ${JSON.stringify(onnxFetches)}`);
-  assert.equal(onnxFetches[0].abs, V3_REV_URL, `Warm must fetch versioned ?r=${V3_CONFIG.model_rev} URL`);
+  assert.equal(onnxFetches[0].abs, v2bUrl, "Warm must fetch models/v2b/model.int8.onnx");
   assert.equal(onnxFetches[0].opts.mode, "cors");
   assert.equal(onnxFetches[0].opts.priority, "low");
 
-  const unversioned = env.fetches.filter(f => f.abs === ORIGIN + "models/v3/model.int8.onnx");
-  assert.equal(unversioned.length, 0, "Sakhiya.warm must never request unversioned model.int8.onnx when model_rev is set");
-
-  const configFetches = env.fetches.filter(f => f.abs === ORIGIN + "models/v3/config.json");
+  const configFetches = env.fetches.filter(f => f.abs === ORIGIN + "models/v2b/config.json");
   assert.ok(configFetches.length >= 1 && configFetches[0].opts.cache === "no-cache", "Sakhiya.warm must fetch config.json with cache: no-cache");
 
   // Verify static assets were still prefetched at low priority
@@ -256,48 +250,64 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.ok(fetchedUrls.has("https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort-wasm-simd-threaded.wasm"), "Expected ort wasm prefetch");
   assert.ok(fetchedUrls.has(ORIGIN + "data/frontend.json"), "Expected data/frontend.json prefetch");
 
-  // Verify Cache Storage holds exactly the versioned v3 model with V3_BYTES bytes
+  // Verify Cache Storage holds exactly the v2b model with V2B_BYTES bytes
   const bucket = env.cachesApi._buckets.get("sakhiya-models-v2");
   assert.ok(bucket, "Expected sakhiya-models-v2 Cache Storage bucket to exist");
-  assert.deepEqual([...bucket.keys()], [V3_REV_URL]);
-  assert.equal(bucket.get(V3_REV_URL).headers.get("content-length"), String(V3_BYTES));
+  assert.deepEqual([...bucket.keys()], [v2bUrl]);
+  assert.equal(bucket.get(v2bUrl).headers.get("content-length"), String(V2B_BYTES));
 
-  // Verify ORT received the full V3_BYTES-byte model from Cache Storage
+  // Verify ORT received the full V2B_BYTES-byte model from Cache Storage
   assert.equal(env.ortSessions.length, 1);
-  assert.equal(env.ortSessions[0].byteLength, V3_BYTES);
+  assert.equal(env.ortSessions[0].byteLength, V2B_BYTES);
 
   // ---- Test 2: Returning-visit trace (same Cache Storage, fresh HTTP cache / fresh session) ----
-  const env2 = createEnv({ existingCaches: env.cachesApi });
-  env2.sandbox.Sakhiya.warm("v3");
+  const env2 = createEnv({ existingCaches: env.cachesApi, configs: { v2b: V2B_CONFIG } });
+  env2.sandbox.Sakhiya.warm("v2b");
   await env2.runIdle();
 
   const tts2 = new env2.sandbox.SakhiyaWeb();
-  await tts2.init("tiny", "models/v3/");
+  await tts2.init("tiny", "models/v2b/");
 
   const onnxFetches2 = env2.fetches.filter(f => f.abs.includes(".onnx"));
   assert.equal(onnxFetches2.length, 0, `Expected 0 ONNX fetches on returning visit, got ${onnxFetches2.length}`);
   assert.equal(env2.ortSessions.length, 1);
-  assert.equal(env2.ortSessions[0].byteLength, V3_BYTES);
+  assert.equal(env2.ortSessions[0].byteLength, V2B_BYTES);
+}
 
-  // ---- Test 3: Revision bump evicts stale revision and stores ?r=clean20k ----
-  const v3Rev2 = { ...V3_CONFIG, model_rev: "clean20k" };
-  const env3 = createEnv({ existingCaches: env.cachesApi, configs: { v3: v3Rev2 } });
-  env3.sandbox.Sakhiya.warm("v3");
+// ---- Test 3: Versioned model_rev warm + revision bump evicts stale revision and stores ?r=clean20k ----
+{
+  const env = createEnv();
+  env.sandbox.Sakhiya.warm("v2b");
+  await env.runIdle();
+
+  const onnxFetches = env.fetches.filter(f => f.abs.includes(".onnx"));
+  assert.equal(onnxFetches.length, 1, `Expected 1 versioned ONNX fetch, got ${onnxFetches.length}`);
+  assert.equal(onnxFetches[0].abs, V2B_REV_URL, `Warm must fetch versioned ?r=${V2B_REV_CONFIG.model_rev} URL`);
+  assert.equal(onnxFetches[0].opts.mode, "cors");
+  assert.equal(onnxFetches[0].opts.priority, "low");
+
+  const unversioned = env.fetches.filter(f => f.abs === ORIGIN + "models/v2b/model.int8.onnx");
+  assert.equal(unversioned.length, 0, "Sakhiya.warm must never request unversioned model.int8.onnx when model_rev is set");
+  assert.deepEqual([...env.cachesApi._buckets.get("sakhiya-models-v2").keys()], [V2B_REV_URL]);
+
+  const v2bRev2 = { ...V2B_REV_CONFIG, model_rev: "clean20k" };
+  const env3 = createEnv({ existingCaches: env.cachesApi, configs: { v2b: v2bRev2 } });
+  env3.sandbox.Sakhiya.warm("v2b");
   await env3.runIdle();
 
   const onnxFetches3 = env3.fetches.filter(f => f.abs.includes(".onnx"));
   assert.equal(onnxFetches3.length, 1, "Expected 1 fetch for bumped revision");
-  assert.equal(onnxFetches3[0].abs, ORIGIN + "models/v3/model.int8.onnx?r=clean20k");
+  assert.equal(onnxFetches3[0].abs, ORIGIN + "models/v2b/model.int8.onnx?r=clean20k");
   assert.deepEqual(
     [...env3.cachesApi._buckets.get("sakhiya-models-v2").keys()],
-    [ORIGIN + "models/v3/model.int8.onnx?r=clean20k"],
-    `Stale ?r=${V3_CONFIG.model_rev} entry must be evicted when ?r=clean20k is stored`
+    [ORIGIN + "models/v2b/model.int8.onnx?r=clean20k"],
+    `Stale ?r=${V2B_REV_CONFIG.model_rev} entry must be evicted when ?r=clean20k is stored`
   );
 }
 
 // ---- Test 4: Unversioned model (v2b, no model_rev) ----
 {
-  const env = createEnv();
+  const env = createEnv({ configs: { v2b: V2B_CONFIG } });
   env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
 
@@ -314,20 +324,20 @@ process.on("unhandledRejection", err => unhandled.push(err));
 {
   const env = createEnv({ withMC: false, withCaches: true });
   assert.equal(env.sandbox.MC, undefined);
-  env.sandbox.Sakhiya.warm("v3");
+  env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
 
   const onnxFetches = env.fetches.filter(f => f.abs.includes(".onnx"));
   assert.equal(onnxFetches.length, 1);
-  assert.equal(onnxFetches[0].abs, V3_REV_URL);
+  assert.equal(onnxFetches[0].abs, V2B_REV_URL);
   assert.deepEqual(
     [...env.cachesApi._buckets.get("sakhiya-models-v2").keys()],
-    [V3_REV_URL]
+    [V2B_REV_URL]
   );
 
   // Returning visit without MC skips network fetch on Cache Storage hit
   const envHit = createEnv({ withMC: false, withCaches: true, existingCaches: env.cachesApi });
-  envHit.sandbox.Sakhiya.warm("v3");
+  envHit.sandbox.Sakhiya.warm("v2b");
   await envHit.runIdle();
   assert.equal(envHit.fetches.filter(f => f.abs.includes(".onnx")).length, 0);
 
@@ -336,25 +346,25 @@ process.on("unhandledRejection", err => unhandled.push(err));
     withMC: false,
     withCaches: true,
     existingCaches: env.cachesApi,
-    configs: { v3: { ...V3_CONFIG, model_rev: "clean30k" } },
+    configs: { v2b: { ...V2B_REV_CONFIG, model_rev: "clean30k" } },
   });
-  envRev.sandbox.Sakhiya.warm("v3");
+  envRev.sandbox.Sakhiya.warm("v2b");
   await envRev.runIdle();
   assert.deepEqual(
     [...envRev.cachesApi._buckets.get("sakhiya-models-v2").keys()],
-    [ORIGIN + "models/v3/model.int8.onnx?r=clean30k"]
+    [ORIGIN + "models/v2b/model.int8.onnx?r=clean30k"]
   );
 }
 
 // ---- Test 6: No window.MC and no Cache Storage -> low-priority fetch on versioned URL ----
 {
   const env = createEnv({ withMC: false, withCaches: false });
-  env.sandbox.Sakhiya.warm("v3");
+  env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
 
   const onnxFetches = env.fetches.filter(f => f.abs.includes(".onnx"));
   assert.equal(onnxFetches.length, 1);
-  assert.equal(onnxFetches[0].abs, V3_REV_URL);
+  assert.equal(onnxFetches[0].abs, V2B_REV_URL);
   assert.equal(onnxFetches[0].opts.mode, "cors");
   assert.equal(onnxFetches[0].opts.priority, "low");
 }
@@ -362,24 +372,24 @@ process.on("unhandledRejection", err => unhandled.push(err));
 // ---- Test 7: Error resilience (config.json failures, QuotaExceededError, offline) ----
 for (const failConfig of ["throw", "500", "badjson"]) {
   const env = createEnv({ failConfig });
-  env.sandbox.Sakhiya.warm("v3");
+  env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
   assert.equal(env.fetches.filter(f => f.abs.includes(".onnx")).length, 0, `No ONNX fetch expected when config.json fails (${failConfig})`);
 }
 {
   const env = createEnv({ failPut: true });
-  env.sandbox.Sakhiya.warm("v3");
+  env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
   assert.equal(env.fetches.filter(f => f.abs.includes(".onnx")).length, 1);
 }
 {
   const env = createEnv({ offline: true });
-  env.sandbox.Sakhiya.warm("v3");
+  env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
 }
 {
   const env = createEnv({ withMC: false, failPut: true });
-  env.sandbox.Sakhiya.warm("v3");
+  env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
 }
 
