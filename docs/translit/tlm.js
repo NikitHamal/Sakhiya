@@ -41,20 +41,57 @@ const SUF_DEFAULT = { haru: 'हरू', haroo: 'हरू', harulai: 'हरू
 // ---------------------------------------------------------------- phonetic skeleton keys
 const DC = { 'क': 'k', 'ख': 'K', 'ग': 'g', 'घ': 'G', 'ङ': 'n', 'च': 'C', 'छ': 'C', 'ज': 'j', 'झ': 'Z', 'ञ': 'n', 'ट': 't', 'ठ': 'T', 'ड': 'd', 'ढ': 'D', 'ण': 'n', 'त': 't', 'थ': 'T', 'द': 'd', 'ध': 'D', 'न': 'n', 'प': 'p', 'फ': 'P', 'ब': 'b', 'भ': 'B', 'म': 'm', 'य': 'y', 'र': 'r', 'ल': 'l', 'व': 'b', 'श': 's', 'ष': 's', 'स': 's', 'ह': 'h', 'ळ': 'l' };
 const DV = { 'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ऋ': 'ri', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o' };
-const LAB = new Set('पफबभम');
-const NUK = [['क़', 'क'], ['ख़', 'ख'], ['ग़', 'ग'], ['ज़', 'ज'], ['ड़', 'ड'], ['ढ़', 'ढ'], ['फ़', 'फ']];
+const DKEY_1 = new Uint8Array(128);
+const DKEY_2 = new Uint8Array(128);
+for (const [ch, v] of Object.entries(DC)) DKEY_1[ch.charCodeAt(0) - 0x0900] = v.charCodeAt(0);
+for (const [ch, v] of Object.entries(DV)) {
+  const idx = ch.charCodeAt(0) - 0x0900;
+  DKEY_1[idx] = v.charCodeAt(0);
+  if (v.length > 1) DKEY_2[idx] = v.charCodeAt(1);
+}
+DKEY_1[0x0903 - 0x0900] = 104; // 'ः' -> 'h'
+const LAB_T = new Uint8Array(128);
+for (const ch of 'पफबभम') LAB_T[ch.charCodeAt(0) - 0x0900] = 1;
+const HD_T = new Array(128).fill('');
+HD_T[0x0940 - 0x0900] = 'ि'; HD_T[0x0942 - 0x0900] = 'ु'; HD_T[0x0908 - 0x0900] = 'इ'; HD_T[0x090A - 0x0900] = 'उ';
+HD_T[0x0901 - 0x0900] = 'ं'; HD_T[0x0936 - 0x0900] = 'स'; HD_T[0x0937 - 0x0900] = 'स';
 const finish = (s) => (s.slice(0, 1) + s.slice(1).replaceAll('a', '')).replace(/(.)\1+/g, '$1');
 export function dkey(w) {
-  w = w.normalize('NFC').replaceAll('क्ष', 'C').replaceAll('ज्ञ', 'J');
-  for (const [a, b] of NUK) w = w.replaceAll(a, b);
-  const cs = Array.from(w); let out = '';
-  for (let i = 0; i < cs.length; i++) {
-    const ch = cs[i];
-    if (DC[ch]) out += DC[ch]; else if (DV[ch]) out += DV[ch];
-    else if (ch === 'ं' || ch === 'ँ') out += LAB.has(cs[i + 1] || '') ? 'm' : 'n';
-    else if (ch === 'ः') out += 'h'; else if (ch === 'C' || ch === 'J') out += ch;
+  let normalized = false;
+  for (;;) {
+    let out = '', last = 0, restart = false;
+    const len = w.length;
+    for (let i = 0; i < len; i++) {
+      const c = w.charCodeAt(i);
+      if (c >= 0x0900 && c <= 0x097F) {
+        if (!normalized && (c === 0x093C || (c >= 0x0951 && c <= 0x095F))) {
+          w = w.normalize('NFC'); normalized = true; restart = true; break;
+        }
+        let c1 = 0, c2 = 0;
+        if (c === 0x0915 && i + 2 < len && w.charCodeAt(i + 1) === 0x094D && w.charCodeAt(i + 2) === 0x0937) {
+          c1 = 67; i += 2; // 'क्ष' -> 'C'
+        } else if (c === 0x091C && i + 2 < len && w.charCodeAt(i + 1) === 0x094D && w.charCodeAt(i + 2) === 0x091E) {
+          c1 = 74; i += 2; // 'ज्ञ' -> 'J'
+        } else if (c === 0x0902 || c === 0x0901) {
+          const nc = i + 1 < len ? w.charCodeAt(i + 1) : 0;
+          c1 = (nc >= 0x0900 && nc <= 0x097F && LAB_T[nc - 0x0900]) ? 109 : 110; // 'm' : 'n'
+        } else {
+          const idx = c - 0x0900;
+          c1 = DKEY_1[idx];
+          c2 = DKEY_2[idx];
+        }
+        if (c1) {
+          if (c1 !== 97 || last === 0) { if (c1 !== last) { out += String.fromCharCode(c1); last = c1; } }
+          if (c2 && c2 !== last) { out += String.fromCharCode(c2); last = c2; }
+        }
+      } else if (c === 67 || c === 74) {
+        if (c !== last) { out += String.fromCharCode(c); last = c; }
+      } else if (!normalized && c >= 0x80) {
+        w = w.normalize('NFC'); normalized = true; restart = true; break;
+      }
+    }
+    if (!restart) return out;
   }
-  return finish(out);
 }
 const RCL = [['kshy', 'C'], ['ksh', 'C'], ['chh', 'C'], ['ch', 'C'], ['gny', 'J'], ['gy', 'J'], ['jny', 'J'], ['jn', 'J'], ['sh', 's'], ['kh', 'K'], ['gh', 'G'], ['th', 'T'], ['dh', 'D'], ['ph', 'P'], ['bh', 'B'], ['jh', 'Z'], ['ee', 'i'], ['ii', 'i'], ['oo', 'u'], ['uu', 'u'], ['ks', 'C']];
 const RSG = { x: 'C', f: 'P', w: 'b', v: 'b', z: 'j', q: 'k', c: 'C' };
@@ -64,11 +101,33 @@ export function rkey(r) {
   s = Array.from(s, (c) => RSG[c] || c).join('');
   return finish(s);
 }
-const nokey = (k) => k.replaceAll('n', '');
+const nokey = (k) => (k.indexOf('n') === -1 ? k : k.replaceAll('n', ''));
 export function hdkey(w) {
-  w = w.normalize('NFC');
-  w = w.replaceAll('ी', 'ि').replaceAll('ू', 'ु').replaceAll('ई', 'इ').replaceAll('ऊ', 'उ').replaceAll('ँ', 'ं').replaceAll('श', 'स').replaceAll('ष', 'स');
-  return w.replace(/[ङञणन]्/g, 'ं');
+  let normalized = false;
+  for (;;) {
+    let out = '', start = 0, restart = false;
+    const len = w.length;
+    for (let i = 0; i < len; i++) {
+      const c = w.charCodeAt(i);
+      if (c >= 0x0900 && c <= 0x097F) {
+        if (!normalized && (c === 0x093C || (c >= 0x0951 && c <= 0x095F))) {
+          w = w.normalize('NFC'); normalized = true; restart = true; break;
+        }
+        const rep = HD_T[c - 0x0900];
+        if (rep) {
+          out += w.slice(start, i) + rep;
+          start = i + 1;
+        } else if ((c === 0x0919 || c === 0x091E || c === 0x0923 || c === 0x0928) && i + 1 < len && w.charCodeAt(i + 1) === 0x094D) {
+          out += w.slice(start, i) + 'ं';
+          i++;
+          start = i + 1;
+        }
+      } else if (!normalized && c >= 0x80) {
+        w = w.normalize('NFC'); normalized = true; restart = true; break;
+      }
+    }
+    if (!restart) return start === 0 ? w : out + w.slice(start);
+  }
 }
 
 const KINDS = ['lex', 'lex_nn', 'comp', 'comp2', 'direct', 'beam'];
@@ -135,13 +194,65 @@ export class CtxScorer {
 }
 
 class Lexicon {
-  constructor(text) {
-    this.freq = new Map(); this.full = new Map(); this.nn = new Map(); this.snap = new Map();
-    const rows = [];
-    for (const l of text.split('\n')) { const p = l.split('\t'); if (p.length < 2) continue; const c = parseInt(p[1], 10); this.freq.set(p[0], c); rows.push([p[0], c]); }
-    rows.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    const push = (m, k, w) => { const a = m.get(k); if (a) a.push(w); else m.set(k, [w]); };
-    for (const [w] of rows) { const k = dkey(w); push(this.full, k, w); push(this.nn, nokey(k), w); const h = hdkey(w); if (!this.snap.has(h)) this.snap.set(h, w); }
+  constructor(text, { index = true, snapMin = 30 } = {}) {
+    const freq = new Map(), full = new Map(), nn = new Map(), snap = new Map();
+    this.freq = freq; this.full = full; this.nn = nn; this.snap = snap;
+    const words = index ? [] : null, freqs = index ? [] : null;
+    let sorted = true, prevC = Infinity, prevW = '', pos = 0;
+    const len = text.length;
+    while (pos < len) {
+      let end = text.indexOf('\n', pos);
+      if (end === -1) end = len;
+      const tab = text.indexOf('\t', pos);
+      if (tab !== -1 && tab < end) {
+        const w = text.slice(pos, tab);
+        let c = 0, j = tab + 1;
+        while (j < end && text.charCodeAt(j) === 32) j++;
+        const d0 = j;
+        while (j < end) {
+          const d = text.charCodeAt(j) - 48;
+          if (d < 0 || d > 9) break;
+          c = c * 10 + d;
+          j++;
+        }
+        if (j === d0) c = parseInt(text.slice(tab + 1, end), 10);
+        freq.set(w, c);
+        if (index) {
+          if (sorted && (c > prevC || (c === prevC && w < prevW))) sorted = false;
+          prevC = c; prevW = w;
+          words.push(w); freqs.push(c);
+        }
+      }
+      pos = end + 1;
+    }
+    if (!index) return;
+    const n = words.length;
+    if (sorted) {
+      for (let i = 0; i < n; i++) {
+        const w = words[i], k = dkey(w);
+        let a = full.get(k); if (a) a.push(w); else full.set(k, [w]);
+        const nk = k.indexOf('n') === -1 ? k : k.replaceAll('n', '');
+        a = nn.get(nk); if (a) a.push(w); else nn.set(nk, [w]);
+        if (freqs[i] >= snapMin) {
+          const h = hdkey(w);
+          if (!snap.has(h)) snap.set(h, w);
+        }
+      }
+    } else {
+      const order = new Array(n);
+      for (let i = 0; i < n; i++) order[i] = i;
+      order.sort((i, j) => freqs[j] - freqs[i] || (words[i] < words[j] ? -1 : words[i] > words[j] ? 1 : 0));
+      for (let o = 0; o < n; o++) {
+        const i = order[o], w = words[i], k = dkey(w);
+        let a = full.get(k); if (a) a.push(w); else full.set(k, [w]);
+        const nk = k.indexOf('n') === -1 ? k : k.replaceAll('n', '');
+        a = nn.get(nk); if (a) a.push(w); else nn.set(nk, [w]);
+        if (freqs[i] >= snapMin) {
+          const h = hdkey(w);
+          if (!snap.has(h)) snap.set(h, w);
+        }
+      }
+    }
   }
 }
 
@@ -385,9 +496,11 @@ export class Transliterator {
     this.definitive = new Set(); this.cache = new Map(); this.stats = { beam: 0, words: 0 };
   }
   /** loader(name) -> Uint8Array | string ; defaults to fetch(base + '/' + name) */
-  static async create({ ort, base = './model', loader, sessionOptions = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }, quant = 'int8', useCtx = true }) {
+  static async create({ ort, base = './model', loader, sessionOptions = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }, quant = 'int8', useCtx = true, lex = null }) {
     const L = loader || (async (n) => { const r = await fetch(`${base}/${n}`); if (!r.ok) throw new Error(n); return n.endsWith('.onnx') ? new Uint8Array(await r.arrayBuffer()) : await r.text(); });
-    const [encB, decB, vocab, cfg, lne, lhi, dne] = await Promise.all([L(`encoder.${quant}.onnx`), L(`decoder.${quant}.onnx`), L('vocab.json'), L('config.json'), L('lex_ne.tsv'), L('lex_hi.tsv'), L('direct_ne.tsv')]);
+    const reqs = [L(`encoder.${quant}.onnx`), L(`decoder.${quant}.onnx`), L('vocab.json'), L('config.json'), L('direct_ne.tsv')];
+    if (!lex) reqs.push(L('lex_ne.tsv'), L('lex_hi.tsv'));
+    const [encB, decB, vocab, cfg, dne, lne, lhi] = await Promise.all(reqs);
     const enc = await ort.InferenceSession.create(encB, sessionOptions), dec = await ort.InferenceSession.create(decB, sessionOptions);
     const S = (x) => (typeof x === 'string' ? x : new TextDecoder().decode(x)), J = (x) => JSON.parse(S(x));
     const direct = new Map(), definitive = new Set(); for (const l of S(dne).split('\n')) { const p = l.split('\t'); if (p.length >= 2) { const v = p.slice(1); if (v[0].startsWith('!')) { v[0] = v[0].slice(1); definitive.add(p[0]); } direct.set(p[0], v); } }   // '!' = definitive entry (Stage 2 never overrides it)
@@ -396,7 +509,9 @@ export class Transliterator {
       const [eB, dB, vB, cB] = await Promise.all([L(`${sub}/encoder.${quant}.onnx`), L(`${sub}/decoder.${quant}.onnx`), L(`${sub}/vocab.json`), L(`${sub}/config.json`)]);
       members.push(new Seq2Seq(ort, await ort.InferenceSession.create(eB, sessionOptions), await ort.InferenceSession.create(dB, sessionOptions), J(vB), J(cB)));
     }
-    const T = new Transliterator(ort, members, cfgo, { ne: new Lexicon(S(lne)), hi: new Lexicon(S(lhi)) }, direct);
+    const snapMin = cfgo.hybrid?.snap_min ?? 30;
+    const lexObj = lex || { ne: new Lexicon(S(lne), { snapMin }), hi: new Lexicon(S(lhi), { index: false }) };
+    const T = new Transliterator(ort, members, cfgo, lexObj, direct);
     T.definitive = definitive;
     if (cfgo.rerank) { T.rr = J(await L('rerank.json')); T.P.beam_thr = T.rr.beam_thr; }
     if (cfgo.ctx && useCtx) {
