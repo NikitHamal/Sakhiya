@@ -258,7 +258,7 @@
         } catch (e) {}
       };
       var go = function () {
-        var staticUrls = [ORT + "ort.wasm.min.js", ORT + "ort-wasm-simd-threaded.wasm", base + "data/frontend.json"];
+        var staticUrls = [base + "wasm/sakhiya_voca_wasm.js", base + "wasm/sakhiya_voca_wasm.wasm", base + "data/frontend.json"];
         staticUrls.forEach(lowFetch);
         var modelBase = base + "models/" + model + "/";
         try {
@@ -269,7 +269,7 @@
             if (!cfg) return;
             var weights;
             if (cfg.single_graph) {
-              weights = [modelBase + "model.int8.onnx" + (cfg.model_rev ? "?r=" + cfg.model_rev : "")];
+              weights = [modelBase + "model.q8_0.gguf" + (cfg.model_rev ? "?r=" + cfg.model_rev : "")];
             } else if (/^apex-/.test(model)) {
               weights = [modelBase + "encoder.int8.onnx", modelBase + "step.int8.onnx", base + "models/shared/vocoder.int8.onnx"];
             } else {

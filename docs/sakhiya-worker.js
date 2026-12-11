@@ -12,10 +12,7 @@ function load(cfg) {
   const B = cfg.base, W = (cfg.workerBase || B);
   self.SAKHIYA_BASE = B;
   self.SAKHIYA_ORT = cfg.ort;
-  importScripts(cfg.ort + "ort.wasm.min.js");
-  self.ort.env.wasm.wasmPaths = cfg.ort;
-  self.ort.env.wasm.numThreads = 1;
-  for (const f of ["g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"]) importScripts(W + f + (cfg.v ? "?v=" + cfg.v : ""));
+  for (const f of ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"]) importScripts(W + f + (cfg.v ? "?v=" + cfg.v : ""));
 }
 
 async function init(cfg) {
