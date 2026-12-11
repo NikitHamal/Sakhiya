@@ -13,8 +13,7 @@
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
   var MODELS = {
-    v3: { label: "Sakhiya v3", bytes: 14791895, note: "Newest voice: clean sound without room echo, natural pauses, fixed pronunciation." },
-    v2b: { label: "Sakhiya v2b", bytes: 10503489, note: "Previous flagship. Recommended for news and long text." },
+    v2b: { label: "Sakhiya v2b", bytes: 10503489, note: "Flagship. Recommended for news and long text." },
     "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1579322, note: "1M parameters. Good quality, small download." },
     nano: { label: "Sakhiya Nano", bytes: 242441, note: "250 KB." },
     femto: { label: "Sakhiya Femto", bytes: 93494, note: "100 KB." }
@@ -266,10 +265,10 @@
     base: HOME,
     chunkText: chunkText,
     wavBlob: wavBlob,
-    /** Load a model. Options: model ("v3" | "v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
+    /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "93" }, opts || {});
+      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "92" }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       if (typeof Worker === "undefined") return Promise.reject(new Error("Web Workers are not supported in this browser"));

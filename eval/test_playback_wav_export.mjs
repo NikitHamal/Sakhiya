@@ -443,7 +443,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const h = createHarness({ manualWorker: true });
   await flushAsync();
 
-  const voice = await h.sandbox.Sakhiya.load({ model: "v3" });
+  const voice = await h.sandbox.Sakhiya.load({ model: "v2b" });
   const text = h.dom.textEl.value;
   const chunks = h.sandbox.Sakhiya.chunkText(text);
   const pb = voice.play(text, { lang: "ne", pause: 1.25 });
@@ -538,9 +538,9 @@ process.on("unhandledRejection", err => unhandled.push(err));
     {
       name: "model tier switch",
       mutate: h => {
-        const v2bBtn = h.dom.tiersEl.children.find(b => b.dataset.id === "v2b");
-        assert.ok(v2bBtn, "Expected v2b tier button");
-        v2bBtn.click();
+        const altBtn = h.dom.tiersEl.children.find(b => b.dataset.id === "micro-am2");
+        assert.ok(altBtn, "Expected micro-am2 tier button");
+        altBtn.click();
       },
     },
     ...["speed", "pause", "expression", "pitch", "energy"].map(sliderKey => ({
@@ -585,7 +585,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const h = createHarness();
   await flushAsync();
 
-  const voice = await h.sandbox.Sakhiya.load({ model: "v3" });
+  const voice = await h.sandbox.Sakhiya.load({ model: "v2b" });
   const pb1 = voice.play("नमस्ते। म सखिया हुँ।", { lang: "ne" });
   await pb1.done;
   assert.ok(Array.isArray(pb1._chunks) && pb1._chunks.length > 0, "Completed pb1 should retain chunk array");
