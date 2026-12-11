@@ -20,7 +20,9 @@
   };
   var SR_DEFAULT = 24000;
 
-  var ABBR_RE = /(?:^|[\s(\["'“‘])(?:रु|रू|ने\.रु|कि\.मि|वि\.सं|ई\.सं|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|mt|no|vs)\.$/i;
+  // a "." that ends an abbreviation (डा. प्र.म. नं. बि. सं. ...) is not a sentence end
+  var ABBR_RE = new RegExp("(?:^|[\\s(\\[\"'“‘])" + "(?:जि\\.\\s*प्र\\.\\s*का|प्रा\\.\\s*डा|प्र\\.\\s*म|[वब]ि\\.\\s*सं|[ईइ]\\.\\s*सं|ने\\.\\s*रु|कि\\.\\s*ग्रा|कि\\.\\s*मि|से\\.\\s*म[िी]|मि\\.\\s*म[िी]|मि\\.\\s*लि|नं|रु|रू|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|mt|no|vs)\\." + "$", "i"), ABBR_IN = /(?:^|[\s(\["'“‘])(?:जि|जि\.\s*प्र|प्रा|प्र|[वब]ि|[ईइ]|ने|कि|से|मि)\.$/, ABBR_NEXT = /^\s*(?:प्र|का|डा|म|सं|रु|ग्रा|मि|मी|लि)\./;
+  function isAbbr(head, rest) { return ABBR_RE.test(head) || (ABBR_IN.test(head) && ABBR_NEXT.test(rest)); }
   function splitSentences(para) {
     var sents = [], start = 0, i = 0, n = para.length;
     while (i < n) {
@@ -37,7 +39,7 @@
         var isEllipsis = j > i;
         var nextCh = j + 1 < n ? para[j + 1] : "";
         var atBoundary = nextCh === "" || /\s/.test(nextCh);
-        if (atBoundary && !isEllipsis && !ABBR_RE.test(para.slice(start, j + 1))) {
+        if (atBoundary && !isEllipsis && !isAbbr(para.slice(start, j + 1), para.slice(j + 1))) {
           var s2 = para.slice(start, j + 1).trim();
           if (s2) sents.push(s2);
           while (j + 1 < n && /\s/.test(para[j + 1])) j++;
@@ -203,7 +205,7 @@
     /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "93" }, opts || {});
+      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "94" }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       if (typeof Worker === "undefined") return Promise.reject(new Error("Web Workers are not supported in this browser"));

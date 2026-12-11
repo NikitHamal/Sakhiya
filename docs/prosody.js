@@ -81,7 +81,9 @@
     let b = ({ sent: 340, q: 380, excl: 320, line: 540, para: 880 })[kind] || 340; b *= 1 + 0.12 * H("pause", k);
     if (["sent", "q", "excl"].includes(kind) && prevWords >= 14) b += 80; return b;
   }
-  const _ABBR = /(?:^|[\s(\["'“‘])(?:रु|रू|ने\.रु|कि\.मि|वि\.सं|ई\.सं|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|no|vs)\.$/i;
+  // a "." that ends an abbreviation (डा. प्र.म. नं. बि. सं. ...) is not a sentence end; g2p.js reads these as words
+  const _ABBR = new RegExp("(?:^|[\\s(\\[\"'“‘])" + "(?:जि\\.\\s*प्र\\.\\s*का|प्रा\\.\\s*डा|प्र\\.\\s*म|[वब]ि\\.\\s*सं|[ईइ]\\.\\s*सं|ने\\.\\s*रु|कि\\.\\s*ग्रा|कि\\.\\s*मि|से\\.\\s*म[िी]|मि\\.\\s*म[िी]|मि\\.\\s*लि|नं|रु|रू|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|mt|no|vs)\\." + "$", "i"), _ABBR_IN = /(?:^|[\s(\["'“‘])(?:जि|जि\.\s*प्र|प्रा|प्र|[वब]ि|[ईइ]|ने|कि|से|मि)\.$/, _ABBR_NEXT = /^\s*(?:प्र|का|डा|म|सं|रु|ग्रा|मि|मी|लि)\./;
+  const isAbbr = (head, rest) => _ABBR.test(head) || (_ABBR_IN.test(head) && _ABBR_NEXT.test(rest));
   function splitLineSents(line) {
     const t = line.trim(), out = []; let st = 0, i = 0;
     while (i < t.length) {
@@ -90,7 +92,7 @@
         const s = t.slice(st, i + 1).trim(); if (s) out.push(s);
         while (i + 1 < t.length && /\s/.test(t[i + 1])) i++;
         st = i + 1;
-      } else if (c === "." && i + 1 < t.length && /\s/.test(t[i + 1]) && !(i > 0 && t[i - 1] === ".") && !_ABBR.test(t.slice(st, i + 1))) {
+      } else if (c === "." && i + 1 < t.length && /\s/.test(t[i + 1]) && !(i > 0 && t[i - 1] === ".") && !isAbbr(t.slice(st, i + 1), t.slice(i + 1))) {
         const s = t.slice(st, i + 1).trim(); if (s) out.push(s);
         while (i + 1 < t.length && /\s/.test(t[i + 1])) i++;
         st = i + 1;
