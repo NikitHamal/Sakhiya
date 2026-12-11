@@ -15,10 +15,11 @@ const DOCS = path.resolve(__dirname, "..", "docs");
 
 const tiersDoc = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8"));
 const manifestV1 = tiersDoc.manifest_v1;
-assert.equal(manifestV1.default_model, "v3", "manifest_v1.default_model must be v3");
+const expectedDefault = tiersDoc.tiers[0].id;
+assert.equal(manifestV1.default_model, expectedDefault, `manifest_v1.default_model must match tiers[0].id (${expectedDefault})`);
 assert.equal(manifestV1.models.length, tiersDoc.tiers.length, "manifest_v1.models must match tiers length");
 
-// 1. Verify Sakhiya SDK synchronous models, defaultModel, load(), and warm() default to v3
+// 1. Verify Sakhiya SDK synchronous models, defaultModel, load(), and warm() default to manifest_v1.default_model
 {
   const workerMessages = [];
   const warmFetches = [];
@@ -72,20 +73,20 @@ assert.equal(manifestV1.models.length, tiersDoc.tiers.length, "manifest_v1.model
     assert.equal(Sakhiya.models[m.id].bytes, m.size.bytes);
   }
 
-  // Sakhiya.load() with no arguments defaults to v3
+  // Sakhiya.load() with no arguments defaults to manifest_v1.default_model
   const voice = await Sakhiya.load();
-  assert.equal(voice.model, "v3");
+  assert.equal(voice.model, expectedDefault);
   assert.equal(workerMessages[0].type, "init");
-  assert.equal(workerMessages[0].modelUrl, ORIGIN + "models/v3/");
+  assert.equal(workerMessages[0].modelUrl, ORIGIN + `models/${expectedDefault}/`);
   voice.dispose();
 
-  // Sakhiya.warm() with no arguments defaults to v3
+  // Sakhiya.warm() with no arguments defaults to manifest_v1.default_model
   Sakhiya.warm();
   while (idleQueue.length) idleQueue.shift()();
   await new Promise(r => setImmediate(r));
   assert.ok(
-    warmFetches.some(u => u.endsWith("models/v3/config.json")),
-    `Expected Sakhiya.warm() to fetch models/v3/config.json, got: ${JSON.stringify(warmFetches)}`
+    warmFetches.some(u => u.endsWith(`models/${expectedDefault}/config.json`)),
+    `Expected Sakhiya.warm() to fetch models/${expectedDefault}/config.json, got: ${JSON.stringify(warmFetches)}`
   );
 }
 
@@ -180,13 +181,16 @@ await testWorkerControls({
   assert.equal(leadEnergy, 0, "champ sayLong must keep leading silence clean (no room tone)");
 }
 
-// 4. Verify all 10 v3 clips in docs/compare/manifest.json report non-zero rtf
+// 4. Verify all shipped models in docs/compare/manifest.json report non-zero rtf across all 10 clips
 {
   const compareManifest = JSON.parse(fs.readFileSync(path.join(DOCS, "compare", "manifest.json"), "utf-8"));
-  const v3Clips = compareManifest.clips.v3.sakhiya;
-  assert.equal(Object.keys(v3Clips).length, 10, "Expected 10 v3 clips in compare/manifest.json");
-  for (const [id, clip] of Object.entries(v3Clips)) {
-    assert.ok(typeof clip.rtf === "number" && clip.rtf > 0, `Expected v3 clip ${id} rtf > 0, got ${clip.rtf}`);
+  for (const m of manifestV1.models) {
+    const modelClips = compareManifest.clips[m.id] && compareManifest.clips[m.id].sakhiya;
+    assert.ok(modelClips, `Expected compare/manifest.json clips for shipped model ${m.id}`);
+    assert.equal(Object.keys(modelClips).length, 10, `Expected 10 clips for ${m.id} in compare/manifest.json`);
+    for (const [id, clip] of Object.entries(modelClips)) {
+      assert.ok(typeof clip.rtf === "number" && clip.rtf > 0, `Expected ${m.id} clip ${id} rtf > 0, got ${clip.rtf}`);
+    }
   }
 }
 

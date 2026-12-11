@@ -5,10 +5,9 @@
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
   /* BEGIN GENERATED MANIFEST METADATA (tools/manifest_v1.py sync) */
-  const DEFAULT_MODEL = "v3";
+  const DEFAULT_MODEL = "v2b";
   const MODELS = [
-    { id: "v3", label: "Sakhiya v3", badge: "Flagship", badgeCls: "top", size: "14.8 MB", params: "9.3M", featured: true, note: "Newest and most natural. Clean, warm studio-quality voice distilled from Sakhiya's large studio model, with fixed pronunciation." },
-    { id: "v2b", label: "Sakhiya v2b", badge: "Previous", badgeCls: "", size: "10.5 MB", params: "9.7M", note: "Previous flagship. Natural pacing, pauses and emphasis. Recommended for news and long text." },
+    { id: "v2b", label: "Sakhiya v2b", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Natural pacing, pauses and emphasis. Recommended for news and long text." },
     { id: "micro-am2", label: "Sakhiya Micro AM2", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "998K", note: "1M parameters. Good quality at a fraction of the size." },
     { id: "nano", label: "Sakhiya Nano", badge: "242 KB", badgeCls: "", size: "242 KB", params: "152K", note: "250 KB. Loads instantly on slow connections." },
     { id: "femto", label: "Sakhiya Femto", badge: "93 KB", badgeCls: "", size: "93 KB", params: "38K", note: "100 KB. The smallest Nepali voice we ship." },
@@ -47,7 +46,7 @@
     return (m[v] && m[v][sentId]) ? m[v][sentId] : null;
   }
 
-  const AUDIO_V = "93";
+  const AUDIO_V = "89";
   const audioUrl = c => "compare/" + c.file + "?v=" + AUDIO_V;
 
   function preloadSentence(sentId) {

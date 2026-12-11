@@ -505,7 +505,7 @@ def render_compare_js_metadata(manifest_v1: dict[str, Any], indent: str = "  ") 
         params_str = _fmt_params(params)
         if idx == 0:
             badge, badge_cls, featured = "Flagship", "top", True
-        elif idx == 1:
+        elif idx == 1 and "previous" in (m.get("desc") or "").lower():
             badge, badge_cls, featured = "Previous", "", False
         elif params is not None and params >= 500_000:
             badge, badge_cls, featured = f"{params / 1_000_000:.0f}M tiny", "", False

@@ -13,10 +13,9 @@
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
   /* BEGIN GENERATED MANIFEST METADATA (tools/manifest_v1.py sync) */
-  var DEFAULT_MODEL = "v3";
+  var DEFAULT_MODEL = "v2b";
   var MODELS = {
-    v3: { label: "Sakhiya v3", bytes: 14791895, note: "Newest and most natural. Clean, warm studio-quality voice distilled from Sakhiya's large studio model, with fixed pronunciation." },
-    v2b: { label: "Sakhiya v2b", bytes: 10503454, note: "Previous flagship. Natural pacing, pauses and emphasis. Recommended for news and long text." },
+    v2b: { label: "Sakhiya v2b", bytes: 10503454, note: "Best quality. Natural pacing, pauses and emphasis. Recommended for news and long text." },
     "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1579287, note: "1M parameters. Good quality at a fraction of the size." },
     nano: { label: "Sakhiya Nano", bytes: 242432, note: "250 KB. Loads instantly on slow connections." },
     femto: { label: "Sakhiya Femto", bytes: 93485, note: "100 KB. The smallest Nepali voice we ship." }
@@ -208,7 +207,7 @@
     /** Load a model. Options: model (defaults to DEFAULT_MODEL), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: DEFAULT_MODEL, base: HOME, ort: ORT, v: "93" }, opts || {});
+      opts = Object.assign({ model: DEFAULT_MODEL, base: HOME, ort: ORT, v: "92" }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       if (typeof Worker === "undefined") return Promise.reject(new Error("Web Workers are not supported in this browser"));
@@ -218,7 +217,7 @@
     warm: function (model, base) {
       base = base || HOME; model = model || DEFAULT_MODEL;
       if (!/\/$/.test(base)) base += "/";
-      var CACHE_NAME = "sakhiya-models-v1";
+      var CACHE_NAME = "sakhiya-models-v2";
       var lowFetch = function (u) {
         try { var p = fetch(u, { mode: "cors", priority: "low" }); if (p && p.catch) p.catch(function () {}); } catch (e) {}
       };
