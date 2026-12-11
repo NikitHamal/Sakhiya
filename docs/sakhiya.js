@@ -13,7 +13,7 @@
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
   var MODELS = {
-    v3: { label: "Sakhiya v3", bytes: 14791895, note: "Newest voice: clean sound without room echo, natural pauses, fixed pronunciation." },
+    v3: { label: "Sakhiya v3", bytes: 12708883, note: "Newest voice: clean sound without room echo, natural pauses, fixed pronunciation." },
     v2b: { label: "Sakhiya v2b", bytes: 10503489, note: "Previous flagship. Recommended for news and long text." },
     "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1579322, note: "1M parameters. Good quality, small download." },
     nano: { label: "Sakhiya Nano", bytes: 242441, note: "250 KB." },
