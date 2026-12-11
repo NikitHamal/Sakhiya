@@ -30,7 +30,7 @@
   for (const [k, spec] of Object.entries(RAW_EN_LEX)) {
     EN_LEX[k] = spec.split(/\s+/).filter(Boolean).map(tok => tok.startsWith("ˈ") ? [tok.slice(1), 1] : (tok.startsWith("ˌ") ? [tok.slice(1), 2] : [tok, 0]));
   }
-  let PREV_V = new Set(["ा", "े", "ो", "ौ", "ै", "अ", "आ", "इ", "ई", "उ", "ऊ", "ए", "ऐ", "ओ", "औ"]);
+  let PREV_V = new Set(["ा", "ु", "ू", "े", "ो", "ौ", "ै", "अ", "आ", "इ", "ई", "उ", "ऊ", "ए", "ऐ", "ओ", "औ"]);
   function setLinguisticRules(rules) {
     if (!rules || typeof rules !== "object") return;
     SK.LINGUISTIC_RULES = rules;
@@ -65,6 +65,8 @@
     if (w === "सिंह") return ["s", "i", "ŋ", "h", "ʌ"];
     if (w.startsWith("सिंह")) return ["s", "i", "ŋ", "h", "ʌ"].concat(v4(w.slice(4)));
     if (w === "खर्च") return ["kʰ", "ʌ", "r", "ts", "ʌ"];
+    if (w === "हैन") return ["h", "ʌ", "i", "n", "ʌ"];
+    if (w === "व्हाट्सएप" || w === "व्हाट्सएप्प" || w === "ह्वाट्सएप") return ["w", "a", "ʈ", "s", "e", "p"];
     if (w !== "गणतन्त्र") {
       for (const s2 of STEM2) {
         if (w.length >= s2.length + 2 && w.endsWith(s2)) {
@@ -86,7 +88,9 @@
       return ph;
     }
     if (w.includes("ं")) { w = w.replace(/ंव/g, "म्ब").replace(/ं(?=[सशर])/g, "न्"); }
-    if (w.includes("व") && !LOAN_W.some(lw => w.startsWith(lw))) {
+    const isWhLoan = w.includes("व्ह");
+    if (isWhLoan) w = w.split("व्ह").join("व");
+    if (w.includes("व") && !isWhLoan && !LOAN_W.some(lw => w.startsWith(lw))) {
       const ch = Array.from(w);
       for (let i = 0; i < ch.length; i++) {
         if (shouldMapVaToBa(w, i)) ch[i] = "ब";
@@ -96,6 +100,12 @@
     const ph = SK.wordToPhones(w).slice();
     if (w.endsWith("ह") && w !== "वाह" && ph.length && ph[ph.length - 1] === "h") ph.push("ʌ");
     return ph;
+  }
+  // Sentence-context pronunciation (g2p.context_phones / SK.contextPhones): infinitive दिन -> 'dina', bare एघार/अठार keep final schwa.
+  function ctxFix(phs, ctx, i, on) {
+    if (!on || !SK.contextPhones) return phs;
+    const g = j => (j >= 0 && j < ctx.length) ? ctx[j] : "";
+    return SK.contextPhones(ctx[i], phs, g(i - 1), g(i + 1), g(i - 2), g(i + 2));
   }
   // text -> { sym: ["<s>", ..., "</s>"], stress: [...] } (token-aligned; unknown symbols dropped like SYM2ID filtering in Python)
   function vocaSymbols(text, lang) {
@@ -107,7 +117,9 @@
     t = t.replace(/[।॥]/g, " . ").replace(/,/g, " , ").replace(/;/g, " ; ").replace(/\?/g, " ? ").replace(/!/g, " ! ").replace(/[—–]/g, " , ");
     const known = new Set(SK.F.symbols);
     const sym = ["<s>"], st = [0], words = [];
-    for (const p of t.split(/\s+/).filter(Boolean)) {
+    const pieces = t.split(/\s+/).filter(Boolean), ctx = pieces.map(q => (q.length === 1 && ",.?!;".includes(q)) ? "" : q.replace(/[^\u0900-\u097F]/g, ""));
+    for (let pi = 0; pi < pieces.length; pi++) {
+      const p = pieces[pi];
       if (p.length === 1 && ",.?!;".includes(p)) {
         const last = sym[sym.length - 1];
         if (last === "|") sym[sym.length - 1] = p; else if (!PAUSE.has(last)) { sym.push(p); st.push(0); }
@@ -115,7 +127,7 @@
       }
       const wc = p.replace(/[^\u0900-\u097F]/g, ""); if (!wc) continue;
       if (!PAUSE.has(sym[sym.length - 1])) { sym.push("|"); st.push(0); }
-      const phs = v4(wc); let seen = false; const spanA = sym.length;
+      const phs = ctxFix(v4(wc), ctx, pi, effLang === "ne"); let seen = false; const spanA = sym.length;
       for (let i = 0; i < phs.length; i++) {
         const ph = phs[i]; if (!known.has(ph)) continue;
         sym.push(ph);
@@ -238,7 +250,9 @@
     const symList = vocabSymbols && vocabSymbols.length ? vocabSymbols : BI_SYMS;
     const known = new Set(symList), targetVocab = symList.length >= 79 ? "bi81" : "ne63";
     const sym = ["<s>"], st = [0], words = [];
-    for (const piece of pre.split(/\s+/).filter(Boolean)) {
+    const pieces = pre.split(/\s+/).filter(Boolean), ctx = pieces.map(q => /[A-Za-z.,?!;]/.test(q) ? "" : q.replace(/[^\u0900-\u097F]/g, ""));
+    for (let pi = 0; pi < pieces.length; pi++) {
+      const piece = pieces[pi];
       if (",.?!;".includes(piece) && piece.length === 1) {
         const last = sym[sym.length - 1];
         if (last === "|") sym[sym.length - 1] = piece; else if (!PAUSE.has(last)) { sym.push(piece); st.push(0); }
@@ -261,7 +275,7 @@
         for (const sub of normPiece.split(/\s+/).filter(Boolean)) {
           const wc = sub.replace(/[^\u0900-\u097F]/g, ""); if (!wc) continue;
           if (!PAUSE.has(sym[sym.length - 1])) { sym.push("|"); st.push(0); }
-          const phs = v4(wc); let seen = false; const spanA = sym.length;
+          const phs = ctxFix(v4(wc), ctx, pi, lang !== "sa" && wc === ctx[pi]); let seen = false; const spanA = sym.length;
           for (let i = 0; i < phs.length; i++) {
             const ph = phs[i]; if (!known.has(ph)) continue;
             sym.push(ph);
