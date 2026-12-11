@@ -276,16 +276,6 @@ function wordToPhones(w) {
 }
 const PUNC = {",":",",".":".","।":".","॥":".","?":"?","!":"!",";":";",":":",","—":",","-":","};
 function normalize(text, lang) { let t = text.normalize("NFC").replace(/[\u200d\u200c]/g, ""); t = expandNumbers(t); return t.replace(/[A-Za-z][A-Za-z'~]*/g, m => romanToDeva(m, lang)); }
-// Flagship word pronunciation (mirror of sakhiya/g2p.py champ_word): v2b's Kathmandu rules (SK.v4Word, voca_frontend.js)
-// on top of wordToPhones, keeping the labial glide after उ/ऊ (बालुवा, खुवाउनु -> 'w').
-function champWord(w) {
-  if (!SK.v4Word) return wordToPhones(w);
-  if (w === "व्हाट्सएप" || w === "व्हाट्सएप्प" || w === "ह्वाट्सएप") return ["w", "a", "ʈ", "s", "e", "p"];
-  if (w.includes("व्ह")) return wordToPhones(w.replace(/व्ह/g, "व"));   // English loans (व्हाइट, व्हिस्की): 'w', as sakhiya/voca/frontend.py
-  let v4 = SK.v4Word(w); const base = wordToPhones(w);
-  if (v4.length === base.length) v4 = v4.map((p, i) => (p === "b" && base[i] === "w" && i > 0 && (v4[i - 1] === "u" || v4[i - 1] === "ũ") && !["i", "ĩ", "e", "ẽ"].includes(v4[i + 1])) ? "w" : p);   // सुविधा stays 'subidha'
-  return v4;
-}
 function textToPhones(text, lang = "ne", wordFn = null) {
   if (lang === "sa" && window.SA) return window.SA.textToPhones(text);
   const t = normalize(text, lang), ph = [], toks = t.match(/[,.?!;।॥]|[\u0900-\u0963\u0966-\u097F]+|[A-Za-z][A-Za-z'~]*|\S/gu) || [];
@@ -361,5 +351,5 @@ function textToPhonesAcc(text, lang = "ne", wordFn = null) {
 }
 SK.expand = (text) => expandNumbers(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
 SK.expandNumbers = (text) => expandNumbersOnly(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
-SK.champWord = champWord; SK.contextPhones = contextPhones; SK.textToPhones = textToPhones; SK.textToPhonesAcc = textToPhonesAcc; SK.phoneDm = phoneDm; SK.normalize = normalize; SK.wordToPhones = wordToPhones; SK.encode = ph => ph.map(p => F.symbols.indexOf(p)).filter(i => i >= 0);
+SK.contextPhones = contextPhones; SK.textToPhones = textToPhones; SK.textToPhonesAcc = textToPhonesAcc; SK.phoneDm = phoneDm; SK.normalize = normalize; SK.wordToPhones = wordToPhones; SK.encode = ph => ph.map(p => F.symbols.indexOf(p)).filter(i => i >= 0);
 window.SK = SK;
