@@ -152,7 +152,7 @@ function parse(w) {
   }
   return out;
 }
-const KEEP_FINAL = new Set(["आज","गत","विगत","अर्क","सतर्क","बाट","सँग","संग","तल","तर","तिर","जब","तब","अब","अझ","वर","पर","सुख","दुख","दुःख","बाहिर","भित्र","हेर","गर","भन","सुन","पढ","लेख","राख","छैन","होइन","सय","समय","निर्णय","प्राय","समुदाय","उपाय","बिहान","सकल","रुन","पख","साँझपख","विषय","परिचय","आशय","हृदय","महोदय","न्याय","अध्याय","खान","जान","लिन","हुन","रहन","आउन","पाउन","गाउन","लाउन","धाउन","छाउन","गरेर","भनेर","हेरेर","आएर","गएर","खाएर","लिएर","दिएर","बसेर","सुनेर","पढेर"]);
+const KEEP_FINAL = new Set(["आज","गत","विगत","अर्क","सतर्क","बाट","सँग","संग","तल","तर","तिर","जब","तब","अब","अझ","वर","पर","सुख","दुख","दुःख","बाहिर","भित्र","हेर","गर","भन","सुन","पढ","लेख","राख","छैन","होइन","सय","समय","निर्णय","प्राय","समुदाय","उपाय","बिहान","सकल","रुन","पख","साँझपख","विषय","परिचय","आशय","हृदय","महोदय","न्याय","अध्याय","खान","जान","लिन","हुन","रहन","नदिन","आउन","पाउन","गाउन","लाउन","धाउन","छाउन","गरेर","भनेर","हेरेर","आएर","गएर","खाएर","लिएर","दिएर","बसेर","सुनेर","पढेर"]);
 const G2P_LEX = {
   "काठमाडौँ":["k","a","ʈʰ","m","a","ɖ","ʌ̃","ũ"],"काठमाडौं":["k","a","ʈʰ","m","a","ɖ","ʌ̃","ũ"],"माछापुच्छ्रे":["m","a","tsʰ","a","p","u","ts","tsʰ","r","e"],"साँझपख":["s","ã","dzʱ","ʌ","p","ʌ","kʰ","ʌ"],"सुनजस्तै":["s","u","n","dz","ʌ","s","t̪","ʌ","i"],"तहले":["t̪","ʌ","h","ʌ","l","e"],"चम्किरहेको":["ts","ʌ","m","k","i","r","ʌ","h","e","k","o"],"खेतबारीमा":["kʰ","e","t̪","b","a","r","i","m","a"],"थामिएपछि":["t̪ʰ","a","m","i","e","p","ʌ","tsʰ","i"],"पहाडको":["p","ʌ","h","a","ɖ","k","o"],"टुप्पोबाट":["ʈ","u","p","o","b","a","ʈ","ʌ"],"प्रयोगकर्ता":["p","r","ʌ","j","o","g","k","ʌ","r","t̪","a"],"एप्लिकेसन":["e","p","l","i","k","e","s","ʌ","n"],"मोबाइल":["m","o","b","a","i","l"],"वृद्धि":["b","r","i","d̪","d̪ʱ","i"],"वृद्ध":["b","r","i","d̪","d̪ʱ","ʌ"],"बृहत":["b","r","i","h","ʌ","t̪"],"बृहत्":["b","r","i","h","ʌ","t̪"],"कृत्रिम":["k","r","i","t̪","r","i","m"],"हजार":["h","ʌ","dz","a","r"],
   "मोडेल":["m","o","ɖ","e","l"],"कोड":["k","o","ɖ"],"ओपन":["o","p","ʌ","n"],"पोइन्ट":["p","o","i","n","ʈ"],"अनलाइन":["ʌ","n","l","a","i","n"],"वालेट":["w","a","l","e","ʈ"],"सेयर":["s","e","j","ʌ","r"],"शेयर":["ʃ","e","j","ʌ","r"],"बजार":["b","ʌ","dz","a","r"],"कारोबार":["k","a","r","o","b","a","r"],"करिब":["k","ʌ","r","i","b"],"गिरावट":["g","i","r","a","w","ʌ","ʈ"],"समेत":["s","ʌ","m","e","t̪"],"उतारचढाव":["u","t̪","a","r","ts","ʌ","ɖʱ","a","w"],"अनुसार":["ʌ","n","u","s","a","r"],"डलर":["ɖ","ʌ","l","ʌ","r"],"अर्थात":["ʌ","r","t̪ʰ","a","t̪"],"अर्थात्":["ʌ","r","t̪ʰ","a","t̪"],"हरेक":["h","ʌ","r","e","k"],"दिन":["d̪","i","n"],"दैनिक":["d̪","ʌ","i","n","i","k"],"जीवन":["dz","i","w","ʌ","n"],"प्रभाव":["p","r","ʌ","bʱ","a","w"],
@@ -269,6 +269,25 @@ function splitAcronymWord(w) {
   toks.forEach((t, j) => { if (j > 0) out.push("|"); out.push(...ACRO_MAP[t]); });
   return out;
 }
+// ---- Sentence-context pronunciation (mirror of sakhiya/g2p.py context_phones), applied per standalone token ----
+// दिन is the noun "day" (din) and the infinitive "to give" (dina, like लिन/जान/खान). Default noun; infinitive only on clear cues.
+const DIN_NOUN_PREV = new Set(`शून्य एक दुई तीन चार पाँच छ सात आठ नौ दश दस केही धेरै थोरै कति यो त्यो यस त्यस उक्त सोही यही त्यही जुन कुन
+हरेक प्रत्येक सबै कुनै अर्को पहिलो दोस्रो तेस्रो चौथो अन्तिम आज भोलि हिजो पर्सि पूरा पुरा पूरै आधा शुभ राम्रो नराम्रो खराब
+लामो छोटो विशेष ऐतिहासिक सुनौलो कालो दिन रात बिदा विश्व राष्ट्रिय अन्तर्राष्ट्रिय`.split(/\s+/));
+const DIN_INF_NEXT = ["माग","लाग्","लागे","सक्","सकिन्छ","सकेन","सकेको","सकिने","सकिँदैन","सकिएन","चाह","थाल","खोज","मिल्","मिलेन","मान्","माने","हुँदैन","हुन्न","नहुने","नपर","नसक","नचाह","नमान","नमिल","आग्रह","अनुरोध","निर्देशन","आदेश","अनुमति","इन्कार","अस्वीकार","तयार","बाध्य","जरुरी","आवश्यक","सिफारिस","सहमत","हिचकिच","भने","भन्यो","भन्नु","भनें","पर्छ","पर्‍यो","पर्यो","पर्ने","पर्दछ","पर्दैन","पर्थ्यो","पर्नेछ"];
+const CONJ = new Set(["र","वा","तथा","अनि","अथवा"]), BARE_FINAL_SCHWA = new Set(["एघार","अठार"]);
+const isInfinitive = w => !!w && (w.endsWith("्न") || w.endsWith("उन") || ["लिन","जान","खान","हुन","रहन","नदिन"].includes(w));
+function dinIsInfinitive(prev = "", nxt = "", prev2 = "", nxt2 = "") {
+  if (DIN_NOUN_PREV.has(prev) || ["ौँ","ौं","औँ","औं","को","का","की"].some(x => prev.endsWith(x))) return false;
+  if (nxt && DIN_INF_NEXT.some(x => nxt.startsWith(x))) return true;
+  if (prev.endsWith("लाई")) return true;
+  return (CONJ.has(nxt) && isInfinitive(nxt2)) || (CONJ.has(prev) && isInfinitive(prev2));
+}
+function contextPhones(w, ph, prev = "", nxt = "", prev2 = "", nxt2 = "") {
+  if (!ph.length || ph[ph.length - 1] === "ʌ") return ph;
+  return (BARE_FINAL_SCHWA.has(w) || (w === "दिन" && dinIsInfinitive(prev, nxt, prev2, nxt2))) ? ph.concat(["ʌ"]) : ph;
+}
+const ctxWords = toks => toks.map(t => (t && t[0] >= "ऀ" && t[0] <= "ॿ" && t !== "।" && t !== "॥") ? t : "");
 function wordToPhones(w) {
   w = w.normalize("NFC");
   if (w in G2P_LEX) return G2P_LEX[w].slice();
@@ -280,14 +299,15 @@ function wordToPhones(w) {
 }
 const PUNC = {",":",",".":".","।":".","॥":".","?":"?","!":"!",";":";",":":",","—":",","-":","};
 function normalize(text, lang) { let t = text.normalize("NFC").replace(/[\u200d\u200c]/g, ""); t = expandNumbers(t); return t.replace(/[A-Za-z][A-Za-z'~]*/g, m => romanToDeva(m, lang)); }
-function textToPhones(text, lang = "ne") {
+function textToPhones(text, lang = "ne", wordFn = null) {
   if (lang === "sa" && window.SA) return window.SA.textToPhones(text);
   const t = normalize(text, lang), ph = [], toks = t.match(/[,.?!;।॥]|[\u0900-\u0963\u0966-\u097F]+|[A-Za-z][A-Za-z'~]*|\S/gu) || [];
+  const cw = ctxWords(toks);
   for (let idx = 0; idx < toks.length; idx++) {
     const m = toks[idx];
     if (m.length === 1 && m in PUNC) { if (ph.length && ph[ph.length - 1] === "|") ph.pop(); ph.push(PUNC[m], "|"); continue; }
     if (!(m[0] >= "\u0900" && m[0] <= "\u097F")) continue;
-    const p = wordToPhones(m).filter((x, i, a) => !(x === "h" && i > 0 && a[i - 1] === "h"));
+    const p = contextPhones(m, (wordFn || wordToPhones)(m).filter((x, i, a) => !(x === "h" && i > 0 && a[i - 1] === "h")), cw[idx - 1] || "", cw[idx + 1] || "", cw[idx - 2] || "", cw[idx + 2] || "");
     if (p.length) {
       const nx = toks[idx + 1] || "";
       if (m === "छ" && nx && (NUM_FOLLOWERS.some(u => nx.startsWith(u)) || (F && F.num_u && F.num_u.includes(nx)))) { ph.push(...p); continue; }
@@ -318,9 +338,9 @@ function phoneDm(ph) {
   }
   return dm;
 }
-function textToPhonesAcc(text, lang = "ne") {
+function textToPhonesAcc(text, lang = "ne", wordFn = null) {
   if (lang === "sa" && window.SA) return window.SA.textToPhonesAcc(text);
-  const ph = textToPhones(text, lang), n = ph.length, off = new Array(n).fill(0.0);
+  const ph = textToPhones(text, lang, wordFn), n = ph.length, off = new Array(n).fill(0.0);
   const isV = p => ["ʌ","a","i","u","e","o"].includes(p[0]);
   let cStart = 0;
   for (let i = 0; i < n; i++) {
@@ -355,5 +375,5 @@ function textToPhonesAcc(text, lang = "ne") {
 }
 SK.expand = (text) => expandNumbers(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
 SK.expandNumbers = (text) => expandNumbersOnly(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
-SK.textToPhones = textToPhones; SK.textToPhonesAcc = textToPhonesAcc; SK.phoneDm = phoneDm; SK.normalize = normalize; SK.wordToPhones = wordToPhones; SK.encode = ph => ph.map(p => F.symbols.indexOf(p)).filter(i => i >= 0);
+SK.contextPhones = contextPhones; SK.textToPhones = textToPhones; SK.textToPhonesAcc = textToPhonesAcc; SK.phoneDm = phoneDm; SK.normalize = normalize; SK.wordToPhones = wordToPhones; SK.encode = ph => ph.map(p => F.symbols.indexOf(p)).filter(i => i >= 0);
 window.SK = SK;
