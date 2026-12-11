@@ -748,19 +748,42 @@ export class Transliterator {
       });
     }
   }
+  _sentSpans(segs) {
+    const spans = [];
+    let start = 0;
+    for (let j = 0; j < segs.length; j++) {
+      const g = segs[j];
+      if (!g.word && (g.out === '।' || g.out === '?' || g.out === '!')) {
+        spans.push([start, j + 1]);
+        start = j + 1;
+      }
+    }
+    if (start < segs.length) spans.push([start, segs.length]);
+    return spans;
+  }
   async _ctx(segs, ranked) {
     const P = this.P, V = this.cx.vocab;
+    const spans = this._sentSpans(segs);
+    let spanIdx = 0, cached = null;
     for (const i of [...ranked.keys()].sort((a, b) => a - b)) {
       const cands = ranked.get(i);
       if (cands.length < 2 || ['ma', 'k', 'baba', 'paani', 'sir'].includes(segs[i].src.toLowerCase()) || this.JOIN.has(cands[0][0])) continue;
       { const dl = this.direct.get(segs[i].src.toLowerCase()); if (dl && this.definitive.has(segs[i].src.toLowerCase()) && cands[0][0] === dl[0]) continue; }   // s14: a single-valued curated entry is definitive
       const top = cands[0][1], cs = cands.filter(([c, s]) => top - s <= P.ctx_margin && !this.JOIN.has(c)).slice(0, 5);
       if (cs.length < 2) continue;
-      const clone = segs.map((g) => ({ ...g, alts: g.alts ? [...g.alts] : g.alts }));
-      this._agree(clone); const { res, where, head } = this._join(clone, true), k = where.get(i);
-      if (head.get(k) !== i) continue;
-      const own = clone[i].out, suffix = res[k].out.startsWith(own) ? res[k].out.slice(own.length) : '';
-      const { ids, sid, pos } = this._ctxSeq(res);
+      while (spanIdx + 1 < spans.length && i >= spans[spanIdx + 1][0]) { spanIdx++; cached = null; }
+      const [s0, s1] = spans[spanIdx], li = i - s0;
+      if (!cached) {
+        const clone = segs.slice(s0, s1).map((g) => ({ ...g, alts: g.alts ? [...g.alts] : g.alts }));
+        this._agree(clone);
+        const jn = this._join(clone, true);
+        const seq = this._ctxSeq(jn.res);
+        cached = { clone, res: jn.res, where: jn.where, head: jn.head, ids: seq.ids, sid: seq.sid, pos: seq.pos };
+      }
+      const { clone, res, where, head, ids, sid, pos } = cached;
+      const k = where.get(li);
+      if (head.get(k) !== li) continue;
+      const own = clone[li].out, suffix = res[k].out.startsWith(own) ? res[k].out.slice(own.length) : '';
       if (!pos.has(k)) continue;
       const p = pos.get(k), win = [];
       for (let o = -5; o <= 5; o++) { const q = p + o; win.push(o === 0 ? 2 : (q >= 0 && q < ids.length && sid[q] === sid[p] ? ids[q] : 0)); }
@@ -770,7 +793,9 @@ export class Transliterator {
       const lp = cid.map((x, j) => (x !== 1 ? lg[j] - z : null)), floor = Math.max(...lp.filter((x) => x !== null)) - P.ctx_unk;
       const sc = cs.map(([, s], j) => s + P.ctx_beta * (lp[j] !== null ? lp[j] : floor));
       let b = 0; for (let j = 1; j < cs.length; j++) if (sc[j] > sc[b]) b = j;
-      const g = segs[i]; g.out = cs[b][0]; g.alts = [g.out, ...cands.map((x) => x[0]).filter((a) => a !== g.out)]; g.low = !this.lex.ne.freq.has(g.out);
+      const g = segs[i], prevOut = g.out;
+      g.out = cs[b][0]; g.alts = [g.out, ...cands.map((x) => x[0]).filter((a) => a !== g.out)]; g.low = !this.lex.ne.freq.has(g.out);
+      if (g.out !== prevOut) cached = null;
     }
   }
   _nextSrc(segs, i) { for (let j = i + 1; j < segs.length; j++) { if (/^\s+$/.test(segs[j].out)) continue; return segs[j].word ? segs[j].src.toLowerCase() : ''; } return ''; }
