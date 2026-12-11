@@ -23,8 +23,14 @@ const digitsWords = s => [...s].map(c => F.num_u[+c]).join(" ");
 const yearWords = y => numWords(Math.floor(y / 100)) + " सय" + (y % 100 ? " " + numWords(y % 100) : "");
 const numTok = t => { t = t.replace(/,/g, ""); if (t.includes(".")) { const [a, b] = t.split("."); return numWords(+(a || 0)) + " दशमलव " + digitsWords(b); } if (t.length > 1 && t[0] === "0") return digitsWords(t); if (t.length > 13) return digitsWords(t); return numWords(+t); };
 const NUM = "\\d[\\d,]*(?:\\.\\d+)?";
+// Standard Nepali abbreviations, read as words. Mirrors sakhiya/numbers.py _NE_ABBREVS.
+const NE_ABBREVS = [["जि\\.\\s*प्र\\.\\s*का\\.","जिल्ला प्रशासन कार्यालय"],["प्रा\\.\\s*डा\\.","प्राध्यापक डाक्टर"],["डा\\.","डाक्टर"],["प्र\\.\\s*म\\.","प्रधानमन्त्री"],
+  ["[वब]ि\\.\\s*सं\\.","विक्रम संवत्"],["[ईइ]\\.\\s*सं\\.","ईस्वी संवत्"],["कि\\.\\s*ग्रा\\.","किलोग्राम"],["से\\.\\s*म[िी]\\.","सेन्टिमिटर"],["मि\\.\\s*म[िी]\\.","मिलिमिटर"],
+  ["मि\\.\\s*लि\\.","मिलिलिटर"],["नं\\.","नम्बर"]].map(([p, w]) => [new RegExp("(^|[^\\u0900-\\u097F])" + p + "(?!\\.)", "g"), w]);
+const ordinalWord = (n, sfx) => { const w = numTok(n), c = w.charCodeAt(w.length - 1); return (c >= 0x915 && c <= 0x939) ? w + "\u094C" + (sfx.includes("ँ") ? "\u0901" : "\u0902") : w + sfx; };   // २६औँ -> छब्बिसौँ
 function expandNumbersOnly(text) {
   let t = text.replace(/[०-९]/g, c => DIG[c]);
+  for (const [re, w] of NE_ABBREVS) t = t.replace(re, (m, p) => p + w);
   t = t.replace(/(^|[\s(+\-])\.(\d+)/g, "$10.$2");
   t = t.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/g, (m, y, mo, d) => (mo >= 1 && mo <= 12 && d >= 1 && d <= 32) ? `${numWords(+y)} साल ${F.months[mo - 1]} ${numWords(+d)} गते` : m);
   // 8:30 / 8:30 बजे -> "आठ बजेर तिस मिनेट" (a following बजे is absorbed, never doubled)
@@ -45,6 +51,8 @@ function expandNumbersOnly(text) {
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Cc]|℃)`, "g"), (m, n) => numTok(n) + " डिग्री सेल्सियस");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Ff]|℉)`, "g"), (m, n) => numTok(n) + " डिग्री फरेनहाइट");
   t = t.replace(new RegExp(`(${NUM})\\s*°`, "g"), (m, n) => numTok(n) + " डिग्री");
+  // ordinals: २६औँ / २६औं -> छब्बिसौँ
+  t = t.replace(/(\d[\d,]*)\s*(औँ|औं)/g, (m, n, sfx) => ordinalWord(n, sfx));
   // ranges: २८-३० -> अट्ठाइस देखि तिस
   t = t.replace(/(^|[^\d/\-.,:])([1-9]\d{0,3})\s*[-–]\s*([1-9]\d{0,3})(?![\d/\-])/g, (m, p, a, b) => p + numTok(a) + " देखि " + numTok(b));
   return t.replace(new RegExp(NUM, "g"), m => numTok(m.replace(/,+$/, "")));
