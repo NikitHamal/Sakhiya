@@ -105,7 +105,7 @@
         "artifacts": {
           "variant": "tiny",
           "params": 9710987,
-          "gguf_file": null,
+          "gguf_file": "model.q8_0.gguf",
           "parts": null
         },
         "audio_contract": {
@@ -164,7 +164,7 @@
         "artifacts": {
           "variant": "tiny",
           "params": 997515,
-          "gguf_file": null,
+          "gguf_file": "model.q8_0.gguf",
           "parts": null
         },
         "audio_contract": {
@@ -223,7 +223,7 @@
         "artifacts": {
           "variant": "tiny",
           "params": 152134,
-          "gguf_file": null,
+          "gguf_file": "model.q8_0.gguf",
           "parts": null
         },
         "audio_contract": {
@@ -282,7 +282,7 @@
         "artifacts": {
           "variant": "tiny",
           "params": 38222,
-          "gguf_file": null,
+          "gguf_file": "model.q8_0.gguf",
           "parts": null
         },
         "audio_contract": {

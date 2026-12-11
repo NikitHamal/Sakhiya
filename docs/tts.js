@@ -94,15 +94,35 @@ class SakhiyaWeb {
     for (let i = 0; i < out.length; i++) out[i] = y[i + p] / Math.max(env[i + p], 1e-8);
     return this._masterChunk(out, evalClean);
   }
+  async _ensureOrt() {
+    if (!window.ort) {
+      if (typeof importScripts === "function") {
+        importScripts(ORT_URL + "ort.wasm.min.js");
+      } else {
+        await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+      }
+    }
+    ort.env.wasm.wasmPaths = ORT_URL;
+    ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
+  }
   async init(variant = "fp16", base = "models/") {
-    if (!window.ort) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
-    ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;   // GitHub Pages cannot send COOP/COEP -> single thread, no warning
     const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
     if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
-    this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;   // v22: 68-symbol build with expressive tags   // v20 bilingual (EN+NE) build: own 79-symbol table
+    this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
     if (this.cfg && this.cfg.single_graph) {
+      if (window.SakhiyaGGUF) {
+        const ggufUrl = base + "model.q8_0.gguf";
+        try {
+          const bytes = await modelBytes(ggufUrl);
+          this.sess.single = await window.SakhiyaGGUF.createSession(bytes);
+          this.variant = variant; this.loadMs = performance.now() - t0; return;
+        } catch (err) {
+          console.warn(`GGUF load failed for ${ggufUrl}, falling back to ONNX:`, err && err.message ? err.message : err);
+        }
+      }
+      await this._ensureOrt();
       const order = variant === "tiny" ? [".int8.onnx", ".fp16.onnx", ".onnx"] : (variant === "fp16" ? [".fp16.onnx", ".onnx", ".int8.onnx"] : [".onnx", ".fp16.onnx", ".int8.onnx"]);
       let loaded = null;
       for (const ext of order) {
@@ -117,6 +137,7 @@ class SakhiyaWeb {
       this.sess.single = loaded;
       this.variant = variant; this.loadMs = performance.now() - t0; return;
     }
+    await this._ensureOrt();
     for (const n of ["encoder", "decoder"]) {
       const url = base + n + suf;
       let loaded = null;
@@ -197,7 +218,10 @@ class SakhiyaWeb {
     return { re, im };
   }
   async chunk(ph, o) {
-    const S = (this.bi || this.tag) ? this.cfg.symbols : SK.F.symbols, ids = BigInt64Array.from(this._enc(ph).map(BigInt)), f32 = v => new ort.Tensor("float32", Float32Array.of(v), []);
+    const S = (this.bi || this.tag) ? this.cfg.symbols : SK.F.symbols, ids = BigInt64Array.from(this._enc(ph).map(BigInt));
+    const isGGUF = !!(this.sess.single && this.sess.single._isGGUF);
+    const mk = (dt, data, dims) => isGGUF ? { data } : new ort.Tensor(dt, data, dims);
+    const f32 = v => mk("float32", Float32Array.of(v), []);
     if (this.sess.single) {
       if (this.sess.single.inputNames && this.sess.single.inputNames.includes("tokens") && this.sess.single.inputNames.includes("stress")) {
         const vowSet = new Set(["ʌ", "a", "i", "u", "e", "o", "ɛ", "ɔ", "ʌ̃", "ã", "ĩ", "ũ", "ẽ", "õ", "ɛ̃", "ɔ̃", "ã", "ĩ", "ũ", "ẽ", "õ"]);
@@ -222,21 +246,21 @@ class SakhiyaWeb {
           } else stressV[i] = 0n;
         }
         let vId = ([1, 6, 20, 21].includes(Number(o.spk)) || /^(1|m|male|m_sagar|sagar)$/i.test(String(o.spk))) ? 1n : 0n;
-        if (this.cfg && Number(this.cfg.voca_voices || 2) >= 3 && /^(2|s|sakhiya|s_sakhiya)$/i.test(String(o.spk))) vId = 2n;   // S5: Sakhiya-timbre Voca voice
+        if (this.cfg && Number(this.cfg.voca_voices || 2) >= 3 && /^(2|s|sakhiya|s_sakhiya)$/i.test(String(o.spk))) vId = 2n;
         const ctlFeeds = {};
-        if (this.sess.single.inputNames.includes("dur_mult")) {   // v2b per-token prosody controls (docs/prosody.js)
+        if (this.sess.single.inputNames.includes("dur_mult")) {
           const L = idsV.length, vp = o.vplan && o.vplan.dm.length === L ? o.vplan : null;
-          ctlFeeds.dur_mult = new ort.Tensor("float32", Float32Array.from(vp ? vp.dm : new Array(L).fill(1)), [1, L]);
-          ctlFeeds.pitch_add = new ort.Tensor("float32", Float32Array.from(vp ? vp.pa : new Array(L).fill(0)), [1, L]);
-          ctlFeeds.energy_add = new ort.Tensor("float32", Float32Array.from(vp ? vp.ea : new Array(L).fill(0)), [1, L]);
+          ctlFeeds.dur_mult = mk("float32", Float32Array.from(vp ? vp.dm : new Array(L).fill(1)), [1, L]);
+          ctlFeeds.pitch_add = mk("float32", Float32Array.from(vp ? vp.pa : new Array(L).fill(0)), [1, L]);
+          ctlFeeds.energy_add = mk("float32", Float32Array.from(vp ? vp.ea : new Array(L).fill(0)), [1, L]);
         }
         const r = await this.sess.single.run(Object.assign({
-          tokens: new ort.Tensor("int64", idsV, [1, idsV.length]),
-          stress: new ort.Tensor("int64", stressV, [1, stressV.length]),
-          voice: new ort.Tensor("int64", BigInt64Array.of(vId), [1]),
-          speed: new ort.Tensor("float32", Float32Array.of(Math.max(0.5, Number(o.rate || 1.0))), [1]),
-          pitch_shift: new ort.Tensor("float32", Float32Array.of(Number(o.pitch_shift || 0.0)), [1]),
-          pitch_range: new ort.Tensor("float32", Float32Array.of(Number(o.pitch_scale || 1.0)), [1]),
+          tokens: mk("int64", idsV, [1, idsV.length]),
+          stress: mk("int64", stressV, [1, stressV.length]),
+          voice: mk("int64", BigInt64Array.of(vId), [1]),
+          speed: mk("float32", Float32Array.of(Math.max(0.5, Number(o.rate || 1.0))), [1]),
+          pitch_shift: mk("float32", Float32Array.of(Number(o.pitch_shift || 0.0)), [1]),
+          pitch_range: mk("float32", Float32Array.of(Number(o.pitch_scale || 1.0)), [1]),
         }, ctlFeeds));
         const wav = this._masterChunk(new Float32Array((r.audio || r.wav).data), !!o.eval_clean);
         const { mel, F } = (o && o.includeMel === true) ? this._computeMel(wav) : { mel: null, F: 0 };
