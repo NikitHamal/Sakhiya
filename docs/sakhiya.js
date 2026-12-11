@@ -99,7 +99,7 @@
 
   function Voice(opts) {
     this.model = opts.model; this.base = opts.base; this.sampleRate = SR_DEFAULT;
-    this._pending = {}; this._group = 0; this._ctx = null; this._current = null;
+    this._pending = {}; this._group = 0; this._ctx = null; this._current = null; this._lastPlayback = null;
     this._worker = makeWorker(opts.base);
     var self = this;
     this._worker.onmessage = function (e) {
@@ -148,27 +148,80 @@
   }
 
   /** Speak chunk by chunk with gapless playback. Call from a click/tap handler (browsers require it).
-   *  Returns a Playback: { stop(), done: Promise, on("start"|"chunk"|"end"|"error", fn) }.  */
+   *  Returns a Playback: { stop(), done: Promise, on("start"|"chunk"|"end"|"error", fn), toAudio(): Promise }.  */
   Voice.prototype.play = function (text, o) {
     o = o || {};
     var self = this, ctx = audioContext(this), group = ++this._group, listeners = {}, stopped = false, nodes = [];
     if (this._current) this._current.stop();
+    if (this._lastPlayback && typeof this._lastPlayback._release === "function") this._lastPlayback._release();
+    this._lastPlayback = null;
     if (ctx.state === "suspended") ctx.resume();
     var chunks = chunkText(text), next = ctx.currentTime + 0.05, started = false, finished = 0, total = chunks.length, t0 = performance.now();
+    var pcm = new Array(total), synthCount = 0, synthSettled = false, released = false;
     var emit = function (n, a) { (listeners[n] || []).forEach(function (f) { try { f(a); } catch (e) {} }); };
     var res, rej, done = new Promise(function (a, b) { res = a; rej = b; });
+    var synthRes, synthRej, synthDone = new Promise(function (a, b) { synthRes = a; synthRej = b; });
+    synthDone.catch(function () {});
+    var rejectSynth = function (err) {
+      if (synthSettled) return;
+      synthSettled = true;
+      synthRej(err);
+    };
     var pb = {
       done: done,
+      _chunks: pcm,
       on: function (n, f) { (listeners[n] = listeners[n] || []).push(f); return pb; },
+      _release: function () {
+        if (released) return;
+        released = true;
+        pcm = null;
+        pb._chunks = null;
+        rejectSynth(new Error("Playback audio was released"));
+      },
+      toAudio: function () {
+        if (released) return Promise.reject(new Error("Playback audio was released"));
+        return synthDone.then(function () {
+          if (released || !pcm) throw new Error("Playback audio was released");
+          var sr = (pcm.length && pcm[0] && pcm[0].sampleRate) || self.sampleRate || SR_DEFAULT;
+          var totalLen = 0, k;
+          for (k = 0; k < pcm.length; k++) {
+            totalLen += pcm[k].samples.length;
+            if (k < pcm.length - 1) totalLen += Math.max(0, Math.round(pcm[k].gap * sr));
+          }
+          var out = new Float32Array(totalLen), off = 0;
+          for (k = 0; k < pcm.length; k++) {
+            out.set(pcm[k].samples, off);
+            off += pcm[k].samples.length;
+            if (k < pcm.length - 1) off += Math.max(0, Math.round(pcm[k].gap * sr));
+          }
+          var url = null;
+          return {
+            samples: out,
+            sampleRate: sr,
+            duration: out.length / sr,
+            blob: function () { return wavBlob(out, sr); },
+            url: function () { return url || (url = URL.createObjectURL(wavBlob(out, sr))); }
+          };
+        });
+      },
       stop: function () {
         if (stopped) return; stopped = true; self._worker.postMessage({ type: "cancel", group: group });
         nodes.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
+        if (synthCount < total) {
+          pcm = null;
+          pb._chunks = null;
+          rejectSynth(Object.assign(new Error("Incomplete playback: stopped before all audio chunks were synthesized"), { incomplete: true }));
+        }
         if (self._current === pb) self._current = null; emit("end", { stopped: true }); res();
       },
       get playing() { return !stopped && started; }
     };
-    this._current = pb; done.catch(function () {});
-    if (!total) { setTimeout(function () { emit("end", {}); res(); }); return pb; }
+    this._current = pb; this._lastPlayback = pb; done.catch(function () {});
+    if (!total) {
+      synthSettled = true; synthRes();
+      setTimeout(function () { emit("end", {}); res(); });
+      return pb;
+    }
     chunks.forEach(function (c, i) {
       self._call({ type: "speak", text: c.text, opts: o, group: group }).then(function (m) {
         if (stopped) return;
@@ -178,6 +231,11 @@
         var at = Math.max(next, ctx.currentTime + 0.02); src.start(at); nodes.push(src);
         var gap = (c.para ? 0.42 : 0.2) * (typeof o.pause === "number" ? o.pause : 1);
         next = at + buf.duration + gap;
+        if (!released && pcm) {
+          pcm[i] = { samples: w, sampleRate: sr, gap: i < total - 1 ? gap : 0 };
+          synthCount++;
+          if (synthCount === total && !synthSettled) { synthSettled = true; synthRes(); }
+        }
         if (!started) { started = true; emit("start", { latencyMs: performance.now() - t0 }); }
         emit("chunk", { index: i, total: total, text: c.text });
         src.onended = function () {
@@ -186,6 +244,7 @@
         };
       }, function (err) {
         if (stopped || err.cancelled) return;
+        rejectSynth(err);
         pb.stop(); emit("error", err); rej(err);
       });
     });
@@ -193,7 +252,13 @@
   };
 
   Voice.prototype.stop = function () { if (this._current) this._current.stop(); };
-  Voice.prototype.dispose = function () { this.stop(); try { this._worker.terminate(); } catch (e) {} if (this._ctx) { try { this._ctx.close(); } catch (e) {} this._ctx = null; } };
+  Voice.prototype.dispose = function () {
+    this.stop();
+    if (this._lastPlayback && typeof this._lastPlayback._release === "function") this._lastPlayback._release();
+    this._lastPlayback = null;
+    try { this._worker.terminate(); } catch (e) {}
+    if (this._ctx) { try { this._ctx.close(); } catch (e) {} this._ctx = null; }
+  };
 
   var Sakhiya = {
     version: "0.1.0-preview",

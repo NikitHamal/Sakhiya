@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 const REL = "https://github.com/NikitHamal/Sakhiya/releases/download/v0.1.0-preview/";
 const st = { tier: "v3" };
-let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
+let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null, lastPlayback = null, lastFingerprint = null;
 const PRESETS = [
 ["समाचार · बुलेटिन","नमस्ते सबैजनालाई। म सखिया तपाईंको समाचार वाचक। आजको विशेष प्राविधिक बुलेटिनमा हामी विश्वभर भइरहेका कृत्रिम बुद्धिमत्ता अर्थात एआईका नवीनतम उपलब्धिहरू, नेपाली प्रविधि क्षेत्रको तीव्र विकास र मोबाइल एप्लिकेसन निर्माणमा आएका नयाँ परिवर्तनहरूबारे विस्तृत चर्चा गर्नेछौँ। प्रविधिको दुनियाँ हरेक दिन नयाँ मोड लिइरहेको छ र त्यसको प्रत्यक्ष प्रभाव हाम्रो दैनिक जीवन, शिक्षा र व्यवसायमा पर्न थालेको छ।","ne"],
 ["समाचार · एआई","दोस्रो समाचार नयाँ पुस्ताका एआई मोडेलहरू बारे छ। गुगलले जेमिनाई फोर नियोन नाम गरेको अत्यन्तै छरितो र शक्तिशाली नयाँ एआई मोडेल सार्वजनिक गरेको छ। जटिल तर्क गर्न लामो कोड लेख्न र धेरै चरण भएका अनुसन्धानात्मक कामहरू छिटो सम्पन्न गर्न यो मोडेल विशेष रूपमा तयार पारिएको बताइएको छ। यस्तै ओपन एआईले पनि जीपीटी सिक्स पोइन्ट टु नाम गरेका नयाँ संस्करणहरू ल्याउँदै प्रयोगकर्ताको तर्फबाट सुरक्षित रूपमा अनलाइन किनमेल गर्न मिल्ने च्याटजिपिटी वालेट सुविधा सुरु गर्ने घोषणा गरेको छ।","ne"],
@@ -47,7 +47,7 @@ function renderTiers() {
   TIERS.forEach(t => {
     const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)} · ${t.desc.split(". ")[0]}</small></span><span class="ms saved" title="Saved on this device" hidden>check_circle</span>`);
     b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
-    b.onclick = () => { st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "loads on next Speak"); };
+    b.onclick = () => { if (st.tier !== t.id) clearLastPlayback(); st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "loads on next Speak"); };
     box.appendChild(b);
   });
   const list = $("#modelList"); if (!list) return; list.innerHTML = "";
@@ -55,18 +55,27 @@ function renderTiers() {
     const c = el("div", "card", `<div class="card-h"><span class="ms">memory</span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
       <p>${t.desc}</p><p class="muted">${(t.params / 1e6).toFixed(t.params < 1e6 ? 2 : 1)} M parameters · 24 kHz · runs on CPU in the browser</p>
       <div class="actions"><button class="btn tonal" data-try="${t.id}"><span class="ms">play_arrow</span>Try it</button><span class="grow"></span><a class="btn text" href="${REL}sakhiya-${t.id}.zip" rel="noopener"><span class="ms">download</span>Download</a></div>`);
-    c.querySelector("[data-try]").onclick = () => { st.tier = t.id; renderTiers(); renderStorage(); location.hash = "#studio"; };
+    c.querySelector("[data-try]").onclick = () => { if (st.tier !== t.id) clearLastPlayback(); st.tier = t.id; renderTiers(); renderStorage(); location.hash = "#studio"; };
     list.appendChild(c);
   });
 }
 
 /* ---- loading and speaking ---- */
 function status(t) { put("#mdl", t); }
+function clearLastPlayback() {
+  if (lastPlayback && typeof lastPlayback._release === "function") lastPlayback._release();
+  lastPlayback = null;
+  lastFingerprint = null;
+}
+function inputFingerprint(tierId, text, opts) {
+  const o = opts || {};
+  return JSON.stringify([tierId, String(text).trim(), o.lang || "ne", ...SLIDERS.map(([k]) => Number(o[k]))]);
+}
 async function getVoice() {
   const t = tier();
   if (voice && voiceTier === t.id) return voice;
   if (loading && loading.id === t.id) return loading.p;
-  if (voice) { voice.dispose(); voice = null; voiceTier = null; }
+  if (voice) { clearLastPlayback(); voice.dispose(); voice = null; voiceTier = null; }
   const cached = window.MC && MC.supported ? await MC.cachedBytes("/" + t.dir.replace(/\/$/, "") + "/") : 0;
   status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
@@ -81,30 +90,48 @@ function stopPlayback() { if (playback) { playback.stop(); playback = null; } }
 async function speak() {
   const text = $("#text").value.trim(); if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
   if (playback && playback.playing) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; return; }
+  clearLastPlayback();
   $("#msg").textContent = ""; $("#dl").hidden = true; setBusy(true, "Starting…");
   try {
     const v = await getVoice();
     const t0 = performance.now(), opts = Object.assign({ lang: "ne" }, sliderValues());
+    const tierId = tier() ? tier().id : st.tier;
+    const fp = inputFingerprint(tierId, text, opts);
     const pb = playback = v.play(text, opts);
+    lastPlayback = pb; lastFingerprint = fp;
     pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").textContent = "stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
     pb.on("chunk", e => { $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : ""; });
     pb.on("end", () => { if (playback === pb) playback = null; setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; $("#msg").textContent = ""; });
-    pb.on("error", e => { $("#msg").textContent = "Error: " + e.message; setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; });
+    pb.on("error", e => { if (lastPlayback === pb) clearLastPlayback(); $("#msg").textContent = "Error: " + e.message; setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; });
   } catch (e) { $("#msg").textContent = "Error: " + e.message; console.error(e); setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; }
 }
-async function download() {   // full-length WAV, rendered in the worker
+async function download() {   // full-length WAV; reuses retained playback PCM when inputs match
   const a = $("#dl"); if (a.dataset.busy) return; a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
-  try { const v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: "ne" }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
+  try {
+    const rawText = $("#text").value, opts = Object.assign({ lang: "ne" }, sliderValues());
+    const tierId = tier() ? tier().id : st.tier;
+    const fp = inputFingerprint(tierId, rawText, opts);
+    let r = null;
+    if (lastPlayback && lastFingerprint === fp && typeof lastPlayback.toAudio === "function") {
+      try { r = await lastPlayback.toAudio(); }
+      catch (_) { clearLastPlayback(); r = null; }
+    }
+    if (!r) {
+      const v = await getVoice();
+      r = await v.speak(rawText, opts);
+    }
+    const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000);
+  }
   catch (e) { $("#msg").textContent = "Error: " + e.message; }
   lab.textContent = old; delete a.dataset.busy;
 }
 
 function init() {
   const ta = $("#text"), count = () => $("#count").textContent = ta.value.length;
-  ta.value = PRESETS[0][1]; count(); ta.oninput = count;
-  const P = $("#presets"); PRESETS.forEach(([n, t]) => { const b = el("button", "chip", n); b.type = "button"; b.onclick = () => { ta.value = t; count(); stopPlayback(); }; P.appendChild(b); });
-  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "", `<label for="r_${k}">${n}<b id="v_${k}">${def}${u}</b></label><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}">`); $("#sliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
-  $("#reset").onclick = resetSliders; resetSliders();
+  ta.value = PRESETS[0][1]; count(); ta.oninput = () => { count(); clearLastPlayback(); };
+  const P = $("#presets"); PRESETS.forEach(([n, t]) => { const b = el("button", "chip", n); b.type = "button"; b.onclick = () => { ta.value = t; count(); stopPlayback(); clearLastPlayback(); }; P.appendChild(b); });
+  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "", `<label for="r_${k}">${n}<b id="v_${k}">${def}${u}</b></label><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}">`); $("#sliders").appendChild(w); w.querySelector("input").oninput = e => { $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; clearLastPlayback(); }; });
+  $("#reset").onclick = () => { resetSliders(); clearLastPlayback(); }; resetSliders();
   $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
   $("#clearModels").onclick = async () => { if (window.MC) { await MC.clear(); renderStorage(); } };
   $("#theme").onclick = () => { const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; try { localStorage.setItem("theme", n); } catch (e) {} };

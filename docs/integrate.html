@@ -138,6 +138,7 @@
 <li><code>done</code>: a promise that resolves when playback ends or is stopped.</li>
 <li><code>on(event, fn)</code>: events <code>start</code> (<code>{ latencyMs }</code>), <code>chunk</code> (<code>{ index, total, text }</code>), <code>end</code> and <code>error</code>.</li>
 <li><code>playing</code>: <code>true</code> once audio has started and until it ends.</li>
+<li><code>toAudio()</code>: returns a promise resolving to <code>{ samples, sampleRate, duration, blob(), url() }</code> (matching <code>voice.speak</code>) stitched from the retained playback chunks. Awaits any in-flight chunks during active playback, and rejects if <code>stop()</code> cancelled synthesis before all chunks finished.</li>
 </ul>
 <p>Starting a new <code>play</code> stops the previous one.</p>
 <h3 id="voicespeaktext-options-promise"><code>voice.speak(text, options) → Promise&lt;Result&gt;</code></h3>

@@ -26,3 +26,5 @@ jobs:
         run: node eval/test_audio_bridge.mjs
       - name: Run config-driven cache warming regression tests
         run: node eval/test_warm_cache.mjs
+      - name: Run playback PCM retention and WAV export tests
+        run: node eval/test_playback_wav_export.mjs
