@@ -37,7 +37,7 @@
       "fp16_bytes": 725035,
       "mb": 0.242,
       "rtf": 0.00761,
-      "desc": "250 KB. Loads instantly on slow connections."
+      "desc": "Compact model for slow connections."
     },
     {
       "id": "femto",
@@ -50,7 +50,7 @@
       "fp16_bytes": 326876,
       "mb": 0.093,
       "rtf": 0.00626,
-      "desc": "100 KB. The smallest Nepali voice we ship."
+      "desc": "The smallest Nepali voice we ship."
     }
   ],
   "schema_version": "model-manifest.v1",
@@ -186,7 +186,7 @@
         "dir": "models/nano/",
         "precision": "int8",
         "ready": true,
-        "desc": "250 KB. Loads instantly on slow connections.",
+        "desc": "Compact model for slow connections.",
         "size": {
           "bytes": 242432,
           "int8_bytes": 242432,
@@ -245,7 +245,7 @@
         "dir": "models/femto/",
         "precision": "int8",
         "ready": true,
-        "desc": "100 KB. The smallest Nepali voice we ship.",
+        "desc": "The smallest Nepali voice we ship.",
         "size": {
           "bytes": 93485,
           "int8_bytes": 93485,

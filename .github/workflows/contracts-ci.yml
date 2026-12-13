@@ -26,3 +26,5 @@ jobs:
         run: node eval/test_audio_bridge.mjs
       - name: Run config-driven cache warming regression tests
         run: node eval/test_warm_cache.mjs
+      - name: Run Nepali normalization and playback regression tests
+        run: node eval/test_sdk.mjs

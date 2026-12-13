@@ -30,11 +30,15 @@ const NE_ABBREVS = [["जि\\.\\s*प्र\\.\\s*का\\.","जिल्ल�
 const ordinalWord = (n, sfx) => { const w = numTok(n), c = w.charCodeAt(w.length - 1); return (c >= 0x915 && c <= 0x939) ? w + "\u094C" + (sfx.includes("ँ") ? "\u0901" : "\u0902") : w + sfx; };   // २६औँ -> छब्बिसौँ
 function expandNumbersOnly(text) {
   let t = text.replace(/[०-९]/g, c => DIG[c]);
+  // Read a leading sign before punctuation is discarded. Leave dates, ranges and phone separators intact.
+  t = t.replace(/(^|[\s(=:])[-−]\s*(?=\d)/g, "$1माइनस ");
+  const units = { mg: "मिलिग्राम", g: "ग्राम", kg: "किलोग्राम", "µg": "माइक्रोग्राम", "μg": "माइक्रोग्राम", mcg: "माइक्रोग्राम", ml: "मिलिलिटर", l: "लिटर" };
+  t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s*(mg|kg|[µμ]g|mcg|g|mL|L)\b/gi, (_, n, unit) => numTok(n) + " " + units[unit.toLowerCase()]);
   for (const [re, w] of NE_ABBREVS) t = t.replace(re, (m, p) => p + w);
   t = t.replace(/(^|[\s(+\-])\.(\d+)/g, "$10.$2");
   t = t.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/g, (m, y, mo, d) => (mo >= 1 && mo <= 12 && d >= 1 && d <= 32) ? `${numWords(+y)} साल ${F.months[mo - 1]} ${numWords(+d)} गते` : m);
   // 8:30 / 8:30 बजे -> "आठ बजेर तिस मिनेट" (a following बजे is absorbed, never doubled)
-  t = t.replace(/\b(\d{1,2}):(\d{2})\b(?:\s*बजे(?![\u0900-\u097F]))?/g, (m, h, mi) => +mi ? `${numWords(+h)} बजेर ${numWords(+mi)} मिनेट` : `${numWords(+h)} बजे`);
+  t = t.replace(/\b(\d{1,2}):(\d{2})\b(?:\s*बजे(?![\u0900-\u0963\u0966-\u097F]))?/g, (m, h, mi) => +mi ? `${numWords(+h)} बजेर ${numWords(+mi)} मिनेट` : `${numWords(+h)} बजे`);
   // currency before the number; रु/रू must start a word (मानिसहरू ५ is not "five rupees")
   t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])(?:रु\\.?|रू\\.?|Rs\\.?|NPR)\\s*(${NUM})`, "g"), (m, p, n) => p + numTok(n) + " रुपैयाँ");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:रु|रू)\\.?(?![\\u0900-\\u097F])`, "g"), (m, n) => numTok(n) + " रुपैयाँ");

@@ -13,10 +13,10 @@
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
   var MODELS = {
-    v2b: { label: "Sakhiya v2b", bytes: 10503489, note: "Flagship. Recommended for news and long text." },
-    "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1579322, note: "1M parameters. Good quality, small download." },
-    nano: { label: "Sakhiya Nano", bytes: 242441, note: "250 KB." },
-    femto: { label: "Sakhiya Femto", bytes: 93494, note: "100 KB." }
+    v2b: { label: "Sakhiya v2b", bytes: 10509312, note: "Flagship. Recommended for news and long text." },
+    "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1116512, note: "1M parameters. Good quality, small download." },
+    nano: { label: "Sakhiya Nano", bytes: 322316, note: "322 KB." },
+    femto: { label: "Sakhiya Femto", bytes: 58476, note: "58 KB." }
   };
   var SR_DEFAULT = 24000;
 
@@ -70,7 +70,26 @@
       if (cur) out.push({ text: cur, para: false });
       if (out.length) out[out.length - 1].para = true;
     }
-    return out;
+    // Bound unpunctuated passages too. Prefer whitespace, then a grapheme
+    // boundary for a single oversized token.
+    return out.flatMap(chunk => {
+      const parts = [];
+      let rest = chunk.text;
+      while (rest.length > 240) {
+        let end = rest.slice(0, 241).search(/\s+\S*$/);
+        if (end < 1) {
+          end = 240;
+          if (typeof Intl.Segmenter === 'function') {
+            const segment = new Intl.Segmenter('ne').segment(rest).containing(end);
+            end = segment.index || segment.segment.length;
+          } else if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--;
+        }
+        parts.push({ text: rest.slice(0, end), para: false });
+        rest = rest.slice(end).trimStart();
+      }
+      if (rest) parts.push({ text: rest, para: chunk.para });
+      return parts;
+    });
   }
 
   function trimSilence(w, sr) {   // drop the engine's lead/tail padding; gaps are re-inserted when playing
@@ -80,20 +99,24 @@
     return w.subarray(s, e);
   }
 
-  function wavBlob(f32, sr) {
-    var n = f32.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  function wavFromParts(parts, n, sr) {
+    var buf = new ArrayBuffer(44), v = new DataView(buf);
     function w(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
     w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
     v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
     w(36, "data"); v.setUint32(40, n * 2, true);
-    for (var i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f32[i])) * 32767, true);
-    return new Blob([buf], { type: "audio/wav" });
+    return new Blob([buf, ...parts], { type: 'audio/wav' });
+  }
+  function wavBlob(f32, sr) {
+    var n = f32.length, buf = new ArrayBuffer(n * 2), v = new DataView(buf);
+    for (var i = 0; i < n; i++) v.setInt16(i * 2, Math.max(-1, Math.min(1, f32[i])) * 32767, true);
+    return wavFromParts([buf], n, sr);
   }
 
   // ---------- worker plumbing ----------
   var seq = 0;
-  function makeWorker(base) {
-    var src = "self.SAKHIYA_WORKER_BASE=" + JSON.stringify(base) + ";importScripts(" + JSON.stringify(base + "sakhiya-worker.js") + ");";
+  function makeWorker(base, version) {
+    var src = "self.SAKHIYA_WORKER_BASE=" + JSON.stringify(base) + ";importScripts(" + JSON.stringify(base + "sakhiya-worker.js?v=" + encodeURIComponent(version)) + ");";
     var url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
     var w = new Worker(url); setTimeout(function () { URL.revokeObjectURL(url); }, 10000); return w;
   }
@@ -101,7 +124,7 @@
   function Voice(opts) {
     this.model = opts.model; this.base = opts.base; this.sampleRate = SR_DEFAULT;
     this._pending = {}; this._group = 0; this._ctx = null; this._current = null;
-    this._worker = makeWorker(opts.base);
+    this._worker = makeWorker(opts.base, opts.v);
     var self = this;
     this._worker.onmessage = function (e) {
       var m = e.data, p = self._pending[m.id]; if (!p) return;
@@ -117,8 +140,13 @@
     };
   }
   Voice.prototype._call = function (msg, transfer, onStatus) {
+    if (this._disposed) return Promise.reject(new Error('Voice disposed'));
     var self = this, id = ++seq; msg.id = id;
-    return new Promise(function (resolve, reject) { self._pending[id] = { resolve: resolve, reject: reject, onStatus: onStatus }; self._worker.postMessage(msg, transfer || []); });
+    return new Promise(function (resolve, reject) {
+      self._pending[id] = { resolve, reject, onStatus };
+      try { self._worker.postMessage(msg, transfer || []); }
+      catch (err) { delete self._pending[id]; reject(err); }
+    });
   };
   Voice.prototype._init = function (opts) {
     var self = this;
@@ -134,7 +162,7 @@
     return this._call({ type: "speak", text: String(text), opts: o, group: -1 }).then(function (m) {
       var wav = m.wav, sr = m.sr, url = null;
       return {
-        samples: wav, sampleRate: sr, duration: wav.length / sr, ms: m.ms, normalized: m.norm,
+        samples: wav, sampleRate: sr, duration: wav.length / sr, ms: m.ms, rtf: wav.length ? m.ms * sr / (1000 * wav.length) : 0, normalized: m.norm, phones: m.phones,
         blob: function () { return wavBlob(wav, sr); },
         url: function () { return url || (url = URL.createObjectURL(wavBlob(wav, sr))); }
       };
@@ -150,66 +178,115 @@
 
   /** Speak chunk by chunk with gapless playback. Call from a click/tap handler (browsers require it).
    *  Returns a Playback: { stop(), done: Promise, on("start"|"chunk"|"end"|"error", fn) }.  */
-  Voice.prototype.play = function (text, o) {
-    o = o || {};
-    var self = this, ctx = audioContext(this), group = ++this._group, listeners = {}, stopped = false, nodes = [];
+  Voice.prototype.play = function (text, options) {
+    if (this._disposed) throw new Error('Voice disposed');
+    const o = Object.assign({}, options), ctx = audioContext(this);
     if (this._current) this._current.stop();
-    if (ctx.state === "suspended") ctx.resume();
-    var chunks = chunkText(text), next = ctx.currentTime + 0.05, started = false, finished = 0, total = chunks.length, t0 = performance.now();
-    var emit = function (n, a) { (listeners[n] || []).forEach(function (f) { try { f(a); } catch (e) {} }); };
-    var res, rej, done = new Promise(function (a, b) { res = a; rej = b; });
-    var pb = {
-      done: done,
-      on: function (n, f) { (listeners[n] = listeners[n] || []).push(f); return pb; },
-      stop: function () {
-        if (stopped) return; stopped = true; self._worker.postMessage({ type: "cancel", group: group });
-        nodes.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
-        if (self._current === pb) self._current = null; emit("end", { stopped: true }); res();
-      },
-      get playing() { return !stopped && started; }
+    const group = ++this._group, chunks = chunkText(text), total = chunks.length;
+    const nodes = new Set(), listeners = new Map(), t0 = performance.now();
+    let index = 0, next = 0, rendering = false, settled = false, started = false;
+    let resolve, reject;
+    const done = new Promise((res, rej) => { resolve = res; reject = rej; });
+    done.catch(() => {}); // Event-only callers may not await done.
+    const emit = (name, value) => {
+      for (const fn of listeners.get(name) || []) {
+        try { fn(value); } catch (err) { console.error(err); }
+      }
     };
-    this._current = pb; done.catch(function () {});
-    if (!total) { setTimeout(function () { emit("end", {}); res(); }); return pb; }
-    chunks.forEach(function (c, i) {
-      self._call({ type: "speak", text: c.text, opts: o, group: group }).then(function (m) {
-        if (stopped) return;
-        var sr = m.sr, w = trimSilence(m.wav, sr), buf = ctx.createBuffer(1, w.length, sr);
-        buf.copyToChannel(w, 0);
-        var src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
-        var at = Math.max(next, ctx.currentTime + 0.02); src.start(at); nodes.push(src);
-        var gap = (c.para ? 0.42 : 0.2) * (typeof o.pause === "number" ? o.pause : 1);
-        next = at + buf.duration + gap;
-        if (!started) { started = true; emit("start", { latencyMs: performance.now() - t0 }); }
-        emit("chunk", { index: i, total: total, text: c.text });
-        src.onended = function () {
-          if (stopped) return; finished++;
-          if (finished === total) { if (self._current === pb) self._current = null; emit("end", {}); res(); }
-        };
-      }, function (err) {
-        if (stopped || err.cancelled) return;
-        pb.stop(); emit("error", err); rej(err);
-      });
-    });
+    const finish = (stopped, error) => {
+      if (settled) return;
+      settled = true;
+      if (rendering && !this._disposed) this._worker.postMessage({ type: 'cancel', group });
+      for (const node of nodes) {
+        node.onended = null;
+        node.stop();
+        node.disconnect();
+      }
+      nodes.clear();
+      if (this._current === pb) this._current = null;
+      if (error) { reject(error); emit('error', error); }
+      else { resolve(); emit('end', { stopped }); }
+      listeners.clear();
+    };
+    const pb = {
+      done,
+      on(name, fn) {
+        if (!listeners.has(name)) listeners.set(name, []);
+        listeners.get(name).push(fn);
+        return pb;
+      },
+      stop: () => finish(true),
+      get playing() { return started && !settled; }
+    };
+    this._current = pb;
+    // Keep at most the current buffer and one successor. Only an ended node
+    // frees a slot, even when synthesis is much faster than real time.
+    const pump = async () => {
+      if (rendering || settled) return;
+      rendering = true;
+      try {
+        while (!settled && nodes.size < 2 && index < total) {
+          const i = index++, chunk = chunks[i];
+          const m = await this._call({ type: 'speak', text: chunk.text, opts: o, group });
+          if (settled) return;
+          const sr = m.sr, samples = trimSilence(m.wav, sr);
+          const pause = Number.isFinite(o.pause) ? Math.max(0, o.pause) : 1;
+          const gap = i + 1 === total ? 0 : Math.round(sr * (chunk.para ? 0.42 : 0.2) * pause);
+          if (!samples.length) continue;
+          const buffer = ctx.createBuffer(1, samples.length + gap, sr);
+          buffer.copyToChannel(samples, 0);
+          const node = ctx.createBufferSource();
+          node.buffer = buffer;
+          node.connect(ctx.destination);
+          node.onended = () => {
+            nodes.delete(node);
+            node.disconnect();
+            pump();
+          };
+          const at = Math.max(next, ctx.currentTime + 0.02);
+          node.start(at);
+          nodes.add(node);
+          next = at + buffer.duration;
+          if (!started) { started = true; emit('start', { latencyMs: performance.now() - t0 }); }
+          if (!settled) emit('chunk', { index: i, total, text: chunk.text, buffer });
+        }
+      } catch (err) { finish(false, err); }
+      finally { rendering = false; }
+      if (!nodes.size && index === total) finish(false);
+    };
+    Promise.resolve(ctx.state === 'suspended' && total ? ctx.resume() : undefined)
+      .then(pump, err => finish(false, err));
     return pb;
   };
-
   Voice.prototype.stop = function () { if (this._current) this._current.stop(); };
-  Voice.prototype.dispose = function () { this.stop(); try { this._worker.terminate(); } catch (e) {} if (this._ctx) { try { this._ctx.close(); } catch (e) {} this._ctx = null; } };
-
+  Voice.prototype.dispose = function () {
+    if (this._disposed) return;
+    this._disposed = true;
+    this.stop();
+    for (const pending of Object.values(this._pending)) pending.reject(new Error('Voice disposed'));
+    this._pending = {};
+    this._worker.terminate();
+    if (this._ctx) { this._ctx.close().catch(() => {}); this._ctx = null; }
+  };
   var Sakhiya = {
     version: "0.1.0-preview",
     models: MODELS,
     base: HOME,
     chunkText: chunkText,
     wavBlob: wavBlob,
+    wavFromParts: wavFromParts,
     /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "94" }, opts || {});
+      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "95" }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
+      opts.base = new URL(opts.base, location.href).href;
+      opts.ort = new URL(opts.ort.replace(/\/?$/, "/"), location.href).href;
+      if (opts.modelUrl) opts.modelUrl = new URL(opts.modelUrl.replace(/\/?$/, "/"), location.href).href;
       if (typeof Worker === "undefined") return Promise.reject(new Error("Web Workers are not supported in this browser"));
-      return new Voice(opts)._init(opts);
+      const voice = new Voice(opts);
+      return voice._init(opts).catch(err => { voice.dispose(); throw err; });
     },
     /** Fetch the runtime and a model into the HTTP / Cache Storage caches while the page is idle. */
     warm: function (model, base) {
@@ -227,31 +304,26 @@
             return;
           }
           if (typeof caches !== "undefined") {
-            caches.open(CACHE_NAME).then(function (c) {
-              return c.match(u).then(function (hit) {
-                if (hit) return;
-                return fetch(u, { mode: "cors", priority: "low" }).then(function (r) {
-                  if (!r || !r.ok) return;
-                  return r.arrayBuffer().then(function (buf) {
-                    var href = (typeof location !== "undefined" && location.href) ? location.href : "http://local/";
-                    var parsed = new URL(u, href);
-                    return c.keys().then(function (reqs) {
-                      var dels = [];
-                      for (var i = 0; i < reqs.length; i++) {
-                        try {
-                          var k = new URL(reqs[i].url, href);
-                          if (k.pathname === parsed.pathname && k.search !== parsed.search) dels.push(c.delete(reqs[i]));
-                        } catch (e) {}
-                      }
-                      return Promise.all(dels);
-                    }).catch(function () {}).then(function () {
-                      var ct = (r.headers && r.headers.get && r.headers.get("content-type")) || "application/octet-stream";
-                      return c.put(u, new Response(buf, { headers: { "content-length": String(buf.byteLength), "content-type": ct } }));
-                    }).catch(function () {});
-                  });
-                });
-              });
-            }).catch(function () {});
+            const key = new URL(u, location.href);
+            const warm = async () => {
+              const cache = await caches.open(CACHE_NAME);
+              if (await cache.match(key.href)) return;
+              const response = await fetch(key.href, { mode: 'cors', priority: 'low' });
+              if (!response.ok) return;
+              const bytes = await response.arrayBuffer();
+              await cache.put(key.href, new Response(bytes, { headers: {
+                'content-length': String(bytes.byteLength),
+                'content-type': response.headers.get('content-type') || 'application/octet-stream'
+              } }));
+              for (const req of await cache.keys()) {
+                const old = new URL(req.url);
+                if (old.origin === key.origin && old.pathname === key.pathname && old.search !== key.search) {
+                  await cache.delete(req);
+                }
+              }
+            };
+            const pending = navigator.locks ? navigator.locks.request('sakhiya:' + key.origin + key.pathname, warm) : warm();
+            pending.catch(() => {});
             return;
           }
           lowFetch(u);
@@ -269,7 +341,7 @@
             if (!cfg) return;
             var weights;
             if (cfg.single_graph) {
-              weights = [modelBase + "model.q8_0.gguf" + (cfg.model_rev ? "?r=" + cfg.model_rev : "")];
+              weights = [modelBase + "model.q8_0.gguf" + (cfg.model_rev ? "?r=" + encodeURIComponent(cfg.model_rev) : "")];
             } else if (/^apex-/.test(model)) {
               weights = [modelBase + "encoder.int8.onnx", modelBase + "step.int8.onnx", base + "models/shared/vocoder.int8.onnx"];
             } else {

@@ -8,14 +8,14 @@ Small Nepali text-to-speech models that run entirely in the browser. No server, 
 
 ## Models
 
-| Model | Size (INT8) | Parameters | Notes |
+| Model | Size (GGUF) | Parameters | Notes |
 |---|---|---|---|
 | **Sakhiya v2b** | 10.5 MB | 9.7 M | Best quality. Natural pacing, pauses and emphasis. |
-| **Sakhiya Micro AM2** | 1.6 MB | 1.0 M | Good quality at a sixth of the size. |
-| **Sakhiya Nano** | 242 KB | 152 K | For very slow connections. |
-| **Sakhiya Femto** | 93 KB | 38 K | The smallest option. |
+| **Sakhiya Micro AM2** | 1.12 MB | 1.0 M | Good quality at about a tenth of the size. |
+| **Sakhiya Nano** | 322 KB | 152 K | For very slow connections. |
+| **Sakhiya Femto** | 58 KB | 38 K | The smallest option. |
 
-All four: Nepali, one voice, 24 kHz, a single ONNX graph, CPU only. Smaller models are less natural and mispronounce more. Names, abbreviations and unusual numbers can be wrong, so check anything important.
+All four: Nepali, one voice, 24 kHz, GGUF with an ONNX fallback, CPU only. Smaller models are less natural and mispronounce more. Names, abbreviations and unusual numbers can be wrong, so check anything important.
 
 ## Use it in a website
 
