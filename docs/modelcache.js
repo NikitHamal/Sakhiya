@@ -16,7 +16,7 @@
     try {   // drop older revisions of the same file (same path, different ?r=)
       const base = typeof location !== "undefined" && location.href ? location.href : "http://local/";
       const u = new URL(url, base);
-      for (const req of await c.keys()) { const k = new URL(req.url, base); if (k.pathname === u.pathname && k.search !== u.search) await c.delete(req); }
+      for (const req of await c.keys()) { const k = new URL(req.url, base); if (k.origin === u.origin && k.pathname === u.pathname && k.search !== u.search) await c.delete(req); }
     } catch (e) {}
   }
 
@@ -26,36 +26,44 @@
         "content-length": String(buf.byteLength),
         "content-type": (r.headers && r.headers.get && r.headers.get("content-type")) || "application/octet-stream"
       } }));
+      await evictOlder(c, url);
       persist();
     } catch (e) {}
   }
 
-  async function get(url) {                       // bytes for url, stored after the first download
-    if (!supported) { const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url); return r.arrayBuffer(); }
-    const c = await open();
-    const hit = await c.match(url);
-    if (hit) return hit.arrayBuffer();
-    const r = await fetch(url);
-    if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
-    const buf = await r.arrayBuffer();
-    await evictOlder(c, url);
-    await store(c, url, buf, r);
-    return buf;
+  // The shared engine requests bare paths. Resolve them against the active config
+  // before looking in Cache Storage, using the same key as Sakhiya.warm().
+  const revisions = new Map();
+  function registerModel(base, rev) {
+    if (rev) revisions.set(new URL(base, location.href).href, rev);
   }
-
-  async function warm(url) {                      // low-priority prefetch into Cache Storage; silent on errors
-    try {
-      if (!supported) { await fetch(url, { mode: "cors", priority: "low" }); return; }
-      const c = await open();
-      if (await c.match(url)) return;
-      const r = await fetch(url, { mode: "cors", priority: "low" });
-      if (!r.ok) return;
+  function get(url, warming = false) {
+    const key = new URL(url, location.href);
+    if (/\/model\.[^/]+$/.test(key.pathname) && !key.search) {
+      const rev = revisions.get(new URL('.', key).href);
+      if (rev) key.searchParams.set('r', rev);
+    }
+    const load = async () => {
+      let c;
+      if (supported) {
+        try {
+          c = await open();
+          const hit = await c.match(key.href);
+          if (hit) return warming ? undefined : hit.arrayBuffer();
+        } catch (_) { c = null; }
+      }
+      const r = await fetch(key.href, warming ? { mode: 'cors', priority: 'low' } : {});
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + key.href);
       const buf = await r.arrayBuffer();
-      await evictOlder(c, url);
-      await store(c, url, buf, r);
-    } catch (e) {}
+      if (c) await store(c, key.href, buf, r);
+      return buf;
+    };
+    // The idle page and the synthesis worker share this lock across contexts.
+    return navigator.locks && supported ? navigator.locks.request('sakhiya:' + key.origin + key.pathname, load) : load();
   }
-
+  async function warm(url) {
+    try { await get(url, true); } catch (_) {}
+  }
   async function list() {                        // [{url: pathname, bytes}]
     if (!supported) return [];
     const c = await open(), out = [];
@@ -63,7 +71,7 @@
       const res = await c.match(req);
       let bytes = res ? Number(res.headers.get("content-length")) || 0 : 0;
       if (res && !bytes) { try { bytes = (await res.clone().blob()).size; } catch (e) {} }
-      out.push({ url: new URL(req.url).pathname, bytes });
+      out.push({ url: req.url, bytes });
     }
     return out;
   }
@@ -72,5 +80,5 @@
   async function remove(url) { if (supported) { const c = await open(); await c.delete(url); } }
   async function clear() { if (supported) await caches.delete(NAME); }
 
-  window.MC = { supported, get, warm, list, cachedBytes, remove, clear, persist, persisted };
+  window.MC = { supported, registerModel, get, warm, list, cachedBytes, remove, clear, persist, persisted };
 })();

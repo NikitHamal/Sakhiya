@@ -9,7 +9,7 @@
  *   2. Returning visit: with the model already in sakhiya-models-v2, warm + tts.init transfers 0 model bytes.
  *   3. Versioned model (config.json sets model_rev): warm fetches ?r=<model_rev>, never the bare URL,
  *      and a revision bump evicts the stale revision.
- *   4. Unversioned single_graph model (v2b) caches models/v2b/model.q8_0.gguf in sakhiya-models-v2.
+ *   4. Legacy unversioned single_graph model caches models/v2b/model.q8_0.gguf in sakhiya-models-v2.
  *   5. Standalone embed (no window.MC, Cache Storage available) uses caches.open("sakhiya-models-v2").
  *   6. No-Cache-Storage fallback (no window.MC, no caches) fetches the versioned URL at low priority.
  *   7. Error resilience: config.json failure, QuotaExceededError on cache.put, and offline mode
@@ -239,11 +239,12 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
 // ---- Test 1: Cold-start trace (Sakhiya.warm("v2b") -> tts.init("tiny", "models/v2b/")) ----
 {
-  const V2B_URL = ORIGIN + "models/v2b/model.q8_0.gguf", V2B_BYTES = fs.statSync(path.join(DOCS, "models", "v2b", "model.q8_0.gguf")).size;
+  const V2B_URL = ORIGIN + "models/v2b/model.q8_0.gguf?r=" + V2B_CONFIG.model_rev, V2B_BYTES = fs.statSync(path.join(DOCS, "models", "v2b", "model.q8_0.gguf")).size;
   const env = createEnv({ modelSizes: { v2b: V2B_BYTES } });
   env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
 
+  env.sandbox.MC.registerModel("models/v2b/", V2B_CONFIG.model_rev);
   const tts = new env.sandbox.SakhiyaWeb();
   await tts.init("tiny", "models/v2b/");
 
@@ -273,6 +274,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const env2 = createEnv({ existingCaches: env.cachesApi, modelSizes: { v2b: V2B_BYTES } });
   env2.sandbox.Sakhiya.warm("v2b");
   await env2.runIdle();
+  env2.sandbox.MC.registerModel("models/v2b/", V2B_CONFIG.model_rev);
   const tts2 = new env2.sandbox.SakhiyaWeb();
   await tts2.init("tiny", "models/v2b/");
   assert.equal(env2.fetches.filter(f => f.abs.includes(".gguf")).length, 0, "Expected 0 model fetches on returning visit");
@@ -302,7 +304,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
 // ---- Test 4: Unversioned model (v2b, no model_rev) ----
 {
-  const env = createEnv();
+  const env = createEnv({ configs: { v2b: { ...V2B_CONFIG, model_rev: undefined } } });
   env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
 

@@ -7,7 +7,7 @@
  *        - `eval_clean: true` (clean audio, bypassing -62 dB room tone, 0.085 RMS leveling, 0.89/0.90 peak norm)
  *        - `eval_clean: false` (production mastering)
  *   2. Deterministic 24 kHz -> 16 kHz audio bridge (`eval/audio_bridge.mjs`)
- *   3. Shrota ASR ONNX (default: asr/model_base_v4/model.int8.onnx via asr/vendor/ort.wasm.min.mjs + asr/js/features.js + asr/js/ctc.js)
+ *   3. Shrota ASR ONNX (default: asr/model_tiny_v8/model.int8.onnx via asr/vendor/ort.wasm.min.mjs + asr/js/features.js + asr/js/ctc.js)
  *
  * Reports WER, CER, lenient WER, and latency/RTF in both modes alongside baseline ASR/TTS manifest metrics.
  *
@@ -30,13 +30,41 @@ const FIXED_PROMPTS = [
   { id: "p02", text: "आज मौसम निकै रमाइलो र शान्त छ।" },
   { id: "p03", text: "नमस्ते, म सखिया हुँ। आज हामी नेपाली भाषामा कुरा गरौँ।" },
   { id: "p04", text: "स्वस्थ जीवनका लागि सफा पानी र ताजा हावा आवश्यक छ।" },
+  { id: "p05", text: "आज तापक्रम -५°C छ।", ref: "आज तापक्रम माइनस पाँच डिग्री सेल्सियस छ।" },
+  { id: "p06", text: "आज तापक्रम ५°C छ।", ref: "आज तापक्रम पाँच डिग्री सेल्सियस छ।" },
+  { id: "p07", text: "डाक्टरले ५ mg औषधि दिए।", ref: "डाक्टरले पाँच मिलिग्राम औषधि दिए।" },
+  { id: "p08", text: "बैठक १०:३० बजे।", ref: "बैठक दश बजेर तिस मिनेट।" },
+  { id: "p09", text: "घरदेखि बजार २ km टाढा छ।", ref: "घरदेखि बजार दुई किलोमिटर टाढा छ।" },
+  { id: "p10", text: "ब्याजदर ३.५% छ।", ref: "ब्याजदर तीन दशमलव पाँच प्रतिशत छ।" },
+  { id: "p11", text: "गाडी ८ बजे छुट्छ।", ref: "गाडी आठ बजे छुट्छ।" },
+  { id: "p12", text: "यो झोलामा २kg चामल छ।", ref: "यो झोलामा दुई किलोग्राम चामल छ।" },
+  { id: "p13", text: "तपाईंलाई चिया मन पर्छ कि कफी?" },
+  { id: "p14", text: "वाह! हिउँले डाँडाकाँडा सेताम्मे भएछन्।" },
+  { id: "p15", text: "म भोलि आउँछु। तपाईं पनि आउनुहुन्छ?" },
+  { id: "p16", text: "ढोका बिस्तारै बन्द गरिदिनुहोस्।" },
+  { id: "p17", text: "कृष्णप्रसाद र श्रद्धा भक्तपुरबाट फर्किए।" },
+  { id: "p18", text: "लुम्बिनीमा विभिन्न देशका तीर्थयात्री भेला भए।" },
+  { id: "p19", text: "पोखराको फेवातालमा माछापुच्छ्रेको छाया देखिन्छ।" },
+  { id: "p20", text: "सुर्खेतबाट जुम्ला जाने बाटो खुलेको छ।" },
+  { id: "p21", text: "कागले कान लग्यो भन्दैमा कागको पछि नदौड।" },
+  { id: "p22", text: "भान्सामा आमा गुन्द्रुक र भटमास पकाउँदै हुनुहुन्छ।" },
+  { id: "p23", text: "कक्षामा विद्यार्थीहरूले पृथ्वीको चित्र बनाए।" },
+  { id: "p24", text: "प्रत्येक व्यक्तिलाई आफ्नो भाषा बोल्ने अधिकार छ।" },
+  { id: "p25", text: "नेपाल राष्ट्र बैंकले नयाँ मौद्रिक नीति सार्वजनिक गरेको छ।" },
+  { id: "p26", text: "हावाहुरीका कारण विद्युत् आपूर्ति केही समय अवरुद्ध भयो।" },
+  { id: "p27", text: "दोस्रो हाफमा घरेलु टोलीले बराबरी गोल फर्कायो।" },
+  { id: "p28", text: "कृत्रिम बुद्धिमत्ताले नेपाली भाषाको विकासमा कसरी सघाउन सक्छ?" },
+  { id: "p29", text: "चिसो बढेपछि गाउँका मानिसहरू आगो ताप्न आँगनमा भेला भए।" },
+  { id: "p30", text: "आकाशमा बादल लाग्यो, तर पानी परेन। खेतमा माटो अझै सुक्खा छ।" },
+  { id: "p31", text: "एकादेशमा एउटा सानो गाउँ थियो। गाउँको छेउमा ठूलो खोला बग्थ्यो।" },
+  { id: "p32", text: "पहिले दायाँ हेर्नुहोस्। त्यसपछि बायाँ हेर्नुहोस्। बाटो खाली भएपछि मात्र पार गर्नुहोस्।" },
 ];
 
 function parseArgs(argv) {
   const args = {
     asrDir: path.resolve(SAKHIYA_ROOT, "..", "asr"),
     ttsTier: "v2b",
-    asrTier: "model_base_v4",
+    asrTier: "model_tiny_v8",
     out: null,
   };
   for (let i = 2; i < argv.length; i++) {
@@ -171,7 +199,7 @@ async function createSakhiyaEngine(ort, docsDir, tierDir) {
     vm.runInContext(fs.readFileSync(path.join(docsDir, jsFile), "utf-8"), sandbox, { filename: jsFile });
   }
   await sandbox.SK.load("data/frontend.json");
-  await sandbox.SK.loadLinguisticRules("data/linguistic-rules.v1.json");
+  await sandbox.SK.loadLinguisticRules?.("data/linguistic-rules.v1.json");
   if (!sandbox.SK.normalizeAsync) sandbox.SK.normalizeAsync = async (t, l) => sandbox.SK.normalize(t, l);
   const tts = new sandbox.SakhiyaWeb();
   await tts.init("tiny", tierDir);
@@ -239,7 +267,7 @@ async function main() {
       const bridgeMs = performance.now() - t1;
 
       const asrRes = await asr.transcribe(bridged.wav);
-      refs.push(p.text);
+      refs.push(p.ref ?? p.text);
       hyps.push(asrRes.text);
       totalTtsMs += ttsMs;
       totalBridgeMs += bridgeMs;
@@ -248,7 +276,8 @@ async function main() {
 
       items.push({
         id: p.id,
-        ref: p.text,
+        input: p.text,
+        ref: p.ref ?? p.text,
         hyp: asrRes.text,
         audio_sec: bridged.stats.duration_sec,
         peak_16k: bridged.stats.peak,

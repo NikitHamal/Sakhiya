@@ -32,12 +32,12 @@ Playing audio needs a user gesture (a click or tap) in every browser, so call `p
 
 ## Models
 
-| `model` | Name | Size (INT8) | Parameters | Use it for |
+| `model` | Name | Size (GGUF) | Parameters | Use it for |
 |---|---|---|---|---|
 | `v2b` | Sakhiya v2b | 10.5 MB | 9.7 M | Best quality. News and long text. |
-| `micro-am2` | Sakhiya Micro AM2 | 1.6 MB | 1.0 M | Good quality at a sixth of the size. |
-| `nano` | Sakhiya Nano | 242 KB | 152 K | Very slow connections. |
-| `femto` | Sakhiya Femto | 93 KB | 38 K | The smallest option. |
+| `micro-am2` | Sakhiya Micro AM2 | 1.12 MB | 1.0 M | Good quality at about a tenth of the size. |
+| `nano` | Sakhiya Nano | 322 KB | 152 K | Very slow connections. |
+| `femto` | Sakhiya Femto | 58 KB | 38 K | The smallest option. |
 
 All four speak Nepali with one voice (Sakhiya) at 24 kHz. Smaller models are less natural and make more pronunciation mistakes. Pick `v2b` unless download size is a hard constraint, and let users switch if you want to offer a data-saver option.
 
@@ -57,8 +57,8 @@ All four speak Nepali with one voice (Sakhiya) at 24 kHz. Smaller models are les
 Streams speech. Returns an object with:
 
 - `stop()`: stop immediately and cancel the sentences that are still queued.
-- `done`: a promise that resolves when playback ends or is stopped.
-- `on(event, fn)`: events `start` (`{ latencyMs }`), `chunk` (`{ index, total, text }`), `end` and `error`.
+- `done`: a promise that resolves on completion or stop and rejects on synthesis failure.
+- `on(event, fn)`: events `start` (`{ latencyMs }`), `chunk` (`{ index, total, text, buffer }`), `end` and `error`.
 - `playing`: `true` once audio has started and until it ends.
 
 Starting a new `play` stops the previous one.
@@ -72,6 +72,8 @@ const r = await voice.speak("आजको मुख्य समाचार");
 r.samples      // Float32Array, mono
 r.sampleRate   // 24000
 r.duration     // seconds
+r.ms           // synthesis time in milliseconds
+r.rtf          // synthesis time divided by audio duration
 r.blob()       // WAV Blob
 r.url()        // object URL for an <audio> element or a download link
 ```
@@ -89,7 +91,7 @@ All are multipliers on the model's recommended delivery, so `1` is the default a
 | `energy` | 0.6 – 1.5 | Loudness shaping. |
 | `lang` | `"ne"` | `"ne"` treats everything as Nepali (English words are transliterated). `"auto"` routes English clauses separately. |
 
-Text can be Devanagari, romanised Nepali ("ma ghar jadai chu"), or a mix. Numbers, dates and money are read out in Nepali. Romanised text loads an extra 20 MB transliteration model the first time it is used.
+Text can be Devanagari, romanised Nepali ("ma ghar jadai chu"), or a mix. Numbers, dates and money are read out in Nepali. Romanised text can load additional transliteration models and the ONNX runtime on first use.
 
 ### Other
 
@@ -127,15 +129,17 @@ Read the headline and the first paragraphs rather than the whole page if article
 
 ## Self-hosting
 
-Everything the SDK needs is static files. Download `sakhiya-web-runtime.zip` and the model zips from the [releases page](https://github.com/NikitHamal/Sakhiya/releases), then lay them out like this:
+Copy the runtime and each required model from the same revision of `docs/`.
 
 ```
 /sakhiya/
-  sakhiya.js  sakhiya-worker.js  g2p.js  voca_frontend.js  prosody.js
-  mixed.js  roman.js  modelcache.js  tts.js
+  sakhiya.js  sakhiya-worker.js  gguf_session.js  g2p.js  voca_frontend.js
+  prosody.js  mixed.js  roman.js  modelcache.js  tts.js
   data/frontend.json
-  models/v2b/{config.json, model.int8.onnx}
-  models/nano/{config.json, model.int8.onnx}
+  wasm/sakhiya_voca_wasm.js
+  wasm/sakhiya_voca_wasm.wasm
+  models/v2b/{config.json, model.q8_0.gguf, model.int8.onnx}
+  translit/  (complete directory for Roman input)
 ```
 
 ```html
@@ -144,19 +148,19 @@ Everything the SDK needs is static files. Download `sakhiya-web-runtime.zip` and
 ```
 
 - `sakhiya.js` derives `base` from its own URL, so no further configuration is needed when the files sit together. If you serve the files from a different origin than your page (a CDN), enable CORS (`Access-Control-Allow-Origin: *`) on them. GitHub Pages already does.
-- Only `model.int8.onnx` is loaded. If you want `model.fp16.onnx` to run the models offline elsewhere, download it from the [GitHub Releases](https://github.com/NikitHamal/Sakhiya/releases) page.
-- Serve `.onnx`, `.js` and `.json` with gzip or brotli and `Cache-Control: public, max-age=31536000, immutable` (rename files or add `?v=` when you update).
-- The ONNX Runtime Web files (`ort.wasm.min.js` and a 11 MB `.wasm`) load from jsDelivr by default. To host them yourself, copy them from `onnxruntime-web@1.20.1/dist/` and pass `ort: "/sakhiya/ort/"` to `Sakhiya.load`.
+- Serve the WASM binary as application/wasm. The default engine uses model.q8_0.gguf. Include model.int8.onnx for fallback if GGUF initialization fails.
+- Revalidate config.json on each load. Change model_rev when replacing weights. The browser caches versioned weights with ?r= and removes older revisions after storage succeeds.
+- Roman input and ONNX fallback load ONNX Runtime Web 1.20.1 from jsDelivr on demand. For local hosting, copy ort.wasm.min.js, ort-wasm-simd-threaded.mjs and ort-wasm-simd-threaded.wasm from the package’s dist folder and pass `ort: '/sakhiya/ort/'` to Sakhiya.load. Keep translit/ and its subfolders together.
 - A strict Content-Security-Policy needs `worker-src blob:`, `script-src` for the runtime host, `connect-src` for the model host and `'wasm-unsafe-eval'`.
 
 ## Performance on phones
 
 - **Nothing blocks the page.** Text processing, inference and waveform synthesis all run in a worker.
 - **First audio in about a second** once the model is cached, because `play` starts with a single sentence.
-- **One download.** The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start offline-fast. The ONNX runtime is the largest piece (about 11 MB, shared by all four models); the model itself is 93 KB to 10.5 MB.
+- **One download.** The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start offline-fast. GGUF weights range from 58 KB to 10.5 MB, plus the shared WASM runtime.
 - **Warm early.** `Sakhiya.warm()` uses idle time and low priority, so it does not compete with your page.
 - **Low-end devices.** Prefer `micro-am2` where memory is tight. Load a voice only when the user asks for audio, and `dispose()` it when the player closes.
-- **Threads.** The runtime uses one thread by default. If your site is cross-origin isolated (COOP and COEP headers) it uses up to four.
+- **Threads.** The synthesis worker runs on one thread.
 
 ## Node.js
 

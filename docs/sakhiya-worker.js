@@ -1,11 +1,11 @@
 /* Sakhiya synthesis worker.
-   Runs the whole pipeline (text normalisation, G2P, ONNX inference, iSTFT) off the main thread,
+   Runs the whole pipeline (text normalisation, G2P, GGUF or ONNX inference, mastering) off the main thread,
    so the page stays responsive while speech is generated.
    Started by sakhiya.js; not meant to be loaded directly. */
 "use strict";
 self.window = self;
 let tts = null, ready = null, queue = Promise.resolve();
-const cancelled = new Set();
+let cancelledThrough = 0;
 const post = (m, t) => self.postMessage(m, t || []);
 
 function load(cfg) {
@@ -21,7 +21,24 @@ async function init(cfg) {
   await self.SK.load(cfg.base + "data/frontend.json");
   post({ type: "status", id: cfg.id, stage: "model" });
   tts = new self.SakhiyaWeb();
-  await tts.init("tiny", cfg.modelUrl);
+  // Seed the shared engine with the same config used to version its cache keys.
+  const config = await fetch(cfg.modelUrl + 'config.json', { cache: 'no-cache' });
+  if (!config.ok) throw new Error('Model config HTTP ' + config.status);
+  tts.base = cfg.modelUrl;
+  tts.cfg = await config.json();
+  self.MC.registerModel(tts.base, tts.cfg.model_rev);
+  await tts.init('tiny', cfg.modelUrl);
+
+  // GGUF does not initialize ONNX Runtime. roman.js still needs it for its
+  // transliterator. Only load it for Latin words left after unit expansion.
+  const normalize = self.SK.normalizeAsync;
+  self.SK.normalizeAsync = async (text, lang = 'ne') => {
+    if (!self.ort && lang !== 'sa' && /[A-Za-z]/.test(self.SK.expand(text))) {
+      try { await tts._ensureOrt(); }
+      catch (err) { console.warn('Roman runtime unavailable, using lexicon', err); }
+    }
+    return normalize(text, lang);
+  };
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
   return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
 }
@@ -37,9 +54,36 @@ function engineOptions(o) {
     pause_scale: base.pause_scale * n(o.pause, 1),
     pitch_scale: base.pitch_scale * n(o.expression, 1),
     pitch_shift: (ctl ? -0.02 : base.pitch_shift) + n(o.pitch, 0),
-    energy_scale: base.energy_scale * n(o.energy, 1),
+    energy_scale: base.energy_scale,
     eval_clean: !!o.eval_clean
   };
+}
+
+// Collect sentence metadata because the shared long-form master returns raw text
+// and placeholder timings. The worker serializes all renders for this engine.
+async function render(text, opts) {
+  const start = performance.now(), sentences = [];
+  const engine = Object.create(tts);
+  engine.say = async (sentence, options) => {
+    const result = await tts.say(sentence, options);
+    sentences.push({ norm: result.norm, phones: result.phones });
+    return result;
+  };
+  const r = await tts.say.call(engine, text, engineOptions(opts));
+  if (sentences.length) {
+    r.norm = sentences.map(s => s.norm).join(' ');
+    r.phones = sentences.map(s => s.phones).join(' | ');
+  }
+  // Apply output gain after peak normalization, with a soft knee above 90%.
+  if (!opts.eval_clean && Number.isFinite(opts.energy) && opts.energy !== 1) {
+    const gain = Math.max(0, Math.min(1.5, opts.energy));
+    for (let i = 0; i < r.wav.length; i++) {
+      const x = r.wav[i] * gain;
+      r.wav[i] = Math.abs(x) <= 0.9 ? x : Math.sign(x) * (0.9 + 0.1 * Math.tanh((Math.abs(x) - 0.9) * 10));
+    }
+  }
+  r.ms = performance.now() - start;
+  return r;
 }
 
 self.onmessage = e => {
@@ -47,14 +91,14 @@ self.onmessage = e => {
   if (m.type === "init") {
     ready = init(m).then(info => post({ type: "ready", id: m.id, info }), err => { ready = null; post({ type: "error", id: m.id, message: String(err && err.message || err) }); });
   } else if (m.type === "cancel") {
-    cancelled.add(m.group);
+    cancelledThrough = Math.max(cancelledThrough, m.group);
   } else if (m.type === "speak") {
     queue = queue.then(async () => {
-      if (cancelled.has(m.group)) return post({ type: "cancelled", id: m.id });
+      if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
       try {
         await ready;
         if (!tts) throw new Error("Model is not loaded");
-        const r = await tts.say(m.text, engineOptions(m.opts || {}));
+        const r = await render(m.text, m.opts || {});
         const wav = r.wav;
         post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones }, [wav.buffer]);
       } catch (err) { post({ type: "error", id: m.id, message: String(err && err.message || err) }); }
