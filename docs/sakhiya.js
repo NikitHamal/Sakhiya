@@ -15,7 +15,7 @@
   var MODELS = {
     v2b: { label: "Sakhiya v2b", bytes: 10509312, note: "Flagship. Recommended for news and long text." },
     "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1116512, note: "1M parameters. Good quality, small download." },
-    nano: { label: "Sakhiya Nano", bytes: 322316, note: "322 KB." },
+    nano: { label: "Sakhiya Nano", bytes: 229452, note: "229 KB." },
     femto: { label: "Sakhiya Femto", bytes: 58476, note: "58 KB." }
   };
   var SR_DEFAULT = 24000;
