@@ -37,7 +37,42 @@
   function registerModel(base, rev) {
     if (rev) revisions.set(new URL(base, location.href).href, rev);
   }
-  function get(url, warming = false) {
+  async function readResponse(r, url, onProgress) {
+    const cl = r.headers && r.headers.get ? r.headers.get("content-length") : null;
+    const total = cl && /^\d+$/.test(cl.trim()) ? Number(cl) : 0;
+    const report = (loaded, cached) => {
+      if (!onProgress) return;
+      try { onProgress({ loaded, total, cached, url }); } catch (_) {}
+    };
+    if (onProgress && r.body && typeof r.body.getReader === "function") {
+      const reader = r.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      report(0, false);
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength) {
+          chunks.push(value);
+          loaded += value.byteLength;
+          report(loaded, false);
+        }
+      }
+      const out = new Uint8Array(loaded);
+      let offset = 0;
+      for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+      return out.buffer;
+    }
+    const buf = await r.arrayBuffer();
+    if (onProgress) {
+      try { onProgress({ loaded: buf.byteLength, total: total || buf.byteLength, cached: false, url }); } catch (_) {}
+    }
+    return buf;
+  }
+
+  function get(url, warming = false, onProgress = null) {
+    if (typeof warming === "function") { onProgress = warming; warming = false; }
+    else { warming = !!warming; onProgress = typeof onProgress === "function" ? onProgress : null; }
     const key = new URL(url, location.href);
     if (/\/model\.[^/]+$/.test(key.pathname) && !key.search) {
       const rev = revisions.get(new URL('.', key).href);
@@ -49,12 +84,19 @@
         try {
           c = await open();
           const hit = await c.match(key.href);
-          if (hit) return warming ? undefined : hit.arrayBuffer();
+          if (hit) {
+            if (warming) return undefined;
+            const buf = await hit.arrayBuffer();
+            if (onProgress) {
+              try { onProgress({ loaded: buf.byteLength, total: buf.byteLength, cached: true, url: key.href }); } catch (_) {}
+            }
+            return buf;
+          }
         } catch (_) { c = null; }
       }
       const r = await fetch(key.href, warming ? { mode: 'cors', priority: 'low' } : {});
       if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + key.href);
-      const buf = await r.arrayBuffer();
+      const buf = await readResponse(r, key.href, warming ? null : onProgress);
       if (c) await store(c, key.href, buf, r);
       return buf;
     };

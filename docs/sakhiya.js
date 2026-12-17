@@ -124,11 +124,19 @@
   function Voice(opts) {
     this.model = opts.model; this.base = opts.base; this.sampleRate = SR_DEFAULT;
     this._pending = {}; this._group = 0; this._ctx = null; this._current = null;
+    this._onStatus = typeof opts.onStatus === "function" ? opts.onStatus : null;
+    this._onRoman = typeof opts.onRoman === "function" ? opts.onRoman : null;
     this._worker = makeWorker(opts.base, opts.v);
     var self = this;
     this._worker.onmessage = function (e) {
-      var m = e.data, p = self._pending[m.id]; if (!p) return;
-      if (m.type === "status") { if (p.onStatus) p.onStatus(m.stage); return; }
+      var m = e.data;
+      if (m.type === "roman") {
+        if (self._onRoman) { try { self._onRoman(m); } catch (_) {} }
+        if (self._onStatus) { try { self._onStatus("roman", m); } catch (_) {} }
+        return;
+      }
+      var p = self._pending[m.id]; if (!p) return;
+      if (m.type === "status") { if (p.onStatus) p.onStatus(m.stage, m); return; }
       delete self._pending[m.id];
       if (m.type === "error") p.reject(new Error(m.message));
       else if (m.type === "cancelled") p.reject(Object.assign(new Error("cancelled"), { cancelled: true }));
@@ -177,14 +185,16 @@
   }
 
   /** Speak chunk by chunk with gapless playback. Call from a click/tap handler (browsers require it).
-   *  Returns a Playback: { stop(), done: Promise, on("start"|"chunk"|"end"|"error", fn) }.  */
+   *  Returns a Playback: { stop(), pause(), resume(), seek(seconds), replay(), done: Promise, on("start"|"chunk"|"state"|"end"|"error", fn) }.  */
   Voice.prototype.play = function (text, options) {
     if (this._disposed) throw new Error('Voice disposed');
     const o = Object.assign({}, options), ctx = audioContext(this);
     if (this._current) this._current.stop();
     const group = ++this._group, chunks = chunkText(text), total = chunks.length;
-    const nodes = new Set(), listeners = new Map(), t0 = performance.now();
-    let index = 0, next = 0, rendering = false, settled = false, started = false;
+    const nodes = new Set(), listeners = new Map(), rendered = [], t0 = performance.now();
+    let synthIndex = 0, playIndex = 0, next = 0, bufferedDuration = 0;
+    let rendering = false, settled = false, started = false, cancelled = false;
+    let state = 'playing', playOffset = 0, playStartCtxTime = null;
     let resolve, reject;
     const done = new Promise((res, rej) => { resolve = res; reject = rej; });
     done.catch(() => {}); // Event-only callers may not await done.
@@ -193,20 +203,131 @@
         try { fn(value); } catch (err) { console.error(err); }
       }
     };
-    const finish = (stopped, error) => {
-      if (settled) return;
-      settled = true;
-      if (rendering && !this._disposed) this._worker.postMessage({ type: 'cancel', group });
+    const getCurrentTime = () => {
+      if (state === 'playing' && playStartCtxTime !== null) {
+        return Math.max(0, Math.min(bufferedDuration, ctx.currentTime - playStartCtxTime));
+      }
+      return Math.max(0, Math.min(bufferedDuration, playOffset));
+    };
+    const getCurrentChunkIndex = () => {
+      if (!rendered.length) return 0;
+      const t = getCurrentTime();
+      for (let k = 0; k < rendered.length; k++) {
+        if (t < rendered[k].startTime + rendered[k].duration) return rendered[k].index;
+      }
+      return rendered[rendered.length - 1].index;
+    };
+    const emitState = () => emit('state', {
+      state,
+      currentTime: getCurrentTime(),
+      duration: bufferedDuration,
+      bufferedChunks: rendered.length,
+      totalChunks: total,
+      currentChunkIndex: getCurrentChunkIndex()
+    });
+    const stopNodes = () => {
       for (const node of nodes) {
         node.onended = null;
-        node.stop();
+        try { node.stop(); } catch (_) {}
         node.disconnect();
       }
       nodes.clear();
+    };
+    const endPlayback = () => {
+      state = 'ended';
+      playOffset = bufferedDuration;
+      playStartCtxTime = null;
       if (this._current === pb) this._current = null;
-      if (error) { reject(error); emit('error', error); }
-      else { resolve(); emit('end', { stopped }); }
-      listeners.clear();
+      emitState();
+      if (!settled) {
+        settled = true;
+        resolve();
+        emit('end', { stopped: false });
+      }
+    };
+    const finish = (stopped, error) => {
+      if (error) {
+        state = 'error';
+        cancelled = true;
+        if (rendering && !this._disposed) this._worker.postMessage({ type: 'cancel', group });
+        stopNodes();
+        if (this._current === pb) this._current = null;
+        if (!settled) {
+          settled = true;
+          reject(error);
+          emit('error', error);
+        }
+        listeners.clear();
+        return;
+      }
+      if (stopped) {
+        if (state === 'stopped' && settled) return;
+        playOffset = getCurrentTime();
+        playStartCtxTime = null;
+        state = 'stopped';
+        cancelled = true;
+        if (rendering && !this._disposed) this._worker.postMessage({ type: 'cancel', group });
+        stopNodes();
+        if (this._current === pb) this._current = null;
+        emitState();
+        if (!settled) {
+          settled = true;
+          resolve();
+          emit('end', { stopped: true });
+        }
+        return;
+      }
+      endPlayback();
+    };
+    const scheduleChunk = (entry, offsetInChunk) => {
+      const node = ctx.createBufferSource();
+      node.buffer = entry.buffer;
+      node.connect(ctx.destination);
+      const at = nodes.size === 0 ? Math.max(next, ctx.currentTime + 0.02) : next;
+      if (nodes.size === 0) playStartCtxTime = at - (entry.startTime + offsetInChunk);
+      node.onended = () => {
+        nodes.delete(node);
+        node.disconnect();
+        if (state !== 'playing') return;
+        schedule();
+      };
+      if (offsetInChunk > 0) node.start(at, offsetInChunk);
+      else node.start(at);
+      nodes.add(node);
+      next = at + Math.max(0, entry.duration - offsetInChunk);
+      if (!started) { started = true; emit('start', { latencyMs: performance.now() - t0 }); }
+    };
+    const scheduleFrom = fromSec => {
+      stopNodes();
+      next = 0;
+      playOffset = Math.max(0, Math.min(bufferedDuration, fromSec));
+      let k = -1;
+      for (let i = 0; i < rendered.length; i++) {
+        if (rendered[i].startTime + rendered[i].duration > playOffset + 1e-4) { k = i; break; }
+      }
+      if (k >= 0) {
+        playIndex = k;
+        const first = rendered[playIndex++];
+        scheduleChunk(first, Math.max(0, playOffset - first.startTime));
+        while (nodes.size < 2 && playIndex < rendered.length) {
+          scheduleChunk(rendered[playIndex++], 0);
+        }
+        if (nodes.size < 2 && !cancelled && synthIndex < total) pump();
+      } else {
+        playIndex = rendered.length;
+        if (!cancelled && synthIndex < total) pump();
+        else endPlayback();
+      }
+    };
+    const schedule = () => {
+      while (state === 'playing' && nodes.size < 2 && playIndex < rendered.length) {
+        scheduleChunk(rendered[playIndex++], 0);
+      }
+      if (state === 'playing' && nodes.size < 2 && !cancelled && synthIndex < total) {
+        pump();
+      } else if (state === 'playing' && !nodes.size && playIndex >= rendered.length && (cancelled || synthIndex >= total)) {
+        endPlayback();
+      }
     };
     const pb = {
       done,
@@ -216,43 +337,88 @@
         return pb;
       },
       stop: () => finish(true),
-      get playing() { return started && !settled; }
+      pause() {
+        if (state !== 'playing') return;
+        playOffset = getCurrentTime();
+        playStartCtxTime = null;
+        state = 'paused';
+        stopNodes();
+        emitState();
+      },
+      resume: () => {
+        if (state === 'ended' || state === 'stopped') { pb.replay(); return; }
+        if (state !== 'paused') return;
+        if (this._current && this._current !== pb) this._current.stop();
+        this._current = pb;
+        state = 'playing';
+        Promise.resolve(ctx.state === 'suspended' ? ctx.resume() : undefined).then(() => {
+          if (state !== 'playing') return;
+          scheduleFrom(playOffset);
+          emitState();
+        }, err => finish(false, err));
+      },
+      seek(seconds) {
+        const target = Math.max(0, Math.min(bufferedDuration, Number(seconds) || 0));
+        playOffset = target;
+        if (state === 'playing') {
+          scheduleFrom(target);
+          emitState();
+        } else {
+          if ((state === 'ended' || state === 'stopped') && target < bufferedDuration) state = 'paused';
+          emitState();
+        }
+      },
+      replay: () => {
+        if (!rendered.length) return;
+        if (this._current && this._current !== pb) this._current.stop();
+        this._current = pb;
+        playOffset = 0;
+        state = 'playing';
+        Promise.resolve(ctx.state === 'suspended' ? ctx.resume() : undefined).then(() => {
+          if (state !== 'playing') return;
+          scheduleFrom(0);
+          emitState();
+        }, err => finish(false, err));
+      },
+      get playing() { return started && state === 'playing'; },
+      get paused() { return state === 'paused'; },
+      get currentTime() { return getCurrentTime(); },
+      get duration() { return bufferedDuration; },
+      get bufferedChunks() { return rendered.length; },
+      get totalChunks() { return total; },
+      get currentChunkIndex() { return getCurrentChunkIndex(); }
     };
     this._current = pb;
     // Keep at most the current buffer and one successor. Only an ended node
     // frees a slot, even when synthesis is much faster than real time.
     const pump = async () => {
-      if (rendering || settled) return;
+      if (rendering || cancelled || state !== 'playing') return;
       rendering = true;
       try {
-        while (!settled && nodes.size < 2 && index < total) {
-          const i = index++, chunk = chunks[i];
+        while (!cancelled && state === 'playing' && nodes.size < 2 && synthIndex < total) {
+          const i = synthIndex++, chunk = chunks[i];
           const m = await this._call({ type: 'speak', text: chunk.text, opts: o, group });
-          if (settled) return;
+          if (cancelled) return;
           const sr = m.sr, samples = trimSilence(m.wav, sr);
           const pause = Number.isFinite(o.pause) ? Math.max(0, o.pause) : 1;
           const gap = i + 1 === total ? 0 : Math.round(sr * (chunk.para ? 0.42 : 0.2) * pause);
           if (!samples.length) continue;
           const buffer = ctx.createBuffer(1, samples.length + gap, sr);
           buffer.copyToChannel(samples, 0);
-          const node = ctx.createBufferSource();
-          node.buffer = buffer;
-          node.connect(ctx.destination);
-          node.onended = () => {
-            nodes.delete(node);
-            node.disconnect();
-            pump();
-          };
-          const at = Math.max(next, ctx.currentTime + 0.02);
-          node.start(at);
-          nodes.add(node);
-          next = at + buffer.duration;
-          if (!started) { started = true; emit('start', { latencyMs: performance.now() - t0 }); }
-          if (!settled) emit('chunk', { index: i, total, text: chunk.text, buffer });
+          const entry = { index: i, buffer, startTime: bufferedDuration, duration: buffer.duration, text: chunk.text, norm: m.norm };
+          rendered.push(entry);
+          bufferedDuration += buffer.duration;
+          if (state === 'playing' && nodes.size < 2 && playIndex === rendered.length - 1) {
+            scheduleChunk(rendered[playIndex++], 0);
+          }
+          if (!cancelled) emit('chunk', { index: i, total, text: chunk.text, norm: m.norm, buffer, duration: bufferedDuration });
+          if (state === 'playing') emitState();
         }
-      } catch (err) { finish(false, err); }
+      } catch (err) {
+        if (!cancelled && !(err && err.cancelled)) finish(false, err);
+      }
       finally { rendering = false; }
-      if (!nodes.size && index === total) finish(false);
+      if (state === 'playing' && !nodes.size && playIndex >= rendered.length && (cancelled || synthIndex >= total)) endPlayback();
     };
     Promise.resolve(ctx.state === 'suspended' && total ? ctx.resume() : undefined)
       .then(pump, err => finish(false, err));
@@ -278,7 +444,7 @@
     /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "95" }, opts || {});
+      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "96" }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       opts.base = new URL(opts.base, location.href).href;

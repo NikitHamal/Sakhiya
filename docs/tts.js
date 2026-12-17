@@ -1,8 +1,31 @@
 // Sakhiya in-browser synthesis: onnxruntime-web (WASM, CPU only) + iSTFT. No server involved.
 const ORT_URL = self.SAKHIYA_ORT || "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-async function modelBytes(url) {   // served from the persistent on-device cache when available
-  if (window.MC) return new Uint8Array(await window.MC.get(url));
-  const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url); return new Uint8Array(await r.arrayBuffer());
+async function modelBytes(url, onProgress) {   // served from the persistent on-device cache when available
+  if (window.MC) return new Uint8Array(await window.MC.get(url, false, onProgress));
+  const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
+  if (onProgress && r.body && typeof r.body.getReader === "function") {
+    const cl = r.headers && r.headers.get ? r.headers.get("content-length") : null;
+    const total = cl && /^\d+$/.test(cl.trim()) ? Number(cl) : 0;
+    const reader = r.body.getReader(), chunks = [];
+    let loaded = 0;
+    try { onProgress({ loaded: 0, total, cached: false, url }); } catch (_) {}
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength) {
+        chunks.push(value);
+        loaded += value.byteLength;
+        try { onProgress({ loaded, total, cached: false, url }); } catch (_) {}
+      }
+    }
+    const out = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+    return out;
+  }
+  const buf = await r.arrayBuffer();
+  if (onProgress) { try { onProgress({ loaded: buf.byteLength, total: buf.byteLength, cached: false, url }); } catch (_) {} }
+  return new Uint8Array(buf);
 }
 async function createSessionWithFallback(bytes, label) {
   try { return await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
@@ -105,7 +128,7 @@ class SakhiyaWeb {
     ort.env.wasm.wasmPaths = ORT_URL;
     ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
   }
-  async init(variant = "fp16", base = "models/") {
+  async init(variant = "fp16", base = "models/", onProgress = null) {
     const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
     if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
@@ -115,7 +138,7 @@ class SakhiyaWeb {
       if (window.SakhiyaGGUF) {
         const ggufUrl = base + "model.q8_0.gguf";
         try {
-          const bytes = await modelBytes(ggufUrl);
+          const bytes = await modelBytes(ggufUrl, onProgress);
           this.sess.single = await window.SakhiyaGGUF.createSession(bytes);
           this.variant = variant; this.loadMs = performance.now() - t0; return;
         } catch (err) {
@@ -128,7 +151,7 @@ class SakhiyaWeb {
       for (const ext of order) {
         const url = base + "model" + ext;
         let bytes;
-        try { bytes = await modelBytes(url); }
+        try { bytes = await modelBytes(url, onProgress); }
         catch (_) { continue; }
         try { loaded = await createSessionWithFallback(bytes, url); break; }
         catch (err) { console.warn(`Failed to load ${url}:`, err && err.message ? err.message : err); }
