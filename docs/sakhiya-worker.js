@@ -12,6 +12,7 @@ function load(cfg) {
   const B = cfg.base, W = (cfg.workerBase || B);
   self.SAKHIYA_BASE = B;
   self.SAKHIYA_ORT = cfg.ort;
+  if (cfg.v) self.SAKHIYA_VERSION = String(cfg.v);
   for (const f of ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"]) importScripts(W + f + (cfg.v ? "?v=" + cfg.v : ""));
 }
 
