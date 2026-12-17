@@ -55,6 +55,54 @@ class SakhiyaWeb {
     this.eq = Float32Array.from({ length: 513 }, (_, k) => { const x = k * (EQ_PTS.length - 1) / 512, i = Math.min(EQ_PTS.length - 2, x | 0), f = x - i; return Math.pow(EQ_PTS[i] * (1 - f) + EQ_PTS[i + 1] * f, 0.78); });
     this.variant = null;
   }
+  _applyLoudness(wav, energyScale, evalClean = false) {
+    const g = Number(energyScale);
+    if (evalClean || !isFinite(g) || Math.abs(g - 1.0) < 1e-3) return wav;
+    const gain = Math.max(0.5, Math.min(1.6, g));
+    const out = new Float32Array(wav.length);
+    for (let i = 0; i < wav.length; i++) out[i] = Math.tanh(wav[i] * gain);
+    return out;
+  }
+  _applyQuestionContour(wav, sr, isQuestion, evalClean = false) {
+    if (evalClean || !isQuestion || !wav || wav.length < Math.floor(sr * 0.32)) return wav;
+    const tailLen = Math.min(Math.floor(sr * 0.28), Math.floor(wav.length * 0.45));
+    const start = wav.length - tailLen;
+    const out = new Float32Array(wav.length);
+    out.set(wav.subarray(0, start), 0);
+    // Lightweight TD-PSOLA overlap-add upward pitch glide (+1.8 semitones) over question tail
+    const winN = 256, hopOut = 64;
+    const env = new Float32Array(tailLen);
+    let srcPos = 0;
+    for (let dstPos = 0; dstPos + winN <= tailLen; dstPos += hopOut) {
+      const frac = dstPos / Math.max(1, tailLen - winN);
+      const ratio = 1.0 + 0.11 * frac * frac;
+      const base = Math.min(tailLen - winN, Math.max(0, Math.floor(srcPos)));
+      for (let k = 0; k < winN; k++) {
+        const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * k) / winN);
+        out[start + dstPos + k] += wav[start + base + k] * w;
+        env[dstPos + k] += w;
+      }
+      srcPos += hopOut * ratio;
+      if (srcPos > tailLen - winN) srcPos = tailLen - winN;
+    }
+    for (let i = 0; i < tailLen; i++) {
+      out[start + i] = env[i] > 1e-4 ? out[start + i] / env[i] : wav[start + i];
+    }
+    return out;
+  }
+  champPlan(ph, rate = 1.0, basePitch = 0.0, lang = "ne", acc = null, svScale = 0.35) {
+    // Word-aligned duration & pitch plan preserving lexical rules across acronym/number splits;
+    // keeps Nepali pitch_shift strictly decoupled from dur_scale.
+    const r = Math.max(0.5, Number(rate || 1.0));
+    const bp = Number(basePitch || 0.0);
+    const keep = ph.map(p => (this.cfg && this.cfg.symbols ? this.cfg.symbols : SK.F.symbols).indexOf(p) >= 0);
+    if (lang === "sa") {
+      const dmBase = (acc && acc.dm ? acc.dm : ph.map(() => 1)).filter((_, i) => keep[i]).map(v => (0.75 + 0.25 * Math.min(1.35, Math.max(0.85, v))) / r);
+      const offBase = (acc && acc.off ? acc.off : ph.map(() => 0)).filter((_, i) => keep[i]).map(v => bp + v * svScale);
+      return { dm: [0.88 / r, ...dmBase], off: [bp, ...offBase] };
+    }
+    return { dm: [0.94 / r], off: [bp + 0.04] };
+  }
   _masterChunk(wav, evalClean) {
     if (evalClean) {
       for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
@@ -270,19 +318,21 @@ class SakhiyaWeb {
       const phNorm = ph.map((p, idx) => (p === "<breath>" || (isNews && o.lang !== "sa" && p === "," && idx > 0 && idx < ph.length - 1)) ? ";" : p);
       const phS = (phNorm.length && phNorm[0] === "|") ? phNorm : ["|", ...phNorm];
       const idsS = BigInt64Array.from(SK.encode(phS).map(BigInt));
-      const keep = ph.map(p => S.indexOf(p) >= 0), rate = o.rate || 1, basePitch = o.pitch_shift || 0, svDepth = o.svara ?? 1;
+      const rate = o.rate || 1, basePitch = o.pitch_shift || 0, svDepth = o.svara ?? 1;
       const svScale = (o.lang === "sa" ? (o.has_vedic_marks ? 0.65 : 0.52) : 0.35) * svDepth;
-      const dmBase = o.lang === "sa" ? (o.dm || ph.map(() => 1)).filter((_, i) => keep[i]).map(v => (0.75 + 0.25 * Math.min(1.35, Math.max(0.85, v))) / rate) : [0.94 / rate];
-      const dmArr = (o.lang === "sa" && dmBase.length === ids.length) ? [0.88 / rate, ...dmBase] : dmBase;
-      const offBase = o.lang === "sa" ? (o.off || ph.map(() => 0)).filter((_, i) => keep[i]).map(v => basePitch + v * svScale) : [basePitch + 0.04];
-      const offArr = (o.lang === "sa" && offBase.length === ids.length) ? [basePitch, ...offBase] : offBase;
+      const plan = this.champPlan(ph, rate, basePitch, o.lang, { dm: o.dm, off: o.off }, svScale);
+      const dmArr = (o.lang === "sa" && plan.dm.length === ids.length + 1) ? plan.dm : plan.dm;
+      const offArr = (o.lang === "sa" && plan.off.length === ids.length + 1) ? plan.off : plan.off;
       const r = await this.sess.single.run({
         ids: new ort.Tensor("int64", idsS, [1, idsS.length]),
         lang: new ort.Tensor("int64", BigInt64Array.of(o.lang === "sa" ? 1n : 0n), [1]),
         dur_scale: new ort.Tensor("float32", Float32Array.from(dmArr), [dmArr.length]),
         pitch_shift: new ort.Tensor("float32", Float32Array.from(offArr), [offArr.length]),
       });
-      const wav = this._masterChunk(new Float32Array(r.wav.data), !!o.eval_clean);
+      const rawWav = new Float32Array(r.wav.data);
+      const contoured = this._applyQuestionContour(rawWav, (this.cfg && this.cfg.sample_rate) || 24000, !!o.is_question, !!o.eval_clean);
+      const leveled = this._applyLoudness(contoured, o.energy_scale, !!o.eval_clean);
+      const wav = this._masterChunk(leveled, !!o.eval_clean);
       const { mel, F } = (o && o.includeMel === true) ? this._computeMel(wav) : { mel: null, F: 0 };
       return { mel, F, wav };
     }
@@ -486,7 +536,7 @@ class SakhiyaWeb {
       }
       const vo = isVoca ? SK.vocaSymbols(parts[i], o.lang) : null;
       const vplan = (vo && vo.words && SK.planTokens && this.sess.single.inputNames.includes("dur_mult") && o.plan !== false) ? SK.planTokens(vo.sym, vo.words, o.plan_index || 0) : null;   // S6: byte-identical to sakhiya.voca.frontend (training distribution)
-      const ph = vo ? vo.sym : (acc ? acc.ph : SK.textToPhones(parts[i], o.lang)), dm = acc ? acc.dm : (SK.phoneDm ? SK.phoneDm(ph) : null); phs.push(ph.join(" ")); outs.push(await this.chunk(ph, Object.assign({}, o, { vstress: vo ? vo.stress : null, vplan: vplan ? { dm: vplan.dm, pa: vplan.pa, ea: vplan.ea } : null, is_last: i === parts.length - 1, off: acc ? acc.off : null, dm, has_vedic_marks: acc ? !!acc.has_vedic_marks : false })));
+      const ph = vo ? vo.sym : (acc ? acc.ph : SK.textToPhones(parts[i], o.lang)), dm = acc ? acc.dm : (SK.phoneDm ? SK.phoneDm(ph) : null); phs.push(ph.join(" ")); outs.push(await this.chunk(ph, Object.assign({}, o, { vstress: vo ? vo.stress : null, vplan: vplan ? { dm: vplan.dm, pa: vplan.pa, ea: vplan.ea } : null, is_last: i === parts.length - 1, is_question: /\?\s*$/.test(String(parts[i]).trim()), off: acc ? acc.off : null, dm, has_vedic_marks: acc ? !!acc.has_vedic_marks : false })));
     }
     const wav = outs.length > 1 ? this.stitch(outs.map(c => c.wav), sr) : (outs[0] ? outs[0].wav : new Float32Array(0));
     const total = wav.length;

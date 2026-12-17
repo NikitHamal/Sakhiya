@@ -4,12 +4,20 @@
   const $ = s => document.querySelector(s);
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
-  const MODELS = [
+  const BASE_MODELS = [
     { id: "v2b", label: "Sakhiya v2b", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Natural pacing, pauses, and emphasis." },
     { id: "micro-am2", label: "Sakhiya Micro AM2", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "1.0M", note: "1M parameters. Good quality at a fraction of the size." },
     { id: "nano", label: "Sakhiya Nano", badge: "250 KB", badgeCls: "", size: "242 KB", params: "152K", note: "Loads instantly on slow connections." },
     { id: "femto", label: "Sakhiya Femto", badge: "100 KB", badgeCls: "", size: "93 KB", params: "38K", note: "Smallest Nepali voice we ship." },
   ];
+
+  const OPTIONAL_STUDIO_MODELS = [
+    { id: "v4-web", label: "Sakhiya v4-Web", badge: "Web v4", badgeCls: "top", size: "13.7 MB", params: "5.5M", featured: true, note: "Dry studio-clean single-graph web ONNX candidate." },
+    { id: "studio-clean", label: "Sakhiya Studio-Clean", badge: "Studio GPU", badgeCls: "", size: "GPU", params: "112M", note: "Prebuilt dry studio BigVGAN bridge reference." },
+    { id: "champ-bigvgan", label: "5-Part Champion", badge: "Reference", badgeCls: "", size: "GPU", params: "112M", note: "Prebuilt 5-Part Champion BigVGAN reference." },
+  ];
+
+  let MODELS = BASE_MODELS.slice();
 
   let MANIFEST = null;
   const st = {
@@ -356,7 +364,7 @@
         $("#nextSent").click();
       } else if (e.key === "ArrowLeft") {
         $("#prevSent").click();
-      } else if (/^[1-4]$/.test(e.key) && st.mode === "all") {
+      } else if (/^[1-9]$/.test(e.key) && st.mode === "all") {
         const cards = document.querySelectorAll("#grid .mcard[data-key]");
         const c = cards[Number(e.key) - 1];
         if (c) { st.seqPlaying = false; updateSeqBtn(); playKey(c.dataset.key, c.dataset.url); }
@@ -368,6 +376,8 @@
     .then(r => r.json())
     .then(j => {
       MANIFEST = j;
+      const availableExtras = OPTIONAL_STUDIO_MODELS.filter(m => MANIFEST && MANIFEST.clips && MANIFEST.clips[m.id]);
+      MODELS = availableExtras.length ? [...availableExtras, ...BASE_MODELS] : BASE_MODELS.slice();
       populatePickers();
       wire();
       renderAll();
