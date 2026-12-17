@@ -29,6 +29,22 @@
   audio.preload = "auto";
   const cache = new Map();
   let rafId = 0;
+  let pendingSeek = null;
+
+  function clearPendingSeek() {
+    if (pendingSeek) {
+      audio.removeEventListener("loadedmetadata", pendingSeek);
+      pendingSeek = null;
+    }
+  }
+
+  function rollBlindSwap() {
+    if (st.blind) st.swapped = Math.random() < 0.5;
+  }
+
+  function activeCards() {
+    return [...document.querySelectorAll(st.mode === "duel" ? "#duelCards .duel-card[data-key]" : "#grid .mcard[data-key]")];
+  }
 
   function fmtTime(sec) {
     if (!isFinite(sec) || sec < 0) return "0:00";
@@ -57,6 +73,7 @@
   }
 
   function stopAudio() {
+    clearPendingSeek();
     st.seqPlaying = false;
     updateSeqBtn();
     audio.pause();
@@ -66,14 +83,16 @@
     syncPlayUI();
   }
 
-  function playKey(key, url) {
-    if (st.activeKey === key && !audio.paused) {
+  function playKey(key, url, seekFrac) {
+    clearPendingSeek();
+    const hasSeek = typeof seekFrac === "number" && isFinite(seekFrac);
+    if (st.activeKey === key && !audio.paused && !hasSeek) {
       audio.pause();
       cancelAnimationFrame(rafId);
       syncPlayUI();
       return;
     }
-    if (st.activeKey === key && audio.paused && audio.src.endsWith(url)) {
+    if (st.activeKey === key && audio.paused && audio.src.endsWith(url) && !hasSeek) {
       audio.play().catch(() => {});
       tick();
       syncPlayUI();
@@ -82,7 +101,22 @@
     st.activeKey = key;
     audio.loop = st.loop && !st.seqPlaying;
     audio.src = url;
-    audio.currentTime = 0;
+    if (hasSeek) {
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = seekFrac * audio.duration;
+      } else {
+        const onMeta = () => {
+          pendingSeek = null;
+          if (st.activeKey === key && isFinite(audio.duration) && audio.duration > 0) {
+            audio.currentTime = seekFrac * audio.duration;
+          }
+        };
+        pendingSeek = onMeta;
+        audio.addEventListener("loadedmetadata", onMeta, { once: true });
+      }
+    } else {
+      audio.currentTime = 0;
+    }
     audio.play().catch(() => {});
     tick();
     syncPlayUI();
@@ -91,11 +125,13 @@
   function tick() {
     cancelAnimationFrame(rafId);
     if (!st.activeKey || audio.paused) return;
-    const pct = audio.duration > 0 ? Math.min(100, (audio.currentTime / audio.duration) * 100) : 0;
+    const ready = isFinite(audio.duration) && audio.duration > 0;
+    const pct = ready ? Math.min(100, (audio.currentTime / audio.duration) * 100) : 0;
     document.querySelectorAll("[data-key]").forEach(card => {
       const isMe = card.dataset.key === st.activeKey;
       const fill = card.querySelector(".track-fill");
       const cur = card.querySelector(".t-cur");
+      if (isMe && pendingSeek && !ready) return;
       if (fill) fill.style.width = isMe ? pct + "%" : "0%";
       if (cur) cur.textContent = isMe ? fmtTime(audio.currentTime) : "0:00";
     });
@@ -120,7 +156,7 @@
 
   audio.addEventListener("ended", () => {
     if (st.seqPlaying) {
-      const cards = [...document.querySelectorAll("#grid .mcard[data-key]")];
+      const cards = activeCards();
       const idx = cards.findIndex(c => c.dataset.key === st.activeKey);
       if (idx >= 0 && idx + 1 < cards.length) {
         const next = cards[idx + 1];
@@ -138,7 +174,10 @@
     const b = $("#playSeq"); if (!b) return;
     b.classList.toggle("on", st.seqPlaying);
     b.querySelector(".ms").textContent = st.seqPlaying ? "stop" : "playlist_play";
-    b.lastElementChild.textContent = st.seqPlaying ? "Stop All" : "Play All";
+    const isDuel = st.mode === "duel";
+    b.lastElementChild.textContent = st.seqPlaying
+      ? (isDuel ? "Stop A & B" : "Stop All")
+      : (isDuel ? "Play A & B" : "Play All");
   }
 
   function renderCats() {
@@ -146,7 +185,7 @@
     MANIFEST.sentences.forEach((s, i) => {
       const b = el("button", "cat-chip" + (i === st.sentIdx ? " on" : ""), s.cat);
       b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(i === st.sentIdx));
-      b.onclick = () => { st.sentIdx = i; stopAudio(); renderAll(); };
+      b.onclick = () => { st.sentIdx = i; rollBlindSwap(); stopAudio(); renderAll(); };
       box.appendChild(b);
     });
     $("#sentCounter").textContent = `Sentence ${st.sentIdx + 1} of ${MANIFEST.sentences.length}`;
@@ -158,10 +197,28 @@
     tr.onclick = (ev) => {
       const r = tr.getBoundingClientRect();
       const frac = Math.max(0, Math.min(1, ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) / r.width));
-      if (st.activeKey !== key) playKey(key, url);
-      if (isFinite(audio.duration) && audio.duration > 0) audio.currentTime = frac * audio.duration;
+      st.seqPlaying = false;
+      updateSeqBtn();
+      if (st.activeKey !== key) {
+        playKey(key, url, frac);
+      } else if (isFinite(audio.duration) && audio.duration > 0) {
+        clearPendingSeek();
+        audio.currentTime = frac * audio.duration;
+      } else {
+        clearPendingSeek();
+        const onMeta = () => {
+          pendingSeek = null;
+          if (st.activeKey === key && isFinite(audio.duration) && audio.duration > 0) {
+            audio.currentTime = frac * audio.duration;
+          }
+        };
+        pendingSeek = onMeta;
+        audio.addEventListener("loadedmetadata", onMeta, { once: true });
+      }
       const fill = card.querySelector(".track-fill");
       if (fill) fill.style.width = (frac * 100) + "%";
+      const cur = card.querySelector(".t-cur");
+      if (cur && isFinite(audio.duration) && audio.duration > 0) cur.textContent = fmtTime(frac * audio.duration);
     };
   }
 
@@ -299,12 +356,22 @@
     b.lastElementChild.textContent = st.blind ? "Reveal Names" : "Blind Test";
     $("#pickA").disabled = st.blind;
     $("#pickB").disabled = st.blind;
+    const pg = $("#pickerGroup"); if (pg) pg.hidden = st.blind;
+    const bb = $("#blindBanner"); if (bb) bb.hidden = !st.blind;
+    const sb = $("#shuffleBtn"); if (sb) sb.hidden = st.blind;
   }
 
   function renderAll() {
     renderCats();
     $("#viewAll").hidden = st.mode !== "all";
     $("#viewDuel").hidden = st.mode !== "duel";
+    const kbdPlay = $("#kbdPlayHint");
+    if (kbdPlay) {
+      kbdPlay.innerHTML = st.mode === "duel"
+        ? "<code>A</code> / <code>B</code> Play candidate"
+        : "<code>1</code>–<code>4</code> Play model";
+    }
+    updateSeqBtn();
     if (st.mode === "all") renderGrid(); else renderDuel();
   }
 
@@ -314,10 +381,20 @@
       document.documentElement.dataset.theme = n;
       try { localStorage.setItem("theme", n); } catch (e) {}
     };
-    $("#modeAll").onclick = () => { st.mode = "all"; $("#modeAll").classList.add("on"); $("#modeDuel").classList.remove("on"); stopAudio(); renderAll(); };
-    $("#modeDuel").onclick = () => { st.mode = "duel"; $("#modeDuel").classList.add("on"); $("#modeAll").classList.remove("on"); stopAudio(); renderAll(); };
-    $("#prevSent").onclick = () => { st.sentIdx = (st.sentIdx - 1 + MANIFEST.sentences.length) % MANIFEST.sentences.length; stopAudio(); renderAll(); };
-    $("#nextSent").onclick = () => { st.sentIdx = (st.sentIdx + 1) % MANIFEST.sentences.length; stopAudio(); renderAll(); };
+    $("#modeAll").onclick = () => {
+      st.mode = "all";
+      $("#modeAll").classList.add("on"); $("#modeAll").setAttribute("aria-selected", "true");
+      $("#modeDuel").classList.remove("on"); $("#modeDuel").setAttribute("aria-selected", "false");
+      stopAudio(); renderAll();
+    };
+    $("#modeDuel").onclick = () => {
+      st.mode = "duel";
+      $("#modeDuel").classList.add("on"); $("#modeDuel").setAttribute("aria-selected", "true");
+      $("#modeAll").classList.remove("on"); $("#modeAll").setAttribute("aria-selected", "false");
+      stopAudio(); renderAll();
+    };
+    $("#prevSent").onclick = () => { st.sentIdx = (st.sentIdx - 1 + MANIFEST.sentences.length) % MANIFEST.sentences.length; rollBlindSwap(); stopAudio(); renderAll(); };
+    $("#nextSent").onclick = () => { st.sentIdx = (st.sentIdx + 1) % MANIFEST.sentences.length; rollBlindSwap(); stopAudio(); renderAll(); };
     $("#loopBtn").onclick = () => {
       st.loop = !st.loop;
       audio.loop = st.loop && !st.seqPlaying;
@@ -326,8 +403,7 @@
     };
     $("#playSeq").onclick = () => {
       if (st.seqPlaying) { stopAudio(); return; }
-      if (st.mode !== "all") { st.mode = "all"; $("#modeAll").classList.add("on"); $("#modeDuel").classList.remove("on"); renderAll(); }
-      const first = document.querySelector("#grid .mcard[data-key]");
+      const first = activeCards()[0];
       if (!first) return;
       st.seqPlaying = true;
       updateSeqBtn();
@@ -335,13 +411,14 @@
     };
     $("#pickA").onchange = e => { st.sideA = e.target.value; st.votes = {}; stopAudio(); renderDuel(); };
     $("#pickB").onchange = e => { st.sideB = e.target.value; st.votes = {}; stopAudio(); renderDuel(); };
-    $("#blindBtn").onclick = () => { st.blind = !st.blind; if (st.blind) st.swapped = Math.random() < 0.5; updateBlindBtn(); renderDuel(); };
+    $("#blindBtn").onclick = () => { st.blind = !st.blind; rollBlindSwap(); updateBlindBtn(); renderDuel(); };
     $("#shuffleBtn").onclick = () => { st.swapped = !st.swapped; stopAudio(); renderDuel(); };
     $("#voteA").onclick = () => vote("A");
     $("#voteB").onclick = () => vote("B");
     $("#voteTie").onclick = () => vote("tie");
 
     document.addEventListener("keydown", e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
       if (e.code === "Space") {
         e.preventDefault();
@@ -349,7 +426,7 @@
           if (audio.paused) { audio.play().catch(() => {}); tick(); syncPlayUI(); }
           else { audio.pause(); syncPlayUI(); }
         } else {
-          const first = document.querySelector((st.mode === "all" ? "#grid .mcard" : "#duelCards .duel-card") + "[data-key]");
+          const first = activeCards()[0];
           if (first) playKey(first.dataset.key, first.dataset.url);
         }
       } else if (e.key === "ArrowRight") {
@@ -359,6 +436,10 @@
       } else if (/^[1-4]$/.test(e.key) && st.mode === "all") {
         const cards = document.querySelectorAll("#grid .mcard[data-key]");
         const c = cards[Number(e.key) - 1];
+        if (c) { st.seqPlaying = false; updateSeqBtn(); playKey(c.dataset.key, c.dataset.url); }
+      } else if (/^[ab]$/i.test(e.key) && st.mode === "duel") {
+        const cards = document.querySelectorAll("#duelCards .duel-card[data-key]");
+        const c = cards[e.key.toLowerCase() === "a" ? 0 : 1];
         if (c) { st.seqPlaying = false; updateSeqBtn(); playKey(c.dataset.key, c.dataset.url); }
       }
     });
