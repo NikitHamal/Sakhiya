@@ -14,8 +14,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=check_circle,code,compare_arrows,contrast,delete,delete_sweep,download,download_done,edit_note,expand_more,graphic_eq,info,lock,memory,menu_book,play_arrow,restart_alt,speed,stop,tune&display=block">
-<link rel="stylesheet" href="m3e.css?v=82">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=check_circle,code,compare_arrows,contrast,delete,delete_sweep,download,download_done,edit_note,expand_more,graphic_eq,info,lock,memory,menu_book,pause,play_arrow,replay,restart_alt,speed,stop,tune&display=block">
+<link rel="stylesheet" href="m3e.css?v=83">
 </head>
 <body>
 <header class="appbar" id="appbar"><div class="appbar-in">
@@ -42,11 +42,28 @@
       <div class="card">
         <div class="card-h"><span class="ms">edit_note</span><h2>Text</h2><span class="count" id="count">0</span></div>
         <textarea id="text" rows="5" spellcheck="false" aria-label="Text to speak" placeholder="यहाँ नेपाली लेख्नुहोस्…"></textarea>
+        <div class="deva-preview" id="devaPreview" hidden>
+          <span class="deva-preview-lbl">Devanagari preview</span>
+          <p class="deva-preview-tx" id="devaPreviewText"></p>
+        </div>
         <div class="chips scroll" id="presets" aria-label="Example texts"></div>
         <div class="actions">
           <span class="grow"></span>
           <a class="btn tonal" id="dl" href="#" hidden><span class="ms">download</span><span>WAV</span></a>
           <button class="btn filled" id="go"><span class="spin"></span><span class="ms">play_arrow</span><span id="golbl">Speak</span></button>
+        </div>
+        <div class="player" id="player" hidden>
+          <div class="player-row">
+            <div class="player-btns">
+              <button class="player-btn primary" id="playerToggle" type="button" aria-label="Pause"><span class="ms">pause</span></button>
+              <button class="player-btn" id="playerReplay" type="button" aria-label="Replay"><span class="ms">replay</span></button>
+            </div>
+            <div class="player-scrub-wrap">
+              <input class="player-scrub" id="playerScrub" type="range" min="0" max="1000" value="0" step="1" aria-label="Audio progress">
+            </div>
+            <span class="player-time" id="playerTime">0:00 / 0:00</span>
+          </div>
+          <p class="player-meta" id="playerMeta"></p>
         </div>
         <p class="hint" id="msg" role="status" aria-live="polite" style="margin-top:10px">Roman input works too: “ma ghar jadai chu”.</p>
       </div>
@@ -85,6 +102,6 @@
 </main>
 
 <noscript><p style="padding:24px">Sakhiya needs JavaScript to run the speech models in your browser.</p></noscript>
-<script src="nav.js?v=94"></script><script src="modelcache.js?v=4"></script><script src="sakhiya.js?v=95"></script><script src="app.js?v=94"></script><script src="studio.js?v=95"></script>
+<script src="nav.js?v=94"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=96"></script><script src="app.js?v=95"></script><script src="studio.js?v=96"></script>
 </body>
 </html>

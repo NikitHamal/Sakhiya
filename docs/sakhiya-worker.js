@@ -19,7 +19,7 @@ async function init(cfg) {
   post({ type: "status", id: cfg.id, stage: "runtime" });
   load(cfg);
   await self.SK.load(cfg.base + "data/frontend.json");
-  post({ type: "status", id: cfg.id, stage: "model" });
+  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: 0, cached: false });
   tts = new self.SakhiyaWeb();
   // Seed the shared engine with the same config used to version its cache keys.
   const config = await fetch(cfg.modelUrl + 'config.json', { cache: 'no-cache' });
@@ -27,13 +27,37 @@ async function init(cfg) {
   tts.base = cfg.modelUrl;
   tts.cfg = await config.json();
   self.MC.registerModel(tts.base, tts.cfg.model_rev);
-  await tts.init('tiny', cfg.modelUrl);
+  let lastModelPost = 0;
+  await tts.init('tiny', cfg.modelUrl, p => {
+    const now = performance.now();
+    const done = p.cached || (p.total > 0 && p.loaded >= p.total);
+    if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
+    lastModelPost = now;
+    post({ type: "status", id: cfg.id, stage: "model", loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached });
+  });
+
+  if (self.SK.onRomanState) {
+    self.SK.onRomanState(state => {
+      post({ type: "roman", state });
+    });
+  }
+  if (self.SK.onRomanProgress) {
+    let lastRomanPost = 0;
+    self.SK.onRomanProgress(p => {
+      const now = performance.now();
+      const done = p.cached || (p.total > 0 && p.loaded >= p.total);
+      if (!done && p.loaded > 0 && now - lastRomanPost < 80) return;
+      lastRomanPost = now;
+      post({ type: "roman", state: "loading", loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached, file: p.file || "" });
+    });
+  }
 
   // GGUF does not initialize ONNX Runtime. roman.js still needs it for its
   // transliterator. Only load it for Latin words left after unit expansion.
   const normalize = self.SK.normalizeAsync;
   self.SK.normalizeAsync = async (text, lang = 'ne') => {
     if (!self.ort && lang !== 'sa' && /[A-Za-z]/.test(self.SK.expand(text))) {
+      post({ type: "roman", state: "loading", loaded: 0, total: 0, cached: false });
       try { await tts._ensureOrt(); }
       catch (err) { console.warn('Roman runtime unavailable, using lexicon', err); }
     }
