@@ -66,13 +66,29 @@ async function getVoice() {
   const t = tier();
   if (voice && voiceTier === t.id) return voice;
   if (loading && loading.id === t.id) return loading.p;
-  if (voice) { voice.dispose(); voice = null; voiceTier = null; }
+  stopPlayback();
   const cached = window.MC && MC.supported ? await MC.cachedBytes("/" + t.dir.replace(/\/$/, "") + "/") : 0;
   status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
-  const p = Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, onStatus: s => { if (s === "runtime") status("starting engine…"); } })
-    .then(v => { voice = v; voiceTier = t.id; loading = null; status(`${t.label} · ready` + (v.info && v.info.loadMs ? ` · ${(v.info.loadMs / 1000).toFixed(1)} s` : "")); renderStorage(); return v; },
-          e => { loading = null; throw e; });
+  const canSwitch = voice && !voice._disposed && typeof voice.switchModel === "function";
+  if (canSwitch) voiceTier = null;
+  const req = canSwitch
+    ? voice.switchModel({ model: t.id, onStatus: s => { if (s === "runtime") status("starting engine…"); } })
+    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, onStatus: s => { if (s === "runtime") status("starting engine…"); } });
+  const p = req
+    .then(v => {
+      voice = v;
+      if (!loading || loading.p === p) {
+        voiceTier = t.id;
+        loading = null;
+        status(`${t.label} · ready` + (v.info && v.info.loadMs ? ` · ${(v.info.loadMs / 1000).toFixed(1)} s` : ""));
+      }
+      renderStorage();
+      return v;
+    }, e => {
+      if (!loading || loading.p === p) { voiceTier = null; loading = null; }
+      throw e;
+    });
   loading = { id: t.id, p };
   return p;
 }
