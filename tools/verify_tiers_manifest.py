@@ -120,8 +120,8 @@ def verify(docs_dir: Path) -> list[str]:
         q8_count = count_q8_tensors(gguf_path)
         if q8_count <= 0:
             errors.append(f"{mid}: {gguf_name} contains 0 Q8_0 tensors")
-        if mid == "nano" and actual_gguf >= 250_000:
-            errors.append(f"nano: {gguf_name} ({actual_gguf} B) must be under 250,000 B")
+        if mid in ("nano", "sakhiya-2-nano") and actual_gguf >= 250_000:
+            errors.append(f"{mid}: {gguf_name} ({actual_gguf} B) must be under 250,000 B")
 
         leg = legacy_by_id.get(mid)
         if leg:
