@@ -12,6 +12,16 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+  // The smaller Sakhiya 2 voices keep their original asset directories.
+  function modelFolder(id) {
+    switch (id) {
+      case "sakhiya-2-lite": return "micro-am2";
+      case "sakhiya-2-nano": return "nano";
+      case "sakhiya-2-femto": return "femto";
+      default: return id;
+    }
+  }
+
   var MODELS = {
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
@@ -156,7 +166,7 @@
     var self = this;
     return this._call({
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
-      modelUrl: opts.modelUrl || (opts.base + "models/" + opts.model + "/")
+      modelUrl: opts.modelUrl || (opts.base + "models/" + modelFolder(opts.model) + "/")
     }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
 
@@ -336,7 +346,7 @@
       var go = function () {
         var staticUrls = [base + "wasm/sakhiya_voca_wasm.js", base + "wasm/sakhiya_voca_wasm.wasm", base + "data/frontend.json"];
         staticUrls.forEach(lowFetch);
-        var modelBase = base + "models/" + model + "/";
+        var modelBase = base + "models/" + modelFolder(model) + "/";
         try {
           fetch(modelBase + "config.json", { cache: "no-cache" }).then(function (r) {
             if (!r || !r.ok) return null;
