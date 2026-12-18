@@ -2,7 +2,6 @@
 (function () {
   "use strict";
   const $ = s => document.querySelector(s);
-  const refreshPicker = id => document.getElementById(id)?.dispatchEvent(new Event("change", { bubbles: true }));
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
   const MODELS = [
@@ -145,7 +144,11 @@
       const isPlaying = isMe && !audio.paused;
       card.classList.toggle("playing", isPlaying);
       const ic = card.querySelector(".play-btn .ms");
-      if (ic) ic.textContent = isPlaying ? "pause" : "play_arrow";
+      if (ic) {
+        ic.className = isPlaying ? 'ms i-pause' : 'ms i-play_arrow';
+        const button = ic.parentElement;
+        button.setAttribute('aria-label', button.getAttribute('aria-label').replace(/^(Play|Pause)/, isPlaying ? 'Pause' : 'Play'));
+      }
       if (!isMe) {
         const fill = card.querySelector(".track-fill");
         const cur = card.querySelector(".t-cur");
@@ -174,7 +177,7 @@
   function updateSeqBtn() {
     const b = $("#playSeq"); if (!b) return;
     b.classList.toggle("on", st.seqPlaying);
-    b.querySelector(".ms").textContent = st.seqPlaying ? "stop" : "playlist_play";
+    b.querySelector(".ms").className = st.seqPlaying ? "ms i-stop" : "ms i-playlist_play";
     const isDuel = st.mode === "duel";
     b.lastElementChild.textContent = st.seqPlaying
       ? (isDuel ? "Stop A & B" : "Stop All")
@@ -189,12 +192,28 @@
       b.onclick = () => { st.sentIdx = i; rollBlindSwap(); stopAudio(); renderAll(); };
       box.appendChild(b);
     });
+    const active = box.querySelector('.on');
+    box.scrollLeft = active.offsetLeft - box.offsetLeft - (box.clientWidth - active.clientWidth) / 2;
     $("#sentCounter").textContent = `Sentence ${st.sentIdx + 1} of ${MANIFEST.sentences.length}`;
   }
 
-  function bindTrack(card, key, url) {
+  // Precomputed from each MP3. A plain seek bar still works if peaks are unavailable.
+  const peaks = fetch('compare/peaks.json').then(r => r.json()).catch(() => ({}));
+  async function drawTrack(track, file) {
+    const samples = (await peaks)[file];
+    if (!samples || !track.isConnected) return;
+    const bars = samples.map((v, i) => {
+      const amplitude = Math.max(2, v / 2);
+      return `M${i * 4 + 2} ${50 - amplitude}v${2 * amplitude}`;
+    }).join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" preserveAspectRatio="none"><path stroke="black" stroke-width="2.6" stroke-linecap="round" d="${bars}"/></svg>`;
+    track.style.mask = `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / 100% 100%`;
+    track.classList.add('waveform');
+  }
+  function bindTrack(card, key, url, file) {
     card.querySelector(".play-btn").onclick = () => { st.seqPlaying = false; updateSeqBtn(); playKey(key, url); };
     const tr = card.querySelector(".track");
+    drawTrack(tr, file);
     tr.onclick = (ev) => {
       const r = tr.getBoundingClientRect();
       const frac = Math.max(0, Math.min(1, ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) / r.width));
@@ -249,7 +268,7 @@
           ${c ? `<span>·</span><span>${c.dur.toFixed(1)}s</span>` : ""}
         </div>
         <div class="player">
-          <button class="play-btn" type="button" aria-label="Play ${m.label}"><span class="ms">play_arrow</span></button>
+          <button class="play-btn" type="button" aria-label="Play ${m.label}"><span class="ms i-play_arrow" aria-hidden="true"></span></button>
           <div class="track-wrap">
             <div class="track"><div class="track-fill"></div></div>
             <div class="track-time"><span class="t-cur">0:00</span><span>${c ? fmtTime(c.dur) : "—"}</span></div>
@@ -257,7 +276,7 @@
         </div>
         <div class="hint">${m.note}</div>
       `;
-      if (c) bindTrack(card, key, url);
+      if (c) bindTrack(card, key, url, c.file);
       grid.appendChild(card);
     });
     preloadSentence(sent.id);
@@ -274,11 +293,10 @@
       const sel = $("#" + id); sel.innerHTML = "";
       MODELS.forEach(m => {
         const op = document.createElement("option");
-        op.value = m.id; op.textContent = `${m.label} (${m.size})`;
+        op.value = m.id; op.textContent = m.label;
         if ((i === 0 && m.id === st.sideA) || (i === 1 && m.id === st.sideB)) op.selected = true;
         sel.appendChild(op);
       });
-      refreshPicker(id);
     });
   }
 
@@ -287,6 +305,8 @@
     $("#sentText").textContent = sent.text;
     const leftId = st.swapped ? st.sideB : st.sideA;
     const rightId = st.swapped ? st.sideA : st.sideB;
+    $('#pickA').value = leftId;
+    $('#pickB').value = rightId;
     const box = $("#duelCards"); box.innerHTML = "";
     const curVote = st.votes[sent.id];
 
@@ -294,7 +314,7 @@
       const c = clipFor(id, sent.id);
       const url = c ? audioUrl(c) : "";
       const key = `duel:${slot}:${id}:${sent.id}`;
-      const title = st.blind ? `Candidate ${slot}` : `${slot} · ${labelFor(id)}`;
+      const title = st.blind ? `Candidate ${slot}` : labelFor(id);
       const card = el("div", "duel-card" + (curVote && curVote.winner === id ? " picked" : ""));
       card.dataset.key = key; card.dataset.url = url;
       card.innerHTML = `
@@ -306,14 +326,14 @@
           ${curVote && curVote.winner === id ? '<span class="badge top">Picked</span>' : ""}
         </div>
         <div class="player">
-          <button class="play-btn" type="button" aria-label="Play ${title}"><span class="ms">play_arrow</span></button>
+          <button class="play-btn" type="button" aria-label="Play ${title}"><span class="ms i-play_arrow" aria-hidden="true"></span></button>
           <div class="track-wrap">
             <div class="track"><div class="track-fill"></div></div>
             <div class="track-time"><span class="t-cur">0:00</span><span>${c ? fmtTime(c.dur) : "—"}</span></div>
           </div>
         </div>
       `;
-      if (c) bindTrack(card, key, url);
+      if (c) bindTrack(card, key, url, c.file);
       box.appendChild(card);
     });
 
@@ -341,7 +361,7 @@
     box.hidden = false;
     if (st.blind) {
       box.innerHTML = `<div><b>${entries.length}</b> sentence${entries.length > 1 ? "s" : ""} rated in Blind Mode.</div>
-        <button class="btn filled" type="button" id="revealBtn"><span class="ms">visibility</span>Reveal Results</button>`;
+        <button class="btn filled" type="button" id="revealBtn"><span class="ms i-visibility" aria-hidden="true"></span>Reveal Results</button>`;
       box.querySelector("#revealBtn").onclick = () => { st.blind = false; updateBlindBtn(); renderDuel(); };
     } else {
       box.innerHTML = `<div><b>Score (${entries.length} rated):</b> ${labelFor(st.sideA)}: <b>${wA}</b> · ${labelFor(st.sideB)}: <b>${wB}</b> · Tie: <b>${ties}</b></div>
@@ -354,7 +374,7 @@
     const b = $("#blindBtn");
     b.classList.toggle("on", st.blind);
     b.setAttribute("aria-pressed", String(st.blind));
-    b.querySelector(".ms").textContent = st.blind ? "visibility" : "visibility_off";
+    b.querySelector(".ms").className = st.blind ? "ms i-visibility" : "ms i-visibility_off";
     b.lastElementChild.textContent = st.blind ? "Reveal Names" : "Blind Test";
     $("#pickA").disabled = st.blind;
     $("#pickB").disabled = st.blind;
@@ -364,6 +384,8 @@
   }
 
   function renderAll() {
+    $('#modeAll').setAttribute('aria-selected', String(st.mode === 'all'));
+    $('#modeDuel').setAttribute('aria-selected', String(st.mode === 'duel'));
     renderCats();
     $("#viewAll").hidden = st.mode !== "all";
     $("#viewDuel").hidden = st.mode !== "duel";
@@ -406,8 +428,19 @@
       updateSeqBtn();
       playKey(first.dataset.key, first.dataset.url);
     };
-    $("#pickA").onchange = e => { st.sideA = e.target.value; st.votes = {}; stopAudio(); renderDuel(); };
-    $("#pickB").onchange = e => { st.sideB = e.target.value; st.votes = {}; stopAudio(); renderDuel(); };
+    $('#pickA').onchange = $('#pickB').onchange = e => {
+      const a = $('#pickA'), b = $('#pickB');
+      if (a.value === b.value) {
+        const other = e.target === a ? b : a;
+        other.value = a.value === st.sideA ? st.sideB : st.sideA;
+      }
+      st.sideA = a.value;
+      st.sideB = b.value;
+      st.swapped = false;
+      st.votes = {};
+      stopAudio();
+      renderDuel();
+    };
     $("#blindBtn").onclick = () => { st.blind = !st.blind; rollBlindSwap(); updateBlindBtn(); renderDuel(); };
     $("#shuffleBtn").onclick = () => { st.swapped = !st.swapped; stopAudio(); renderDuel(); };
     $("#voteA").onclick = () => vote("A");
@@ -417,6 +450,7 @@
     document.addEventListener("keydown", e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+      if (e.code === "Space" && e.target.closest("button,summary")) return;
       if (e.code === "Space") {
         e.preventDefault();
         if (st.activeKey) {

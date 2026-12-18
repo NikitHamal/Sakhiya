@@ -5,47 +5,54 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Integrate Sakhiya · Nepali text-to-speech SDK</title>
 <meta name="description" content="Add Nepali text-to-speech to any website with one script tag. Four models, runs in the browser, free during the research preview.">
-<meta name="theme-color" content="#a8272f">
-<script src="styles/theme.js"></script>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='11' fill='%23a8272f'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='white'%3E%E0%A4%B8%3C/text%3E%3C/svg%3E">
-
-
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=contrast,graphic_eq,info,memory,menu_book&display=block">
-<link rel="stylesheet" href="m3e.css?v=96">
-<style>.doc{max-width:820px;margin:0 auto;padding:6px 4px 40px}.doc h1{font-size:34px;letter-spacing:-.02em;margin:10px 0 14px}.doc h2{font-size:22px;margin:34px 0 10px}.doc h3{font-size:17px;margin:24px 0 8px}.doc p,.doc li{line-height:1.65;margin:8px 0}.doc ul,.doc ol{padding-left:22px}.doc pre{margin:12px 0;white-space:pre;overflow:auto}.doc pre,.doc code{font-family:ui-monospace,SFMono-Regular,Menlo,"Noto Sans Devanagari",monospace}.doc pre code{background:none;padding:0;font-size:12.5px}.tbl{overflow:auto;margin:12px 0;border-radius:var(--r-m);background:var(--c1)}.doc table{border-collapse:collapse;width:100%;font-size:14px}.doc th,.doc td{text-align:left;padding:9px 12px;vertical-align:top;border-bottom:1px solid var(--olv)}.doc th{font-weight:700;white-space:nowrap}.doc tr:last-child td{border-bottom:0}</style>
-<link rel="stylesheet" href="styles/workspace.css">
+<meta name="theme-color" content="#faf9f5">
+<script src="styles/theme.js?v=98"></script>
+<link rel="icon" href="styles/mark.svg">
+<link rel="stylesheet" href="m3e.css?v=98">
+<link rel="stylesheet" href="styles/workspace.css?v=98">
 </head>
-<body>
+<body class="guide">
+<button class="skip" onclick="document.getElementById('content').focus()">Skip to content</button>
 <header class="appbar" id="appbar"><div class="appbar-in">
-  <a class="brand" href="./" aria-label="Sakhiya home"><span class="glyph">स</span><span>Sakhiya</span></a>
+  <a class="brand" href="./" aria-label="Sakhiya home"><img alt="" src="styles/mark.svg" width="34" height="34"><span>Sakhiya</span></a>
   <nav class="tabs" aria-label="Sections">
     <a href="./#studio"><b>Studio</b></a>
     <a href="compare.html"><b>Compare</b></a>
     <a href="./#models"><b>Models</b></a>
     <a href="integrate.html" class="on" aria-current="page"><b>Docs</b></a>
   </nav>
-  <button type="button" id="theme" data-theme-toggle aria-label="Switch to dark theme"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16Z" fill="currentColor" stroke="none"/></svg></button>
+
+  <div class="tools">
+    <a href="https://github.com/NikitHamal/Sakhiya" aria-label="Sakhiya on GitHub" title="Sakhiya on GitHub">
+      <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+    </a>
+    <button type="button" id="theme" data-theme-toggle aria-label="Switch to dark theme">
+      <svg class="moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+      <svg class="sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+    </button>
+  </div>
 </div></header>
-<main><article class="doc">
-<h1 class="visually-hidden">Sakhiya Docs</h1>
+<main tabindex="-1" id="content"><div class="lead"><div><h1>Developer guide</h1><p>Add Nepali speech to your site with the JavaScript SDK.</p></div></div>
+<div class="manual"><nav aria-label="On this page"><h2>On this page</h2>
 <ul>
 <li><a href="#quick-start">Quick start</a></li>
 <li><a href="#models">Models</a></li>
 <li><a href="#javascript-sdk-reference">JavaScript SDK reference</a></li>
-<li><a href="#example-listen-to-this-article">Example: &quot;Listen to this article&quot;</a></li>
+<li><a href="#example-listen-to-this-article">Article player</a></li>
 <li><a href="#self-hosting">Self-hosting</a></li>
 <li><a href="#performance-on-phones">Performance on phones</a></li>
 <li><a href="#nodejs">Node.js</a></li>
 <li><a href="#limits">Limits</a></li>
 <li><a href="#license">License</a></li>
-</ul>
+</ul></nav>
+<article class="doc">
 <h2 id="quick-start">Quick start</h2>
 <pre><code class="language-html">&lt;button id=&quot;listen&quot;&gt;सुन्नुहोस्&lt;/button&gt;
 &lt;script src=&quot;https://nikithamal.github.io/Sakhiya/sakhiya.js&quot;&gt;&lt;/script&gt;
 &lt;script&gt;
   let voice;
   document.getElementById(&quot;listen&quot;).onclick = async () =&gt; {
-    voice ||= await Sakhiya.load({ model: &quot;v2b&quot; });   // downloads once, then cached on the device
+    voice ||= await Sakhiya.load({ model: &quot;sakhiya-2&quot; });   // downloads once, then cached on the device
     voice.play(&quot;नमस्ते, म सखिया हुँ।&quot;);                  // call from a click or tap
   };
 &lt;/script&gt;
@@ -64,35 +71,35 @@
 </tr>
 </thead>
 <tbody><tr>
-<td><code>v2b</code></td>
-<td>Sakhiya v2b</td>
+<td><code>sakhiya-2</code></td>
+<td>Sakhiya 2</td>
 <td>10.5 MB</td>
 <td>9.7 M</td>
 <td>Best quality. News and long text.</td>
 </tr>
 <tr>
-<td><code>micro-am2</code></td>
-<td>Sakhiya Micro AM2</td>
+<td><code>sakhiya-2-lite</code></td>
+<td>Sakhiya 2 Lite</td>
 <td>1.12 MB</td>
 <td>1.0 M</td>
 <td>Good quality at about a tenth of the size.</td>
 </tr>
 <tr>
-<td><code>nano</code></td>
-<td>Sakhiya Nano</td>
-<td>322 KB</td>
+<td><code>sakhiya-2-nano</code></td>
+<td>Sakhiya 2 Nano</td>
+<td>229 KB</td>
 <td>152 K</td>
 <td>Very slow connections.</td>
 </tr>
 <tr>
-<td><code>femto</code></td>
-<td>Sakhiya Femto</td>
+<td><code>sakhiya-2-femto</code></td>
+<td>Sakhiya 2 Femto</td>
 <td>58 KB</td>
 <td>38 K</td>
 <td>The smallest option.</td>
 </tr>
 </tbody></table></div>
-<p>All four speak Nepali with one voice (Sakhiya) at 24 kHz. Smaller models are less natural and make more pronunciation mistakes. Pick <code>v2b</code> unless download size is a hard constraint, and let users switch if you want to offer a data-saver option.</p>
+<p>All four speak Nepali with one voice (Sakhiya) at 24 kHz. Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-2</code> unless download size is a hard constraint, and let users switch if you want to offer a data-saver option.</p>
 <h2 id="javascript-sdk-reference">JavaScript SDK reference</h2>
 <h3 id="sakhiyaloadoptions-promise"><code>Sakhiya.load(options) → Promise&lt;Voice&gt;</code></h3>
 <div class="tbl"><table>
@@ -105,7 +112,7 @@
 </thead>
 <tbody><tr>
 <td><code>model</code></td>
-<td><code>&quot;v2b&quot;</code></td>
+<td><code>&quot;sakhiya-2&quot;</code></td>
 <td>One of the model ids above.</td>
 </tr>
 <tr>
@@ -200,13 +207,12 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 &lt;script&gt;
   const btn = document.getElementById(&quot;listen&quot;);
   let voice, playing;
-  Sakhiya.warm(&quot;v2b&quot;);                                   // prefetch while the reader scrolls
-
+  Sakhiya.warm(&quot;sakhiya-2&quot;);                                   // prefetch while the reader scrolls
   btn.onclick = async () =&gt; {
     if (playing &amp;&amp; playing.playing) { playing.stop(); return; }
     btn.disabled = true; btn.textContent = &quot;Loading…&quot;;
     try {
-      voice ||= await Sakhiya.load({ model: &quot;v2b&quot; });
+      voice ||= await Sakhiya.load({ model: &quot;sakhiya-2&quot; });
       const article = document.querySelector(&quot;article&quot;).innerText;
       playing = voice.play(article);
       playing.on(&quot;start&quot;, () =&gt; { btn.disabled = false; btn.textContent = &quot;■ रोक्नुहोस्&quot;; });
@@ -224,11 +230,11 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
   data/frontend.json
   wasm/sakhiya_voca_wasm.js
   wasm/sakhiya_voca_wasm.wasm
-  models/v2b/{config.json, model.q8_0.gguf, model.int8.onnx}
+  models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   translit/  (complete directory for Romanized input)
 </code></pre>
 <pre><code class="language-html">&lt;script src=&quot;/sakhiya/sakhiya.js&quot;&gt;&lt;/script&gt;
-&lt;script&gt;Sakhiya.load({ model: &quot;v2b&quot; }).then(v =&gt; v.play(&quot;...&quot;));&lt;/script&gt;
+&lt;script&gt;Sakhiya.load({ model: &quot;sakhiya-2&quot; }).then(v =&gt; v.play(&quot;...&quot;));&lt;/script&gt;
 </code></pre>
 <ul>
 <li><code>sakhiya.js</code> derives <code>base</code> from its own URL, so no further configuration is needed when the files sit together. If you serve the files from a different origin than your page (a CDN), enable CORS (<code>Access-Control-Allow-Origin: *</code>) on them. GitHub Pages already does.</li>
@@ -243,7 +249,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 <li><strong>First audio in about a second</strong> once the model is cached, because <code>play</code> starts with a single sentence.</li>
 <li><strong>One download.</strong> The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start offline-fast. GGUF weights range from 58 KB to 10.5 MB, plus the shared WASM runtime.</li>
 <li><strong>Warm early.</strong> <code>Sakhiya.warm()</code> uses idle time and low priority, so it does not compete with your page.</li>
-<li><strong>Low-end devices.</strong> Prefer <code>micro-am2</code> where memory is tight. Load a voice only when the user asks for audio, and <code>dispose()</code> it when the player closes.</li>
+<li><strong>Low-end devices.</strong> Prefer <code>sakhiya-2-lite</code> where memory is tight. Load a voice only when the user asks for audio, and <code>dispose()</code> it when the player closes.</li>
 <li><strong>Threads.</strong> The synthesis worker runs on one thread.</li>
 </ul>
 <h2 id="nodejs">Node.js</h2>
@@ -261,8 +267,8 @@ node examples/node_say.js out
 </ul>
 <h2 id="license">License</h2>
 <p>Code: MIT. Model weights: <a href="https://github.com/NikitHamal/Sakhiya/blob/main/LICENSE-MODELS.md">Sakhiya Preview Model License</a>. In short, you can use them for free in personal and commercial projects, you must credit &quot;Voice by Sakhiya&quot; with a link, and you may not redistribute modified weights, train other models on them, or impersonate people.</p>
-
-</article></main>
+</article></div></main>
+<footer><span><span class="ms">lock</span>Text stays on your device</span><a href="./#about">About Sakhiya</a><a href="integrate.html#license">License</a></footer>
 <script>addEventListener("scroll",function(){document.getElementById("appbar").classList.toggle("scrolled",scrollY>6)},{passive:true});</script>
 </body>
 </html>

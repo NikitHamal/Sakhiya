@@ -1,9 +1,10 @@
 /* Sakhiya Studio. UI only: synthesis runs in a Web Worker through sakhiya.js. */
 const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
-const REL = "https://github.com/NikitHamal/Sakhiya/releases/download/v0.1.0-preview/";
 const st = { tier: "sakhiya-2" };
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
 const PRESETS = [
+["Greeting", "नमस्ते! म सखिया हुँ। आज तपाईंको दिन कस्तो बित्यो? आफ्नो मनपर्ने कथा यहाँ लेख्नुहोस् र मेरो आवाजमा सुन्नुहोस्।", "ne"],
+["Romanized Nepali", "namaste, tapai lai kasto chha? ma aaja ghar jadai chhu.", "ne"],
 ["समाचार · बुलेटिन","नमस्ते सबैजनालाई। म सखिया तपाईंको समाचार वाचक। आजको विशेष प्राविधिक बुलेटिनमा हामी विश्वभर भइरहेका कृत्रिम बुद्धिमत्ता अर्थात एआईका नवीनतम उपलब्धिहरू, नेपाली प्रविधि क्षेत्रको तीव्र विकास र मोबाइल एप्लिकेसन निर्माणमा आएका नयाँ परिवर्तनहरूबारे विस्तृत चर्चा गर्नेछौँ। प्रविधिको दुनियाँ हरेक दिन नयाँ मोड लिइरहेको छ र त्यसको प्रत्यक्ष प्रभाव हाम्रो दैनिक जीवन, शिक्षा र व्यवसायमा पर्न थालेको छ।","ne"],
 ["समाचार · एआई","दोस्रो समाचार नयाँ पुस्ताका एआई मोडेलहरू बारे छ। गुगलले जेमिनाई फोर नियोन नाम गरेको अत्यन्तै छरितो र शक्तिशाली नयाँ एआई मोडेल सार्वजनिक गरेको छ। जटिल तर्क गर्न लामो कोड लेख्न र धेरै चरण भएका अनुसन्धानात्मक कामहरू छिटो सम्पन्न गर्न यो मोडेल विशेष रूपमा तयार पारिएको बताइएको छ। यस्तै ओपन एआईले पनि जीपीटी सिक्स पोइन्ट टु नाम गरेका नयाँ संस्करणहरू ल्याउँदै प्रयोगकर्ताको तर्फबाट सुरक्षित रूपमा अनलाइन किनमेल गर्न मिल्ने च्याटजिपिटी वालेट सुविधा सुरु गर्ने घोषणा गरेको छ।","ne"],
 ["समाचार · सेयर बजार","पहिलो समाचार कृत्रिम बुद्धिमत्ता बृहत र विश्व सेयर बजारसँग सम्बन्धित छ। प्रसिद्ध एआई अनुसन्धान कम्पनी एन्थ्रोपिकको सेयर बजारमा कारोबार खुलेको पहिलो दिनमै १७ प्रतिशतले उल्लेखनीय वृद्धि भएको छ। तर लगानीकर्ताहरूको नाफा सुरक्षित गर्ने होडबाजीका कारण अर्को दिन करिब १४ प्रतिशतले गिरावट आयो जसले गर्दा अन्य प्रमुख प्रविधि कम्पनीहरूको सेयर मूल्यमा समेत ठूलो उतारचढाव देखिएको छ। विश्लेषकहरूका अनुसार एआई पूर्वाधारमा भइरहेको अर्बौँ डलरको लगानीले आगामी त्रैमासिकमा बजारलाई थप संवेदनशील बनाउने निश्चित छ।","ne"],
@@ -25,7 +26,6 @@ async function renderStorage() {
   const box = $("#storage"), tot = $("#storageTotal"); if (!box) return;
   if (!window.MC || !MC.supported) { box.innerHTML = '<p class="muted">This browser cannot keep models between visits.</p>'; tot.textContent = ""; return; }
   const files = await MC.list(), groups = new Map();
-  document.querySelectorAll("#tiers .tier").forEach(b => { const t = TIERS.find(x => x.id === b.dataset.id), s = b.querySelector(".saved"); if (s) s.hidden = !(t && files.some(f => f.url.includes("/" + t.dir.replace(/\/$/, "") + "/"))); });
   for (const f of files) {
     const t = tierForUrl(f.url), key = t ? t.id : "other", g = groups.get(key) || { label: t ? t.label : "Other files", bytes: 0, files: [] };
     g.bytes += f.bytes; g.files.push(f.url); groups.set(key, g);
@@ -35,7 +35,7 @@ async function renderStorage() {
   if (!groups.size) { box.innerHTML = '<p class="muted">Nothing stored yet. A model is kept after its first use.</p>'; return; }
   box.innerHTML = "";
   for (const g of groups.values()) {
-    const row = el("div", "row", `<span class="ms">memory</span><span class="tx"><b>${g.label}</b><small>${fmtBytes(g.bytes)}</small></span><button class="icon-bt" aria-label="Remove ${g.label}"><span class="ms">delete</span></button>`);
+    const row = el("div", "row", `<span class="ms i-memory" aria-hidden="true"></span><span class="tx"><b>${g.label}</b><small>${fmtBytes(g.bytes)}</small></span><button class="icon-bt" aria-label="Remove ${g.label}"><span class="ms i-delete" aria-hidden="true"></span></button>`);
     row.querySelector("button").onclick = async () => { for (const u of g.files) await MC.remove(u); renderStorage(); };
     box.appendChild(row);
   }
@@ -45,16 +45,16 @@ async function renderStorage() {
 function renderTiers() {
   const box = $("#tiers"); box.innerHTML = "";
   TIERS.forEach(t => {
-    const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)} · ${t.desc.split(". ")[0]}</small></span><span class="ms saved" title="Saved on this device" hidden>check_circle</span>`);
+    const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)}</small></span>`);
     b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
-    b.onclick = () => { st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "loads on next Speak"); };
+    b.onclick = () => { stopPlayback(); st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "Ready to load " + t.label); };
     box.appendChild(b);
   });
   const list = $("#modelList"); if (!list) return; list.innerHTML = "";
   TIERS.forEach(t => {
-    const c = el("div", "card", `<div class="card-h"><span class="ms">memory</span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
+    const c = el("div", "card", `<div class="card-h"><span class="ms i-memory" aria-hidden="true"></span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
       <p>${t.desc}</p><p class="muted">${(t.params / 1e6).toFixed(t.params < 1e6 ? 2 : 1)} M parameters · 24 kHz · runs on CPU in the browser</p>
-      <div class="actions"><button class="btn tonal" data-try="${t.id}"><span class="ms">play_arrow</span>Try it</button><span class="grow"></span><a class="btn text" href="${REL}sakhiya-${t.id}.zip" rel="noopener"><span class="ms">download</span>Download</a></div>`);
+      <div class="actions"><button class="btn tonal" data-try="${t.id}"><span class="ms i-play_arrow" aria-hidden="true"></span>Try it</button><span class="grow"></span><a class="btn text" href="${t.dir}model.q8_0.gguf" download="${t.id}.gguf"><span class="ms i-download" aria-hidden="true"></span>Save GGUF</a></div>`);
     c.querySelector("[data-try]").onclick = () => { st.tier = t.id; renderTiers(); renderStorage(); location.hash = "#studio"; };
     list.appendChild(c);
   });
@@ -132,17 +132,17 @@ function setBusy(on, label) { const b = $("#go"); b.classList.toggle("busy", on)
 function stopPlayback() { if (playback) { playback.stop(); playback = null; } }
 async function speak() {
   const text = $("#text").value.trim(); if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
-  if (playback && playback.playing) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; return; }
+  if (playback && playback.playing) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; return; }
   $("#msg").textContent = ""; $("#dl").hidden = true; setBusy(true, "Starting…");
   try {
     const v = await getVoice();
     const t0 = performance.now(), opts = Object.assign({ lang: "ne" }, sliderValues());
     const pb = playback = v.play(text, opts);
-    pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").textContent = "stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
+    pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").className = "ms i-stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
     pb.on("chunk", e => { $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : ""; });
-    pb.on("end", () => { if (playback === pb) playback = null; setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; $("#msg").textContent = ""; });
-    pb.on("error", e => { $("#msg").textContent = "Error: " + e.message; setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; });
-  } catch (e) { $("#msg").textContent = "Error: " + e.message; console.error(e); setBusy(false, "Speak"); $("#go .ms").textContent = "play_arrow"; }
+    pb.on("end", () => { if (playback === pb) playback = null; setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; $("#msg").textContent = ""; });
+    pb.on("error", e => { $("#msg").textContent = "Error: " + e.message; setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; });
+  } catch (e) { $("#msg").textContent = "Error: " + e.message; console.error(e); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; }
 }
 async function download() {   // full-length WAV, rendered in the worker
   const a = $("#dl"); if (a.dataset.busy) return; a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
@@ -154,8 +154,45 @@ async function download() {   // full-length WAV, rendered in the worker
 function init() {
   const ta = $("#text"), count = () => $("#count").textContent = ta.value.length;
   ta.value = PRESETS[0][1]; count(); ta.oninput = count;
-  const P = $("#presets"); PRESETS.forEach(([n, t]) => { const b = el("button", "chip", n); b.type = "button"; b.onclick = () => { ta.value = t; count(); stopPlayback(); }; P.appendChild(b); });
-  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "", `<label for="r_${k}">${n}<b id="v_${k}">${def}${u}</b></label><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}">`); $("#sliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
+  const examples = $('.examples');
+  const replaceText = text => {
+    stopPlayback();
+    ta.value = text;
+    ta.dispatchEvent(new Event('input'));
+    examples.open = false;
+    ta.focus();
+  };
+  const P = $('#presets');
+  PRESETS.forEach(([name, text]) => {
+    const button = el('button', 'chip', name);
+    button.onclick = () => replaceText(text);
+    P.appendChild(button);
+  });
+  document.addEventListener('click', e => {
+    if (!examples.contains(e.target)) examples.open = false;
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && examples.open) {
+      examples.open = false;
+      examples.querySelector('summary').focus();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && $('#studio').classList.contains('on')) {
+      e.preventDefault();
+      $('#go').click();
+    }
+  });
+  ta.addEventListener('input', () => { $('#msg').textContent = ''; });
+  $('#clearText').onclick = () => replaceText('');
+  $('#tiers').onkeydown = e => {
+    const step = { ArrowDown: 1, ArrowUp: -1, ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const choices = [...e.currentTarget.children];
+    const next = choices[(choices.indexOf(e.target) + step + choices.length) % choices.length];
+    next.focus();
+    next.click();
+  };
+  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "", `<label for="r_${k}">${n}<b id="v_${k}">${def}${u}</b></label><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}">`); $(k === "speed" || k === "pause" ? "#primarySliders" : "#sliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
   $("#reset").onclick = resetSliders; resetSliders();
   $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
   $("#clearModels").onclick = async () => { if (window.MC) { await MC.clear(); renderStorage(); } };

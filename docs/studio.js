@@ -27,7 +27,7 @@
   };
   const syncGoButton = playing => {
     setBusy(false, playing ? 'Stop' : 'Speak');
-    $('#go .ms').textContent = playing ? 'stop' : 'play_arrow';
+    $('#go .ms').className = playing ? 'ms i-stop' : 'ms i-play_arrow';
   };
   const renderPlayer = () => {
     if (!activePb) return;
@@ -38,7 +38,7 @@
     if (!scrubbing) scrub.value = dur > 0 ? String(Math.round((cur / dur) * 1000)) : '0';
     setScrubPct(pct);
     timeEl.textContent = `${fmtClock(cur)} / ${fmtClock(dur)}`;
-    toggleBtn.querySelector('.ms').textContent = playing ? 'pause' : 'play_arrow';
+    toggleBtn.querySelector('.ms').className = playing ? 'ms i-pause' : 'ms i-play_arrow';
     toggleBtn.setAttribute('aria-label', playing ? 'Pause' : (activePb.paused ? 'Resume' : 'Play'));
     const total = activePb.totalChunks || 1;
     const sent = Math.min(total, (activePb.currentChunkIndex || 0) + 1);
