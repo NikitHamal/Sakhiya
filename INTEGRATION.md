@@ -20,7 +20,7 @@ Sakhiya runs in the visitor's browser. There is no API key, no server and no per
 <script>
   let voice;
   document.getElementById("listen").onclick = async () => {
-    voice ||= await Sakhiya.load({ model: "v2b" });   // downloads once, then cached on the device
+    voice ||= await Sakhiya.load({ model: "sakhiya-2" });   // downloads once, then cached on the device
     voice.play("नमस्ते, म सखिया हुँ।");                  // call from a click or tap
   };
 </script>
@@ -34,10 +34,10 @@ Playing audio needs a user gesture (a click or tap) in every browser, so call `p
 
 | `model` | Name | Size (GGUF) | Parameters | Use it for |
 |---|---|---|---|---|
-| `v2b` | Sakhiya v2b | 10.5 MB | 9.7 M | Best quality. News and long text. |
-| `micro-am2` | Sakhiya Micro AM2 | 1.12 MB | 1.0 M | Good quality at about a tenth of the size. |
-| `nano` | Sakhiya Nano | 322 KB | 152 K | Very slow connections. |
-| `femto` | Sakhiya Femto | 58 KB | 38 K | The smallest option. |
+| `sakhiya-2` | Sakhiya 2 | 10.52 MB | 9.7 M | Best quality. News and long text. |
+| `sakhiya-2-lite` | Sakhiya 2 Lite | 1.12 MB | 1.0 M | Good quality at about a tenth of the size. |
+| `sakhiya-2-nano` | Sakhiya 2 Nano | 322 KB | 152 K | Very slow connections. |
+| `sakhiya-2-femto` | Sakhiya 2 Femto | 58 KB | 38 K | The smallest option. |
 
 All four speak Nepali with one voice (Sakhiya) at 24 kHz. Smaller models are less natural and make more pronunciation mistakes. Pick `v2b` unless download size is a hard constraint, and let users switch if you want to offer a data-saver option.
 
@@ -109,13 +109,13 @@ Text can be Devanagari, romanised Nepali ("ma ghar jadai chu"), or a mix. Number
 <script>
   const btn = document.getElementById("listen");
   let voice, playing;
-  Sakhiya.warm("v2b");                                   // prefetch while the reader scrolls
+  Sakhiya.warm("sakhiya-2");                                   // prefetch while the reader scrolls
 
   btn.onclick = async () => {
     if (playing && playing.playing) { playing.stop(); return; }
     btn.disabled = true; btn.textContent = "Loading…";
     try {
-      voice ||= await Sakhiya.load({ model: "v2b" });
+      voice ||= await Sakhiya.load({ model: "sakhiya-2" });
       const article = document.querySelector("article").innerText;
       playing = voice.play(article);
       playing.on("start", () => { btn.disabled = false; btn.textContent = "■ रोक्नुहोस्"; });
@@ -138,13 +138,13 @@ Copy the runtime and each required model from the same revision of `docs/`.
   data/frontend.json
   wasm/sakhiya_voca_wasm.js
   wasm/sakhiya_voca_wasm.wasm
-  models/v2b/{config.json, model.q8_0.gguf, model.int8.onnx}
+  models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   translit/  (complete directory for Roman input)
 ```
 
 ```html
 <script src="/sakhiya/sakhiya.js"></script>
-<script>Sakhiya.load({ model: "v2b" }).then(v => v.play("..."));</script>
+<script>Sakhiya.load({ model: "sakhiya-2" }).then(v => v.play("..."));</script>
 ```
 
 - `sakhiya.js` derives `base` from its own URL, so no further configuration is needed when the files sit together. If you serve the files from a different origin than your page (a CDN), enable CORS (`Access-Control-Allow-Origin: *`) on them. GitHub Pages already does.
@@ -159,7 +159,7 @@ Copy the runtime and each required model from the same revision of `docs/`.
 - **First audio in about a second** once the model is cached, because `play` starts with a single sentence.
 - **One download.** The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start offline-fast. GGUF weights range from 58 KB to 10.5 MB, plus the shared WASM runtime.
 - **Warm early.** `Sakhiya.warm()` uses idle time and low priority, so it does not compete with your page.
-- **Low-end devices.** Prefer `micro-am2` where memory is tight. Load a voice only when the user asks for audio, and `dispose()` it when the player closes.
+- **Low-end devices.** Prefer `sakhiya-2-lite` where memory is tight. Load a voice only when the user asks for audio, and `dispose()` it when the player closes.
 - **Threads.** The synthesis worker runs on one thread.
 
 ## Node.js
