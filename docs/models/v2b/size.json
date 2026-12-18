@@ -1,7 +1,5 @@
 {
- "model": "v2b",
- "params": 9710987,
- "sample_rate": 24000,
- "int8_bytes": 10503489,
- "fp16_bytes": 19876305
+  "int8_bytes": 10108658,
+  "gguf_bytes": 10517568,
+  "mb": 10.109
 }
