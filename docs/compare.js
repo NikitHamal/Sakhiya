@@ -5,10 +5,10 @@
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
   const MODELS = [
-    { id: "v2b", label: "Sakhiya v2b", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Natural pacing, pauses, and emphasis." },
-    { id: "micro-am2", label: "Sakhiya Micro AM2", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "1.0M", note: "1M parameters. Good quality at a fraction of the size." },
-    { id: "nano", label: "Sakhiya Nano", badge: "250 KB", badgeCls: "", size: "242 KB", params: "152K", note: "Loads instantly on slow connections." },
-    { id: "femto", label: "Sakhiya Femto", badge: "100 KB", badgeCls: "", size: "93 KB", params: "38K", note: "Smallest Nepali voice we ship." },
+    { id: "sakhiya-2", label: "Sakhiya 2", badge: "Flagship", badgeCls: "top", size: "9.9 MB", params: "9.7M", featured: true, note: "Best quality. Natural pacing, pauses, and cleaner consonants." },
+    { id: "micro-am2", label: "Sakhiya 2 Lite", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "1.0M", note: "1M parameters. Good quality at a fraction of the size." },
+    { id: "nano", label: "Sakhiya 2 Nano", badge: "250 KB", badgeCls: "", size: "242 KB", params: "152K", note: "Loads instantly on slow connections." },
+    { id: "femto", label: "Sakhiya 2 Femto", badge: "100 KB", badgeCls: "", size: "93 KB", params: "38K", note: "Smallest Nepali voice we ship." },
   ];
 
   let MANIFEST = null;
@@ -18,7 +18,7 @@
     loop: false,
     seqPlaying: false,
     activeKey: null,
-    sideA: "v2b",
+    sideA: "sakhiya-2",
     sideB: "micro-am2",
     blind: false,
     swapped: false,
@@ -59,7 +59,7 @@
     return (m[v] && m[v][sentId]) ? m[v][sentId] : null;
   }
 
-  const AUDIO_V = "89";
+  const AUDIO_V = "90";
   const audioUrl = c => "compare/" + c.file + "?v=" + AUDIO_V;
 
   function preloadSentence(sentId) {
