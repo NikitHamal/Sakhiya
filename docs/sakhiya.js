@@ -15,8 +15,12 @@
   var DEFAULT_V = "95";
   var WORKER_SCRIPTS = ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   var MODELS = {
-    v2b: { label: "Sakhiya v2b", bytes: 10509312, note: "Flagship. Recommended for news and long text." },
-    "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1116512, note: "1M parameters. Good quality, small download." },
+    "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
+    "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
+    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 322355, note: "Compact model for slow connections." },
+    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 58470, note: "Smallest download." },
+    v2b: { label: "Sakhiya 2", bytes: 10517568, note: "Alias for sakhiya-2." },
+    "micro-am2": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "Alias for sakhiya-2-lite." },
     nano: { label: "Sakhiya Nano", bytes: 322316, note: "322 KB." },
     femto: { label: "Sakhiya Femto", bytes: 58476, note: "58 KB." }
   };
@@ -305,7 +309,7 @@
     /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
+      opts = Object.assign({ model: "sakhiya-2", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       opts.base = new URL(opts.base, location.href).href;
@@ -317,7 +321,7 @@
     },
     /** Fetch the runtime and a model into the HTTP / Cache Storage caches while the page is idle. */
     warm: function (model, base) {
-      base = base || HOME; model = model || "v2b";
+      base = base || HOME; model = model || "sakhiya-2";
       if (!/\/$/.test(base)) base += "/";
       var CACHE_NAME = "sakhiya-models-v2";
       var lowFetch = function (u) {

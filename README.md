@@ -1,21 +1,23 @@
 # Sakhiya · सखिया
 
-Small Nepali text-to-speech models that run entirely in the browser. No server, no API key, nothing uploaded.
+Small Nepali text-to-speech models that run right in your browser. No server, no API key, and nothing gets uploaded.
 
-**Research preview.** Four models are free to use while the research continues.
+**Sakhiya 2 is out.** Clearer voice, steadier pitch on consonants like स and छ, better pacing and natural pauses — still tiny and CPU-only.
 
 **Try it:** https://nikithamal.github.io/Sakhiya/ · **Integrate it:** [INTEGRATION.md](INTEGRATION.md) · **Download:** [Releases](https://github.com/NikitHamal/Sakhiya/releases/latest)
 
 ## Models
 
-| Model | Size (GGUF) | Parameters | Notes |
+| Model | Size (ONNX / GGUF) | Parameters | Notes |
 |---|---|---|---|
-| **Sakhiya v2b** | 10.5 MB | 9.7 M | Best quality. Natural pacing, pauses and emphasis. |
-| **Sakhiya Micro AM2** | 1.12 MB | 1.0 M | Good quality at about a tenth of the size. |
-| **Sakhiya Nano** | 322 KB | 152 K | For very slow connections. |
-| **Sakhiya Femto** | 58 KB | 38 K | The smallest option. |
+| **Sakhiya 2** | 10.11 MB / 10.52 MB | 9.7 M | Best quality. Natural pacing, pauses and cleaner consonants. |
+| **Sakhiya 2 Lite** | 1.58 MB / 1.12 MB | 1.0 M | Good quality at about a tenth of the size. |
+| **Sakhiya 2 Nano** | 242 KB / 322 KB | 152 K | For very slow connections. |
+| **Sakhiya 2 Femto** | 93 KB / 58 KB | 38 K | The smallest option. |
 
-All four: Nepali, one voice, 24 kHz, GGUF with an ONNX fallback, CPU only. Smaller models are less natural and mispronounce more. Names, abbreviations and unusual numbers can be wrong, so check anything important.
+All four speak Nepali (one voice, 24 kHz, CPU only, GGUF with an ONNX fallback). Smaller models trade naturalness for download speed. Names, abbreviations and unusual numbers can still trip them up, so double-check anything important.
+
+*(Older IDs like `"v2b"` and `"micro-am2"` still work as aliases for backward compatibility.)*
 
 ## Use it in a website
 
@@ -23,19 +25,19 @@ All four: Nepali, one voice, 24 kHz, GGUF with an ONNX fallback, CPU only. Small
 <script src="https://nikithamal.github.io/Sakhiya/sakhiya.js"></script>
 <script>
   document.querySelector("button").onclick = async () => {
-    const voice = await Sakhiya.load({ model: "v2b" });
+    const voice = await Sakhiya.load({ model: "sakhiya-2" });
     voice.play("नमस्ते, म सखिया हुँ।");
   };
 </script>
 ```
 
-Synthesis runs in a Web Worker, so the page stays responsive, and long text is streamed sentence by sentence so audio starts quickly. The full guide covers the SDK, self-hosting, performance on phones and Node.js: [INTEGRATION.md](INTEGRATION.md).
+Synthesis runs in a Web Worker so the page stays smooth, and long text streams sentence by sentence so audio starts fast. See [INTEGRATION.md](INTEGRATION.md) for self-hosting, mobile tips, and Node.js.
 
 ## Repository
 
 | Path | What |
 |---|---|
-| `docs/` | The website (GitHub Pages), the SDK (`sakhiya.js`, `sakhiya-worker.js`), the engine, and the four models in `docs/models/` |
+| `docs/` | The website (GitHub Pages), the SDK (`sakhiya.js`, `sakhiya-worker.js`), the engine, and the models in `docs/models/` |
 | `examples/node_say.js` | Synthesise WAV files from Node.js |
 | `INTEGRATION.md` | Integration guide (also published as `docs/integrate.html`) |
 | `LICENSE` | MIT, for the code |
