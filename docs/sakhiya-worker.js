@@ -4,8 +4,10 @@
    Started by sakhiya.js; not meant to be loaded directly. */
 "use strict";
 self.window = self;
+const WORKER_SCRIPTS = ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
 let tts = null, ready = null, queue = Promise.resolve();
 let cancelledThrough = 0;
+let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false;
 const post = (m, t) => self.postMessage(m, t || []);
 
 function load(cfg) {
@@ -13,23 +15,16 @@ function load(cfg) {
   self.SAKHIYA_BASE = B;
   self.SAKHIYA_ORT = cfg.ort;
   if (cfg.v) self.SAKHIYA_VERSION = String(cfg.v);
-  for (const f of ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"]) importScripts(W + f + (cfg.v ? "?v=" + cfg.v : ""));
+  if (!scriptsLoaded) {
+    const q = cfg.v ? "?v=" + cfg.v : "";
+    importScripts(...WORKER_SCRIPTS.map(f => W + f + q));
+    scriptsLoaded = true;
+  }
 }
 
-async function init(cfg) {
-  post({ type: "status", id: cfg.id, stage: "runtime" });
-  load(cfg);
-  await self.SK.load(cfg.base + "data/frontend.json");
-  post({ type: "status", id: cfg.id, stage: "model" });
-  tts = new self.SakhiyaWeb();
-  // Seed the shared engine with the same config used to version its cache keys.
-  const config = await fetch(cfg.modelUrl + 'config.json', { cache: 'no-cache' });
-  if (!config.ok) throw new Error('Model config HTTP ' + config.status);
-  tts.base = cfg.modelUrl;
-  tts.cfg = await config.json();
-  self.MC.registerModel(tts.base, tts.cfg.model_rev);
-  await tts.init('tiny', cfg.modelUrl);
-
+function installNormalizeWrapper() {
+  if (normalizeWrapped) return;
+  normalizeWrapped = true;
   // GGUF does not initialize ONNX Runtime. roman.js still needs it for its
   // transliterator. Only load it for Latin words left after unit expansion.
   const normalize = self.SK.normalizeAsync;
@@ -40,8 +35,43 @@ async function init(cfg) {
     }
     return normalize(text, lang);
   };
+}
+
+async function loadModel(cfg) {
+  post({ type: "status", id: cfg.id, stage: "model" });
+  const engine = tts || new self.SakhiyaWeb();
+  // Seed the shared engine with the same config used to version its cache keys.
+  const config = await fetch(cfg.modelUrl + 'config.json', { cache: 'no-cache' });
+  if (!config.ok) throw new Error('Model config HTTP ' + config.status);
+  const parsed = await config.json();
+  engine.base = cfg.modelUrl;
+  engine.cfg = parsed;
+  engine.variant = null;
+  engine.sess = {};
+  engine._vocoderUrl = null;
+  self.MC.registerModel(engine.base, engine.cfg.model_rev);
+  await engine.init('tiny', cfg.modelUrl);
+  tts = engine;
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
   return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+}
+
+async function init(cfg) {
+  post({ type: "status", id: cfg.id, stage: "runtime" });
+  load(cfg);
+  if (!frontendReady) {
+    frontendReady = self.SK.load(cfg.base + "data/frontend.json").catch(err => {
+      frontendReady = null;
+      throw err;
+    });
+  }
+  const modelP = loadModel(cfg);
+  const wasmP = (self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function")
+    ? self.SakhiyaGGUF.preload(cfg.base + "wasm/").catch(() => null)
+    : Promise.resolve();
+  const [, , info] = await Promise.all([frontendReady, wasmP, modelP]);
+  installNormalizeWrapper();
+  return info;
 }
 
 // Multipliers (1 = recommended) -> engine options.
@@ -90,7 +120,30 @@ async function render(text, opts) {
 self.onmessage = e => {
   const m = e.data;
   if (m.type === "init") {
-    ready = init(m).then(info => post({ type: "ready", id: m.id, info }), err => { ready = null; post({ type: "error", id: m.id, message: String(err && err.message || err) }); });
+    ready = init(m).then(
+      info => post({ type: "ready", id: m.id, info }),
+      err => { tts = null; ready = null; post({ type: "error", id: m.id, message: String(err && err.message || err) }); }
+    );
+  } else if (m.type === "switchModel") {
+    queue = queue.then(async () => {
+      if (ready) { try { await ready; } catch (_) {} }
+      if (tts && tts.sess && tts.sess.single && typeof tts.sess.single.dispose === "function") {
+        try { tts.sess.single.dispose(); } catch (_) {}
+      }
+      tts = null;
+      ready = null;
+      try {
+        if (frontendReady) await frontendReady;
+        const info = await loadModel(m);
+        installNormalizeWrapper();
+        ready = Promise.resolve();
+        post({ type: "ready", id: m.id, info });
+      } catch (err) {
+        tts = null;
+        ready = null;
+        post({ type: "error", id: m.id, message: String(err && err.message || err) });
+      }
+    });
   } else if (m.type === "cancel") {
     cancelledThrough = Math.max(cancelledThrough, m.group);
   } else if (m.type === "speak") {

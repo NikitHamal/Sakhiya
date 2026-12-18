@@ -193,5 +193,9 @@
     };
   }
 
-  root.SakhiyaGGUF = { createSession, getModule };
+  function preload(wasmBaseOrOpts, versionArg) {
+    return getModule(wasmBaseOrOpts, versionArg);
+  }
+
+  root.SakhiyaGGUF = { createSession, getModule, preload };
 })(typeof self !== "undefined" ? self : globalThis);

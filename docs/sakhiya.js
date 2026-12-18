@@ -12,6 +12,8 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+  var DEFAULT_V = "95";
+  var WORKER_SCRIPTS = ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   // The smaller Sakhiya 2 voices keep their original asset directories.
   function modelFolder(id) {
     switch (id) {
@@ -273,6 +275,31 @@
     return pb;
   };
   Voice.prototype.stop = function () { if (this._current) this._current.stop(); };
+  Voice.prototype.switchModel = function (opts) {
+    if (this._disposed) return Promise.reject(new Error('Voice disposed'));
+    opts = typeof opts === "string" ? { model: opts } : Object.assign({}, opts);
+    var model = opts.model || this.model;
+    if (!opts.modelUrl && !MODELS[model]) return Promise.reject(new Error("Unknown model: " + model));
+    var modelUrl = opts.modelUrl
+      ? new URL(opts.modelUrl.replace(/\/?$/, "/"), location.href).href
+      : (this.base + "models/" + modelFolder(model) + "/");
+    this.stop();
+    if (this._group > 0) this._worker.postMessage({ type: "cancel", group: this._group });
+    var self = this;
+    return this._call({ type: "switchModel", modelUrl: modelUrl }, [], opts.onStatus).then(
+      function (m) {
+        self.model = model;
+        self.info = m.info;
+        self.sampleRate = (m.info && m.info.sampleRate) || SR_DEFAULT;
+        return self;
+      },
+      function (err) {
+        self.model = null;
+        self.info = null;
+        throw err;
+      }
+    );
+  };
   Voice.prototype.dispose = function () {
     if (this._disposed) return;
     this._disposed = true;
@@ -292,7 +319,7 @@
     /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "sakhiya-2", base: HOME, ort: ORT, v: "95" }, opts || {});
+      opts = Object.assign({ model: "sakhiya-2", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       opts.base = new URL(opts.base, location.href).href;
@@ -344,7 +371,13 @@
         } catch (e) {}
       };
       var go = function () {
-        var staticUrls = [base + "wasm/sakhiya_voca_wasm.js", base + "wasm/sakhiya_voca_wasm.wasm", base + "data/frontend.json"];
+        var q = "?v=" + encodeURIComponent(DEFAULT_V);
+        var staticUrls = [
+          base + "sakhiya-worker.js" + q,
+          base + "wasm/sakhiya_voca_wasm.js",
+          base + "wasm/sakhiya_voca_wasm.wasm",
+          base + "data/frontend.json"
+        ].concat(WORKER_SCRIPTS.map(function (f) { return base + f + q; }));
         staticUrls.forEach(lowFetch);
         var modelBase = base + "models/" + modelFolder(model) + "/";
         try {

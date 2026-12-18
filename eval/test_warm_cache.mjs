@@ -258,11 +258,28 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const configFetches = env.fetches.filter(f => f.abs === ORIGIN + "models/v2b/config.json");
   assert.ok(configFetches.length >= 1 && configFetches[0].opts.cache === "no-cache", "Sakhiya.warm must fetch config.json with cache: no-cache");
 
-  // Static assets are still prefetched at low priority
-  const fetchedUrls = new Set(env.fetches.map(f => f.abs));
-  assert.ok(fetchedUrls.has(ORIGIN + "wasm/sakhiya_voca_wasm.js"), "Expected GGUF engine JS prefetch");
-  assert.ok(fetchedUrls.has(ORIGIN + "wasm/sakhiya_voca_wasm.wasm"), "Expected GGUF engine wasm prefetch");
-  assert.ok(fetchedUrls.has(ORIGIN + "data/frontend.json"), "Expected data/frontend.json prefetch");
+  // Static assets and versioned worker scripts are prefetched at low priority
+  const fetchedByUrl = new Map(env.fetches.map(f => [f.abs, f]));
+  const expectedStatic = [
+    ORIGIN + "sakhiya-worker.js?v=95",
+    ORIGIN + "gguf_session.js?v=95",
+    ORIGIN + "g2p.js?v=95",
+    ORIGIN + "voca_frontend.js?v=95",
+    ORIGIN + "prosody.js?v=95",
+    ORIGIN + "mixed.js?v=95",
+    ORIGIN + "roman.js?v=95",
+    ORIGIN + "modelcache.js?v=95",
+    ORIGIN + "tts.js?v=95",
+    ORIGIN + "wasm/sakhiya_voca_wasm.js",
+    ORIGIN + "wasm/sakhiya_voca_wasm.wasm",
+    ORIGIN + "data/frontend.json",
+  ];
+  for (const url of expectedStatic) {
+    const rec = fetchedByUrl.get(url);
+    assert.ok(rec, `Expected static/worker prefetch for ${url}`);
+    assert.equal(rec.opts.mode, "cors", `Expected mode: cors for ${url}`);
+    assert.equal(rec.opts.priority, "low", `Expected priority: low for ${url}`);
+  }
 
   const bucket = env.cachesApi._buckets.get("sakhiya-models-v2");
   assert.ok(bucket, "Expected sakhiya-models-v2 Cache Storage bucket to exist");
@@ -388,6 +405,56 @@ for (const failConfig of ["throw", "500", "badjson"]) {
   const env = createEnv({ withMC: false, failPut: true });
   env.sandbox.Sakhiya.warm("micro-am2");
   await env.runIdle();
+}
+
+// ---- Test 8: SakhiyaWeb.init overlaps SakhiyaGGUF.preload() with modelBytes() and falls back to ONNX on preload failure ----
+{
+  const events = [];
+  const env = createEnv({ withMC: false, withCaches: false });
+  let resolveModelFetch;
+  const origFetch = env.sandbox.fetch;
+  env.sandbox.fetch = async (url, opts) => {
+    const abs = new URL(url, ORIGIN).href;
+    if (abs.endsWith(".gguf")) {
+      events.push("gguf:start");
+      await new Promise(r => { resolveModelFetch = r; });
+      events.push("gguf:end");
+    }
+    return origFetch(url, opts);
+  };
+  let resolvePreload;
+  env.sandbox.SakhiyaGGUF = {
+    preload() {
+      events.push("preload:start");
+      return new Promise(r => { resolvePreload = r; });
+    },
+    async createSession(bytes) {
+      events.push("createSession");
+      env.ortSessions.push({ byteLength: bytes.byteLength, gguf: true });
+      return { _isGGUF: true, inputNames: ["ids", "dur_mult"] };
+    },
+  };
+  const tts = new env.sandbox.SakhiyaWeb();
+  const initP = tts.init("tiny", "models/v2b/");
+  await flushAsync(4);
+  assert.deepEqual(events.slice(0, 2), ["gguf:start", "preload:start"], "Expected GGUF download and WASM preload to start concurrently");
+  resolvePreload({});
+  resolveModelFetch();
+  await initP;
+  assert.equal(events[events.length - 1], "createSession");
+}
+{
+  const env = createEnv({ withMC: false, withCaches: false });
+  let createSessionCalls = 0;
+  env.sandbox.SakhiyaGGUF = {
+    preload() { return Promise.reject(new Error("WASM preload failed")); },
+    async createSession() { createSessionCalls++; return { _isGGUF: true }; },
+  };
+  const tts = new env.sandbox.SakhiyaWeb();
+  await tts.init("tiny", "models/v2b/");
+  assert.equal(createSessionCalls, 0, "Should skip createSession and fall back to ONNX when preload fails");
+  assert.equal(env.ortSessions.length, 1, "Expected ONNX fallback session after preload failure");
+  assert.ok(!env.ortSessions[0].gguf, "Expected fallback session to be ONNX");
 }
 
 await flushAsync();

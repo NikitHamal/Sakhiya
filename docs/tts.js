@@ -115,7 +115,11 @@ class SakhiyaWeb {
       if (window.SakhiyaGGUF) {
         const ggufUrl = base + "model.q8_0.gguf";
         try {
-          const bytes = await modelBytes(ggufUrl);
+          const bytesP = modelBytes(ggufUrl);
+          const preloadP = typeof window.SakhiyaGGUF.preload === "function" ? window.SakhiyaGGUF.preload() : null;
+          if (preloadP && typeof preloadP.catch === "function") preloadP.catch(() => {});
+          const bytes = await bytesP;
+          if (preloadP) await preloadP;
           this.sess.single = await window.SakhiyaGGUF.createSession(bytes);
           this.variant = variant; this.loadMs = performance.now() - t0; return;
         } catch (err) {
