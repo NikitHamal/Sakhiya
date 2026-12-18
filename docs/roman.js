@@ -3,22 +3,59 @@
 // Falls back to the lexicon/rule converter in g2p.js if the engine cannot load.
 (() => {
   let eng = null, state = "idle";
-  const listeners = new Set(); SK.onRomanState = f => listeners.add(f);
-  const set = s => { state = s; listeners.forEach(f => f(s)); };
+  const listeners = new Set(), progressListeners = new Set();
+  SK.onRomanState = f => listeners.add(f);
+  SK.onRomanProgress = f => progressListeners.add(f);
+  const set = s => { state = s; listeners.forEach(f => { try { f(s); } catch (_) {} }); };
+  const emitProgress = p => { progressListeners.forEach(f => { try { f(p); } catch (_) {} }); };
   function engine() {
     if (!eng) eng = (async () => {
       if (!window.ort) throw new Error("onnxruntime-web not ready");
       set("loading"); const root = self.SAKHIYA_BASE || ""; const { Transliterator } = await import(root ? root + "translit/tlm.js" : "./translit/tlm.js");
       const base = root + "translit";
+      const files = new Map();
+      const reportFile = (n, p) => {
+        files.set(n, { loaded: p.loaded || 0, total: p.total || 0 });
+        let loaded = 0, total = 0, known = true;
+        for (const fp of files.values()) {
+          loaded += fp.loaded;
+          if (fp.total > 0) total += fp.total;
+          else known = false;
+        }
+        emitProgress({ file: n, loaded, total: known ? total : 0, cached: !!p.cached });
+      };
       const loader = async n => {
         const url = base + "/" + n + (n.endsWith(".onnx") ? "?r=kv1" : "");
+        const onProgress = p => reportFile(n, p);
         if (window.MC) {
-          const buf = await window.MC.get(url);
+          const buf = await window.MC.get(url, false, onProgress);
           return n.endsWith(".onnx") ? new Uint8Array(buf) : new TextDecoder().decode(buf);
         }
         const r = await fetch(url);
         if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
-        return n.endsWith(".onnx") ? new Uint8Array(await r.arrayBuffer()) : await r.text();
+        if (progressListeners.size && r.body && typeof r.body.getReader === "function") {
+          const cl = r.headers && r.headers.get ? r.headers.get("content-length") : null;
+          const total = cl && /^\d+$/.test(cl.trim()) ? Number(cl) : 0;
+          const reader = r.body.getReader(), chunks = [];
+          let loaded = 0;
+          onProgress({ loaded: 0, total, cached: false, url });
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value && value.byteLength) {
+              chunks.push(value);
+              loaded += value.byteLength;
+              onProgress({ loaded, total, cached: false, url });
+            }
+          }
+          const out = new Uint8Array(loaded);
+          let offset = 0;
+          for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+          return n.endsWith(".onnx") ? out : new TextDecoder().decode(out);
+        }
+        const buf = await r.arrayBuffer();
+        onProgress({ loaded: buf.byteLength, total: buf.byteLength, cached: false, url });
+        return n.endsWith(".onnx") ? new Uint8Array(buf) : new TextDecoder().decode(buf);
       };
       const T = await Transliterator.create({ ort: window.ort, base, loader, sessionOptions: { executionProviders: ["wasm"], graphOptimizationLevel: "all" } });
       set("ready"); return T;

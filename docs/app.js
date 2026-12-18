@@ -70,11 +70,47 @@ async function getVoice() {
   const cached = window.MC && MC.supported ? await MC.cachedBytes("/" + t.dir.replace(/\/$/, "") + "/") : 0;
   status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
+  const onStatus = (s, d) => {
+    if (s === "runtime") {
+      status("starting engine…");
+    } else if (s === "model") {
+      if (d && d.cached) {
+        status(`${t.label} · initializing…`);
+        $("#golbl").textContent = "Loading model…";
+      } else if (d && d.loaded > 0) {
+        if (d.total > 0 && d.loaded >= d.total) {
+          status(`${t.label} · initializing…`);
+          $("#golbl").textContent = "Loading model…";
+        } else if (d.total > 0) {
+          status(`${t.label} · ${fmtSize(d.loaded)} / ${fmtSize(d.total)}`);
+        } else {
+          status(`${t.label} · downloading ${fmtSize(d.loaded)}…`);
+        }
+      } else {
+        status(cached ? `${t.label} · loading from this device…` : `downloading ${t.label} (${fmtSize(t.int8_bytes)})…`);
+      }
+    } else if (s === "roman" && d) {
+      if (d.state === "loading") {
+        if (d.loaded > 0 && d.total > 0 && d.loaded <= d.total) {
+          status(`Roman transliterator · ${fmtSize(d.loaded)} / ${fmtSize(d.total)}`);
+        } else if (d.loaded > 0) {
+          status(`Roman transliterator · ${fmtSize(d.loaded)}…`);
+        } else {
+          status("loading Roman transliterator…");
+        }
+      } else if (d.state === "ready") {
+        status(`${t.label} · ready · Roman ready`);
+        renderStorage();
+      } else if (d.state === "fallback") {
+        status(`${t.label} · ready · Roman lexicon fallback`);
+      }
+    }
+  };
   const canSwitch = voice && !voice._disposed && typeof voice.switchModel === "function";
   if (canSwitch) voiceTier = null;
   const req = canSwitch
-    ? voice.switchModel({ model: t.id, onStatus: s => { if (s === "runtime") status("starting engine…"); } })
-    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, onStatus: s => { if (s === "runtime") status("starting engine…"); } });
+    ? voice.switchModel({ model: t.id, onStatus })
+    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, onStatus });
   const p = req
     .then(v => {
       voice = v;
