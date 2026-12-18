@@ -2,6 +2,7 @@
 (function () {
   "use strict";
   const $ = s => document.querySelector(s);
+  const refreshPicker = id => document.getElementById(id)?.dispatchEvent(new Event("change", { bubbles: true }));
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
   const MODELS = [
@@ -179,7 +180,7 @@
         <div class="mcard-h">
           <div class="mcard-title">
             <span class="kbd-tag">${idx + 1}</span>
-            <h3>${m.label}</h3>
+            <h2>${m.label}</h2>
             <span class="badge ${m.badgeCls}">${m.badge}</span>
           </div>
           <span class="badge">${m.size}</span>
@@ -220,6 +221,7 @@
         if ((i === 0 && m.id === st.sideA) || (i === 1 && m.id === st.sideB)) op.selected = true;
         sel.appendChild(op);
       });
+      refreshPicker(id);
     });
   }
 
@@ -242,7 +244,7 @@
         <div class="mcard-h">
           <div class="mcard-title">
             <span class="kbd-tag">${slot}</span>
-            <h3>${title}</h3>
+            <h2>${title}</h2>
           </div>
           ${curVote && curVote.winner === id ? '<span class="badge top">Picked</span>' : ""}
         </div>
@@ -309,11 +311,6 @@
   }
 
   function wire() {
-    $("#theme").onclick = () => {
-      const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-      document.documentElement.dataset.theme = n;
-      try { localStorage.setItem("theme", n); } catch (e) {}
-    };
     $("#modeAll").onclick = () => { st.mode = "all"; $("#modeAll").classList.add("on"); $("#modeDuel").classList.remove("on"); stopAudio(); renderAll(); };
     $("#modeDuel").onclick = () => { st.mode = "duel"; $("#modeDuel").classList.add("on"); $("#modeAll").classList.remove("on"); stopAudio(); renderAll(); };
     $("#prevSent").onclick = () => { st.sentIdx = (st.sentIdx - 1 + MANIFEST.sentences.length) % MANIFEST.sentences.length; stopAudio(); renderAll(); };

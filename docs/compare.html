@@ -6,12 +6,12 @@
 <title>Compare · Sakhiya — Side-by-side Nepali TTS Listening Room</title>
 <meta name="description" content="Compare all shipped Sakhiya Nepali TTS models (100 KB to 10.5 MB) side by side with prebuilt loudness-matched audio. Includes A/B blind listening test.">
 <meta name="theme-color" content="#a8272f">
-<script>try{var t=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="styles/theme.js"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='11' fill='%23a8272f'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='white'%3E%E0%A4%B8%3C/text%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap">
+
+
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=arrow_back,arrow_forward,check_circle,compare_arrows,contrast,graphic_eq,headphones,info,memory,menu_book,pause,play_arrow,playlist_play,repeat,shuffle,stop,visibility,visibility_off&display=block">
-<link rel="stylesheet" href="m3e.css?v=87">
+<link rel="stylesheet" href="m3e.css?v=96">
 <style>
 .cmp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0 16px}
 .cmp-top h1{font-size:clamp(28px,4.5vw,44px);line-height:1.06;font-weight:800;letter-spacing:-.035em}
@@ -42,7 +42,7 @@
 .mcard.featured{background:color-mix(in srgb,var(--c1) 92%,var(--p))}
 .mcard-h{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .mcard-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.mcard-title h3{font-size:16px;font-weight:800;letter-spacing:-.01em}
+.mcard-title h2{font-size:16px;font-weight:800;letter-spacing:-.01em}
 .kbd-tag{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:var(--c4);color:var(--on-sv);font-size:11.5px;font-weight:800;font-variant-numeric:tabular-nums}
 .badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--c3);color:var(--on-sv);white-space:nowrap}
 .badge.top{background:var(--okc);color:var(--ok)}
@@ -69,30 +69,26 @@
 .kbd-hint{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin-top:18px;font-size:12.5px;color:var(--on-sv)}
 @media (max-width:720px){.kbd-hint{display:none}}
 </style>
+<link rel="stylesheet" href="styles/workspace.css">
 </head>
 <body>
 <header class="appbar" id="appbar"><div class="appbar-in">
   <a class="brand" href="index.html#studio" aria-label="Sakhiya home"><span class="glyph">स</span><span>Sakhiya</span></a>
-  <span class="pill" title="Prebuilt audio listening room"><i>Compare</i></span>
-  <button class="icon-btn" id="theme" aria-label="Toggle light or dark theme"><span class="ms">contrast</span></button>
+  <nav class="tabs" aria-label="Sections">
+    <a href="./#studio"><b>Studio</b></a>
+    <a href="compare.html" class="on" aria-current="page"><b>Compare</b></a>
+    <a href="./#models"><b>Models</b></a>
+    <a href="integrate.html"><b>Docs</b></a>
+  </nav>
+  <button type="button" id="theme" data-theme-toggle aria-label="Switch to dark theme"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16Z" fill="currentColor" stroke="none"/></svg></button>
 </div></header>
-<nav class="tabs" aria-label="Sections">
-  <a href="index.html#studio"><span class="ms">graphic_eq</span><b>Studio</b></a>
-  <a href="compare.html" class="on" aria-current="page"><span class="ms">compare_arrows</span><b>Compare</b></a>
-  <a href="index.html#models"><span class="ms">memory</span><b>Models</b></a>
-  <a href="integrate.html"><span class="ms">menu_book</span><b>Docs</b></a>
-  <a href="index.html#about"><span class="ms">info</span><b>About</b></a>
-</nav>
 
 <main>
+  <h1 class="visually-hidden">Sakhiya Compare</h1>
   <div class="cmp-top">
-    <div>
-      <h1>Listen &amp; Compare.</h1>
-      <p>Every shipped Sakhiya model (100 KB to 10.5 MB) pre-rendered from the exact browser runtime, loudness-matched to -19 LUFS for fair ear testing.</p>
-    </div>
     <div class="seg" role="tablist" aria-label="Compare mode">
-      <button type="button" id="modeAll" class="on" role="tab" aria-selected="true"><span class="ms" style="font-size:18px">headphones</span>All Models</button>
-      <button type="button" id="modeDuel" role="tab" aria-selected="false"><span class="ms" style="font-size:18px">compare_arrows</span>A / B Duel</button>
+      <button type="button" id="modeAll" class="on" role="tab" aria-selected="true">All</button>
+      <button type="button" id="modeDuel" role="tab" aria-selected="false">A/B</button>
     </div>
   </div>
 
@@ -132,7 +128,6 @@
       </div>
       <div class="duel-cards" id="duelCards"></div>
       <div class="vote-row">
-        <span class="muted" style="font-size:13px;font-weight:600">Which sounded better on this sentence?</span>
         <button class="btn tonal" id="voteA" type="button">Prefer A</button>
         <button class="btn text" id="voteTie" type="button">Tie</button>
         <button class="btn tonal" id="voteB" type="button">Prefer B</button>
@@ -148,6 +143,6 @@
   </div>
 </main>
 
-<script src="compare.js?v=89"></script>
+<script src="compare.js?v=96"></script>
 </body>
 </html>
