@@ -11,7 +11,7 @@
       set("loading"); const root = self.SAKHIYA_BASE || ""; const { Transliterator } = await import(root ? root + "translit/tlm.js" : "./translit/tlm.js");
       const base = root + "translit";
       const loader = async n => {
-        const url = base + "/" + n;
+        const url = base + "/" + n + (n.endsWith(".onnx") ? "?r=kv1" : "");
         if (window.MC) {
           const buf = await window.MC.get(url);
           return n.endsWith(".onnx") ? new Uint8Array(buf) : new TextDecoder().decode(buf);
