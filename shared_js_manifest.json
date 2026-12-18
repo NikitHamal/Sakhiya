@@ -1,12 +1,12 @@
 {
   "tts": {
-    "app.js": "fb5e94cc20b2ed8f097eeb4b553f342069d4eabbbd0ddf618e58ff1f149e94ce",
+    "app.js": "095f2a7e5a11141f19e9d3b91f38336f8f0728157f21baf09f678ec4ce80bb8f",
     "compare.js": "d930da740407e4a4b477239e0666ac6b7df86dc00df810d05086dfbf46a4fb70",
     "mixed.js": "cb88c7c31340f11e52b281277f26b92450ff415a3771a6651a6353c1961e0fe2",
     "nav.js": "64e9a2b76e7e34c92531adca20073f1a6cbfbc1eae2ed05f2d999dd61045cc5d",
     "prosody.js": "178be7e4978cc755b46f55404038d8e29388f3945c806cecc1dcce29e49eef08",
-    "roman.js": "007c24183b68f38a986c5173dab617a9e4d5c61f9afdf2fa3125f76e0756eb3e",
-    "tts.js": "c41474137193846f9ad1b26ea3011d8e0cc2b244724945cc16ac8829085c7cf2",
+    "roman.js": "27bd014efa27c67cbcb24a8d953d6381594dfad5c3496262daf325cf44aff270",
+    "tts.js": "c9caa9761f64ac4be1fb30fc0f25c62dbd6bbe6a90696bba7f67dfe7e74a38e0",
     "voca_frontend.js": "0d71f3e1af25a1ab998ab7042fa915916be9b80569c966573dc87273fdb8b3c6"
   }
 }
