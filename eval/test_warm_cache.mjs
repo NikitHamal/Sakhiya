@@ -35,12 +35,13 @@ const V3_CONFIG = { ...JSON.parse(fs.readFileSync(path.join(DOCS, "models", "mic
 const V2B_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v2b", "config.json"), "utf-8"));
 const TIERS = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8")).tiers;
 for (const t of TIERS) {
-  const onnx = path.join(DOCS, "models", t.id, "model.int8.onnx");
+  const modelDir = t.dir ? path.join(DOCS, t.dir) : path.join(DOCS, "models", t.id);
+  const onnx = path.join(modelDir, "model.int8.onnx");
   assert.ok(fs.existsSync(onnx), `tiers.json lists ${t.id} but ${onnx} is missing`);
   assert.equal(t.int8_bytes, fs.statSync(onnx).size, `Expected ${t.id} int8_bytes in tiers.json to match model.int8.onnx size`);
-  if (t.gguf_file) assert.ok(fs.existsSync(path.join(DOCS, "models", t.id, t.gguf_file)), `tiers.json lists ${t.id}/${t.gguf_file} but the file is missing`);
+  if (t.gguf_file) assert.ok(fs.existsSync(path.join(modelDir, t.gguf_file)), `tiers.json lists ${t.id}/${t.gguf_file} but the file is missing`);
 }
-const V3_BYTES = TIERS.find(t => t.id === "micro-am2").int8_bytes;
+const V3_BYTES = TIERS.find(t => t.id === "micro-am2" || t.dir === "models/micro-am2/").int8_bytes;
 assert.equal(V3_CONFIG.single_graph, true, "Expected micro-am2 single_graph to be true");
 
 const ORIGIN = "https://sakhiya.test/app/";
