@@ -12,9 +12,23 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+  // The smaller Sakhiya 2 voices keep their original asset directories.
+  function modelFolder(id) {
+    switch (id) {
+      case "sakhiya-2-lite": return "micro-am2";
+      case "sakhiya-2-nano": return "nano";
+      case "sakhiya-2-femto": return "femto";
+      default: return id;
+    }
+  }
+
   var MODELS = {
-    v2b: { label: "Sakhiya v2b", bytes: 10509312, note: "Flagship. Recommended for news and long text." },
-    "micro-am2": { label: "Sakhiya Micro AM2", bytes: 1116512, note: "1M parameters. Good quality, small download." },
+    "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
+    "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
+    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 322355, note: "Compact model for slow connections." },
+    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 58470, note: "Smallest download." },
+    v2b: { label: "Sakhiya 2", bytes: 10517568, note: "Alias for sakhiya-2." },
+    "micro-am2": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "Alias for sakhiya-2-lite." },
     nano: { label: "Sakhiya Nano", bytes: 322316, note: "322 KB." },
     femto: { label: "Sakhiya Femto", bytes: 58476, note: "58 KB." }
   };
@@ -152,7 +166,7 @@
     var self = this;
     return this._call({
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
-      modelUrl: opts.modelUrl || (opts.base + "models/" + opts.model + "/")
+      modelUrl: opts.modelUrl || (opts.base + "models/" + modelFolder(opts.model) + "/")
     }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
 
@@ -278,7 +292,7 @@
     /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "v2b", base: HOME, ort: ORT, v: "95" }, opts || {});
+      opts = Object.assign({ model: "sakhiya-2", base: HOME, ort: ORT, v: "95" }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       opts.base = new URL(opts.base, location.href).href;
@@ -290,7 +304,7 @@
     },
     /** Fetch the runtime and a model into the HTTP / Cache Storage caches while the page is idle. */
     warm: function (model, base) {
-      base = base || HOME; model = model || "v2b";
+      base = base || HOME; model = model || "sakhiya-2";
       if (!/\/$/.test(base)) base += "/";
       var CACHE_NAME = "sakhiya-models-v2";
       var lowFetch = function (u) {
@@ -332,7 +346,7 @@
       var go = function () {
         var staticUrls = [base + "wasm/sakhiya_voca_wasm.js", base + "wasm/sakhiya_voca_wasm.wasm", base + "data/frontend.json"];
         staticUrls.forEach(lowFetch);
-        var modelBase = base + "models/" + model + "/";
+        var modelBase = base + "models/" + modelFolder(model) + "/";
         try {
           fetch(modelBase + "config.json", { cache: "no-cache" }).then(function (r) {
             if (!r || !r.ok) return null;
