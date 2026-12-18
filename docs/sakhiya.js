@@ -25,11 +25,11 @@
   var MODELS = {
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
-    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 322355, note: "Compact model for slow connections." },
-    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 58470, note: "Smallest download." },
+    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 229452, note: "Compact model for slow connections." },
+    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 58476, note: "Smallest download." },
     v2b: { label: "Sakhiya 2", bytes: 10517568, note: "Alias for sakhiya-2." },
     "micro-am2": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "Alias for sakhiya-2-lite." },
-    nano: { label: "Sakhiya Nano", bytes: 322316, note: "322 KB." },
+    nano: { label: "Sakhiya Nano", bytes: 229452, note: "229 KB." },
     femto: { label: "Sakhiya Femto", bytes: 58476, note: "58 KB." }
   };
   var SR_DEFAULT = 24000;
