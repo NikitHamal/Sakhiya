@@ -1,7 +1,7 @@
 /* Sakhiya Studio. UI only: synthesis runs in a Web Worker through sakhiya.js. */
 const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 const REL = "https://github.com/NikitHamal/Sakhiya/releases/download/v0.1.0-preview/";
-const st = { tier: "v2b" };
+const st = { tier: "sakhiya-2" };
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
 const PRESETS = [
 ["समाचार · बुलेटिन","नमस्ते सबैजनालाई। म सखिया तपाईंको समाचार वाचक। आजको विशेष प्राविधिक बुलेटिनमा हामी विश्वभर भइरहेका कृत्रिम बुद्धिमत्ता अर्थात एआईका नवीनतम उपलब्धिहरू, नेपाली प्रविधि क्षेत्रको तीव्र विकास र मोबाइल एप्लिकेसन निर्माणमा आएका नयाँ परिवर्तनहरूबारे विस्तृत चर्चा गर्नेछौँ। प्रविधिको दुनियाँ हरेक दिन नयाँ मोड लिइरहेको छ र त्यसको प्रत्यक्ष प्रभाव हाम्रो दैनिक जीवन, शिक्षा र व्यवसायमा पर्न थालेको छ।","ne"],
@@ -12,7 +12,7 @@ const PRESETS = [
 ["समाचार · मौसम","पश्चिमी वायुको सामान्य प्रभावका कारण आज काठमाडौँ उपत्यका लगायत पहाडी भूभागमा मौसम आंशिक बदली रहे पनि आन्तरिक तथा अन्तर्राष्ट्रिय हवाई उडानहरू नियमित रूपमा सञ्चालन भइरहेका छन्।","ne"]];
 // Multipliers on each model's recommended delivery (1.00 = recommended).
 const SLIDERS = [["speed", "Speed", .7, 1.5, .01, 1, "×"], ["pause", "Pauses", .3, 2.5, .01, 1, "×"], ["expression", "Expressiveness", .5, 1.8, .01, 1, "×"], ["pitch", "Pitch", -.6, .6, .01, 0, ""], ["energy", "Loudness", .6, 1.5, .01, 1, "×"]];
-const put = (id, t) => { const n = $(id).lastElementChild; if (n) n.textContent = t; };
+const put = (id, t) => { const e = $(id), n = e.lastElementChild; if (n) n.textContent = t; e.hidden = !t; };
 const fmtSize = b => b < 1e6 ? Math.round(b / 1000) + " KB" : (b / 1e6).toFixed(b < 1e8 ? 1 : 0) + " MB";
 const fmtBytes = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : (b / 1048576).toFixed(1) + " MB";
 const tier = () => TIERS.find(t => t.id === st.tier) || TIERS[0];
@@ -107,7 +107,6 @@ function init() {
   $("#reset").onclick = resetSliders; resetSliders();
   $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
   $("#clearModels").onclick = async () => { if (window.MC) { await MC.clear(); renderStorage(); } };
-  $("#theme").onclick = () => { const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; try { localStorage.setItem("theme", n); } catch (e) {} };
   fetch("tiers.json").then(r => r.json()).then(j => { TIERS = j.tiers; renderTiers(); renderStorage(); Sakhiya.warm(st.tier); }).catch(() => { $("#msg").textContent = "Could not load the model list."; });
 }
 init();

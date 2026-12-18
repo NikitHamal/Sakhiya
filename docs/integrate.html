@@ -6,29 +6,26 @@
 <title>Integrate Sakhiya · Nepali text-to-speech SDK</title>
 <meta name="description" content="Add Nepali text-to-speech to any website with one script tag. Four models, runs in the browser, free during the research preview.">
 <meta name="theme-color" content="#a8272f">
-<script>try{var t=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="styles/theme.js"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='11' fill='%23a8272f'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='white'%3E%E0%A4%B8%3C/text%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=compare_arrows,contrast,graphic_eq,info,memory,menu_book&display=block">
-<link rel="stylesheet" href="m3e.css?v=82">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=contrast,graphic_eq,info,memory,menu_book&display=block">
+<link rel="stylesheet" href="m3e.css?v=96">
 <style>.doc{max-width:820px;margin:0 auto;padding:6px 4px 40px}.doc h1{font-size:34px;letter-spacing:-.02em;margin:10px 0 14px}.doc h2{font-size:22px;margin:34px 0 10px}.doc h3{font-size:17px;margin:24px 0 8px}.doc p,.doc li{line-height:1.65;margin:8px 0}.doc ul,.doc ol{padding-left:22px}.doc pre{margin:12px 0;white-space:pre;overflow:auto}.doc pre,.doc code{font-family:ui-monospace,SFMono-Regular,Menlo,"Noto Sans Devanagari",monospace}.doc pre code{background:none;padding:0;font-size:12.5px}.tbl{overflow:auto;margin:12px 0;border-radius:var(--r-m);background:var(--c1)}.doc table{border-collapse:collapse;width:100%;font-size:14px}.doc th,.doc td{text-align:left;padding:9px 12px;vertical-align:top;border-bottom:1px solid var(--olv)}.doc th{font-weight:700;white-space:nowrap}.doc tr:last-child td{border-bottom:0}</style>
+<link rel="stylesheet" href="styles/workspace.css">
 </head>
 <body>
 <header class="appbar" id="appbar"><div class="appbar-in">
   <a class="brand" href="./" aria-label="Sakhiya home"><span class="glyph">स</span><span>Sakhiya</span></a>
-  <button class="icon-btn" id="theme" aria-label="Toggle light or dark theme"><span class="ms">contrast</span></button>
+  <nav class="tabs" aria-label="Sections">
+    <a href="./#studio"><b>Studio</b></a>
+    <a href="compare.html"><b>Compare</b></a>
+    <a href="./#models"><b>Models</b></a>
+    <a href="integrate.html" class="on" aria-current="page"><b>Docs</b></a>
+  </nav>
+  <button type="button" id="theme" data-theme-toggle aria-label="Switch to dark theme"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16Z" fill="currentColor" stroke="none"/></svg></button>
 </div></header>
-<nav class="tabs" aria-label="Sections">
-  <a href="./#studio"><span class="ms">graphic_eq</span><b>Studio</b></a>
-  <a href="compare.html"><span class="ms">compare_arrows</span><b>Compare</b></a>
-  <a href="./#models"><span class="ms">memory</span><b>Models</b></a>
-  <a href="integrate.html" class="on" aria-current="page"><span class="ms">menu_book</span><b>Docs</b></a>
-  <a href="./#about"><span class="ms">info</span><b>About</b></a>
-</nav>
 <main><article class="doc">
-<h1 id="integrating-sakhiya">Integrating Sakhiya</h1>
-<p>Sakhiya runs in the visitor&#39;s browser. There is no API key, no server and no per-request cost. Your text is never uploaded.</p>
+<h1 class="visually-hidden">Sakhiya Docs</h1>
 <ul>
 <li><a href="#quick-start">Quick start</a></li>
 <li><a href="#models">Models</a></li>
@@ -186,7 +183,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 <td><code>&quot;ne&quot;</code> treats everything as Nepali (English words are transliterated). <code>&quot;auto&quot;</code> routes English clauses separately.</td>
 </tr>
 </tbody></table></div>
-<p>Text can be Devanagari, romanised Nepali (&quot;ma ghar jadai chu&quot;), or a mix. Numbers, dates and money are read out in Nepali. Romanised text can load additional transliteration models and the ONNX runtime on first use.</p>
+<p>Text can be Devanagari, Romanized Nepali (&quot;ma ghar jadai chu&quot;), or a mix. Numbers, dates and money are read out in Nepali. Romanized text can load additional transliteration models and the ONNX runtime on first use.</p>
 <h3 id="other">Other</h3>
 <ul>
 <li><code>voice.stop()</code>: stop the current playback.</li>
@@ -226,7 +223,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
   wasm/sakhiya_voca_wasm.js
   wasm/sakhiya_voca_wasm.wasm
   models/v2b/{config.json, model.q8_0.gguf, model.int8.onnx}
-  translit/  (complete directory for Roman input)
+  translit/  (complete directory for Romanized input)
 </code></pre>
 <pre><code class="language-html">&lt;script src=&quot;/sakhiya/sakhiya.js&quot;&gt;&lt;/script&gt;
 &lt;script&gt;Sakhiya.load({ model: &quot;v2b&quot; }).then(v =&gt; v.play(&quot;...&quot;));&lt;/script&gt;
@@ -235,7 +232,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 <li><code>sakhiya.js</code> derives <code>base</code> from its own URL, so no further configuration is needed when the files sit together. If you serve the files from a different origin than your page (a CDN), enable CORS (<code>Access-Control-Allow-Origin: *</code>) on them. GitHub Pages already does.</li>
 <li>Serve the WASM binary as application/wasm. The default engine uses model.q8_0.gguf. Include model.int8.onnx for fallback if GGUF initialization fails.</li>
 <li>Revalidate config.json on each load. Change model_rev when replacing weights. The browser caches versioned weights with ?r= and removes older revisions after storage succeeds.</li>
-<li>Roman input and ONNX fallback load ONNX Runtime Web 1.20.1 from jsDelivr on demand. For local hosting, copy ort.wasm.min.js, ort-wasm-simd-threaded.mjs and ort-wasm-simd-threaded.wasm from the package’s dist folder and pass <code>ort: '/sakhiya/ort/'</code> to Sakhiya.load. Keep translit/ and its subfolders together.</li>
+<li>Romanized input and ONNX fallback load ONNX Runtime Web 1.20.1 from jsDelivr on demand. For local hosting, copy ort.wasm.min.js, ort-wasm-simd-threaded.mjs and ort-wasm-simd-threaded.wasm from the package’s dist folder and pass <code>ort: '/sakhiya/ort/'</code> to Sakhiya.load. Keep translit/ and its subfolders together.</li>
 <li>A strict Content-Security-Policy needs <code>worker-src blob:</code>, <code>script-src</code> for the runtime host, <code>connect-src</code> for the model host and <code>&#39;wasm-unsafe-eval&#39;</code>.</li>
 </ul>
 <h2 id="performance-on-phones">Performance on phones</h2>
@@ -252,7 +249,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 <pre><code class="language-sh">npm i onnxruntime-web@1.20.1
 node examples/node_say.js out
 </code></pre>
-<p>The text front end (normalisation, number reading, romanised input, phonemes) is written in JavaScript and lives in <code>docs/</code>. The models take phoneme ids, stress marks and per-token controls as input, so use the JavaScript front end, or port it, if you want to run the ONNX files from another language.</p>
+<p>The text front end (normalisation, number reading, Romanized input, phonemes) is written in JavaScript and lives in <code>docs/</code>. The models take phoneme ids, stress marks and per-token controls as input, so use the JavaScript front end, or port it, if you want to run the ONNX files from another language.</p>
 <h2 id="limits">Limits</h2>
 <ul>
 <li>Nepali only. English words are read with Nepali phonetics.</li>
@@ -264,6 +261,6 @@ node examples/node_say.js out
 <p>Code: MIT. Model weights: <a href="https://github.com/NikitHamal/Sakhiya/blob/main/LICENSE-MODELS.md">Sakhiya Preview Model License</a>. In short, you can use them for free in personal and commercial projects, you must credit &quot;Voice by Sakhiya&quot; with a link, and you may not redistribute modified weights, train other models on them, or impersonate people.</p>
 
 </article></main>
-<script>document.getElementById("theme").onclick=function(){var n=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=n;try{localStorage.setItem("theme",n)}catch(e){}};addEventListener("scroll",function(){document.getElementById("appbar").classList.toggle("scrolled",scrollY>6)},{passive:true});</script>
+<script>addEventListener("scroll",function(){document.getElementById("appbar").classList.toggle("scrolled",scrollY>6)},{passive:true});</script>
 </body>
 </html>
