@@ -8,9 +8,19 @@
       "ready": true,
       "params": 9710987,
       "int8_bytes": 10108658,
+      "gguf_bytes": 10517568,
       "fp16_bytes": 19876305,
-      "mb": 10.109,
-      "rtf": 0.02018,
+      "mb": 10.518,
+      "onnx_mb": 10.109,
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_exact_mb": 10.518,
+      "gguf_f16_mb": 19.527,
+      "rtf": 0.1113,
+      "rtf_onnx": 0.02018,
+      "rtf_ggml_mt": 0.02721,
+      "ggml_min_cosine_exact": 0.999569,
+      "closed_loop_wer": 0.3333,
+      "closed_loop_cer": 0.0945,
       "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants."
     },
     {
@@ -21,9 +31,19 @@
       "ready": true,
       "params": 997515,
       "int8_bytes": 1579287,
+      "gguf_bytes": 1116512,
       "fp16_bytes": 2460165,
-      "mb": 1.579,
-      "rtf": 0.01013,
+      "mb": 1.117,
+      "onnx_mb": 1.579,
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_exact_mb": 1.117,
+      "gguf_f16_mb": 2.022,
+      "rtf": 0.0486,
+      "rtf_onnx": 0.01013,
+      "rtf_ggml_mt": 0.01351,
+      "ggml_min_cosine_exact": 0.997228,
+      "closed_loop_wer": 0.3611,
+      "closed_loop_cer": 0.1234,
       "desc": "1M parameters. Good quality at about a tenth of the size."
     },
     {
@@ -34,9 +54,19 @@
       "ready": true,
       "params": 152134,
       "int8_bytes": 242432,
+      "gguf_bytes": 229452,
       "fp16_bytes": 725035,
-      "mb": 0.242,
-      "rtf": 0.00761,
+      "mb": 0.229,
+      "onnx_mb": 0.242,
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_exact_mb": 0.229,
+      "gguf_f16_mb": 0.322,
+      "rtf": 0.03094,
+      "rtf_onnx": 0.00761,
+      "rtf_ggml_mt": 0.01006,
+      "ggml_min_cosine_exact": 0.998944,
+      "closed_loop_wer": 0.2778,
+      "closed_loop_cer": 0.105,
       "desc": "Compact model for slow connections."
     },
     {
@@ -47,9 +77,19 @@
       "ready": true,
       "params": 38222,
       "int8_bytes": 93485,
+      "gguf_bytes": 58476,
       "fp16_bytes": 326876,
-      "mb": 0.093,
-      "rtf": 0.00626,
+      "mb": 0.058,
+      "onnx_mb": 0.093,
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_exact_mb": 0.058,
+      "gguf_f16_mb": 0.088,
+      "rtf": 0.02443,
+      "rtf_onnx": 0.00626,
+      "rtf_ggml_mt": 0.00892,
+      "ggml_min_cosine_exact": 0.999744,
+      "closed_loop_wer": 0.2917,
+      "closed_loop_cer": 0.126,
       "desc": "The smallest Nepali voice we ship."
     }
   ],
@@ -59,40 +99,40 @@
     "schema_version": "model-manifest.v1",
     "modality": "tts",
     "default_model": "sakhiya-2",
-    "note": null,
+    "note": "Measured GGUF Q8_0 sizes, single-threaded WASM SIMD128 RTFs (10-clip Nepali set), 4-thread native GGUF RTFs, and Shrota Base closed-loop WER/CER.",
     "models": [
       {
         "id": "sakhiya-2",
         "label": "Sakhiya 2",
         "modality": "tts",
         "dir": "models/sakhiya-2/",
-        "precision": "int8",
+        "precision": "q8_0",
         "ready": true,
         "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants.",
         "size": {
-          "bytes": 10108658,
+          "bytes": 10517568,
           "int8_bytes": 10108658,
           "fp16_bytes": 19876305,
-          "mb": 10.109,
-          "onnx_mb": 10.503,
-          "gguf_exact_mb": null,
-          "gguf_f16_mb": null
+          "mb": 10.518,
+          "onnx_mb": 10.109,
+          "gguf_exact_mb": 10.518,
+          "gguf_f16_mb": 19.527
         },
         "latency": {
-          "rtf": 0.02018,
+          "rtf": 0.1113,
           "rtf_onnx": 0.02018,
-          "rtf_ggml_mt": null
+          "rtf_ggml_mt": 0.02721
         },
         "metrics": {
-          "wer": null,
+          "wer": 0.3333,
           "wer_all": null,
-          "cer": null,
+          "cer": 0.0945,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
-          "ggml_min_cosine_exact": null,
-          "closed_loop_wer": null,
-          "closed_loop_cer": null
+          "ggml_min_cosine_exact": 0.999569,
+          "closed_loop_wer": 0.3333,
+          "closed_loop_cer": 0.0945
         },
         "voices": [
           {
@@ -125,33 +165,33 @@
         "label": "Sakhiya 2 Lite",
         "modality": "tts",
         "dir": "models/micro-am2/",
-        "precision": "int8",
+        "precision": "q8_0",
         "ready": true,
-        "desc": "1M parameters. Good quality at a fraction of the size.",
+        "desc": "1M parameters. Good quality at about a tenth of the size.",
         "size": {
-          "bytes": 1579287,
+          "bytes": 1116512,
           "int8_bytes": 1579287,
           "fp16_bytes": 2460165,
-          "mb": 1.579,
+          "mb": 1.117,
           "onnx_mb": 1.579,
-          "gguf_exact_mb": null,
-          "gguf_f16_mb": null
+          "gguf_exact_mb": 1.117,
+          "gguf_f16_mb": 2.022
         },
         "latency": {
-          "rtf": 0.01013,
+          "rtf": 0.0486,
           "rtf_onnx": 0.01013,
-          "rtf_ggml_mt": null
+          "rtf_ggml_mt": 0.01351
         },
         "metrics": {
-          "wer": null,
+          "wer": 0.3611,
           "wer_all": null,
-          "cer": null,
+          "cer": 0.1234,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
-          "ggml_min_cosine_exact": null,
-          "closed_loop_wer": null,
-          "closed_loop_cer": null
+          "ggml_min_cosine_exact": 0.997228,
+          "closed_loop_wer": 0.3611,
+          "closed_loop_cer": 0.1234
         },
         "voices": [
           {
@@ -184,33 +224,33 @@
         "label": "Sakhiya 2 Nano",
         "modality": "tts",
         "dir": "models/nano/",
-        "precision": "int8",
+        "precision": "q8_0",
         "ready": true,
         "desc": "Compact model for slow connections.",
         "size": {
-          "bytes": 242432,
+          "bytes": 229452,
           "int8_bytes": 242432,
           "fp16_bytes": 725035,
-          "mb": 0.242,
+          "mb": 0.229,
           "onnx_mb": 0.242,
-          "gguf_exact_mb": null,
-          "gguf_f16_mb": null
+          "gguf_exact_mb": 0.229,
+          "gguf_f16_mb": 0.322
         },
         "latency": {
-          "rtf": 0.00761,
+          "rtf": 0.03094,
           "rtf_onnx": 0.00761,
-          "rtf_ggml_mt": null
+          "rtf_ggml_mt": 0.01006
         },
         "metrics": {
-          "wer": null,
+          "wer": 0.2778,
           "wer_all": null,
-          "cer": null,
+          "cer": 0.105,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
-          "ggml_min_cosine_exact": null,
-          "closed_loop_wer": null,
-          "closed_loop_cer": null
+          "ggml_min_cosine_exact": 0.998944,
+          "closed_loop_wer": 0.2778,
+          "closed_loop_cer": 0.105
         },
         "voices": [
           {
@@ -243,33 +283,33 @@
         "label": "Sakhiya 2 Femto",
         "modality": "tts",
         "dir": "models/femto/",
-        "precision": "int8",
+        "precision": "q8_0",
         "ready": true,
         "desc": "The smallest Nepali voice we ship.",
         "size": {
-          "bytes": 93485,
+          "bytes": 58476,
           "int8_bytes": 93485,
           "fp16_bytes": 326876,
-          "mb": 0.093,
+          "mb": 0.058,
           "onnx_mb": 0.093,
-          "gguf_exact_mb": null,
-          "gguf_f16_mb": null
+          "gguf_exact_mb": 0.058,
+          "gguf_f16_mb": 0.088
         },
         "latency": {
-          "rtf": 0.00626,
+          "rtf": 0.02443,
           "rtf_onnx": 0.00626,
-          "rtf_ggml_mt": null
+          "rtf_ggml_mt": 0.00892
         },
         "metrics": {
-          "wer": null,
+          "wer": 0.2917,
           "wer_all": null,
-          "cer": null,
+          "cer": 0.126,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
-          "ggml_min_cosine_exact": null,
-          "closed_loop_wer": null,
-          "closed_loop_cer": null
+          "ggml_min_cosine_exact": 0.999744,
+          "closed_loop_wer": 0.2917,
+          "closed_loop_cer": 0.126
         },
         "voices": [
           {
