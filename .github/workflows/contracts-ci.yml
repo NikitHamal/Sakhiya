@@ -32,3 +32,11 @@ jobs:
         run: node eval/test_sdk.mjs
       - name: Run GGUF WASM session handle and validation tests
         run: node eval/test_gguf_session.mjs
+      - name: Checkout Shrota ASR for closed-loop CER and spectral air gates
+        uses: actions/checkout@v4
+        with:
+          repository: NikitHamal/asr
+          path: .ci-asr
+          fetch-depth: 1
+      - name: Run sakhiya-2 closed-loop CER and spectral air gates (ONNX, sayLong, GGUF WASM)
+        run: node eval/closed_loop_eval.mjs --tts-tier sakhiya-2 --asr-dir .ci-asr --compare-only --check-gates

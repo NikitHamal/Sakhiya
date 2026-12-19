@@ -17,11 +17,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 
 import { prepareForAsr } from "./audio_bridge.mjs";
 
+const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SAKHIYA_ROOT = path.resolve(__dirname, "..");
 
@@ -63,17 +65,69 @@ const FIXED_PROMPTS = [
 function parseArgs(argv) {
   const args = {
     asrDir: path.resolve(SAKHIYA_ROOT, "..", "asr"),
-    ttsTier: "v2b",
+    ttsTier: "sakhiya-2",
     asrTier: "model_tiny_v8",
     out: null,
+    compareOnly: false,
+    checkGates: false,
+    maxCompareCer: 2.0,
+    minAirDb: -26.0,
+    maxClosedLoopCer: 12.0,
   };
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === "--asr-dir" && argv[i + 1]) args.asrDir = path.resolve(argv[++i]);
     else if (argv[i] === "--tts-tier" && argv[i + 1]) args.ttsTier = argv[++i];
     else if (argv[i] === "--asr-tier" && argv[i + 1]) args.asrTier = argv[++i];
     else if (argv[i] === "--out" && argv[i + 1]) args.out = path.resolve(argv[++i]);
+    else if (argv[i] === "--compare-only") args.compareOnly = true;
+    else if (argv[i] === "--check-gates") args.checkGates = true;
+    else if (argv[i] === "--max-compare-cer" && argv[i + 1]) args.maxCompareCer = Number(argv[++i]);
+    else if (argv[i] === "--min-air-db" && argv[i + 1]) args.minAirDb = Number(argv[++i]);
+    else if (argv[i] === "--max-closed-loop-cer" && argv[i + 1]) args.maxClosedLoopCer = Number(argv[++i]);
   }
   return args;
+}
+
+function computeAirDb(wav, sr = 24000) {
+  const N = 1024, H = 256, n = wav.length;
+  if (n < N) return -30;
+  let sumSq = 0;
+  for (let i = 0; i < n; i++) sumSq += wav[i] * wav[i];
+  const rms = Math.sqrt(sumSq / n) + 1e-9, scale = 0.125 / rms, nf = Math.max(1, Math.floor((n - N) / H));
+  const win = new Float32Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
+  const cos = new Float32Array(N / 2), sin = new Float32Array(N / 2), rev = new Uint32Array(N);
+  for (let i = 0; i < N / 2; i++) { cos[i] = Math.cos((-2 * Math.PI * i) / N); sin[i] = Math.sin((-2 * Math.PI * i) / N); }
+  for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < 10; b++) r |= ((i >> b) & 1) << (9 - b); rev[i] = r; }
+  function fft(re, im) {
+    for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let size = 2; size <= N; size <<= 1) {
+      const half = size >> 1, step = N / size;
+      for (let i = 0; i < N; i += size) for (let j = 0, k = 0; j < half; j++, k += step) {
+        const a = i + j, b = a + half, wr = cos[k], wi = sin[k];
+        const tr = re[b] * wr - im[b] * wi, ti = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+      }
+    }
+  }
+  const midBins = [], airBins = [];
+  for (let k = 0; k <= 512; k++) { const f = (k * sr) / N; if (f >= 600 && f <= 4000) midBins.push(k); if (f >= 8500 && f <= 11500) airBins.push(k); }
+  const frameE = new Float32Array(nf), midPow = new Float32Array(nf), airPow = new Float32Array(nf);
+  let maxE = 0;
+  const re = new Float32Array(N), im = new Float32Array(N);
+  for (let f = 0; f < nf; f++) {
+    let e = 0;
+    for (let i = 0; i < N; i++) { const v = wav[f * H + i] * scale * win[i]; re[i] = v; im[i] = 0; e += v * v; }
+    frameE[f] = e / N; if (frameE[f] > maxE) maxE = frameE[f];
+    fft(re, im);
+    let mp = 0, ap = 0;
+    for (const k of midBins) { const m = Math.hypot(re[k], im[k]) + 1e-7; mp += m * m; }
+    for (const k of airBins) { const m = Math.hypot(re[k], im[k]) + 1e-7; ap += m * m; }
+    midPow[f] = mp / midBins.length + 1e-12; airPow[f] = ap / airBins.length;
+  }
+  let sumAir = 0, sumMid = 0, cnt = 0;
+  for (let f = 0; f < nf; f++) if (frameE[f] > 0.02 * maxE) { sumAir += airPow[f]; sumMid += midPow[f]; cnt++; }
+  return cnt ? Number((10 * Math.log10((sumAir / cnt + 1e-12) / (sumMid / cnt + 1e-12))).toFixed(2)) : -30;
 }
 
 // Pure JS port of shrota3/text.py normalize_asr & lenient_key + shrota3/metrics.py WER/CER
@@ -162,7 +216,7 @@ function makeLocalFetch(baseDir) {
   };
 }
 
-async function createSakhiyaEngine(ort, docsDir, tierDir) {
+async function createSakhiyaEngine(ort, docsDir, tierDir, useGguf = false) {
   const localFetch = makeLocalFetch(docsDir);
   const ortShim = {
     env: ort.env,
@@ -190,12 +244,26 @@ async function createSakhiyaEngine(ort, docsDir, tierDir) {
     performance,
     console,
     setTimeout, clearTimeout,
+    Uint8Array, Int32Array, Float32Array, BigInt64Array, RangeError, Error, encodeURIComponent,
   };
+  if (useGguf) {
+    const wasmDir = path.join(docsDir, "wasm");
+    const wasmJsPath = path.join(wasmDir, "sakhiya_voca_wasm.js");
+    const wasmBin = fs.readFileSync(path.join(wasmDir, "sakhiya_voca_wasm.wasm"));
+    const factory = new Function(
+      "require", "__dirname", "__filename",
+      fs.readFileSync(wasmJsPath, "utf-8") + "\nreturn SakhiyaVocaWasm;"
+    )(require, wasmDir, wasmJsPath);
+    sandbox.SakhiyaVocaWasm = () => factory({ wasmBinary: wasmBin });
+  }
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  for (const jsFile of ["g2p.js", "voca_frontend.js", "prosody.js", "tts.js"]) {
+  const scripts = useGguf
+    ? ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "tts.js"]
+    : ["g2p.js", "voca_frontend.js", "prosody.js", "tts.js"];
+  for (const jsFile of scripts) {
     vm.runInContext(fs.readFileSync(path.join(docsDir, jsFile), "utf-8"), sandbox, { filename: jsFile });
   }
   await sandbox.SK.load("data/frontend.json");
@@ -238,25 +306,30 @@ async function main() {
   const ttsEntry = sakhiyaTiers.tiers.find((t) => t.id === args.ttsTier) || sakhiyaTiers.tiers[0];
 
   const ort = await loadOrt(args.asrDir);
-  const tts = await createSakhiyaEngine(ort, docsDir, ttsEntry.dir);
+  const tts = await createSakhiyaEngine(ort, docsDir, ttsEntry.dir, false);
   const asr = await createShrotaAsr(ort, args.asrDir, args.asrTier);
 
-  const modes = [
-    { name: "eval_clean", eval_clean: true },
-    { name: "production_mastering", eval_clean: false },
-  ];
+  const modes = args.compareOnly
+    ? []
+    : [
+        { name: "eval_clean", eval_clean: true },
+        { name: "production_mastering", eval_clean: false },
+      ];
 
   const results = {};
   for (const mode of modes) {
     const refs = [];
     const hyps = [];
+    const airs = [];
     const items = [];
     let totalTtsMs = 0, totalBridgeMs = 0, totalAsrMs = 0, totalAudioSec = 0;
 
     for (const p of FIXED_PROMPTS) {
       const t0 = performance.now();
-      const syn = await tts.say(p.text, { lang: "ne", rate: 1.0, eval_clean: mode.eval_clean });
+      const syn = await tts.say(p.text, { lang: "ne", eval_clean: mode.eval_clean });
       const ttsMs = performance.now() - t0;
+      const airDb = computeAirDb(syn.wav, syn.sr);
+      airs.push(airDb);
 
       const t1 = performance.now();
       const bridged = prepareForAsr(syn.wav, {
@@ -280,6 +353,7 @@ async function main() {
         ref: p.ref ?? p.text,
         hyp: asrRes.text,
         audio_sec: bridged.stats.duration_sec,
+        air_db: airDb,
         peak_16k: bridged.stats.peak,
         rms_16k: bridged.stats.rms,
         tts_ms: Number(ttsMs.toFixed(1)),
@@ -292,6 +366,7 @@ async function main() {
     results[mode.name] = {
       eval_clean: mode.eval_clean,
       metrics,
+      mean_air_db: Number((airs.reduce((a, b) => a + b, 0) / Math.max(1, airs.length)).toFixed(2)),
       latency: {
         total_audio_sec: Number(totalAudioSec.toFixed(3)),
         tts_ms: Number(totalTtsMs.toFixed(1)),
@@ -304,9 +379,64 @@ async function main() {
     };
   }
 
+  // Compare Room parity suite (worker defaults: ONNX single, ONNX sayLong, GGUF WASM)
+  const compareManifestPath = path.join(docsDir, "compare", "manifest.json");
+  const compareResults = {};
+  if (fs.existsSync(compareManifestPath)) {
+    const compareSents = JSON.parse(fs.readFileSync(compareManifestPath, "utf-8")).sentences.filter((s) => s.id !== "nums");
+    const hasGgufWasm = fs.existsSync(path.join(docsDir, "wasm", "sakhiya_voca_wasm.wasm"));
+    const ggufTts = hasGgufWasm ? await createSakhiyaEngine(ort, docsDir, ttsEntry.dir, true) : null;
+    const paths = [
+      { name: "onnx_default", engine: tts, opt: { lang: "ne", _long: false } },
+      { name: "saylong_default", engine: tts, opt: { lang: "ne" } },
+    ];
+    if (ggufTts) paths.push({ name: "gguf_wasm_default", engine: ggufTts, opt: { lang: "ne", _long: false } });
+
+    for (const pth of paths) {
+      const refs = [], hyps = [], airs = [];
+      let totalTtsMs = 0, totalAudioSec = 0;
+      for (const s of compareSents) {
+        const t0 = performance.now();
+        const syn = await pth.engine.say(s.text, pth.opt);
+        totalTtsMs += performance.now() - t0;
+        totalAudioSec += syn.wav.length / syn.sr;
+        airs.push(computeAirDb(syn.wav, syn.sr));
+        const bridged = prepareForAsr(syn.wav, { srcRate: syn.sr, targetFrontend: "conformer-ctc", sourceContract: syn.audio_contract });
+        const asrRes = await asr.transcribe(bridged.wav);
+        refs.push(s.text);
+        hyps.push(asrRes.text);
+      }
+      compareResults[pth.name] = {
+        metrics: scoreSet(refs, hyps),
+        mean_air_db: Number((airs.reduce((a, b) => a + b, 0) / Math.max(1, airs.length)).toFixed(2)),
+        tts_rtf: Number((totalTtsMs / 1000 / Math.max(totalAudioSec, 1e-3)).toFixed(4)),
+      };
+    }
+  }
+
+  const gateErrors = [];
+  if (args.checkGates) {
+    for (const [k, res] of Object.entries(compareResults)) {
+      if (res.metrics.cer > args.maxCompareCer) {
+        gateErrors.push(`${k}: Compare Room CER ${res.metrics.cer}% > ${args.maxCompareCer}%`);
+      }
+      if (res.mean_air_db < args.minAirDb) {
+        gateErrors.push(`${k}: mean spectral air ${res.mean_air_db} dB < ${args.minAirDb} dB`);
+      }
+    }
+    if (results.production_mastering) {
+      if (results.production_mastering.metrics.cer > args.maxClosedLoopCer) {
+        gateErrors.push(`production_mastering: CER ${results.production_mastering.metrics.cer}% > ${args.maxClosedLoopCer}%`);
+      }
+      if (results.production_mastering.mean_air_db < args.minAirDb) {
+        gateErrors.push(`production_mastering: mean spectral air ${results.production_mastering.mean_air_db} dB < ${args.minAirDb} dB`);
+      }
+    }
+  }
+
   const report = {
     schema_version: "closed-loop-eval.v1",
-    tts_model: { id: ttsEntry.id, label: ttsEntry.label, mb: ttsEntry.mb, rtf_manifest: ttsEntry.rtf },
+    tts_model: { id: ttsEntry.id, label: ttsEntry.label, model_rev: ttsEntry.model_rev ?? null, mb: ttsEntry.mb, rtf_manifest: ttsEntry.rtf },
     asr_model: {
       id: args.asrTier,
       label: asr.meta.label,
@@ -314,6 +444,8 @@ async function main() {
       baseline_fast_mean_wer: asrTiers.fast_mean_wer,
     },
     modes: results,
+    compare_room: compareResults,
+    gates: args.checkGates ? { passed: gateErrors.length === 0, errors: gateErrors } : undefined,
   };
 
   const outJson = JSON.stringify(report, null, 2);
@@ -322,6 +454,10 @@ async function main() {
     fs.writeFileSync(args.out, outJson + "\n", "utf-8");
   }
   console.log(outJson);
+  if (args.checkGates && gateErrors.length > 0) {
+    for (const err of gateErrors) console.error(`GATE FAIL: ${err}`);
+    process.exit(1);
+  }
 }
 
 main().catch((err) => {

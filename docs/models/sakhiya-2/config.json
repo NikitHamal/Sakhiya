@@ -1,5 +1,5 @@
 {
-  "model_rev": "f849e07d03212cdd",
+  "model_rev": "fe6c6c67cf37c087",
   "arch": "sakhiya-2",
   "version": "2.0",
   "tier": "sakhiya-2",
@@ -106,14 +106,24 @@
   "ckpt_step": 8000,
   "params": 9710987,
   "default_polish": {
-    "open_limit": 5500.0,
-    "consonant_limit": 1600.0,
-    "noise_cap_db": -16.0,
-    "sharpen": 1.08,
+    "open_limit": 7800.0,
+    "consonant_limit": 2600.0,
+    "noise_cap_db": -9.0,
+    "sharpen": 1.12,
     "sharpen_from": 8,
     "sharpen_to": 44,
-    "pitch_smooth": 3,
-    "octave_fix": 1.22,
+    "pitch_smooth": 1,
+    "octave_fix": 2.25,
     "voiced_vowels": false
+  },
+  "base_rate": 1.0,
+  "base_pitch_shift": 0.0,
+  "pitch_scale": 1.12,
+  "post_polish": {
+    "deess": 0.0,
+    "air_db": 1.2,
+    "air_fill": 1.4,
+    "air_ratio_db": -14.0,
+    "air_slope_db_khz": 2.0
   }
 }

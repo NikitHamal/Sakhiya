@@ -424,3 +424,85 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   pVoice.dispose();
   console.log('PASS: streaming progress, Roman forwarding, norm payload, and inline playback controls');
 }
+
+// ---- Regression tests: unified sakhiya-2 defaults, pitch_shift: 0 preservation, sayLong bounds, and eval_clean polish bypass ----
+{
+  const s2Cfg = JSON.parse(source('models/sakhiya-2/config.json'));
+  const ttsEnv = vm.createContext({
+    console, URL, Promise, Map, Set, Float32Array, Uint8Array, Int32Array, BigInt64Array, performance,
+    setTimeout, clearTimeout,
+    fetch: async () => ({ ok: true, json: async () => s2Cfg }),
+  });
+  ttsEnv.window = ttsEnv;
+  ttsEnv.self = ttsEnv;
+  ttsEnv.globalThis = ttsEnv;
+  for (const f of ['g2p.js', 'voca_frontend.js', 'prosody.js', 'tts.js']) {
+    vm.runInContext(source(f), ttsEnv, { filename: f });
+  }
+  const web = new ttsEnv.SakhiyaWeb();
+  web.cfg = s2Cfg;
+
+  // 1. Canonical defaults in SakhiyaWeb._resolveDefaults match config.json
+  const webDef = web._resolveDefaults({});
+  assert.equal(webDef.rate, s2Cfg.base_rate);
+  assert.equal(webDef.pitch_shift, s2Cfg.base_pitch_shift);
+  assert.equal(webDef.pitch_scale, s2Cfg.pitch_scale);
+  assert.equal(web._resolveDefaults({ pitch_shift: 0 }).pitch_shift, 0);
+
+  // 2. Worker engineOptions resolves identical defaults to SakhiyaWeb._resolveDefaults
+  const workerCaptured = [];
+  const wEnv = vm.createContext({
+    console, URL, Promise, Map, Set, Float32Array, Uint8Array, performance,
+    postMessage() {},
+    importScripts() {
+      wEnv.SK = { load: async () => {}, expand: t => t, normalizeAsync: async t => t };
+      wEnv.STYLES = ttsEnv.STYLES;
+      wEnv.MC = { registerModel() {} };
+      wEnv.SakhiyaGGUF = { preload: async () => null };
+      wEnv.SakhiyaWeb = class {
+        constructor() { this.sess = {}; this.cfg = s2Cfg; this.loadMs = 1; }
+        async init() { this.cfg = s2Cfg; this.sess.single = { inputNames: ['dur_mult'] }; }
+        async say(_s, opts) { workerCaptured.push(opts); return { wav: Float32Array.of(0.1, 0.2), sr: 24000, norm: _s, phones: '' }; }
+      };
+    },
+    fetch: async () => ({ ok: true, json: async () => s2Cfg }),
+  });
+  wEnv.self = wEnv;
+  vm.runInContext(source('sakhiya-worker.js'), wEnv, { filename: 'sakhiya-worker.js' });
+  wEnv.onmessage({ data: { type: 'init', id: 1, base: 'https://example.org/', ort: 'https://ort.test/', v: '1', modelUrl: 'https://example.org/models/sakhiya-2/' } });
+  await flush(); await flush();
+  wEnv.onmessage({ data: { type: 'speak', id: 2, text: 'नमस्ते।', opts: {}, group: 1 } });
+  await flush(); await flush();
+  assert.equal(workerCaptured.length, 1);
+  assert.equal(workerCaptured[0].rate, webDef.rate, 'worker default rate must match SakhiyaWeb default');
+  assert.equal(workerCaptured[0].pitch_shift, webDef.pitch_shift, 'worker default pitch_shift must match SakhiyaWeb default');
+  assert.equal(workerCaptured[0].pitch_scale, webDef.pitch_scale, 'worker default pitch_scale must match SakhiyaWeb default');
+
+  // 3. sayLong preserves explicit pitch_shift: 0 and bounds sentenceShift offsets for multi-sentence inputs
+  const longCalls = [];
+  const mockTts = {
+    cfg: s2Cfg,
+    async say(sent, opts) {
+      longCalls.push({ sent, opts });
+      const wav = new Float32Array(2400).fill(0.1);
+      return { wav, sr: 24000, norm: sent, phones: '' };
+    },
+  };
+  await ttsEnv.SK.sayLong(mockTts, 'नमस्ते! म सखिया हुँ। आज तपाईंलाई कस्तो छ?', { pitch_shift: 0, eval_clean: true });
+  assert.equal(longCalls.length, 3, 'Expected 3 sentences in greet');
+  for (const c of longCalls) {
+    assert.ok(Math.abs(c.opts.pitch_shift - 0.0) <= 0.005 + 1e-9, `pitch_shift: 0 must be preserved within bounded sentenceShift, got ${c.opts.pitch_shift}`);
+    assert.ok(c.opts.rate >= s2Cfg.base_rate * 0.998 - 1e-9 && c.opts.rate <= s2Cfg.base_rate * 1.002 + 1e-9, `sayLong rate must stay bounded, got ${c.opts.rate}`);
+    assert.equal(c.opts.pitch_scale, s2Cfg.pitch_scale);
+  }
+
+  // 4. eval_clean: true bypasses _polishChunk completely
+  const raw = new Float32Array(8192);
+  for (let i = 0; i < raw.length; i++) raw[i] = 0.25 * Math.sin(2 * Math.PI * 440 * i / 24000);
+  const cleanOut = web._polishChunk(raw, true);
+  assert.strictEqual(cleanOut, raw, 'eval_clean: true must return input buffer untouched');
+  const polishedOut = web._polishChunk(raw, false);
+  assert.equal(polishedOut.length, raw.length);
+  assert.notStrictEqual(polishedOut, raw, 'eval_clean: false must run spectral polish when config enables it');
+  console.log('PASS: unified sakhiya-2 defaults, pitch_shift: 0 preservation, sayLong bounds, and eval_clean polish bypass');
+}

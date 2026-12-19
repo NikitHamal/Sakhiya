@@ -41,7 +41,7 @@ function resolveUrl(base, rel) {
   return base.startsWith("/") ? p : p.replace(/^\/+/, "");
 }
 const STYLES = {
-  neutral: { style_id: 0, rate: 0.96, pitch_shift: 0.0, pitch_scale: 1.12, energy_scale: 1.0, pause_scale: 1.0 },
+  neutral: { style_id: 0, rate: 1.0, pitch_shift: 0.0, pitch_scale: 1.12, energy_scale: 1.0, pause_scale: 1.0 },
   news: { style_id: 0, rate: 0.96, pitch_shift: -0.03, pitch_scale: 1.12, energy_scale: 1.06, pause_scale: 1.0 },
   conversational: { style_id: 1, rate: 1.00, pitch_shift: 0.04, pitch_scale: 1.32, energy_scale: 1.02, pause_scale: 0.88 },
   storytelling: { style_id: 2, rate: 0.90, pitch_shift: 0.02, pitch_scale: 1.32, energy_scale: 1.04, pause_scale: 1.35 },
@@ -78,11 +78,91 @@ class SakhiyaWeb {
     this.eq = Float32Array.from({ length: 513 }, (_, k) => { const x = k * (EQ_PTS.length - 1) / 512, i = Math.min(EQ_PTS.length - 2, x | 0), f = x - i; return Math.pow(EQ_PTS[i] * (1 - f) + EQ_PTS[i + 1] * f, 0.78); });
     this.variant = null;
   }
+  _resolveDefaults(opt = {}) {
+    const cfg = this.cfg || {}, style = STYLES[opt.style || "neutral"] || STYLES.neutral;
+    const isNeutral = !opt.style || opt.style === "neutral";
+    const rate = opt.rate ?? (isNeutral ? (cfg.base_rate ?? style.rate) : style.rate);
+    const pitch_shift = opt.pitch_shift ?? (isNeutral ? (cfg.base_pitch_shift ?? style.pitch_shift) : style.pitch_shift);
+    const pitch_scale = opt.pitch_scale ?? (isNeutral ? (cfg.pitch_scale ?? style.pitch_scale) : style.pitch_scale);
+    return Object.assign({ lang: "ne", spk: Number(cfg.default_spk || 0) }, style, opt, { rate, pitch_shift, pitch_scale });
+  }
+  _polishChunk(wav, evalClean) {
+    if (evalClean || !this.cfg || (!this.cfg.default_polish && !this.cfg.post_polish)) return wav;
+    const sr = this.cfg.sample_rate || 24000;
+    if (wav.length < 4096 || sr < 20000) return wav;
+    const pp = this.cfg.post_polish || {};
+    const deess = pp.deess ?? 0.15;
+    const airDb = pp.air_db ?? 1.2;
+    const airFill = pp.air_fill ?? 1.4;
+    const ratioDb = pp.air_ratio_db ?? -14.0;
+    const slopeDbKhz = pp.air_slope_db_khz ?? 2.0;
+    if (deess <= 0 && airDb <= 0 && airFill <= 0) return wav;
+    const N = 1024, H = 256, nBins = 513;
+    const T = Math.max(1, Math.floor((wav.length + H - 1) / H) + 1);
+    const sre = new Float32Array(nBins * T), sim = new Float32Array(nBins * T);
+    this._stft(wav, T, sre, sim);
+    const kRef0 = Math.ceil(600 * N / sr), kRef1 = Math.floor(4000 * N / sr);
+    const kBand0 = Math.ceil(5000 * N / sr), kBand1 = Math.floor(9500 * N / sr);
+    const kSrc0 = Math.ceil(1000 * N / sr), kSrc1 = Math.floor(4000 * N / sr);
+    const kHi0 = Math.ceil(8500 * N / sr);
+    const nRef = Math.max(1, kRef1 - kRef0 + 1), nBand = Math.max(1, kBand1 - kBand0 + 1), nSrc = Math.max(1, kSrc1 - kSrc0 + 1);
+    const eRef = new Float32Array(T), eBand = new Float32Array(T), eSrc = new Float32Array(T);
+    let maxERef = 0, maxESrc = 0;
+    for (let t = 0; t < T; t++) {
+      let sRef = 0, sBand = 0, sSrc = 0;
+      for (let k = kRef0; k <= kRef1; k++) { const i = k * T + t, m2 = sre[i] * sre[i] + sim[i] * sim[i]; sRef += m2; if (k >= kSrc0 && k <= kSrc1) sSrc += m2; }
+      if (deess > 0) for (let k = kBand0; k <= kBand1; k++) { const i = k * T + t; sBand += sre[i] * sre[i] + sim[i] * sim[i]; }
+      eRef[t] = sRef / nRef; eBand[t] = sBand / nBand; eSrc[t] = Math.sqrt(sSrc / nSrc);
+      if (eRef[t] > maxERef) maxERef = eRef[t];
+      if (eSrc[t] > maxESrc) maxESrc = eSrc[t];
+    }
+    let g = null;
+    if (deess > 0) {
+      const activeRatios = [], ratios = new Float32Array(T);
+      for (let t = 0; t < T; t++) { const r = eBand[t] / (eRef[t] + 1e-9); ratios[t] = r; if (eRef[t] > 1e-4 * maxERef) activeRatios.push(r); }
+      activeRatios.sort((a, b) => a - b);
+      const thr = activeRatios.length ? activeRatios[Math.floor(0.92 * (activeRatios.length - 1))] * 1.35 : 1.0;
+      const gRaw = new Float32Array(T);
+      for (let t = 0; t < T; t++) gRaw[t] = Math.max(0.85, Math.min(1.0, Math.pow(thr / Math.max(ratios[t], 1e-9), 0.5 * deess)));
+      g = new Float32Array(T);
+      for (let t = 0; t < T; t++) g[t] = (gRaw[Math.max(0, t - 1)] + gRaw[t] + gRaw[Math.min(T - 1, t + 1)]) / 3;
+    }
+    const shelfGain = Math.pow(10, airDb / 20) - 1.0;
+    const baseAirScale = airFill * Math.pow(10, ratioDb / 20);
+    let seed = 7;
+    for (let k = (deess > 0 ? kBand0 : kHi0); k < nBins; k++) {
+      const f = k * sr / N;
+      const inBand = g !== null && k >= kBand0 && k <= kBand1;
+      const ramp = inBand ? Math.sqrt(Math.max(0, Math.min(1, 1.0 - Math.abs(f - 7200) / 2600))) : 0;
+      const shelf = 1.0 + shelfGain * Math.max(0, Math.min(1, (f - 8500) / 2500));
+      const isHi = airFill > 0 && k >= kHi0;
+      const tilt = isHi ? Math.pow(10, -slopeDbKhz * Math.max(0, (f - 8500) / 1000) / 20) : 0;
+      for (let t = 0; t < T; t++) {
+        const idx = k * T + t;
+        const gain = shelf * (inBand ? (1.0 - (1.0 - g[t]) * ramp) : 1.0);
+        let re = sre[idx] * gain, im = sim[idx] * gain;
+        if (isHi) {
+          const gate = Math.max(0, Math.min(1, (eSrc[t] / (maxESrc + 1e-9) - 0.01) / 0.03));
+          const target = baseAirScale * eSrc[t] * gate * tilt;
+          const deficit = target - Math.hypot(re, im);
+          if (deficit > 0) {
+            seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0;
+            const ang = (seed / 4294967296) * 2 * Math.PI;
+            re += deficit * Math.cos(ang); im += deficit * Math.sin(ang);
+          }
+        }
+        sre[idx] = re; sim[idx] = im;
+      }
+    }
+    const out = this._ola(sre, sim, T);
+    return out.length >= wav.length ? out.subarray(0, wav.length) : out;
+  }
   _masterChunk(wav, evalClean) {
     if (evalClean) {
       for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
       return wav;
     }
+    wav = this._polishChunk(wav, false);
     let pk = 1e-4;
     for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > pk) pk = a; }
     const sc = 0.90 / pk;
@@ -471,7 +551,7 @@ class SakhiyaWeb {
       const m = /^<(laugh|laughter|chuckle|snicker|sigh|hmm|uhhuh|surprise|gasp|huh)>$/i.exec(p.trim());
       if (m) {
         const rawTag = "<" + m[1].toLowerCase() + ">", aliases = (typeof window !== "undefined" && window.SK && window.SK.TAG_ALIASES) || TAG_ALIASES;
-        const sym = aliases[rawTag] || rawTag, o = Object.assign({ lang: "ne", spk: Number((this.cfg && this.cfg.default_spk) || 2) }, STYLES[opt.style || "neutral"], opt, { is_last: false });
+        const sym = aliases[rawTag] || rawTag, o = Object.assign(this._resolveDefaults(opt), { spk: Number((this.cfg && this.cfg.default_spk) || 2), is_last: false });
         const r = await this.chunk(["<s>", sym, "</s>"], o); ws.push(r.wav); phs.push(sym);
       } else { const r = await this.say(p, Object.assign({}, opt, { _notags: true })); ws.push(r.wav); phs.push(r.phones); }
     }
@@ -479,7 +559,7 @@ class SakhiyaWeb {
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm: text, phones: phs.join(" | "), mel: [] };
   }
   async sayBi(text, opt = {}) {   // v20: one graph, one voice, Nepali + English + code-switching inside a sentence (port of sakhiya.voca.frontend.phonemize_bilingual)
-    const o = Object.assign({ lang: "auto", spk: Number((this.cfg && this.cfg.default_spk) || 2) }, STYLES[opt.style || "neutral"], opt), sr = this.cfg.sample_rate, t0 = performance.now();
+    const o = Object.assign(this._resolveDefaults(opt), { lang: opt.lang || "auto", spk: opt.spk ?? Number((this.cfg && this.cfg.default_spk) || 2) }), sr = this.cfg.sample_rate, t0 = performance.now();
     if (o.lang !== "en" && o.lang !== "ne") o.lang = "auto";
     if (opt._long !== false && SK.sayLong && /(?:[।॥?!\n]|\.(?=\s))/.test(String(text).trim().replace(/[।॥.?!]+$/, ""))) return SK.sayLong(this, text, Object.assign({}, opt, { lang: o.lang }));
     const words = String(text).trim().split(/\s+/), parts = []; let cur = [];
@@ -633,7 +713,7 @@ class SakhiyaWeb {
     if (this.bi && opt.lang !== "sa") return this.sayBi(text, opt);
     if (opt.lang === "auto") return this.sayMixed(text, opt);
     if (opt._long !== false && SK.sayLong && (!opt.lang || opt.lang === "ne") && this.sess.single && this.sess.single.inputNames && this.sess.single.inputNames.includes("dur_mult") && /(?:[।॥?!\n]|\.(?=\s))/.test(String(text).trim().replace(/[।॥.?!]+$/, ""))) return SK.sayLong(this, text, Object.assign({}, opt, { lang: "ne" }));   // v2b long-form: pause hierarchy + continuity
-    const o = Object.assign({ lang: "ne", spk: Number((this.cfg && this.cfg.default_spk) || 0) }, STYLES[opt.style || "neutral"], opt), useSa = o.lang === "sa" && this.sess.sanskrit && window.SA && window.SA.phonemizeSlp1, sr = useSa ? 24000 : this.cfg.sample_rate, t0 = performance.now();
+    const o = this._resolveDefaults(opt), useSa = o.lang === "sa" && this.sess.sanskrit && window.SA && window.SA.phonemizeSlp1, sr = useSa ? 24000 : this.cfg.sample_rate, t0 = performance.now();
     if (o.lang === "sa" && !["chant", "vedic_chant", "storytelling"].includes(opt.style) && !opt.rate) { o.rate = useSa ? ([1, 6, 20, 21].includes(Number(o.spk)) ? 1.00 : 0.98) : o.rate * 0.96; o.pause_scale *= 1.05; if (!opt.pitch_scale) o.pitch_scale = 1.00; }
     if (String(o.lang).startsWith("thr")) {
       if (o.lang === "thr_rana" || o.lang === "thr_chitwania") { o.rate *= 0.90; o.pitch_scale = 1.00; o.pause_scale *= 1.05; }

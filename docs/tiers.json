@@ -7,10 +7,10 @@
       "variant": "tiny",
       "ready": true,
       "params": 7868000,
-      "int8_bytes": 13723022,
-      "fp16_bytes": 13723022,
-      "mb": 13.72,
-      "onnx_mb": 13.72,
+      "int8_bytes": 13714703,
+      "fp16_bytes": 13714703,
+      "mb": 13.71,
+      "onnx_mb": 13.71,
       "rtf": 0.055,
       "rtf_onnx": 0.055,
       "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
@@ -19,6 +19,7 @@
     {
       "id": "sakhiya-2",
       "label": "Sakhiya 2",
+      "model_rev": "fe6c6c67cf37c087",
       "dir": "models/sakhiya-2/",
       "variant": "tiny",
       "ready": true,
@@ -31,12 +32,12 @@
       "gguf_file": "model.q8_0.gguf",
       "gguf_exact_mb": 10.518,
       "gguf_f16_mb": 19.527,
-      "rtf": 0.1113,
-      "rtf_onnx": 0.02018,
-      "rtf_ggml_mt": 0.02721,
-      "ggml_min_cosine_exact": 0.999569,
-      "closed_loop_wer": 0.3333,
-      "closed_loop_cer": 0.0945,
+      "rtf": 0.1781,
+      "rtf_onnx": 0.02117,
+      "rtf_ggml_mt": 0.02102,
+      "ggml_min_cosine_exact": 0.975156,
+      "closed_loop_wer": 0.1156,
+      "closed_loop_cer": 0.0251,
       "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants."
     },
     {
@@ -126,11 +127,11 @@
         "ready": true,
         "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
         "size": {
-          "bytes": 13723022,
-          "int8_bytes": 13723022,
-          "fp16_bytes": 13723022,
-          "mb": 13.72,
-          "onnx_mb": 13.72
+          "bytes": 13714703,
+          "int8_bytes": 13714703,
+          "fp16_bytes": 13714703,
+          "mb": 13.71,
+          "onnx_mb": 13.71
         },
         "latency": {
           "rtf": 0.055,
@@ -170,6 +171,7 @@
       {
         "id": "sakhiya-2",
         "label": "Sakhiya 2",
+        "model_rev": "fe6c6c67cf37c087",
         "modality": "tts",
         "dir": "models/sakhiya-2/",
         "precision": "q8_0",
@@ -185,20 +187,20 @@
           "gguf_f16_mb": 19.527
         },
         "latency": {
-          "rtf": 0.1113,
-          "rtf_onnx": 0.02018,
-          "rtf_ggml_mt": 0.02721
+          "rtf": 0.1781,
+          "rtf_onnx": 0.02117,
+          "rtf_ggml_mt": 0.02102
         },
         "metrics": {
-          "wer": 0.3333,
+          "wer": 0.1156,
           "wer_all": null,
-          "cer": 0.0945,
+          "cer": 0.0251,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
-          "ggml_min_cosine_exact": 0.999569,
-          "closed_loop_wer": 0.3333,
-          "closed_loop_cer": 0.0945
+          "ggml_min_cosine_exact": 0.975156,
+          "closed_loop_wer": 0.1156,
+          "closed_loop_cer": 0.0251
         },
         "voices": [
           {

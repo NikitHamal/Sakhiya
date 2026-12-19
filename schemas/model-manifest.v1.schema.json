@@ -82,11 +82,12 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "label": { "type": ["string", "null"] },
+        "model_rev": { "type": ["string", "null"] },
         "modality": { "type": "string", "enum": ["asr", "tts"] },
         "dir": { "type": ["string", "null"] },
         "precision": {
           "type": "string",
-          "enum": ["int8", "fp16", "fp32", "q8_0", "mixed"]
+          "enum": ["int8", "fp16", "fp32", "q8_0", "mixed", "int8+fp16"]
         },
         "ready": { "type": "boolean" },
         "desc": { "type": ["string", "null"] },
