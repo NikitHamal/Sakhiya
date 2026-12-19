@@ -12,7 +12,7 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "96";
+  var DEFAULT_V = "100";
   var WORKER_SCRIPTS = ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   // The smaller Sakhiya 2 voices keep their original asset directories.
   function modelFolder(id) {
@@ -25,6 +25,7 @@
   }
 
   var MODELS = {
+    "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13723022, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
     "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 229452, note: "Compact model for slow connections." },
@@ -486,7 +487,7 @@
     /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "sakhiya-2", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
+      opts = Object.assign({ model: "sakhiya-studio-mini", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       opts.base = new URL(opts.base, location.href).href;
@@ -498,7 +499,7 @@
     },
     /** Fetch the runtime and a model into the HTTP / Cache Storage caches while the page is idle. */
     warm: function (model, base) {
-      base = base || HOME; model = model || "sakhiya-2";
+      base = base || HOME; model = model || "sakhiya-studio-mini";
       if (!/\/$/.test(base)) base += "/";
       var CACHE_NAME = "sakhiya-models-v2";
       var lowFetch = function (u) {
@@ -554,7 +555,14 @@
           }).then(function (cfg) {
             if (!cfg) return;
             var weights;
-            if (cfg.single_graph) {
+            if (cfg.studio_flow) {
+              var srev = cfg.model_rev ? ("?rev=" + encodeURIComponent(cfg.model_rev)) : "";
+              weights = [
+                modelBase + (cfg.backbone_file || "mini_backbone.int8.onnx") + srev,
+                modelBase + (cfg.cfm_file || "mini_cfm_4step.fp16.onnx") + srev,
+                modelBase + (cfg.vocos_file || "mini_vocos.fp16.onnx") + srev
+              ];
+            } else if (cfg.single_graph) {
               weights = [modelBase + "model.q8_0.gguf" + (cfg.model_rev ? "?r=" + encodeURIComponent(cfg.model_rev) : "")];
             } else if (/^apex-/.test(model)) {
               weights = [modelBase + "encoder.int8.onnx", modelBase + "step.int8.onnx", base + "models/shared/vocoder.int8.onnx"];
