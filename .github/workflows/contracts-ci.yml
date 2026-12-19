@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: NikitHamal/asr
-          path: ../asr
+          path: .ci-asr
           fetch-depth: 1
       - name: Run sakhiya-2 closed-loop CER and spectral air gates (ONNX, sayLong, GGUF WASM)
-        run: node eval/closed_loop_eval.mjs --tts-tier sakhiya-2 --asr-dir ../asr --compare-only --check-gates
+        run: node eval/closed_loop_eval.mjs --tts-tier sakhiya-2 --asr-dir .ci-asr --compare-only --check-gates
