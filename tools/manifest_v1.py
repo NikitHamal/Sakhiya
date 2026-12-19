@@ -19,7 +19,7 @@ from typing import Any
 
 SCHEMA_VERSION = "model-manifest.v1"
 VALID_MODALITIES = ("asr", "tts")
-VALID_PRECISIONS = ("int8", "fp16", "fp32", "q8_0", "mixed")
+VALID_PRECISIONS = ("int8", "fp16", "fp32", "q8_0", "mixed", "int8+fp16")
 
 ALLOWED_MANIFEST_KEYS = {"schema_version", "modality", "default_model", "note", "models"}
 ALLOWED_MODEL_KEYS = {
