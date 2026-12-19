@@ -41,9 +41,13 @@ details[open]>summary>.ms:last-child { transform:rotate(180deg); }
 .settings label,.fold summary { display:flex; justify-content:space-between; align-items:center; }
 .settings label { font-size:13px; margin:7px 0 0; }
 .settings label b { font-weight:500; color:var(--accent); }
+.settings .slider-row.is-disabled label { color:var(--quiet); }
+.settings .slider-row.is-disabled label b { color:var(--quiet); font-weight:400; }
 input[type=range] { display:block; margin:0; width:100%; height:28px; accent-color:var(--accent); cursor:pointer; }
+input[type=range]:disabled { accent-color:var(--wave); opacity:.55; cursor:not-allowed; }
 .fold summary { color:var(--quiet); min-height:44px; }
 #prosody { margin-top:6px; margin-bottom:-10px; }
+.control-hint { margin-top:14px; font-size:12px; line-height:1.5; color:var(--quiet); }
 #storagecard { margin-top:14px; }
 #storagecard summary { justify-content:flex-start; width:fit-content; }
 #storagecard summary:hover,#prosody summary:hover { color:var(--accent); }

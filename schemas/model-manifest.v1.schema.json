@@ -90,6 +90,10 @@
         },
         "ready": { "type": "boolean" },
         "desc": { "type": ["string", "null"] },
+        "supported_controls": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "size": {
           "type": "object",
           "required": ["mb"],

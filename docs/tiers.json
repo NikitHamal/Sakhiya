@@ -14,7 +14,12 @@
       "rtf": 0.055,
       "rtf_onnx": 0.055,
       "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
-      "precision": "int8+fp16"
+      "precision": "int8+fp16",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-chibi",
@@ -30,7 +35,13 @@
       "rtf": 0.025,
       "rtf_onnx": 0.025,
       "desc": "Compact & expressive. 4.5M source-filter voice with weight-only INT8 (5.1 MB).",
-      "precision": "int8"
+      "precision": "int8",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-2",
@@ -53,7 +64,14 @@
       "ggml_min_cosine_exact": 0.999569,
       "closed_loop_wer": 0.3333,
       "closed_loop_cer": 0.0945,
-      "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants."
+      "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants.",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "pitch",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-2-lite",
@@ -76,7 +94,14 @@
       "ggml_min_cosine_exact": 0.997228,
       "closed_loop_wer": 0.3611,
       "closed_loop_cer": 0.1234,
-      "desc": "1M parameters. Good quality at about a tenth of the size."
+      "desc": "1M parameters. Good quality at about a tenth of the size.",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "pitch",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-2-nano",
@@ -99,7 +124,14 @@
       "ggml_min_cosine_exact": 0.998944,
       "closed_loop_wer": 0.2778,
       "closed_loop_cer": 0.105,
-      "desc": "Compact model for slow connections."
+      "desc": "Compact model for slow connections.",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "pitch",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-2-femto",
@@ -122,7 +154,14 @@
       "ggml_min_cosine_exact": 0.999744,
       "closed_loop_wer": 0.2917,
       "closed_loop_cer": 0.126,
-      "desc": "The smallest Nepali voice we ship."
+      "desc": "The smallest Nepali voice we ship.",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "pitch",
+        "energy"
+      ]
     }
   ],
   "schema_version": "model-manifest.v1",
@@ -141,6 +180,11 @@
         "precision": "int8+fp16",
         "ready": true,
         "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
+        "supported_controls": [
+          "speed",
+          "pause",
+          "energy"
+        ],
         "size": {
           "bytes": 13410921,
           "int8_bytes": 13410921,
@@ -191,6 +235,12 @@
         "precision": "int8",
         "ready": true,
         "desc": "Compact & expressive. 4.5M source-filter voice with lively prosody at half the size (5.4 MB).",
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ],
         "size": {
           "bytes": 5055952,
           "int8_bytes": 5055952,
@@ -240,6 +290,13 @@
         "precision": "q8_0",
         "ready": true,
         "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants.",
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "pitch",
+          "energy"
+        ],
         "size": {
           "bytes": 10517568,
           "int8_bytes": 10108658,
@@ -299,6 +356,13 @@
         "precision": "q8_0",
         "ready": true,
         "desc": "1M parameters. Good quality at about a tenth of the size.",
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "pitch",
+          "energy"
+        ],
         "size": {
           "bytes": 1116512,
           "int8_bytes": 1579287,
@@ -358,6 +422,13 @@
         "precision": "q8_0",
         "ready": true,
         "desc": "Compact model for slow connections.",
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "pitch",
+          "energy"
+        ],
         "size": {
           "bytes": 229452,
           "int8_bytes": 242432,
@@ -417,6 +488,13 @@
         "precision": "q8_0",
         "ready": true,
         "desc": "The smallest Nepali voice we ship.",
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "pitch",
+          "energy"
+        ],
         "size": {
           "bytes": 58476,
           "int8_bytes": 93485,

@@ -548,6 +548,8 @@ class SakhiyaWeb {
     const steps = Number(opt.steps || this.cfg.default_steps || 4);
     const temp = Number(opt.temp ?? this.cfg.default_temp ?? 0.5);
     const speed = Number(opt.rate || this.cfg.default_speed || 1.04);
+    const rawPause = opt.pause_scale == null ? 1.0 : Number(opt.pause_scale);
+    const pauseScale = Math.max(0.3, Math.min(2.5, Number.isFinite(rawPause) ? rawPause : 1.0));
     const sway = Number(this.cfg.sway ?? -0.3);
     const melMean = this.cfg.mel_mean, melStd = this.cfg.mel_std;
     const norm = await SK.normalizeAsync(String(text || ""), opt.lang || "ne");
@@ -556,7 +558,8 @@ class SakhiyaWeb {
     for (let i = 0; i < rawParts.length; i += 2) {
       const seg = (rawParts[i] || "").trim(), punc = (rawParts[i + 1] || "").trim();
       if (seg) {
-        const gap = punc.includes("?") ? 240 : (punc.includes("!") ? 220 : ((punc.includes("।") || punc.includes(".")) ? 270 : 0));
+        const baseGap = punc.includes("?") ? 240 : (punc.includes("!") ? 220 : ((punc.includes("।") || punc.includes(".")) ? 270 : 0));
+        const gap = Math.round(baseGap * pauseScale);
         chunks.push([seg + punc, gap]);
       }
     }
@@ -645,13 +648,16 @@ class SakhiyaWeb {
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
     const speed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
     const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? c.default_pitch_range ?? 1.0)));
+    const rawPause = opt.pause_scale == null ? 1.0 : Number(opt.pause_scale);
+    const pauseScale = Math.max(0.3, Math.min(2.5, Number.isFinite(rawPause) ? rawPause : 1.0));
     const norm = await SK.normalizeAsync(String(text || ""), opt.lang || "ne");
     const rawParts = norm.split(/([।\.?!]+)\s*/);
     const chunks = [];
     for (let i = 0; i < rawParts.length; i += 2) {
       const seg = (rawParts[i] || "").trim(), punc = (rawParts[i + 1] || "").trim();
       if (seg) {
-        const gap = punc.includes("?") ? 240 : (punc.includes("!") ? 220 : ((punc.includes("।") || punc.includes(".")) ? 270 : 0));
+        const baseGap = punc.includes("?") ? 240 : (punc.includes("!") ? 220 : ((punc.includes("।") || punc.includes(".")) ? 270 : 0));
+        const gap = Math.round(baseGap * pauseScale);
         chunks.push([seg + punc, gap]);
       }
     }
@@ -661,7 +667,7 @@ class SakhiyaWeb {
     const edgeSet = new Set(c.edge_ids || [2, 3]);
     const vowelSet = new Set(c.vowel_ids || []);
     const commaId = Number.isInteger(c.comma_id) ? c.comma_id : -1;
-    const commaMin = Number(c.comma_min_frames || 12);
+    const commaMin = Math.max(1, Math.round(Number(c.comma_min_frames || 12) * pauseScale));
     const maxLog = Math.log1p(400);
     const pieces = [], phs = [];
     for (let ci = 0; ci < chunks.length; ci++) {
