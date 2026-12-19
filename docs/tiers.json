@@ -1,6 +1,21 @@
 {
   "tiers": [
     {
+      "id": "sakhiya-studio",
+      "label": "Sakhiya Studio",
+      "dir": "models/sakhiya-studio/",
+      "variant": "tiny",
+      "ready": true,
+      "params": 41510385,
+      "int8_bytes": 56104050,
+      "fp16_bytes": 56104050,
+      "mb": 56.1,
+      "onnx_mb": 56.1,
+      "rtf": 0.08,
+      "rtf_onnx": 0.08,
+      "desc": "Highest quality. 4-step Flow Matching + Vocos-24kHz neural vocoder right in your browser (56 MB)."
+    },
+    {
       "id": "sakhiya-2",
       "label": "Sakhiya 2",
       "dir": "models/sakhiya-2/",
@@ -101,6 +116,56 @@
     "default_model": "sakhiya-2",
     "note": "Measured GGUF Q8_0 sizes, single-threaded WASM SIMD128 RTFs (10-clip Nepali set), 4-thread native GGUF RTFs, and Shrota Base closed-loop WER/CER.",
     "models": [
+      {
+        "id": "sakhiya-studio",
+        "label": "Sakhiya Studio",
+        "modality": "tts",
+        "dir": "models/sakhiya-studio/",
+        "precision": "int8+fp16",
+        "ready": true,
+        "desc": "Highest quality. 4-step Flow Matching + Vocos-24kHz neural vocoder right in your browser (56 MB).",
+        "size": {
+          "bytes": 56104050,
+          "int8_bytes": 56104050,
+          "fp16_bytes": 56104050,
+          "mb": 56.1,
+          "onnx_mb": 56.1
+        },
+        "latency": {
+          "rtf": 0.08,
+          "rtf_onnx": 0.08
+        },
+        "metrics": {},
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 41510385,
+          "gguf_file": null,
+          "parts": [
+            "studio_backbone.int8.onnx",
+            "studio_cfm_4step.int8.onnx",
+            "studio_vocos.fp16.onnx"
+          ]
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.90",
+          "eval_clean_supported": true
+        }
+      },
       {
         "id": "sakhiya-2",
         "label": "Sakhiya 2",

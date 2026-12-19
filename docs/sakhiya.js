@@ -12,7 +12,7 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "96";
+  var DEFAULT_V = "99";
   var WORKER_SCRIPTS = ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   // The smaller Sakhiya 2 voices keep their original asset directories.
   function modelFolder(id) {
@@ -25,6 +25,7 @@
   }
 
   var MODELS = {
+    "sakhiya-studio": { label: "Sakhiya Studio", bytes: 56120000, note: "Studio quality. 4-step Flow Matching + Vocos-24kHz neural vocoder." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
     "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 229452, note: "Compact model for slow connections." },
