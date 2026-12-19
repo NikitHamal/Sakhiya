@@ -34,6 +34,50 @@ async function createSessionWithFallback(bytes, label) {
     return await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "basic" });
   }
 }
+function createProgressAggregator(count, onProgress) {
+  if (typeof onProgress !== "function") {
+    return { forFile: () => null, finishFile: () => {} };
+  }
+  const files = Array.from({ length: count }, () => ({ loaded: 0, total: 0, cached: false, done: false }));
+  let lastLoaded = -1, lastTotal = -1, lastCached = false;
+  const emit = () => {
+    let loaded = 0, total = 0, knownTotals = true, allCached = true;
+    for (const f of files) {
+      loaded += f.loaded;
+      if (f.total > 0) total += f.total;
+      else if (f.done) total += f.loaded;
+      else knownTotals = false;
+      if (!f.cached) allCached = false;
+    }
+    const outTotal = knownTotals ? total : 0;
+    if (loaded < lastLoaded) loaded = lastLoaded;
+    if (loaded === lastLoaded && outTotal === lastTotal && allCached === lastCached) return;
+    lastLoaded = loaded;
+    lastTotal = outTotal;
+    lastCached = allCached;
+    try { onProgress({ loaded, total: outTotal, cached: allCached }); } catch (_) {}
+  };
+  return {
+    forFile(i) {
+      return p => {
+        if (!p) return;
+        const f = files[i];
+        if (typeof p.loaded === "number" && p.loaded > f.loaded) f.loaded = p.loaded;
+        if (typeof p.total === "number" && p.total > 0) f.total = Math.max(f.total, p.total);
+        if (f.total > 0 && f.loaded > f.total) f.total = f.loaded;
+        if (p.cached) f.cached = true;
+        emit();
+      };
+    },
+    finishFile(i, byteLength) {
+      const f = files[i];
+      f.done = true;
+      if (typeof byteLength === "number" && byteLength > f.loaded) f.loaded = byteLength;
+      if (f.total < f.loaded) f.total = f.loaded;
+      emit();
+    },
+  };
+}
 function resolveUrl(base, rel) {
   if (/^https?:\/\//i.test(base)) return new URL(rel, base).href;
   if (typeof location !== "undefined" && location.href) return new URL(rel, new URL(base, location.href)).href;
@@ -117,16 +161,34 @@ class SakhiyaWeb {
     for (let i = 0; i < out.length; i++) out[i] = y[i + p] / Math.max(env[i + p], 1e-8);
     return this._masterChunk(out, evalClean);
   }
-  async _ensureOrt() {
-    if (!window.ort) {
-      if (typeof importScripts === "function") {
-        importScripts(ORT_URL + "ort.wasm.min.js");
-      } else {
-        await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  _ensureOrt() {
+    if (this._ortP) return this._ortP;
+    const p = (async () => {
+      if (!window.ort) {
+        const url = ORT_URL + "ort.wasm.min.js";
+        if (typeof importScripts === "function") {
+          try {
+            if (typeof fetch === "function") {
+              const r = await fetch(url);
+              if (r && r.ok) {
+                if (typeof r.arrayBuffer === "function") await r.arrayBuffer();
+                else if (typeof r.text === "function") await r.text();
+              }
+            }
+          } catch (_) {}
+          importScripts(url);
+        } else {
+          await new Promise((res, rej) => { const s = document.createElement("script"); s.src = url; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+        }
       }
-    }
-    ort.env.wasm.wasmPaths = ORT_URL;
-    ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
+      ort.env.wasm.wasmPaths = ORT_URL;
+      ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
+    })().catch(err => {
+      if (this._ortP === p) this._ortP = null;
+      throw err;
+    });
+    this._ortP = p;
+    return p;
   }
   async init(variant = "fp16", base = "models/", onProgress = null) {
     const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
@@ -135,12 +197,18 @@ class SakhiyaWeb {
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
     if (this.cfg && this.cfg.chibi_sf) {
-      await this._ensureOrt();
       const encF = this.cfg.enc_file || "chibi_enc.int8.onnx";
       const decF = this.cfg.dec_file || "chibi_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
-      this.sess.c_enc = await createSessionWithFallback(await modelBytes(base + encF + cv, onProgress), base + encF + cv);
-      this.sess.c_dec = await createSessionWithFallback(await modelBytes(base + decF + cv, onProgress), base + decF + cv);
+      const encUrl = base + encF + cv, decUrl = base + decF + cv;
+      const prog = createProgressAggregator(2, onProgress);
+      const [, encBytes, decBytes] = await Promise.all([
+        this._ensureOrt(),
+        modelBytes(encUrl, prog.forFile(0)).then(b => { prog.finishFile(0, b.byteLength); return b; }),
+        modelBytes(decUrl, prog.forFile(1)).then(b => { prog.finishFile(1, b.byteLength); return b; }),
+      ]);
+      this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
+      this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
       this.chibi = true;
       this.studio = false;
       this.variant = variant;
@@ -149,14 +217,21 @@ class SakhiyaWeb {
     }
     this.chibi = false;
     if (this.cfg && this.cfg.studio_flow) {
-      await this._ensureOrt();
       const bbF = this.cfg.backbone_file || "mini_backbone.int8.onnx";
       const cfmF = this.cfg.cfm_file || "mini_cfm_4step.fp16.onnx";
       const vocF = this.cfg.vocos_file || "mini_vocos.fp16.onnx";
       const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=101";
-      this.sess.s_bb = await createSessionWithFallback(await modelBytes(base + bbF + sv, onProgress), base + bbF + sv);
-      this.sess.s_cfm = await createSessionWithFallback(await modelBytes(base + cfmF + sv, onProgress), base + cfmF + sv);
-      this.sess.s_voc = await createSessionWithFallback(await modelBytes(base + vocF + sv, onProgress), base + vocF + sv);
+      const bbUrl = base + bbF + sv, cfmUrl = base + cfmF + sv, vocUrl = base + vocF + sv;
+      const prog = createProgressAggregator(3, onProgress);
+      const [, bbBytes, cfmBytes, vocBytes] = await Promise.all([
+        this._ensureOrt(),
+        modelBytes(bbUrl, prog.forFile(0)).then(b => { prog.finishFile(0, b.byteLength); return b; }),
+        modelBytes(cfmUrl, prog.forFile(1)).then(b => { prog.finishFile(1, b.byteLength); return b; }),
+        modelBytes(vocUrl, prog.forFile(2)).then(b => { prog.finishFile(2, b.byteLength); return b; }),
+      ]);
+      this.sess.s_bb = await createSessionWithFallback(bbBytes, bbUrl);
+      this.sess.s_cfm = await createSessionWithFallback(cfmBytes, cfmUrl);
+      this.sess.s_voc = await createSessionWithFallback(vocBytes, vocUrl);
       this.studio = true;
       this.variant = variant;
       this.loadMs = performance.now() - t0;
