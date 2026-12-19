@@ -27,6 +27,47 @@ async function modelBytes(url, onProgress) {   // served from the persistent on-
   if (onProgress) { try { onProgress({ loaded: buf.byteLength, total: buf.byteLength, cached: false, url }); } catch (_) {} }
   return new Uint8Array(buf);
 }
+async function fetchModelParts(urls, onProgress) {
+  if (!onProgress) return Promise.all(urls.map(u => modelBytes(u, null)));
+  const n = urls.length;
+  const loaded = new Array(n).fill(0);
+  const total = new Array(n).fill(0);
+  const seen = new Array(n).fill(false);
+  const cached = new Array(n).fill(false);
+  let maxLoaded = 0, maxTotal = 0;
+  const emit = () => {
+    let sumLoaded = 0, sumTotal = 0, allKnown = true, allCached = true;
+    for (let i = 0; i < n; i++) {
+      sumLoaded += loaded[i];
+      if (total[i] > 0) sumTotal += total[i];
+      else allKnown = false;
+      if (!seen[i] || !cached[i]) allCached = false;
+    }
+    if (sumLoaded > maxLoaded) maxLoaded = sumLoaded;
+    const reportedTotal = allKnown ? Math.max(maxTotal, sumTotal, maxLoaded) : 0;
+    if (reportedTotal > maxTotal) maxTotal = reportedTotal;
+    try { onProgress({ loaded: maxLoaded, total: reportedTotal, cached: allCached }); } catch (_) {}
+  };
+  return Promise.all(urls.map(async (url, idx) => {
+    const bytes = await modelBytes(url, p => {
+      if (!p) return;
+      seen[idx] = true;
+      if (typeof p.loaded === "number" && p.loaded > loaded[idx]) loaded[idx] = p.loaded;
+      if (typeof p.total === "number" && p.total > total[idx]) total[idx] = p.total;
+      if (p.cached) cached[idx] = true;
+      emit();
+    });
+    const afterLoaded = bytes.byteLength > loaded[idx] ? bytes.byteLength : loaded[idx];
+    const afterTotal = bytes.byteLength > total[idx] ? bytes.byteLength : total[idx];
+    if (!seen[idx] || afterLoaded !== loaded[idx] || afterTotal !== total[idx]) {
+      seen[idx] = true;
+      loaded[idx] = afterLoaded;
+      total[idx] = afterTotal;
+      emit();
+    }
+    return bytes;
+  }));
+}
 async function createSessionWithFallback(bytes, label) {
   try { return await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" }); }
   catch (err) {
@@ -128,19 +169,39 @@ class SakhiyaWeb {
     ort.env.wasm.wasmPaths = ORT_URL;
     ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
   }
+  async disposeSessions() {
+    const sess = this.sess;
+    this.sess = {};
+    this._vocoderUrl = null;
+    if (!sess) return;
+    const keys = ["s_bb", "s_cfm", "s_voc", "c_enc", "c_dec", "single", "encoder", "decoder", "vocoder", "sanskrit"];
+    for (const k of keys) {
+      const h = sess[k];
+      if (!h) continue;
+      try {
+        if (h._isGGUF && typeof h.dispose === "function") await h.dispose();
+        else if (typeof h.release === "function") await h.release();
+        else if (typeof h.dispose === "function") await h.dispose();
+      } catch (_) {}
+    }
+  }
   async init(variant = "fp16", base = "models/", onProgress = null) {
-    const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
-    if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
+    if (this.base !== base) { await this.disposeSessions(); this.base = base; this.cfg = null; this.variant = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
-    if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
+    if (this.variant === variant) return;
+    await this.disposeSessions();
+    const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
+    const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
     if (this.cfg && this.cfg.chibi_sf) {
       await this._ensureOrt();
       const encF = this.cfg.enc_file || "chibi_enc.int8.onnx";
       const decF = this.cfg.dec_file || "chibi_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
-      this.sess.c_enc = await createSessionWithFallback(await modelBytes(base + encF + cv, onProgress), base + encF + cv);
-      this.sess.c_dec = await createSessionWithFallback(await modelBytes(base + decF + cv, onProgress), base + decF + cv);
+      const encUrl = base + encF + cv, decUrl = base + decF + cv;
+      const [encBytes, decBytes] = await fetchModelParts([encUrl, decUrl], onProgress);
+      this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
+      this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
       this.chibi = true;
       this.studio = false;
       this.variant = variant;
@@ -154,9 +215,11 @@ class SakhiyaWeb {
       const cfmF = this.cfg.cfm_file || "mini_cfm_4step.fp16.onnx";
       const vocF = this.cfg.vocos_file || "mini_vocos.fp16.onnx";
       const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=101";
-      this.sess.s_bb = await createSessionWithFallback(await modelBytes(base + bbF + sv, onProgress), base + bbF + sv);
-      this.sess.s_cfm = await createSessionWithFallback(await modelBytes(base + cfmF + sv, onProgress), base + cfmF + sv);
-      this.sess.s_voc = await createSessionWithFallback(await modelBytes(base + vocF + sv, onProgress), base + vocF + sv);
+      const bbUrl = base + bbF + sv, cfmUrl = base + cfmF + sv, vocUrl = base + vocF + sv;
+      const [bbBytes, cfmBytes, vocBytes] = await fetchModelParts([bbUrl, cfmUrl, vocUrl], onProgress);
+      this.sess.s_bb = await createSessionWithFallback(bbBytes, bbUrl);
+      this.sess.s_cfm = await createSessionWithFallback(cfmBytes, cfmUrl);
+      this.sess.s_voc = await createSessionWithFallback(vocBytes, vocUrl);
       this.studio = true;
       this.variant = variant;
       this.loadMs = performance.now() - t0;
@@ -545,12 +608,13 @@ class SakhiyaWeb {
   }
   async _sayStudio(text, opt = {}) {
     const t0 = performance.now(), sr = Number(this.cfg.sample_rate || 24000);
+    const evalClean = !!opt.eval_clean, lang = opt.lang || "ne";
     const steps = Number(opt.steps || this.cfg.default_steps || 4);
     const temp = Number(opt.temp ?? this.cfg.default_temp ?? 0.5);
     const speed = Number(opt.rate || this.cfg.default_speed || 1.04);
     const sway = Number(this.cfg.sway ?? -0.3);
     const melMean = this.cfg.mel_mean, melStd = this.cfg.mel_std;
-    const norm = await SK.normalizeAsync(String(text || ""), opt.lang || "ne");
+    const norm = await SK.normalizeAsync(String(text || ""), lang);
     const rawParts = norm.split(/([।\.?!]+)\s*/);
     const chunks = [];
     for (let i = 0; i < rawParts.length; i += 2) {
@@ -579,7 +643,7 @@ class SakhiyaWeb {
     for (let ci = 0; ci < chunks.length; ci++) {
       const [chunk, gapMs] = chunks[ci];
       seed = 42 + ci * 7919;
-      const vo = SK.vocaSymbols(chunk, "ne");
+      const vo = SK.vocaSymbols(chunk, lang);
       const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = vo.stress || new Array(ids.length).fill(0);
       phs.push(vo.sym.join(" "));
@@ -608,9 +672,11 @@ class SakhiyaWeb {
       }
       const vocOut = await this.sess.s_voc.run({ mel: new ort.Tensor("float32", x, [1, nMels, T]) });
       let w = this._istftCenter(vocOut.real.data, vocOut.imag.data, T);
-      w = this._trimEdges(w, sr);
-      const fn = Math.min(Math.floor(0.01 * sr), Math.floor(w.length / 4));
-      for (let i = 0; i < fn; i++) { const g = i / fn; w[i] *= g; w[w.length - 1 - i] *= g; }
+      if (!evalClean) {
+        w = this._trimEdges(w, sr);
+        const fn = Math.min(Math.floor(0.01 * sr), Math.floor(w.length / 4));
+        for (let i = 0; i < fn; i++) { const g = i / fn; w[i] *= g; w[w.length - 1 - i] *= g; }
+      }
       pieces.push(w);
       if (gapMs > 0) pieces.push(new Float32Array(Math.floor(gapMs * sr / 1000)));
     }
@@ -618,34 +684,39 @@ class SakhiyaWeb {
     const wav = new Float32Array(total);
     let pos = 0, peak = 1e-6;
     for (const p of pieces) { wav.set(p, pos); pos += p.length; }
-    for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
-    const hsDb = Number(this.cfg.high_shelf_db ?? 0);
-    const hsHz = Number(this.cfg.high_shelf_hz ?? 7500);
-    if (hsDb !== 0 && wav.length > 0) {
-      const A = Math.pow(10, hsDb / 40), w0 = 2 * Math.PI * hsHz / sr;
-      const cw = Math.cos(w0), sw = Math.sin(w0), alpha = sw / (2 * Math.SQRT1_2);
-      const sa = 2 * Math.sqrt(A) * alpha;
-      const b0 = A * ((A + 1) + (A - 1) * cw + sa), b1 = -2 * A * ((A - 1) + (A + 1) * cw), b2 = A * ((A + 1) + (A - 1) * cw - sa);
-      const a0 = (A + 1) - (A - 1) * cw + sa, a1 = 2 * ((A - 1) - (A + 1) * cw), a2 = (A + 1) - (A - 1) * cw - sa;
-      const B0 = b0 / a0, B1 = b1 / a0, B2 = b2 / a0, A1 = a1 / a0, A2 = a2 / a0;
-      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-      peak = 1e-6;
-      for (let i = 0; i < wav.length; i++) {
-        const x0 = wav[i], y0 = B0 * x0 + B1 * x1 + B2 * x2 - A1 * y1 - A2 * y2;
-        x2 = x1; x1 = x0; y2 = y1; y1 = y0; wav[i] = y0;
-        const a = Math.abs(y0); if (a > peak) peak = a;
+    if (evalClean) {
+      for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
+    } else {
+      for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
+      const hsDb = Number(this.cfg.high_shelf_db ?? 0);
+      const hsHz = Number(this.cfg.high_shelf_hz ?? 7500);
+      if (hsDb !== 0 && wav.length > 0) {
+        const A = Math.pow(10, hsDb / 40), w0 = 2 * Math.PI * hsHz / sr;
+        const cw = Math.cos(w0), sw = Math.sin(w0), alpha = sw / (2 * Math.SQRT1_2);
+        const sa = 2 * Math.sqrt(A) * alpha;
+        const b0 = A * ((A + 1) + (A - 1) * cw + sa), b1 = -2 * A * ((A - 1) + (A + 1) * cw), b2 = A * ((A + 1) + (A - 1) * cw - sa);
+        const a0 = (A + 1) - (A - 1) * cw + sa, a1 = 2 * ((A - 1) - (A + 1) * cw), a2 = (A + 1) - (A - 1) * cw - sa;
+        const B0 = b0 / a0, B1 = b1 / a0, B2 = b2 / a0, A1 = a1 / a0, A2 = a2 / a0;
+        let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+        peak = 1e-6;
+        for (let i = 0; i < wav.length; i++) {
+          const x0 = wav[i], y0 = B0 * x0 + B1 * x1 + B2 * x2 - A1 * y1 - A2 * y2;
+          x2 = x1; x1 = x0; y2 = y1; y1 = y0; wav[i] = y0;
+          const a = Math.abs(y0); if (a > peak) peak = a;
+        }
       }
+      const sc = 0.90 / peak;
+      for (let i = 0; i < wav.length; i++) wav[i] *= sc;
     }
-    const sc = 0.90 / peak;
-    for (let i = 0; i < wav.length; i++) wav[i] *= sc;
     const ms = performance.now() - t0;
-    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [] };
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, "chunk") };
   }
   async _sayChibi(text, opt = {}) {
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
+    const evalClean = !!opt.eval_clean, lang = opt.lang || "ne";
     const speed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
-    const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? c.default_pitch_range ?? 1.0)));
-    const norm = await SK.normalizeAsync(String(text || ""), opt.lang || "ne");
+    const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? opt.pitch_scale ?? c.default_pitch_range ?? 1.0)));
+    const norm = await SK.normalizeAsync(String(text || ""), lang);
     const rawParts = norm.split(/([।\.?!]+)\s*/);
     const chunks = [];
     for (let i = 0; i < rawParts.length; i += 2) {
@@ -666,7 +737,7 @@ class SakhiyaWeb {
     const pieces = [], phs = [];
     for (let ci = 0; ci < chunks.length; ci++) {
       const [chunk, gapMs] = chunks[ci];
-      const vo = SK.vocaSymbols(chunk, "ne");
+      const vo = SK.vocaSymbols(chunk, lang);
       const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = vo.stress || new Array(ids.length).fill(0);
       phs.push(vo.sym.join(" "));
@@ -725,11 +796,15 @@ class SakhiyaWeb {
     const wav = new Float32Array(total);
     let off = 0, peak = 1e-6;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
-    for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
-    const sc = 0.90 / peak;
-    for (let i = 0; i < wav.length; i++) wav[i] *= sc;
+    if (evalClean) {
+      for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
+    } else {
+      for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
+      const sc = 0.90 / peak;
+      for (let i = 0; i < wav.length; i++) wav[i] *= sc;
+    }
     const ms = performance.now() - t0;
-    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [] };
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, "chunk") };
   }
   async say(text, opt = {}) {
     if (this.chibi) return this._sayChibi(text, opt);

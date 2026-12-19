@@ -7,7 +7,7 @@ self.window = self;
 const WORKER_SCRIPTS = ["gguf_session.js", "chibi_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
 let tts = null, ready = null, queue = Promise.resolve();
 let cancelledThrough = 0;
-let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false;
+let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false;
 const post = (m, t) => self.postMessage(m, t || []);
 
 function load(cfg) {
@@ -66,14 +66,30 @@ async function loadModel(cfg) {
   engine.sess = {};
   engine._vocoderUrl = null;
   self.MC.registerModel(engine.base, engine.cfg.model_rev);
+  let wasmP = Promise.resolve();
+  if (!ggufPreloaded && parsed && parsed.single_graph && !parsed.studio_flow && !parsed.chibi_sf && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function") {
+    ggufPreloaded = true;
+    const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
+    wasmP = self.SakhiyaGGUF.preload(wasmBase).catch(() => { ggufPreloaded = false; return null; });
+  }
   let lastModelPost = 0;
-  await engine.init('tiny', cfg.modelUrl, p => {
-    const now = performance.now();
-    const done = p.cached || (p.total > 0 && p.loaded >= p.total);
-    if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
-    lastModelPost = now;
-    post({ type: "status", id: cfg.id, stage: "model", loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached });
-  });
+  try {
+    await Promise.all([
+      wasmP,
+      engine.init('tiny', cfg.modelUrl, p => {
+        const now = performance.now();
+        const done = p.cached || (p.total > 0 && p.loaded >= p.total);
+        if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
+        lastModelPost = now;
+        post({ type: "status", id: cfg.id, stage: "model", loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached });
+      }),
+    ]);
+  } catch (err) {
+    if (typeof engine.disposeSessions === "function") {
+      try { await engine.disposeSessions(); } catch (_) {}
+    }
+    throw err;
+  }
   tts = engine;
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
   return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
@@ -88,11 +104,7 @@ async function init(cfg) {
       throw err;
     });
   }
-  const modelP = loadModel(cfg);
-  const wasmP = (self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function")
-    ? self.SakhiyaGGUF.preload(cfg.base + "wasm/").catch(() => null)
-    : Promise.resolve();
-  const [, , info] = await Promise.all([frontendReady, wasmP, modelP]);
+  const [, info] = await Promise.all([frontendReady, loadModel(cfg)]);
   installNormalizeWrapper();
   return info;
 }
@@ -107,6 +119,7 @@ function engineOptions(o) {
     rate: (tts.cfg.base_rate ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),
     pause_scale: base.pause_scale * n(o.pause, 1),
     pitch_scale: base.pitch_scale * n(o.expression, 1),
+    expression: n(o.expression, 1),
     pitch_shift: (ctl ? -0.02 : base.pitch_shift) + n(o.pitch, 0),
     energy_scale: base.energy_scale,
     eval_clean: !!o.eval_clean
@@ -150,7 +163,9 @@ self.onmessage = e => {
   } else if (m.type === "switchModel") {
     queue = queue.then(async () => {
       if (ready) { try { await ready; } catch (_) {} }
-      if (tts && tts.sess && tts.sess.single && typeof tts.sess.single.dispose === "function") {
+      if (tts && typeof tts.disposeSessions === "function") {
+        try { await tts.disposeSessions(); } catch (_) {}
+      } else if (tts && tts.sess && tts.sess.single && typeof tts.sess.single.dispose === "function") {
         try { tts.sess.single.dispose(); } catch (_) {}
       }
       tts = null;
@@ -177,7 +192,7 @@ self.onmessage = e => {
         if (!tts) throw new Error("Model is not loaded");
         const r = await render(m.text, m.opts || {});
         const wav = r.wav;
-        post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones }, [wav.buffer]);
+        post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones, audio_contract: r.audio_contract }, [wav.buffer]);
       } catch (err) { post({ type: "error", id: m.id, message: String(err && err.message || err) }); }
     });
   }
