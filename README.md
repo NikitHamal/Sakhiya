@@ -10,6 +10,7 @@ Small Nepali text-to-speech models that run right in your browser. No server, no
 
 | Model | Size (ONNX / GGUF) | Parameters | Notes |
 |---|---|---|---|
+| **Sakhiya Studio Mini** (default) | 13.7 MB (ONNX) | 7.9 M | Near-Studio quality. 4-step Flow Matching + compact neural vocoder in the browser. |
 | **Sakhiya 2** | 10.11 MB / 10.52 MB | 9.7 M | Best quality. Natural pacing, pauses and cleaner consonants. |
 | **Sakhiya 2 Lite** | 1.58 MB / 1.12 MB | 1.0 M | Good quality at about a tenth of the size. |
 | **Sakhiya 2 Nano** | 242 KB / 322 KB | 152 K | For very slow connections. |
