@@ -1,6 +1,6 @@
 {
   "arch": "sakhiya-studio",
-  "version": "1.1",
+  "version": "1.2",
   "tier": "sakhiya-studio-mini",
   "studio_flow": true,
   "sample_rate": 24000,
@@ -293,6 +293,5 @@
     1.5551092624664307,
     1.2800086736679077
   ],
-  "model_rev": "cc38ee67ac46bcb7",
-  "pitch_spread": 1.4
+  "model_rev": "61e160eedf8783c4"
 }
