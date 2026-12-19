@@ -6,6 +6,7 @@
 
   const MODELS = [
     { id: "sakhiya-studio-mini", label: "Sakhiya Studio Mini", badge: "Default", badgeCls: "top", size: "13.7 MB", params: "7.9M", featured: true, note: "Near-Studio quality at 13.7 MB. 4-step Flow Matching + compact neural vocoder." },
+    { id: "sakhiya-laya", label: "Sakhiya Laya", badge: "5.4 MB", badgeCls: "top", size: "5.4 MB", params: "4.5M", featured: true, note: "Compact & expressive 4.5M source-filter voice with lively prosody." },
     { id: "v2b", label: "Sakhiya v2b", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Natural pacing, pauses, and emphasis." },
     { id: "micro-am2", label: "Sakhiya Micro AM2", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "1.0M", note: "1M parameters. Good quality at a fraction of the size." },
     { id: "nano", label: "Sakhiya Nano", badge: "250 KB", badgeCls: "", size: "242 KB", params: "152K", note: "Loads instantly on slow connections." },

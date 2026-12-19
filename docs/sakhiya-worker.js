@@ -4,7 +4,7 @@
    Started by sakhiya.js; not meant to be loaded directly. */
 "use strict";
 self.window = self;
-const WORKER_SCRIPTS = ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
+const WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
 let tts = null, ready = null, queue = Promise.resolve();
 let cancelledThrough = 0;
 let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false;

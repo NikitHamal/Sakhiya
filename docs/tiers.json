@@ -17,6 +17,22 @@
       "precision": "int8+fp16"
     },
     {
+      "id": "sakhiya-laya",
+      "label": "Sakhiya Laya",
+      "dir": "models/sakhiya-laya/",
+      "variant": "tiny",
+      "ready": true,
+      "params": 4534987,
+      "int8_bytes": 5386063,
+      "fp16_bytes": 5386063,
+      "mb": 5.39,
+      "onnx_mb": 5.39,
+      "rtf": 0.025,
+      "rtf_onnx": 0.025,
+      "desc": "Compact & expressive. 4.5M source-filter voice with lively prosody at half the size (5.4 MB).",
+      "precision": "int8"
+    },
+    {
       "id": "sakhiya-2",
       "label": "Sakhiya 2",
       "dir": "models/sakhiya-2/",
@@ -153,6 +169,55 @@
             "mini_backbone.int8.onnx",
             "mini_cfm_4step.fp16.onnx",
             "mini_vocos.fp16.onnx"
+          ]
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.90",
+          "eval_clean_supported": true
+        }
+      },
+      {
+        "id": "sakhiya-laya",
+        "label": "Sakhiya Laya",
+        "modality": "tts",
+        "dir": "models/sakhiya-laya/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "Compact & expressive. 4.5M source-filter voice with lively prosody at half the size (5.4 MB).",
+        "size": {
+          "bytes": 5386063,
+          "int8_bytes": 5386063,
+          "fp16_bytes": 5386063,
+          "mb": 5.39,
+          "onnx_mb": 5.39
+        },
+        "latency": {
+          "rtf": 0.025,
+          "rtf_onnx": 0.025
+        },
+        "metrics": {},
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 4534987,
+          "gguf_file": null,
+          "parts": [
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
           ]
         },
         "audio_contract": {
