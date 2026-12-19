@@ -1,7 +1,7 @@
 {
-  "model_rev": "0f255c44bae36dde",
+  "model_rev": "ffe570c327836928",
   "arch": "sakhiya-studio",
-  "version": "1.0",
+  "version": "1.1",
   "tier": "sakhiya-studio",
   "studio_flow": true,
   "sample_rate": 24000,
@@ -9,10 +9,10 @@
   "hop_length": 256,
   "n_mels": 100,
   "backbone_file": "studio_backbone.int8.onnx",
-  "cfm_file": "studio_cfm_4step.int8.onnx",
+  "cfm_file": "studio_cfm_4step.fp16.onnx",
   "vocos_file": "studio_vocos.fp16.onnx",
   "default_steps": 4,
-  "default_temp": 0.65,
+  "default_temp": 0.5,
   "default_speed": 1.04,
   "sway": -0.3,
   "speaker_id": 2,
@@ -292,5 +292,7 @@
     1.664700984954834,
     1.5551092624664307,
     1.2800086736679077
-  ]
+  ],
+  "high_shelf_db": -3.0,
+  "high_shelf_hz": 7500
 }

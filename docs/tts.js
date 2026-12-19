@@ -137,9 +137,9 @@ class SakhiyaWeb {
     if (this.cfg && this.cfg.studio_flow) {
       await this._ensureOrt();
       const bbF = this.cfg.backbone_file || "studio_backbone.int8.onnx";
-      const cfmF = this.cfg.cfm_file || "studio_cfm_4step.int8.onnx";
+      const cfmF = this.cfg.cfm_file || "studio_cfm_4step.fp16.onnx";
       const vocF = this.cfg.vocos_file || "studio_vocos.fp16.onnx";
-      const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=100";
+      const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=101";
       this.sess.s_bb = await createSessionWithFallback(await modelBytes(base + bbF + sv, onProgress), base + bbF + sv);
       this.sess.s_cfm = await createSessionWithFallback(await modelBytes(base + cfmF + sv, onProgress), base + cfmF + sv);
       this.sess.s_voc = await createSessionWithFallback(await modelBytes(base + vocF + sv, onProgress), base + vocF + sv);
@@ -532,7 +532,7 @@ class SakhiyaWeb {
   async _sayStudio(text, opt = {}) {
     const t0 = performance.now(), sr = Number(this.cfg.sample_rate || 24000);
     const steps = Number(opt.steps || this.cfg.default_steps || 4);
-    const temp = Number(opt.temp ?? this.cfg.default_temp ?? 0.65);
+    const temp = Number(opt.temp ?? this.cfg.default_temp ?? 0.5);
     const speed = Number(opt.rate || this.cfg.default_speed || 1.04);
     const sway = Number(this.cfg.sway ?? -0.3);
     const melMean = this.cfg.mel_mean, melStd = this.cfg.mel_std;
@@ -605,6 +605,23 @@ class SakhiyaWeb {
     let pos = 0, peak = 1e-6;
     for (const p of pieces) { wav.set(p, pos); pos += p.length; }
     for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
+    const hsDb = Number(this.cfg.high_shelf_db ?? 0);
+    const hsHz = Number(this.cfg.high_shelf_hz ?? 7500);
+    if (hsDb !== 0 && wav.length > 0) {
+      const A = Math.pow(10, hsDb / 40), w0 = 2 * Math.PI * hsHz / sr;
+      const cw = Math.cos(w0), sw = Math.sin(w0), alpha = sw / (2 * Math.SQRT1_2);
+      const sa = 2 * Math.sqrt(A) * alpha;
+      const b0 = A * ((A + 1) + (A - 1) * cw + sa), b1 = -2 * A * ((A - 1) + (A + 1) * cw), b2 = A * ((A + 1) + (A - 1) * cw - sa);
+      const a0 = (A + 1) - (A - 1) * cw + sa, a1 = 2 * ((A - 1) - (A + 1) * cw), a2 = (A + 1) - (A - 1) * cw - sa;
+      const B0 = b0 / a0, B1 = b1 / a0, B2 = b2 / a0, A1 = a1 / a0, A2 = a2 / a0;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      peak = 1e-6;
+      for (let i = 0; i < wav.length; i++) {
+        const x0 = wav[i], y0 = B0 * x0 + B1 * x1 + B2 * x2 - A1 * y1 - A2 * y2;
+        x2 = x1; x1 = x0; y2 = y1; y1 = y0; wav[i] = y0;
+        const a = Math.abs(y0); if (a > peak) peak = a;
+      }
+    }
     const sc = 0.90 / peak;
     for (let i = 0; i < wav.length; i++) wav[i] *= sc;
     const ms = performance.now() - t0;
