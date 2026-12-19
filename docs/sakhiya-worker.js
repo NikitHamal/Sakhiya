@@ -99,15 +99,17 @@ async function init(cfg) {
 
 // Multipliers (1 = recommended) -> engine options.
 function engineOptions(o) {
-  const ctl = !!(tts.sess.single && tts.sess.single.inputNames && tts.sess.single.inputNames.includes("dur_mult"));
-  const base = self.STYLES.neutral, n = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
-  const spk = (tts.cfg.spk2id || {})[tts.cfg.default_speaker || "sakhiya"] ?? Number(tts.cfg.default_spk || 0);
+  const base = self.STYLES.neutral, cfg = (tts && tts.cfg) || {}, n = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
+  const spk = (cfg.spk2id || {})[cfg.default_speaker || "sakhiya"] ?? Number(cfg.default_spk || 0);
+  const baseRate = cfg.base_rate ?? base.rate ?? 1.0;
+  const basePitch = cfg.base_pitch_shift ?? base.pitch_shift ?? 0.0;
+  const basePitchScale = cfg.pitch_scale ?? base.pitch_scale ?? 1.12;
   return {
     lang: o.lang || "ne", spk, style: "neutral",
-    rate: (tts.cfg.base_rate ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),
+    rate: baseRate * n(o.speed, 1),
     pause_scale: base.pause_scale * n(o.pause, 1),
-    pitch_scale: base.pitch_scale * n(o.expression, 1),
-    pitch_shift: (ctl ? -0.02 : base.pitch_shift) + n(o.pitch, 0),
+    pitch_scale: basePitchScale * n(o.expression, 1),
+    pitch_shift: basePitch + n(o.pitch, 0),
     energy_scale: base.energy_scale,
     eval_clean: !!o.eval_clean
   };

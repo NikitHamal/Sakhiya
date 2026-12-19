@@ -23,7 +23,7 @@ VALID_PRECISIONS = ("int8", "fp16", "fp32", "q8_0", "mixed")
 
 ALLOWED_MANIFEST_KEYS = {"schema_version", "modality", "default_model", "note", "models"}
 ALLOWED_MODEL_KEYS = {
-    "id", "label", "modality", "dir", "precision", "ready", "desc",
+    "id", "label", "model_rev", "modality", "dir", "precision", "ready", "desc",
     "size", "latency", "metrics", "voices", "artifacts", "audio_contract",
 }
 ALLOWED_SIZE_KEYS = {
@@ -205,6 +205,7 @@ def upgrade_tts_manifest(legacy: dict[str, Any]) -> dict[str, Any]:
         canonical_models.append({
             "id": str(t["id"]),
             "label": t.get("label") or str(t["id"]),
+            "model_rev": t.get("model_rev"),
             "modality": "tts",
             "dir": t.get("dir"),
             "precision": prec,
@@ -327,6 +328,8 @@ def validate_manifest(doc: Any) -> list[str]:
             errors.append(f"{pfx}.precision must be one of {VALID_PRECISIONS}")
         if "ready" in entry and not isinstance(entry["ready"], bool):
             errors.append(f"{pfx}.ready must be a boolean")
+        if "model_rev" in entry and entry["model_rev"] is not None and (not isinstance(entry["model_rev"], str) or not entry["model_rev"]):
+            errors.append(f"{pfx}.model_rev must be a non-empty string or null")
 
         sz = entry.get("size")
         if not isinstance(sz, dict):

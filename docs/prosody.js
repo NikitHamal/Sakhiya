@@ -75,7 +75,7 @@
   function sentenceShift(k, n, first, last) {
     const pos = n > 1 ? k / Math.max(1, n - 1) : 0; let off = 0.035 - 0.05 * pos + 0.012 * H("shift", k), rate = 1 + 0.03 * H("rate", k);
     if (first) off += 0.012; if (last && n > 1) { off -= 0.03; rate *= 0.97; }
-    return [off, rate];
+    return [clamp(off * 0.10, -0.005, 0.005), clamp(1 + (rate - 1) * 0.10, 0.998, 1.002)];
   }
   function pauseMs(kind, prevWords, k) {
     let b = ({ sent: 340, q: 380, excl: 320, line: 540, para: 880 })[kind] || 340; b *= 1 + 0.12 * H("pause", k);
@@ -138,11 +138,15 @@
   }
   // long-form assembly: pause hierarchy, breath, room tone, held tails, continuous gain (bypassed when opt.eval_clean is true)
   async function sayLong(tts, text, opt) {
-    const o = opt || {}, evalClean = !!o.eval_clean;
-    const sr = tts.cfg.sample_rate, paras = splitText(text), pieces = []; let k = 0, gPrev = null, tot = 0;
+    const o = opt || {}, evalClean = !!o.eval_clean, cfg = (tts && tts.cfg) || {};
+    const baseStyle = (typeof window !== "undefined" && window.STYLES && (window.STYLES[o.style || "neutral"] || window.STYLES.neutral)) || {};
+    const baseRate = o.rate ?? cfg.base_rate ?? baseStyle.rate ?? 1.0;
+    const basePitch = o.pitch_shift ?? cfg.base_pitch_shift ?? baseStyle.pitch_shift ?? 0.0;
+    const basePitchScale = o.pitch_scale ?? cfg.pitch_scale ?? baseStyle.pitch_scale ?? 1.12;
+    const sr = cfg.sample_rate, paras = splitText(text), pieces = []; let k = 0, gPrev = null, tot = 0;
     for (let pi = 0; pi < paras.length; pi++) for (let si = 0; si < paras[pi].length; si++) {
       const [s, kind] = paras[pi][si], [off, rm] = sentenceShift(si, paras[pi].length, si === 0, si === paras[pi].length - 1);
-      const r = await tts.say(s, Object.assign({}, o, { _long: false, eval_clean: evalClean, plan_index: k, rate: (o.rate || 1.12) * rm, pitch_shift: (o.pitch_shift || -0.02) + off }));
+      const r = await tts.say(s, Object.assign({}, o, { _long: false, eval_clean: evalClean, plan_index: k, rate: baseRate * rm, pitch_shift: basePitch + off, pitch_scale: basePitchScale }));
       let w = r.wav, a0 = 0, a1 = w.length, mx = 1e-6; for (let i = 0; i < a1; i++) { const a = Math.abs(w[i]); if (a > mx) mx = a; } const pk = mx * 0.01;
       while (a0 < a1 && Math.abs(w[a0]) < pk) a0++; while (a1 > a0 && Math.abs(w[a1 - 1]) < pk) a1--;
       a0 = Math.max(0, a0 - Math.round(0.025 * sr)); a1 = Math.min(w.length, a1 + Math.round(0.09 * sr)); w = w.slice(a0, a1);
