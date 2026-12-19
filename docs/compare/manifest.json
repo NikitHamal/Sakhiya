@@ -321,6 +321,60 @@
      "sr": 24000
     }
    }
+  },
+  "sakhiya-chibi": {
+   "sakhiya": {
+    "greet": {
+     "file": "audio/sakhiya-chibi--sakhiya--greet.mp3",
+     "dur": 5.15,
+     "rtf": 0.025
+    },
+    "home": {
+     "file": "audio/sakhiya-chibi--sakhiya--home.mp3",
+     "dur": 4.54,
+     "rtf": 0.025
+    },
+    "ask": {
+     "file": "audio/sakhiya-chibi--sakhiya--ask.mp3",
+     "dur": 4.15,
+     "rtf": 0.025
+    },
+    "wow": {
+     "file": "audio/sakhiya-chibi--sakhiya--wow.mp3",
+     "dur": 4.58,
+     "rtf": 0.025
+    },
+    "short": {
+     "file": "audio/sakhiya-chibi--sakhiya--short.mp3",
+     "dur": 1.57,
+     "rtf": 0.025
+    },
+    "nums": {
+     "file": "audio/sakhiya-chibi--sakhiya--nums.mp3",
+     "dur": 8.47,
+     "rtf": 0.025
+    },
+    "tech": {
+     "file": "audio/sakhiya-chibi--sakhiya--tech.mp3",
+     "dur": 5.56,
+     "rtf": 0.025
+    },
+    "story": {
+     "file": "audio/sakhiya-chibi--sakhiya--story.mp3",
+     "dur": 5.79,
+     "rtf": 0.025
+    },
+    "news": {
+     "file": "audio/sakhiya-chibi--sakhiya--news.mp3",
+     "dur": 9.28,
+     "rtf": 0.025
+    },
+    "long": {
+     "file": "audio/sakhiya-chibi--sakhiya--long.mp3",
+     "dur": 18.66,
+     "rtf": 0.025
+    }
+   }
   }
  },
  "load_ms": {

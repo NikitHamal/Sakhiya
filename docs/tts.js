@@ -134,6 +134,20 @@ class SakhiyaWeb {
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
+    if (this.cfg && this.cfg.chibi_sf) {
+      await this._ensureOrt();
+      const encF = this.cfg.enc_file || "chibi_enc.int8.onnx";
+      const decF = this.cfg.dec_file || "chibi_dec.int8.onnx";
+      const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
+      this.sess.c_enc = await createSessionWithFallback(await modelBytes(base + encF + cv, onProgress), base + encF + cv);
+      this.sess.c_dec = await createSessionWithFallback(await modelBytes(base + decF + cv, onProgress), base + decF + cv);
+      this.chibi = true;
+      this.studio = false;
+      this.variant = variant;
+      this.loadMs = performance.now() - t0;
+      return;
+    }
+    this.chibi = false;
     if (this.cfg && this.cfg.studio_flow) {
       await this._ensureOrt();
       const bbF = this.cfg.backbone_file || "mini_backbone.int8.onnx";
@@ -627,7 +641,98 @@ class SakhiyaWeb {
     const ms = performance.now() - t0;
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [] };
   }
+  async _sayChibi(text, opt = {}) {
+    const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
+    const speed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
+    const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? c.default_pitch_range ?? 1.0)));
+    const norm = await SK.normalizeAsync(String(text || ""), opt.lang || "ne");
+    const rawParts = norm.split(/([।\.?!]+)\s*/);
+    const chunks = [];
+    for (let i = 0; i < rawParts.length; i += 2) {
+      const seg = (rawParts[i] || "").trim(), punc = (rawParts[i + 1] || "").trim();
+      if (seg) {
+        const gap = punc.includes("?") ? 240 : (punc.includes("!") ? 220 : ((punc.includes("।") || punc.includes(".")) ? 270 : 0));
+        chunks.push([seg + punc, gap]);
+      }
+    }
+    if (chunks.length) chunks[chunks.length - 1][1] = 0;
+    const symMap = new Map(c.symbols.map((s, i) => [s, i]));
+    const phoneSet = new Set(c.phone_ids || []);
+    const edgeSet = new Set(c.edge_ids || [2, 3]);
+    const vowelSet = new Set(c.vowel_ids || []);
+    const commaId = Number.isInteger(c.comma_id) ? c.comma_id : -1;
+    const commaMin = Number(c.comma_min_frames || 12);
+    const maxLog = Math.log1p(400);
+    const pieces = [], phs = [];
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const [chunk, gapMs] = chunks[ci];
+      const vo = SK.vocaSymbols(chunk, "ne");
+      const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
+      const st = vo.stress || new Array(ids.length).fill(0);
+      phs.push(vo.sym.join(" "));
+      const encOut = await this.sess.c_enc.run({
+        tokens: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
+        stress: new ort.Tensor("int64", BigInt64Array.from(st.map(BigInt)), [1, st.length]),
+      });
+      const hidden = encOut.hidden.data, C = encOut.hidden.dims[2];
+      const durLog = encOut.dur_log.data, pauseLogit = encOut.pause_logit.data;
+      const durs = new Array(ids.length);
+      let T = 0;
+      for (let i = 0; i < ids.length; i++) {
+        const clamped = Math.max(0, Math.min(maxLog, durLog[i]));
+        let fr = Math.max(1, Math.round(Math.expm1(clamped) / speed));
+        const present = phoneSet.has(ids[i]) || edgeSet.has(ids[i]) || (pauseLogit[i] > 0);
+        if (!present) fr = 0;
+        if (commaId >= 0 && ids[i] === commaId && i > 0 && i < ids.length - 2) fr = Math.max(fr, commaMin);
+        durs[i] = fr;
+        T += fr;
+      }
+      if (T < 1) continue;
+      const expH = new Float32Array(T * C);
+      const ff = new Float32Array(T * 3);
+      const vm = new Float32Array(T);
+      let pos = 0;
+      for (let i = 0; i < ids.length; i++) {
+        const d = durs[i]; if (d <= 0) continue;
+        const logd = Math.log1p(d) / 4.0;
+        const isV = vowelSet.has(ids[i]) ? 1.0 : 0.0;
+        const hOff = i * C;
+        for (let o = 0; o < d; o++) {
+          const rel = (o + 0.5) / d;
+          const dOff = pos * C;
+          for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
+          ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
+          vm[pos] = isV;
+          pos++;
+        }
+      }
+      const decOut = await this.sess.c_dec.run({
+        expanded_hidden: new ort.Tensor("float32", expH, [1, T, C]),
+        frame_feat: new ort.Tensor("float32", ff, [1, T, 3]),
+        vowel_mask: new ort.Tensor("float32", vm, [1, T]),
+        pitch_range: new ort.Tensor("float32", Float32Array.of(pitchRange), []),
+      });
+      const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
+      const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
+      const w = self.ChibiSF.synthesize(
+        decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
+        T, lead, trail, c, 42 + ci * 7919
+      );
+      pieces.push(w);
+      if (gapMs > 0) pieces.push(new Float32Array(Math.floor(gapMs * sr / 1000)));
+    }
+    let total = 0; for (const p of pieces) total += p.length;
+    const wav = new Float32Array(total);
+    let off = 0, peak = 1e-6;
+    for (const p of pieces) { wav.set(p, off); off += p.length; }
+    for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
+    const sc = 0.90 / peak;
+    for (let i = 0; i < wav.length; i++) wav[i] *= sc;
+    const ms = performance.now() - t0;
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [] };
+  }
   async say(text, opt = {}) {
+    if (this.chibi) return this._sayChibi(text, opt);
     if (this.studio) return this._sayStudio(text, opt);
     if (this.tag && !opt._notags && TAG_RE.test(String(text))) return this.sayTags(text, opt);
     if (this.bi && opt.lang !== "sa") return this.sayBi(text, opt);

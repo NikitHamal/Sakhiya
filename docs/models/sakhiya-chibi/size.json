@@ -1,0 +1,9 @@
+{
+  "bytes": 5386063,
+  "int8_bytes": 5386063,
+  "enc_bytes": 2294457,
+  "dec_bytes": 3091606,
+  "mb": 5.39,
+  "onnx_mb": 5.39,
+  "model_rev": "fae11e50e7828d89"
+}
