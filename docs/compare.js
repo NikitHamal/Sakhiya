@@ -5,6 +5,7 @@
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
   const MODELS = [
+    { id: "sakhiya-studio-mini", label: "Sakhiya Studio Mini", badge: "Default", badgeCls: "top", size: "13.7 MB", params: "7.9M", featured: true, note: "Near-Studio quality at 13.7 MB. 4-step Flow Matching + compact neural vocoder." },
     { id: "v2b", label: "Sakhiya v2b", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Natural pacing, pauses, and emphasis." },
     { id: "micro-am2", label: "Sakhiya Micro AM2", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "1.0M", note: "1M parameters. Good quality at a fraction of the size." },
     { id: "nano", label: "Sakhiya Nano", badge: "250 KB", badgeCls: "", size: "242 KB", params: "152K", note: "Loads instantly on slow connections." },
@@ -18,8 +19,8 @@
     loop: false,
     seqPlaying: false,
     activeKey: null,
-    sideA: "v2b",
-    sideB: "micro-am2",
+    sideA: "sakhiya-studio-mini",
+    sideB: "v2b",
     blind: false,
     swapped: false,
     votes: {},

@@ -134,6 +134,21 @@ class SakhiyaWeb {
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
+    if (this.cfg && this.cfg.studio_flow) {
+      await this._ensureOrt();
+      const bbF = this.cfg.backbone_file || "mini_backbone.int8.onnx";
+      const cfmF = this.cfg.cfm_file || "mini_cfm_4step.fp16.onnx";
+      const vocF = this.cfg.vocos_file || "mini_vocos.fp16.onnx";
+      const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=101";
+      this.sess.s_bb = await createSessionWithFallback(await modelBytes(base + bbF + sv, onProgress), base + bbF + sv);
+      this.sess.s_cfm = await createSessionWithFallback(await modelBytes(base + cfmF + sv, onProgress), base + cfmF + sv);
+      this.sess.s_voc = await createSessionWithFallback(await modelBytes(base + vocF + sv, onProgress), base + vocF + sv);
+      this.studio = true;
+      this.variant = variant;
+      this.loadMs = performance.now() - t0;
+      return;
+    }
+    this.studio = false;
     if (this.cfg && this.cfg.single_graph) {
       if (window.SakhiyaGGUF) {
         const ggufUrl = base + "model.q8_0.gguf";
@@ -479,7 +494,141 @@ class SakhiyaWeb {
     const wav = outs.length > 1 ? this.stitch(outs.map(c => c.wav), sr) : (outs[0] ? outs[0].wav : new Float32Array(0)), ms = performance.now() - t0;
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm: text, phones: phs.join(" | "), mel: outs.filter(c => c.mel).map(c => ({ d: c.mel, F: c.F })), audio_contract: this.audioContract(sr, !!o.eval_clean, "chunk") };
   }
+  _istftCenter(re, im, T) {
+    const N = 1024, H = 256, L = (T - 1) * H + N;
+    const y = new Float32Array(L), env = new Float32Array(L);
+    const a = new Float32Array(N), b = new Float32Array(N);
+    const win = this.win;
+    for (let t = 0; t < T; t++) {
+      for (let k = 0; k <= 512; k++) { a[k] = re[k * T + t]; b[k] = im[k * T + t]; }
+      a[0] = re[t]; b[0] = 0; b[512] = 0;
+      for (let k = 1; k < 512; k++) { a[N - k] = a[k]; b[N - k] = -b[k]; }
+      this.fft.transform(a, b);
+      const off = t * H;
+      for (let n = 0; n < N; n++) { const w = win[n]; y[off + n] += (a[n] / N) * w; env[off + n] += w * w; }
+    }
+    const p = N >> 1, out = new Float32Array(Math.max(0, L - 2 * p));
+    for (let i = 0; i < out.length; i++) out[i] = y[i + p] / Math.max(env[i + p], 1e-8);
+    return out;
+  }
+  _trimEdges(w, sr = 24000, threshDb = -42, padMs = 18) {
+    if (w.length < 480) return w;
+    const hop = 120, n = Math.floor((w.length - hop) / hop);
+    if (n < 2) return w;
+    const rms = new Float32Array(n); let peak = 1e-6;
+    for (let i = 0; i < n; i++) {
+      let s = 0; const b0 = i * hop;
+      for (let j = 0; j < hop; j++) s += w[b0 + j] * w[b0 + j];
+      rms[i] = Math.sqrt(s / hop); if (rms[i] > peak) peak = rms[i];
+    }
+    const thr = peak * Math.pow(10, threshDb / 20);
+    let i0 = 0, i1 = n - 1;
+    while (i0 < n && rms[i0] <= thr) i0++;
+    while (i1 > i0 && rms[i1] <= thr) i1--;
+    const pad = Math.floor(padMs * sr / 1000);
+    const s0 = Math.max(0, i0 * hop - pad), s1 = Math.min(w.length, (i1 + 1) * hop + pad);
+    return w.slice(s0, s1);
+  }
+  async _sayStudio(text, opt = {}) {
+    const t0 = performance.now(), sr = Number(this.cfg.sample_rate || 24000);
+    const steps = Number(opt.steps || this.cfg.default_steps || 4);
+    const temp = Number(opt.temp ?? this.cfg.default_temp ?? 0.5);
+    const speed = Number(opt.rate || this.cfg.default_speed || 1.04);
+    const sway = Number(this.cfg.sway ?? -0.3);
+    const melMean = this.cfg.mel_mean, melStd = this.cfg.mel_std;
+    const norm = await SK.normalizeAsync(String(text || ""), opt.lang || "ne");
+    const rawParts = norm.split(/([।\.?!]+)\s*/);
+    const chunks = [];
+    for (let i = 0; i < rawParts.length; i += 2) {
+      const seg = (rawParts[i] || "").trim(), punc = (rawParts[i + 1] || "").trim();
+      if (seg) {
+        const gap = punc.includes("?") ? 240 : (punc.includes("!") ? 220 : ((punc.includes("।") || punc.includes(".")) ? 270 : 0));
+        chunks.push([seg + punc, gap]);
+      }
+    }
+    if (chunks.length) chunks[chunks.length - 1][1] = 0;
+    const symMap = new Map(this.cfg.symbols.map((s, i) => [s, i]));
+    const ts = new Float32Array(steps + 1);
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      ts[i] = u + sway * (Math.cos(Math.PI * 0.5 * u) - 1 + u);
+    }
+    const pieces = [], phs = [];
+    let seed = 42;
+    const randn = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const u1 = Math.max(1e-7, seed / 4294967296);
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const u2 = seed / 4294967296;
+      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const [chunk, gapMs] = chunks[ci];
+      seed = 42 + ci * 7919;
+      const vo = SK.vocaSymbols(chunk, "ne");
+      const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
+      const st = vo.stress || new Array(ids.length).fill(0);
+      phs.push(vo.sym.join(" "));
+      const bbOut = await this.sess.s_bb.run({
+        tokens: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
+        stress: new ort.Tensor("int64", BigInt64Array.from(st.map(BigInt)), [1, st.length]),
+        speaker: new ort.Tensor("int64", BigInt64Array.from([BigInt(this.cfg.speaker_id ?? 2)]), [1]),
+        speed: new ort.Tensor("float32", Float32Array.of(speed), [1]),
+      });
+      const aco = bbOut.aco;
+      const T = aco.dims[1], nMels = 100;
+      const x = new Float32Array(nMels * T);
+      for (let i = 0; i < x.length; i++) x[i] = randn() * temp;
+      for (let s = 0; s < steps; s++) {
+        const vOut = await this.sess.s_cfm.run({
+          x_t: new ort.Tensor("float32", x, [1, nMels, T]),
+          t: new ort.Tensor("float32", Float32Array.of(ts[s]), [1]),
+          cond: aco,
+        });
+        const v = vOut.velocity.data, dt = ts[s + 1] - ts[s];
+        for (let i = 0; i < x.length; i++) x[i] += dt * v[i];
+      }
+      for (let m = 0; m < nMels; m++) {
+        const mu = melMean[m], sd = melStd[m], off = m * T;
+        for (let t = 0; t < T; t++) x[off + t] = x[off + t] * sd + mu;
+      }
+      const vocOut = await this.sess.s_voc.run({ mel: new ort.Tensor("float32", x, [1, nMels, T]) });
+      let w = this._istftCenter(vocOut.real.data, vocOut.imag.data, T);
+      w = this._trimEdges(w, sr);
+      const fn = Math.min(Math.floor(0.01 * sr), Math.floor(w.length / 4));
+      for (let i = 0; i < fn; i++) { const g = i / fn; w[i] *= g; w[w.length - 1 - i] *= g; }
+      pieces.push(w);
+      if (gapMs > 0) pieces.push(new Float32Array(Math.floor(gapMs * sr / 1000)));
+    }
+    let total = 0; for (const p of pieces) total += p.length;
+    const wav = new Float32Array(total);
+    let pos = 0, peak = 1e-6;
+    for (const p of pieces) { wav.set(p, pos); pos += p.length; }
+    for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
+    const hsDb = Number(this.cfg.high_shelf_db ?? 0);
+    const hsHz = Number(this.cfg.high_shelf_hz ?? 7500);
+    if (hsDb !== 0 && wav.length > 0) {
+      const A = Math.pow(10, hsDb / 40), w0 = 2 * Math.PI * hsHz / sr;
+      const cw = Math.cos(w0), sw = Math.sin(w0), alpha = sw / (2 * Math.SQRT1_2);
+      const sa = 2 * Math.sqrt(A) * alpha;
+      const b0 = A * ((A + 1) + (A - 1) * cw + sa), b1 = -2 * A * ((A - 1) + (A + 1) * cw), b2 = A * ((A + 1) + (A - 1) * cw - sa);
+      const a0 = (A + 1) - (A - 1) * cw + sa, a1 = 2 * ((A - 1) - (A + 1) * cw), a2 = (A + 1) - (A - 1) * cw - sa;
+      const B0 = b0 / a0, B1 = b1 / a0, B2 = b2 / a0, A1 = a1 / a0, A2 = a2 / a0;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      peak = 1e-6;
+      for (let i = 0; i < wav.length; i++) {
+        const x0 = wav[i], y0 = B0 * x0 + B1 * x1 + B2 * x2 - A1 * y1 - A2 * y2;
+        x2 = x1; x1 = x0; y2 = y1; y1 = y0; wav[i] = y0;
+        const a = Math.abs(y0); if (a > peak) peak = a;
+      }
+    }
+    const sc = 0.90 / peak;
+    for (let i = 0; i < wav.length; i++) wav[i] *= sc;
+    const ms = performance.now() - t0;
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [] };
+  }
   async say(text, opt = {}) {
+    if (this.studio) return this._sayStudio(text, opt);
     if (this.tag && !opt._notags && TAG_RE.test(String(text))) return this.sayTags(text, opt);
     if (this.bi && opt.lang !== "sa") return this.sayBi(text, opt);
     if (opt.lang === "auto") return this.sayMixed(text, opt);
