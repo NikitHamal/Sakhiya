@@ -138,9 +138,9 @@
         "label": "Sakhiya Studio Mini",
         "modality": "tts",
         "dir": "models/sakhiya-studio-mini/",
-        "precision": "int8+fp16",
+        "precision": "mixed",
         "ready": true,
-        "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
+        "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
         "size": {
           "bytes": 13410921,
           "int8_bytes": 13410921,
@@ -190,7 +190,7 @@
         "dir": "models/sakhiya-chibi/",
         "precision": "int8",
         "ready": true,
-        "desc": "Compact & expressive. 4.5M source-filter voice with lively prosody at half the size (5.4 MB).",
+        "desc": "Compact & expressive. 4.5M source-filter voice with weight-only INT8 (5.1 MB).",
         "size": {
           "bytes": 5055952,
           "int8_bytes": 5055952,

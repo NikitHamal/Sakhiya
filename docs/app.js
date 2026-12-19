@@ -15,6 +15,7 @@ const PRESETS = [
 const SLIDERS = [["speed", "Speed", .7, 1.5, .01, 1, "×"], ["pause", "Pauses", .3, 2.5, .01, 1, "×"], ["expression", "Expressiveness", .5, 1.8, .01, 1, "×"], ["pitch", "Pitch", -.6, .6, .01, 0, ""], ["energy", "Loudness", .6, 1.5, .01, 1, "×"]];
 const put = (id, t) => { const e = $(id), n = e.lastElementChild; if (n) n.textContent = t; e.hidden = !t; };
 const fmtSize = b => b < 1e6 ? Math.round(b / 1000) + " KB" : (b / 1e6).toFixed(b < 1e8 ? 1 : 0) + " MB";
+const fmtParams = n => n >= 995e3 ? (n / 1e6).toFixed(n < 1e6 ? 2 : 1) + " M" : Math.round(n / 1e3) + " K";
 const fmtBytes = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : (b / 1048576).toFixed(1) + " MB";
 const tier = () => TIERS.find(t => t.id === st.tier) || TIERS[0];
 const sliderValues = () => { const v = {}; SLIDERS.forEach(([k]) => v[k] = +$("#r_" + k).value); return v; };
@@ -52,10 +53,30 @@ function renderTiers() {
   });
   const list = $("#modelList"); if (!list) return; list.innerHTML = "";
   TIERS.forEach(t => {
+    const gguf = t.artifacts && t.artifacts.gguf_file;
+    const parts = (t.artifacts && Array.isArray(t.artifacts.parts)) ? t.artifacts.parts : [];
+    const listId = `onnx-${t.id}`;
+    const dlAction = gguf
+      ? `<a class="btn text" href="${t.dir}${gguf}" download="${t.id}.gguf"><span class="ms i-download" aria-hidden="true"></span>Save GGUF</a>`
+      : `<button type="button" class="btn text onnx-toggle" aria-expanded="false" aria-controls="${listId}"><span class="ms i-download" aria-hidden="true"></span>Save ONNX (${parts.length} files)<span class="ms i-expand_more" aria-hidden="true"></span></button>`;
+    const onnxFiles = !gguf && parts.length
+      ? `<div class="onnx-files" id="${listId}" hidden>${[...parts, "config.json"].map(f =>
+          `<a class="onnx-file" href="${t.dir}${f}" download="${f}"><code>${f}</code><span class="ms i-download" aria-hidden="true"></span></a>`
+        ).join("")}</div>`
+      : "";
     const c = el("div", "card", `<div class="card-h"><span class="ms i-memory" aria-hidden="true"></span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
-      <p>${t.desc}</p><p class="muted">${(t.params / 1e6).toFixed(t.params < 1e6 ? 2 : 1)} M parameters · 24 kHz · runs on CPU in the browser</p>
-      <div class="actions"><button class="btn tonal" data-try="${t.id}"><span class="ms i-play_arrow" aria-hidden="true"></span>Try it</button><span class="grow"></span><a class="btn text" href="${t.dir}model.q8_0.gguf" download="${t.id}.gguf"><span class="ms i-download" aria-hidden="true"></span>Save GGUF</a></div>`);
+      <p>${t.desc}</p><p class="muted">${fmtParams(t.params)} parameters · 24 kHz · runs on CPU in the browser</p>
+      <div class="actions"><button type="button" class="btn tonal" data-try="${t.id}"><span class="ms i-play_arrow" aria-hidden="true"></span>Try it</button><span class="grow"></span>${dlAction}</div>${onnxFiles}`);
     c.querySelector("[data-try]").onclick = () => { st.tier = t.id; renderTiers(); renderStorage(); location.hash = "#studio"; };
+    const toggle = c.querySelector(".onnx-toggle");
+    if (toggle) {
+      const panel = c.querySelector(".onnx-files");
+      toggle.onclick = () => {
+        const open = toggle.getAttribute("aria-expanded") === "true";
+        toggle.setAttribute("aria-expanded", String(!open));
+        panel.hidden = open;
+      };
+    }
     list.appendChild(c);
   });
 }
@@ -196,6 +217,26 @@ function init() {
   $("#reset").onclick = resetSliders; resetSliders();
   $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
   $("#clearModels").onclick = async () => { if (window.MC) { await MC.clear(); renderStorage(); } };
-  fetch("tiers.json").then(r => r.json()).then(j => { TIERS = j.tiers; renderTiers(); renderStorage(); Sakhiya.warm(st.tier); }).catch(() => { $("#msg").textContent = "Could not load the model list."; });
+  fetch("tiers.json").then(r => r.json()).then(j => {
+    const canonical = j.manifest_v1 && Array.isArray(j.manifest_v1.models) ? j.manifest_v1.models : null;
+    if (canonical) {
+      if (j.manifest_v1.default_model) st.tier = j.manifest_v1.default_model;
+      TIERS = canonical.map(m => ({
+        id: m.id,
+        label: m.label,
+        dir: m.dir,
+        desc: m.desc,
+        params: m.artifacts?.params ?? 0,
+        int8_bytes: m.size?.bytes ?? m.size?.int8_bytes ?? 0,
+        artifacts: m.artifacts || { gguf_file: null, parts: null }
+      }));
+    } else {
+      TIERS = (j.tiers || []).map(t => ({
+        ...t,
+        artifacts: { gguf_file: t.gguf_file ?? null, parts: t.parts ?? null }
+      }));
+    }
+    renderTiers(); renderStorage(); Sakhiya.warm(st.tier);
+  }).catch(() => { $("#msg").textContent = "Could not load the model list."; });
 }
 init();

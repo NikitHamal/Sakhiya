@@ -33,11 +33,24 @@ const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
 // Versioned-model path: Micro's real config with a test model_rev (no shipped tier sets one today).
 const V3_CONFIG = { ...JSON.parse(fs.readFileSync(path.join(DOCS, "models", "micro-am2", "config.json"), "utf-8")), model_rev: "r1" };
 const V2B_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v2b", "config.json"), "utf-8"));
-const TIERS = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8")).tiers;
+const TIERS_DOC = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8"));
+const TIERS = TIERS_DOC.tiers;
+const V1_BY_ID = new Map((TIERS_DOC.manifest_v1?.models || []).map(m => [m.id, m]));
 for (const t of TIERS) {
-  const onnx = path.join(DOCS, t.dir, "model.int8.onnx");
-  assert.ok(fs.existsSync(onnx), `tiers.json lists ${t.id} but ${onnx} is missing`);
-  assert.equal(t.int8_bytes, fs.statSync(onnx).size, `Expected ${t.id} int8_bytes in tiers.json to match model.int8.onnx size`);
+  const parts = V1_BY_ID.get(t.id)?.artifacts?.parts;
+  if (Array.isArray(parts) && parts.length) {
+    let total = 0;
+    for (const part of parts) {
+      const fp = path.join(DOCS, t.dir, part);
+      assert.ok(fs.existsSync(fp), `tiers.json lists ${t.id} part ${fp} but it is missing`);
+      total += fs.statSync(fp).size;
+    }
+    assert.equal(t.int8_bytes, total, `Expected ${t.id} int8_bytes in tiers.json to match sum of ONNX parts`);
+  } else {
+    const onnx = path.join(DOCS, t.dir, "model.int8.onnx");
+    assert.ok(fs.existsSync(onnx), `tiers.json lists ${t.id} but ${onnx} is missing`);
+    assert.equal(t.int8_bytes, fs.statSync(onnx).size, `Expected ${t.id} int8_bytes in tiers.json to match model.int8.onnx size`);
+  }
   if (t.gguf_file) assert.ok(fs.existsSync(path.join(DOCS, t.dir, t.gguf_file)), `tiers.json lists ${t.id}/${t.gguf_file} but the file is missing`);
 }
 const V3_BYTES = TIERS.find(t => t.id === "sakhiya-2-lite").int8_bytes;
@@ -259,17 +272,19 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.ok(configFetches.length >= 1 && configFetches[0].opts.cache === "no-cache", "Sakhiya.warm must fetch config.json with cache: no-cache");
 
   // Static assets and versioned worker scripts are prefetched at low priority
+  const SAKHIYA_V = SAKHIYA_SRC.match(/var DEFAULT_V = "([^"]+)"/)[1];
   const fetchedByUrl = new Map(env.fetches.map(f => [f.abs, f]));
   const expectedStatic = [
-    ORIGIN + "sakhiya-worker.js?v=96",
-    ORIGIN + "gguf_session.js?v=96",
-    ORIGIN + "g2p.js?v=96",
-    ORIGIN + "voca_frontend.js?v=96",
-    ORIGIN + "prosody.js?v=96",
-    ORIGIN + "mixed.js?v=96",
-    ORIGIN + "roman.js?v=96",
-    ORIGIN + "modelcache.js?v=96",
-    ORIGIN + "tts.js?v=96",
+    ORIGIN + `sakhiya-worker.js?v=${SAKHIYA_V}`,
+    ORIGIN + `gguf_session.js?v=${SAKHIYA_V}`,
+    ORIGIN + `chibi_sf.js?v=${SAKHIYA_V}`,
+    ORIGIN + `g2p.js?v=${SAKHIYA_V}`,
+    ORIGIN + `voca_frontend.js?v=${SAKHIYA_V}`,
+    ORIGIN + `prosody.js?v=${SAKHIYA_V}`,
+    ORIGIN + `mixed.js?v=${SAKHIYA_V}`,
+    ORIGIN + `roman.js?v=${SAKHIYA_V}`,
+    ORIGIN + `modelcache.js?v=${SAKHIYA_V}`,
+    ORIGIN + `tts.js?v=${SAKHIYA_V}`,
     ORIGIN + "wasm/sakhiya_voca_wasm.js",
     ORIGIN + "wasm/sakhiya_voca_wasm.wasm",
     ORIGIN + "data/frontend.json",
