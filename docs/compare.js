@@ -5,9 +5,9 @@
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
   const MODELS = [
-    { id: "sakhiya-studio-mini", label: "Sakhiya Studio Mini", badge: "Default", badgeCls: "top", size: "13.4 MB", params: "7.9M", featured: true, note: "Near-Studio quality at 13.4 MB. 4-step Flow Matching + compact neural vocoder." },
-    { id: "sakhiya-chibi", label: "Sakhiya Chibi", badge: "5.1 MB", badgeCls: "top", size: "5.1 MB", params: "4.5M", featured: true, note: "Compact & expressive 4.5M source-filter voice with lively prosody." },
-    { id: "v2b", label: "Sakhiya v2b", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Natural pacing, pauses, and emphasis." },
+    { id: "sakhiya-chibi", label: "Sakhiya Chibi", badge: "Default", badgeCls: "top", size: "5.1 MB", params: "4.5M", featured: true, note: "Default. Compact & expressive 4.5M source-filter voice with lively prosody (5.1 MB)." },
+    { id: "sakhiya-studio-mini", label: "Sakhiya Studio Mini", badge: "13.4 MB", badgeCls: "top", size: "13.4 MB", params: "7.9M", featured: true, note: "Near-Studio quality at 13.4 MB. 4-step Flow Matching + compact neural vocoder." },
+    { id: "v2b", label: "Sakhiya v2b", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Flagship GGUF voice. Natural pacing, pauses, and emphasis." },
     { id: "micro-am2", label: "Sakhiya Micro AM2", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "1.0M", note: "1M parameters. Good quality at a fraction of the size." },
     { id: "nano", label: "Sakhiya Nano", badge: "250 KB", badgeCls: "", size: "242 KB", params: "152K", note: "Loads instantly on slow connections." },
     { id: "femto", label: "Sakhiya Femto", badge: "100 KB", badgeCls: "", size: "93 KB", params: "38K", note: "Smallest Nepali voice we ship." },
@@ -20,7 +20,7 @@
     loop: false,
     seqPlaying: false,
     activeKey: null,
-    sideA: "sakhiya-studio-mini",
+    sideA: "sakhiya-chibi",
     sideB: "v2b",
     blind: false,
     swapped: false,
@@ -61,7 +61,7 @@
     return (m[v] && m[v][sentId]) ? m[v][sentId] : null;
   }
 
-  const AUDIO_V = "89";
+  const AUDIO_V = "90";
   const audioUrl = c => "compare/" + c.file + "?v=" + AUDIO_V;
 
   function preloadSentence(sentId) {

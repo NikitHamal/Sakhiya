@@ -1,22 +1,6 @@
 {
   "tiers": [
     {
-      "id": "sakhiya-studio-mini",
-      "label": "Sakhiya Studio Mini",
-      "dir": "models/sakhiya-studio-mini/",
-      "variant": "tiny",
-      "ready": true,
-      "params": 7868000,
-      "int8_bytes": 13410921,
-      "fp16_bytes": 13410921,
-      "mb": 13.41,
-      "onnx_mb": 13.41,
-      "rtf": 0.055,
-      "rtf_onnx": 0.055,
-      "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
-      "precision": "int8+fp16"
-    },
-    {
       "id": "sakhiya-chibi",
       "label": "Sakhiya Chibi",
       "dir": "models/sakhiya-chibi/",
@@ -27,10 +11,26 @@
       "fp16_bytes": 5055952,
       "mb": 5.06,
       "onnx_mb": 5.06,
-      "rtf": 0.025,
-      "rtf_onnx": 0.025,
-      "desc": "Compact & expressive. 4.5M source-filter voice with weight-only INT8 (5.1 MB).",
+      "rtf": 0.0417,
+      "rtf_onnx": 0.0417,
+      "desc": "Default. Compact & expressive 4.5M source-filter voice with weight-only INT8 (5.1 MB).",
       "precision": "int8"
+    },
+    {
+      "id": "sakhiya-studio-mini",
+      "label": "Sakhiya Studio Mini",
+      "dir": "models/sakhiya-studio-mini/",
+      "variant": "tiny",
+      "ready": true,
+      "params": 7868000,
+      "int8_bytes": 13410921,
+      "fp16_bytes": 13410921,
+      "mb": 13.41,
+      "onnx_mb": 13.41,
+      "rtf": 0.0986,
+      "rtf_onnx": 0.0986,
+      "desc": "Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
+      "precision": "int8+fp16"
     },
     {
       "id": "sakhiya-2",
@@ -53,7 +53,7 @@
       "ggml_min_cosine_exact": 0.999569,
       "closed_loop_wer": 0.3333,
       "closed_loop_cer": 0.0945,
-      "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants."
+      "desc": "Flagship GGUF voice. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants."
     },
     {
       "id": "sakhiya-2-lite",
@@ -130,9 +130,58 @@
   "manifest_v1": {
     "schema_version": "model-manifest.v1",
     "modality": "tts",
-    "default_model": "sakhiya-studio-mini",
+    "default_model": "sakhiya-chibi",
     "note": "Measured GGUF Q8_0 sizes, single-threaded WASM SIMD128 RTFs (10-clip Nepali set), 4-thread native GGUF RTFs, and Shrota Base closed-loop WER/CER.",
     "models": [
+      {
+        "id": "sakhiya-chibi",
+        "label": "Sakhiya Chibi",
+        "modality": "tts",
+        "dir": "models/sakhiya-chibi/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "Default. Compact & expressive 4.5M source-filter voice with lively prosody (5.1 MB).",
+        "size": {
+          "bytes": 5055952,
+          "int8_bytes": 5055952,
+          "fp16_bytes": 5055952,
+          "mb": 5.06,
+          "onnx_mb": 5.06
+        },
+        "latency": {
+          "rtf": 0.0417,
+          "rtf_onnx": 0.0417
+        },
+        "metrics": {},
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 4534987,
+          "gguf_file": null,
+          "parts": [
+            "chibi_enc.int8.onnx",
+            "chibi_dec.int8.onnx"
+          ]
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.90",
+          "eval_clean_supported": true
+        }
+      },
       {
         "id": "sakhiya-studio-mini",
         "label": "Sakhiya Studio Mini",
@@ -140,7 +189,7 @@
         "dir": "models/sakhiya-studio-mini/",
         "precision": "int8+fp16",
         "ready": true,
-        "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
+        "desc": "Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
         "size": {
           "bytes": 13410921,
           "int8_bytes": 13410921,
@@ -149,8 +198,8 @@
           "onnx_mb": 13.41
         },
         "latency": {
-          "rtf": 0.055,
-          "rtf_onnx": 0.055
+          "rtf": 0.0986,
+          "rtf_onnx": 0.0986
         },
         "metrics": {},
         "voices": [
@@ -184,62 +233,13 @@
         }
       },
       {
-        "id": "sakhiya-chibi",
-        "label": "Sakhiya Chibi",
-        "modality": "tts",
-        "dir": "models/sakhiya-chibi/",
-        "precision": "int8",
-        "ready": true,
-        "desc": "Compact & expressive. 4.5M source-filter voice with lively prosody at half the size (5.4 MB).",
-        "size": {
-          "bytes": 5055952,
-          "int8_bytes": 5055952,
-          "fp16_bytes": 5055952,
-          "mb": 5.06,
-          "onnx_mb": 5.06
-        },
-        "latency": {
-          "rtf": 0.025,
-          "rtf_onnx": 0.025
-        },
-        "metrics": {},
-        "voices": [
-          {
-            "id": "sakhiya",
-            "label": "Sakhiya",
-            "gender": "f",
-            "language": "ne"
-          }
-        ],
-        "artifacts": {
-          "variant": "tiny",
-          "params": 4534987,
-          "gguf_file": null,
-          "parts": [
-            "chibi_enc.int8.onnx",
-            "chibi_dec.int8.onnx"
-          ]
-        },
-        "audio_contract": {
-          "sample_rate_hz": 24000,
-          "channels": 1,
-          "amplitude_range": [
-            -1.0,
-            1.0
-          ],
-          "amplitude_scale": 1.0,
-          "mastering": "peak_0.90",
-          "eval_clean_supported": true
-        }
-      },
-      {
         "id": "sakhiya-2",
         "label": "Sakhiya 2",
         "modality": "tts",
         "dir": "models/sakhiya-2/",
         "precision": "q8_0",
         "ready": true,
-        "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants.",
+        "desc": "Flagship GGUF voice. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants.",
         "size": {
           "bytes": 10517568,
           "int8_bytes": 10108658,

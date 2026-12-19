@@ -7,100 +7,377 @@
 
   var PHASE_STEPS = 1 << 24;
 
-  function makeFFT(n) {
-    var half = n >> 1;
-    var bitrev = new Uint16Array(n);
-    var bits = Math.round(Math.log2(n));
-    for (var i = 0; i < n; i++) {
-      var x = i, r = 0;
-      for (var b = 0; b < bits; b++) { r = (r << 1) | (x & 1); x >>= 1; }
-      bitrev[i] = r;
+  // High-resolution sine LUT (8192 entries + 1 guard) with linear interpolation (max error < 7.5e-8).
+  var TRIG_SIZE = 8192;
+  var TRIG_MASK = TRIG_SIZE - 1;
+  var TRIG_QUARTER = TRIG_SIZE >> 2;
+  var HALF_TRIG_SIZE = TRIG_SIZE * 0.5;
+  var RAD_TO_LUT = TRIG_SIZE / (2.0 * Math.PI);
+  var SIN_LUT = new Float64Array(TRIG_SIZE + 1);
+  for (var _ti = 0; _ti <= TRIG_SIZE; _ti++) {
+    SIN_LUT[_ti] = Math.sin(2.0 * Math.PI * _ti / TRIG_SIZE);
+  }
+
+  // Fast exp(x) for x in [-14, 6]: exp(x) = 2^k * 2^f via 2^k table + 1024-entry 2^f LUT (rel err < 6e-8).
+  var EXP_LOG2E = Math.LOG2E;
+  var EXP_INT_OFFSET = 22;
+  var POW2_INT = new Float64Array(36);
+  for (var _ei = 0; _ei < 36; _ei++) {
+    POW2_INT[_ei] = Math.pow(2.0, _ei - EXP_INT_OFFSET);
+  }
+  var EXP_FRAC_SIZE = 1024;
+  var POW2_FRAC = new Float64Array(EXP_FRAC_SIZE + 1);
+  for (var _ef = 0; _ef <= EXP_FRAC_SIZE; _ef++) {
+    POW2_FRAC[_ef] = Math.pow(2.0, _ef / EXP_FRAC_SIZE);
+  }
+
+  // Real-signal FFT of even length n = 2*m, computed via an m-point radix-4 complex FFT
+  // (with optional initial radix-2 stage when log2(m) is odd) and fused digit-reversal on input packing.
+  function makeRealFFT(n) {
+    var m = n >> 1;
+    var mHalf = m >> 1;
+    var bits = Math.round(Math.log2(m));
+    var oddBits = (bits & 1) === 1;
+
+    // Radix-4 (and trailing radix-2 if oddBits) digit-reversal table for size m
+    var perm = new Uint16Array(m);
+    for (var i = 0; i < m; i++) {
+      var x = i, r = 0, rem = bits;
+      while (rem >= 2) {
+        r = (r << 2) | (x & 3);
+        x >>= 2;
+        rem -= 2;
+      }
+      if (rem === 1) r = (r << 1) | (x & 1);
+      perm[i] = r;
     }
-    var cosT = new Float32Array(half);
-    var sinT = new Float32Array(half);
-    for (var k = 0; k < half; k++) {
-      var ang = -2.0 * Math.PI * k / n;
-      cosT[k] = Math.cos(ang);
-      sinT[k] = Math.sin(ang);
+
+    // Contiguous radix-4 stage twiddles: for each stage sz, store W^k, W^(2k), W^(3k) for k=0..q-1
+    var firstR4 = oddBits ? 8 : 4;
+    var r4Stages = [];
+    for (var sz = firstR4; sz <= m; sz <<= 2) {
+      var q = sz >> 2;
+      var tw = new Float32Array(q * 6); // [c1, s1, c2, s2, c3, s3] per k
+      var step = -2.0 * Math.PI / sz;
+      for (var k = 0; k < q; k++) {
+        var a1 = step * k;
+        var a2 = a1 * 2.0;
+        var a3 = a1 * 3.0;
+        var o = k * 6;
+        tw[o] = Math.cos(a1); tw[o + 1] = Math.sin(a1);
+        tw[o + 2] = Math.cos(a2); tw[o + 3] = Math.sin(a2);
+        tw[o + 4] = Math.cos(a3); tw[o + 5] = Math.sin(a3);
+      }
+      r4Stages.push({ sz: sz, q: q, tw: tw });
     }
+
+    // Unpack/pack twiddles W_n^k = exp(-i * 2*pi*k / n) for k = 0..mHalf
+    var uCos = new Float32Array(mHalf + 1);
+    var uSin = new Float32Array(mHalf + 1);
+    for (var uk = 0; uk <= mHalf; uk++) {
+      var uang = -2.0 * Math.PI * uk / n;
+      uCos[uk] = Math.cos(uang);
+      uSin[uk] = Math.sin(uang);
+    }
+
+    var zRe = new Float32Array(m);
+    var zIm = new Float32Array(m);
+    var invM = 1.0 / m;
+
+    // Assumes zRe/zIm are already stored in perm[] order!
+    function complexForwardPermuted(re, im) {
+      var i;
+      if (oddBits) {
+        // Initial radix-2 stage (size 2)
+        for (i = 0; i < m; i += 2) {
+          var a0r = re[i], a0i = im[i];
+          var b0r = re[i + 1], b0i = im[i + 1];
+          re[i] = a0r + b0r; im[i] = a0i + b0i;
+          re[i + 1] = a0r - b0r; im[i + 1] = a0i - b0i;
+        }
+      } else {
+        // Initial radix-4 stage (size 4, all twiddles = 1)
+        for (i = 0; i < m; i += 4) {
+          var r0 = re[i], i0 = im[i];
+          var r1 = re[i + 1], i1 = im[i + 1];
+          var r2 = re[i + 2], i2 = im[i + 2];
+          var r3 = re[i + 3], i3 = im[i + 3];
+          var t0r = r0 + r2, t0i = i0 + i2;
+          var t1r = r0 - r2, t1i = i0 - i2;
+          var t2r = r1 + r3, t2i = i1 + i3;
+          var t3r = r1 - r3, t3i = i1 - i3;
+          re[i] = t0r + t2r; im[i] = t0i + t2i;
+          re[i + 1] = t1r + t3i; im[i + 1] = t1i - t3r;
+          re[i + 2] = t0r - t2r; im[i + 2] = t0i - t2i;
+          re[i + 3] = t1r - t3i; im[i + 3] = t1i + t3r;
+        }
+      }
+
+      var startStage = oddBits ? 0 : 1;
+      for (var st = startStage; st < r4Stages.length; st++) {
+        var stage = r4Stages[st];
+        var sz2 = stage.sz;
+        var q2 = stage.q;
+        var q2x2 = q2 << 1;
+        var q2x3 = q2x2 + q2;
+        var tw2 = stage.tw;
+        for (i = 0; i < m; i += sz2) {
+          // k = 0: all twiddles are (1, 0)
+          var p0 = i, p1 = i + q2, p2 = i + q2x2, p3 = i + q2x3;
+          var a0r0 = re[p0], a0i0 = im[p0];
+          var a1r0 = re[p1], a1i0 = im[p1];
+          var a2r0 = re[p2], a2i0 = im[p2];
+          var a3r0 = re[p3], a3i0 = im[p3];
+          var u0r0 = a0r0 + a2r0, u0i0 = a0i0 + a2i0;
+          var u1r0 = a0r0 - a2r0, u1i0 = a0i0 - a2i0;
+          var u2r0 = a1r0 + a3r0, u2i0 = a1i0 + a3i0;
+          var u3r0 = a1r0 - a3r0, u3i0 = a1i0 - a3i0;
+          re[p0] = u0r0 + u2r0; im[p0] = u0i0 + u2i0;
+          re[p1] = u1r0 + u3i0; im[p1] = u1i0 - u3r0;
+          re[p2] = u0r0 - u2r0; im[p2] = u0i0 - u2i0;
+          re[p3] = u1r0 - u3i0; im[p3] = u1i0 + u3r0;
+
+          for (var k2 = 1, to = 6; k2 < q2; k2++, to += 6) {
+            var q0 = i + k2, q1 = q0 + q2, qp2 = q0 + q2x2, qp3 = q0 + q2x3;
+            var x0r = re[q0], x0i = im[q0];
+            var x1r = re[q1], x1i = im[q1];
+            var x2r = re[qp2], x2i = im[qp2];
+            var x3r = re[qp3], x3i = im[qp3];
+
+            var c1 = tw2[to], s1 = tw2[to + 1];
+            var c2 = tw2[to + 2], s2 = tw2[to + 3];
+            var c3 = tw2[to + 4], s3 = tw2[to + 5];
+
+            var b1r = c1 * x1r - s1 * x1i, b1i = c1 * x1i + s1 * x1r;
+            var b2r = c2 * x2r - s2 * x2i, b2i = c2 * x2i + s2 * x2r;
+            var b3r = c3 * x3r - s3 * x3i, b3i = c3 * x3i + s3 * x3r;
+
+            var t0r2 = x0r + b2r, t0i2 = x0i + b2i;
+            var t1r2 = x0r - b2r, t1i2 = x0i - b2i;
+            var t2r2 = b1r + b3r, t2i2 = b1i + b3i;
+            var t3r2 = b1r - b3r, t3i2 = b1i - b3i;
+
+            re[q0] = t0r2 + t2r2; im[q0] = t0i2 + t2i2;
+            re[q1] = t1r2 + t3i2; im[q1] = t1i2 - t3r2;
+            re[qp2] = t0r2 - t2r2; im[qp2] = t0i2 - t2i2;
+            re[qp3] = t1r2 - t3i2; im[qp3] = t1i2 + t3r2;
+          }
+        }
+      }
+    }
+
+    function unpackForward(outRe, outIm) {
+      complexForwardPermuted(zRe, zIm);
+      var z0r = zRe[0], z0i = zIm[0];
+      outRe[0] = z0r + z0i;
+      outIm[0] = 0.0;
+      outRe[m] = z0r - z0i;
+      outIm[m] = 0.0;
+
+      for (var k = 1; k < mHalf; k++) {
+        var mk = m - k;
+        var ar = zRe[k], ai = zIm[k];
+        var br = zRe[mk], bi = -zIm[mk];
+        var er = 0.5 * (ar + br);
+        var ei = 0.5 * (ai + bi);
+        var or = 0.5 * (ai - bi);
+        var oi = -0.5 * (ar - br);
+        var wr = uCos[k], wi = uSin[k];
+        var tr = wr * or - wi * oi;
+        var ti = wr * oi + wi * or;
+        outRe[k] = er + tr;
+        outIm[k] = ei + ti;
+        outRe[mk] = er - tr;
+        outIm[mk] = ti - ei;
+      }
+      var hr = zRe[mHalf], hi = zIm[mHalf];
+      outRe[mHalf] = hr;
+      outIm[mHalf] = -hi;
+    }
+
     return {
       n: n,
-      forward: function (re, im) {
-        var i, j, tmp;
-        for (i = 0; i < n; i++) {
-          j = bitrev[i];
-          if (j > i) {
-            tmp = re[i]; re[i] = re[j]; re[j] = tmp;
-            tmp = im[i]; im[i] = im[j]; im[j] = tmp;
-          }
+      m: m,
+      invM: invM,
+      perm: perm,
+      zRe: zRe,
+      zIm: zIm,
+      unpackForward: unpackForward,
+      inverseRealIntoOLA: function (inRe, inIm, out, wSum, center, samples, winInvM, windowSq) {
+        // Pack conj(Z[k]) directly into perm[] slots!
+        var x0 = inRe[0], xm = inRe[m];
+        zRe[0] = 0.5 * (x0 + xm);
+        zIm[0] = -0.5 * (x0 - xm);
+
+        for (var k = 1; k < mHalf; k++) {
+          var mk = m - k;
+          var xkr = inRe[k], xki = inIm[k];
+          var xmr = inRe[mk], xmi = -inIm[mk];
+          var er = 0.5 * (xkr + xmr);
+          var ei = 0.5 * (xki + xmi);
+          var dr = 0.5 * (xkr - xmr);
+          var di = 0.5 * (xki - xmi);
+          var wr = uCos[k], wi = uSin[k];
+          var or = wr * dr + wi * di;
+          var oi = wr * di - wi * dr;
+          var pk = perm[k];
+          var pmk = perm[mk];
+          zRe[pk] = er - oi;
+          zIm[pk] = -(ei + or);
+          zRe[pmk] = er + oi;
+          zIm[pmk] = ei - or;
         }
-        for (var size = 2; size <= n; size <<= 1) {
-          var hs = size >> 1;
-          var step = n / size;
-          for (i = 0; i < n; i += size) {
-            for (var k = 0; k < hs; k++) {
-              var idx = k * step;
-              var wr = cosT[idx], wi = sinT[idx];
-              var a = i + k, b = a + hs;
-              var tr = wr * re[b] - wi * im[b];
-              var ti = wr * im[b] + wi * re[b];
-              re[b] = re[a] - tr;
-              im[b] = im[a] - ti;
-              re[a] += tr;
-              im[a] += ti;
+        var ph = perm[mHalf];
+        zRe[ph] = inRe[mHalf];
+        zIm[ph] = inIm[mHalf];
+
+        complexForwardPermuted(zRe, zIm);
+
+        if (center >= 0 && center + n <= samples) {
+          for (var j = 0; j < m; j++) {
+            var j2 = j << 1;
+            var di0 = center + j2;
+            out[di0] += zRe[j] * winInvM[j2];
+            out[di0 + 1] -= zIm[j] * winInvM[j2 + 1];
+            wSum[di0] += windowSq[j2];
+            wSum[di0 + 1] += windowSq[j2 + 1];
+          }
+        } else {
+          for (var jb = 0; jb < m; jb++) {
+            var jb2 = jb << 1;
+            var d0 = center + jb2;
+            var d1 = d0 + 1;
+            if (d0 >= 0 && d0 < samples) {
+              out[d0] += zRe[jb] * winInvM[jb2];
+              wSum[d0] += windowSq[jb2];
+            }
+            if (d1 >= 0 && d1 < samples) {
+              out[d1] -= zIm[jb] * winInvM[jb2 + 1];
+              wSum[d1] += windowSq[jb2 + 1];
             }
           }
-        }
-      },
-      inverse: function (re, im) {
-        var i;
-        for (i = 0; i < n; i++) im[i] = -im[i];
-        this.forward(re, im);
-        var inv = 1.0 / n;
-        for (i = 0; i < n; i++) {
-          re[i] *= inv;
-          im[i] = -im[i] * inv;
         }
       }
     };
   }
 
   var FFT_CACHE = {};
-  function getFFT(n) {
-    if (!FFT_CACHE[n]) FFT_CACHE[n] = makeFFT(n);
+  function getRealFFT(n) {
+    if (!FFT_CACHE[n]) FFT_CACHE[n] = makeRealFFT(n);
     return FFT_CACHE[n];
   }
 
-  function hannWindow(n) {
-    var w = new Float32Array(n);
-    for (var i = 0; i < n; i++) w[i] = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * i / n));
-    return w;
-  }
-
-  function makeLifter(size, first) {
-    var s = new Float32Array(size);
-    for (var i = 0; i < size; i++) s[i] = 1.0 / (1.0 + (first + i) / 4.0);
-    if (first === 0) s[0] = 2.0;
-    return s;
-  }
-
-  function makeRng(seed) {
-    var s = (seed >>> 0) || 1;
-    var spare = null;
-    function uni() {
-      s = (s + 0x6D2B79F5) >>> 0;
-      var t = Math.imul(s ^ (s >>> 15), 1 | s);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296.0;
+  var HANN_CACHE = {};
+  function getHannWindow(n) {
+    if (!HANN_CACHE[n]) {
+      var w = new Float32Array(n);
+      var w2 = new Float32Array(n);
+      var wInvM = new Float32Array(n);
+      var invM = 2.0 / n;
+      var step = 2.0 * Math.PI / n;
+      for (var i = 0; i < n; i++) {
+        var v = 0.5 * (1.0 - Math.cos(step * i));
+        w[i] = v;
+        w2[i] = v * v;
+        wInvM[i] = v * invM;
+      }
+      HANN_CACHE[n] = { w: w, w2: w2, wInvM: wInvM };
     }
-    return function gaussian() {
-      if (spare !== null) { var v = spare; spare = null; return v; }
-      var u1 = Math.max(1e-7, uni()), u2 = uni();
+    return HANN_CACHE[n];
+  }
+
+  var LIFTER_CACHE = {};
+  function getLifter(size, first) {
+    var key = size + ":" + first;
+    if (!LIFTER_CACHE[key]) {
+      var s = new Float32Array(size);
+      for (var i = 0; i < size; i++) s[i] = 1.0 / (1.0 + (first + i) / 4.0);
+      if (first === 0) s[0] = 2.0;
+      LIFTER_CACHE[key] = s;
+    }
+    return LIFTER_CACHE[key];
+  }
+
+  var KERNEL_CACHE = {};
+  function getHannKernel(smooth) {
+    if (!KERNEL_CACHE[smooth]) {
+      var width = 2 * smooth + 1;
+      var k = new Float32Array(width);
+      var sumSq = 0.0;
+      var step = 2.0 * Math.PI / (width + 1);
+      for (var i = 0; i < width; i++) {
+        var v = 0.5 * (1.0 - Math.cos(step * (i + 1)));
+        k[i] = v;
+        sumSq += v * v;
+      }
+      var nrm = Math.sqrt(sumSq);
+      for (var j = 0; j < width; j++) k[j] /= nrm;
+      KERNEL_CACHE[smooth] = k;
+    }
+    return KERNEL_CACHE[smooth];
+  }
+
+  // Deterministic Box-Muller Gaussian RNG matching exact Mulberry32 uniform sequence,
+  // accelerated with SIN_LUT and batch fill.
+  function makeRngState(seed) {
+    return { s: (seed >>> 0) || 1, hasSpare: false, spare: 0.0 };
+  }
+
+  function fillGaussian(dst, n, st) {
+    var s = st.s;
+    var i = 0;
+    var sinLut = SIN_LUT;
+    if (st.hasSpare && n > 0) {
+      dst[0] = st.spare;
+      st.hasSpare = false;
+      i = 1;
+    }
+    var nEnd = n - 1;
+    while (i < nEnd) {
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t1 = Math.imul(s ^ (s >>> 15), 1 | s);
+      t1 = (t1 + Math.imul(t1 ^ (t1 >>> 7), 61 | t1)) ^ t1;
+      var u1 = ((t1 ^ (t1 >>> 14)) >>> 0) * 2.3283064365386963e-10;
+      if (u1 < 1e-7) u1 = 1e-7;
+
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t2 = Math.imul(s ^ (s >>> 15), 1 | s);
+      t2 = (t2 + Math.imul(t2 ^ (t2 >>> 7), 61 | t2)) ^ t2;
+      var u2 = ((t2 ^ (t2 >>> 14)) >>> 0) * 2.3283064365386963e-10;
+
       var r = Math.sqrt(-2.0 * Math.log(u1));
-      var ang = 2.0 * Math.PI * u2;
-      spare = r * Math.sin(ang);
-      return r * Math.cos(ang);
-    };
+      var pu = u2 * TRIG_SIZE;
+      var pidx = pu | 0;
+      var pfrac = pu - pidx;
+      var is = pidx & TRIG_MASK;
+      var ic = (pidx + TRIG_QUARTER) & TRIG_MASK;
+      dst[i] = r * (sinLut[ic] + pfrac * (sinLut[ic + 1] - sinLut[ic]));
+      dst[i + 1] = r * (sinLut[is] + pfrac * (sinLut[is + 1] - sinLut[is]));
+      i += 2;
+    }
+    if (i < n) {
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t3 = Math.imul(s ^ (s >>> 15), 1 | s);
+      t3 = (t3 + Math.imul(t3 ^ (t3 >>> 7), 61 | t3)) ^ t3;
+      var u3 = ((t3 ^ (t3 >>> 14)) >>> 0) * 2.3283064365386963e-10;
+      if (u3 < 1e-7) u3 = 1e-7;
+
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t4 = Math.imul(s ^ (s >>> 15), 1 | s);
+      t4 = (t4 + Math.imul(t4 ^ (t4 >>> 7), 61 | t4)) ^ t4;
+      var u4 = ((t4 ^ (t4 >>> 14)) >>> 0) * 2.3283064365386963e-10;
+
+      var r2 = Math.sqrt(-2.0 * Math.log(u3));
+      var pu2 = u4 * TRIG_SIZE;
+      var pidx2 = pu2 | 0;
+      var pfrac2 = pu2 - pidx2;
+      var is2 = pidx2 & TRIG_MASK;
+      var ic2 = (pidx2 + TRIG_QUARTER) & TRIG_MASK;
+      dst[i] = r2 * (sinLut[ic2] + pfrac2 * (sinLut[ic2 + 1] - sinLut[ic2]));
+      st.spare = r2 * (sinLut[is2] + pfrac2 * (sinLut[is2 + 1] - sinLut[is2]));
+      st.hasSpare = true;
+    }
+    st.s = s;
   }
 
   function pulseTrain(f0, sr, hop, limit) {
@@ -108,27 +385,54 @@
     var samples = frames * hop;
     var out = new Float32Array(samples);
     var cycleInt = 0;
-    var twoPi = 2.0 * Math.PI;
+    var invSr = 1.0 / sr;
+    var invHop = 1.0 / hop;
+    var invPhaseSteps = 1.0 / PHASE_STEPS;
+    var limitSr = limit * sr;
+    var sinLut = SIN_LUT;
+
     for (var f = 0; f < frames; f++) {
-      var l0 = Math.log(Math.max(1.0, f0[f]));
-      var l1 = Math.log(Math.max(1.0, f + 1 < frames ? f0[f + 1] : f0[f]));
+      var f0a = f0[f] > 1.0 ? f0[f] : 1.0;
+      var f0b = f + 1 < frames ? f0[f + 1] : f0[f];
+      if (f0b < 1.0) f0b = 1.0;
+      var stepMul = f0a === f0b ? 1.0 : Math.exp((Math.log(f0b) - Math.log(f0a)) * invHop);
+      var freq = f0a;
       var within = 0.0;
       var base = f * hop;
-      var startFrac = cycleInt / PHASE_STEPS;
+      var cyc = cycleInt * invPhaseSteps;
+
       for (var s = 0; s < hop; s++) {
-        var r = s / hop;
-        var freq = Math.exp(l0 * (1.0 - r) + l1 * r);
-        within += freq / sr;
-        var cyc = within + startFrac;
-        var theta = twoPi * (cyc - Math.floor(cyc));
-        var harm = Math.max(1.0, limit * sr / freq);
-        var whole = Math.floor(harm);
-        var denom = 2.0 * Math.sin(theta * 0.5);
-        var core = Math.abs(denom) < 1e-6
-          ? whole
-          : Math.sin((whole + 0.5) * theta) / denom - 0.5;
-        var val = core + (harm - whole) * Math.cos((whole + 1.0) * theta);
-        out[base + s] = val * Math.sqrt(2.0 / harm);
+        var inc = freq * invSr;
+        within += inc;
+        cyc += inc;
+        if (cyc >= 1.0) cyc -= 1.0;
+
+        var harm = limitSr / freq;
+        if (harm < 1.0) harm = 1.0;
+        var whole = harm | 0;
+
+        var u0 = cyc * HALF_TRIG_SIZE;
+        var idx0 = u0 | 0;
+        var denom = 2.0 * (sinLut[idx0] + (u0 - idx0) * (sinLut[idx0 + 1] - sinLut[idx0]));
+
+        var core;
+        if (denom < 1e-6 && denom > -1e-6) {
+          core = whole;
+        } else {
+          var u1 = (whole + 0.5) * cyc * TRIG_SIZE;
+          var idx1 = u1 | 0;
+          var i1 = idx1 & TRIG_MASK;
+          var s1 = sinLut[i1] + (u1 - idx1) * (sinLut[i1 + 1] - sinLut[i1]);
+          core = s1 / denom - 0.5;
+        }
+
+        var u2 = (whole + 1.0) * cyc * TRIG_SIZE;
+        var idx2 = u2 | 0;
+        var i2 = (idx2 + TRIG_QUARTER) & TRIG_MASK;
+        var c2 = sinLut[i2] + (u2 - idx2) * (sinLut[i2 + 1] - sinLut[i2]);
+
+        out[base + s] = (core + (harm - whole) * c2) * Math.sqrt(2.0 / harm);
+        freq *= stepMul;
       }
       var frac = within - Math.floor(within);
       cycleInt = (cycleInt + Math.round(frac * PHASE_STEPS)) % PHASE_STEPS;
@@ -136,32 +440,24 @@
     return out;
   }
 
-  function hannKernel(smooth) {
-    var width = 2 * smooth + 1;
-    var k = new Float32Array(width);
-    var sumSq = 0.0;
-    for (var i = 0; i < width; i++) {
-      var v = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * (i + 1) / (width + 1)));
-      k[i] = v;
-      sumSq += v * v;
-    }
-    var nrm = Math.sqrt(sumSq);
-    for (var j = 0; j < width; j++) k[j] /= nrm;
-    return k;
-  }
-
-  function filterBranch(src, frames, nSub, fftSize, hopSize, window, isHarmonic, coeffs, c, phaseDepth, rng) {
-    var fft = getFFT(fftSize);
+  function filterBranch(src, frames, nSub, fftSize, hopSize, winObj, isHarmonic, coeffs, c, phaseDepth, rngState) {
+    var rfft = getRealFFT(fftSize);
     var half = fftSize >> 1;
     var bins = half + 1;
     var samples = src.length;
-    var pad = fftSize >> 1;
+    var pad = half;
+    var window = winObj.w;
+    var windowSq = winObj.w2;
+    var winInvM = winObj.wInvM;
     var out = new Float32Array(samples);
     var wSum = new Float32Array(samples);
-    var re = new Float32Array(fftSize);
-    var im = new Float32Array(fftSize);
+    var specRe = new Float32Array(bins);
+    var specIm = new Float32Array(bins);
     var respRe = new Float32Array(bins);
     var respIm = new Float32Array(bins);
+    var zRe = rfft.zRe;
+    var zIm = rfft.zIm;
+    var perm = rfft.perm;
 
     var sr = c.sample_rate || 24000;
     var frameHop = c.hop || 256;
@@ -170,109 +466,222 @@
     var cepAnti = isHarmonic ? (c.cep_anti || 16) : 0;
     var split = cepCausal + cepAnti;
     var stride = split + steps;
-    var cLift = isHarmonic ? makeLifter(cepCausal, 0) : makeLifter(cepCausal, 0);
-    var aLift = isHarmonic && cepAnti > 0 ? makeLifter(cepAnti, 1) : null;
+    var cLift = getLifter(cepCausal, 0);
+    var aLift = isHarmonic && cepAnti > 0 ? getLifter(cepAnti, 1) : null;
 
     var smooth = isHarmonic && phaseDepth > 0 ? (c.phase_noise_smooth || 2) : 0;
-    var pKernel = smooth > 0 ? hannKernel(smooth) : null;
+    var pKernel = smooth > 0 ? getHannKernel(smooth) : null;
     var pnStart = c.phase_noise_start || 500.0;
     var pnFull = c.phase_noise_full || 2000.0;
-    var pRamp = null, pRing = null;
+    var pRamp = null, pRing = null, pHead = 0, kw = 0;
     if (pKernel) {
       pRamp = new Float32Array(bins);
+      var hzStep = sr / fftSize;
+      var invSpan = 1.0 / (pnFull - pnStart);
       for (var b = 0; b < bins; b++) {
-        var hz = b * (sr / fftSize);
-        var t = (hz - pnStart) / (pnFull - pnStart);
+        var t = (b * hzStep - pnStart) * invSpan;
         pRamp[b] = (t < 0 ? 0 : (t > 1 ? 1 : t)) * phaseDepth;
       }
-      var kw = pKernel.length;
+      kw = pKernel.length;
       pRing = new Array(kw);
       for (var qi = 0; qi < kw; qi++) {
         var row = new Float32Array(bins);
-        for (var qb = 0; qb < bins; qb++) row[qb] = rng();
+        fillGaussian(row, bins, rngState);
         pRing[qi] = row;
       }
     }
 
-    var last = Math.max(0, frames - 1);
+    // For noise branch (!isHarmonic), cepstrum[1..cepCausal-1] is invariant across all subframes
+    // of a frame; only DC offset coeffs[hBase + split + subOff] changes!
+    // Cache base log-mag, cos(ph), sin(ph) per frame to cut noise cepstrum FFTs & phase trig by 4x.
+    var noiseCachedHere = -1;
+    var noiseBaseRe = isHarmonic ? null : new Float32Array(bins);
+    var noiseCosPh = isHarmonic ? null : new Float32Array(bins);
+    var noiseSinPh = isHarmonic ? null : new Float32Array(bins);
+
+    var sinLut = SIN_LUT;
+    var pow2Int = POW2_INT;
+    var pow2Frac = POW2_FRAC;
+    var last = frames > 0 ? frames - 1 : 0;
+    var maxClampedSub = steps * frames - 1;
+
     for (var sf = 0; sf < nSub; sf++) {
-      var clampedSub = sf < steps * frames ? sf : steps * frames - 1;
-      var here = Math.min(Math.floor(clampedSub / steps), last);
-      var follow = isHarmonic ? Math.min(Math.floor((clampedSub + 1) / steps), last) : here;
-      var subOff = clampedSub % steps;
+      var clampedSub = sf <= maxClampedSub ? sf : maxClampedSub;
+      var here = (clampedSub / steps) | 0;
+      if (here > last) here = last;
+      var follow = isHarmonic ? (((clampedSub + 1) / steps) | 0) : here;
+      if (follow > last) follow = last;
+      var subOff = clampedSub - here * steps;
       var hBase = here * stride;
       var fBase = follow * stride;
 
-      re.fill(0); im.fill(0);
       if (isHarmonic) {
-        re[0] = 0.5 * (coeffs[hBase] + coeffs[fBase]) * cLift[0] + coeffs[hBase + split + subOff];
+        zRe.fill(0);
+        zIm.fill(0);
+        zRe[0] = 0.5 * (coeffs[hBase] + coeffs[fBase]) * cLift[0] + coeffs[hBase + split + subOff];
         for (var i = 1; i < cepCausal; i++) {
-          re[i] = 0.5 * (coeffs[hBase + i] + coeffs[fBase + i]) * cLift[i];
+          var cv = 0.5 * (coeffs[hBase + i] + coeffs[fBase + i]) * cLift[i];
+          var pi = perm[i >> 1];
+          if (i & 1) zIm[pi] = cv;
+          else zRe[pi] = cv;
         }
         for (var a = 0; a < cepAnti; a++) {
-          re[fftSize - 1 - a] = 0.5 * (coeffs[hBase + cepCausal + a] + coeffs[fBase + cepCausal + a]) * aLift[a];
+          var av = 0.5 * (coeffs[hBase + cepCausal + a] + coeffs[fBase + cepCausal + a]) * aLift[a];
+          var pos = fftSize - 1 - a;
+          var pa = perm[pos >> 1];
+          if (pos & 1) zIm[pa] = av;
+          else zRe[pa] = av;
         }
-      } else {
-        re[0] = coeffs[hBase] * cLift[0] + coeffs[hBase + split + subOff];
-        for (var ni = 1; ni < cepCausal; ni++) {
-          re[ni] = coeffs[hBase + ni] * cLift[ni];
-        }
-      }
-      fft.forward(re, im);
+        rfft.unpackForward(specRe, specIm);
 
-      if (pKernel) {
-        var kw2 = pKernel.length;
-        for (var b2 = 0; b2 < bins; b2++) {
-          var mag = Math.exp(Math.max(-14, Math.min(6, re[b2])));
-          var ph = im[b2];
-          var sm = 0.0;
-          for (var ki = 0; ki < kw2; ki++) sm += pKernel[ki] * pRing[ki][b2];
-          ph += sm * pRamp[b2];
-          respRe[b2] = mag * Math.cos(ph);
-          respIm[b2] = mag * Math.sin(ph);
+        if (pKernel) {
+          if (kw === 5) {
+            var k0 = pKernel[0], k1 = pKernel[1], k2 = pKernel[2], k3 = pKernel[3], k4 = pKernel[4];
+            var r0 = pRing[pHead];
+            var r1 = pRing[pHead + 1 < 5 ? pHead + 1 : pHead - 4];
+            var r2 = pRing[pHead + 2 < 5 ? pHead + 2 : pHead - 3];
+            var r3 = pRing[pHead + 3 < 5 ? pHead + 3 : pHead - 2];
+            var r4 = pRing[pHead + 4 < 5 ? pHead + 4 : pHead - 1];
+            for (var b2 = 0; b2 < bins; b2++) {
+              var x2 = specRe[b2];
+              if (x2 < -14.0) x2 = -14.0;
+              else if (x2 > 6.0) x2 = 6.0;
+              var yf = x2 * EXP_LOG2E;
+              var ek = Math.floor(yf);
+              var ef = (yf - ek) * EXP_FRAC_SIZE;
+              var ej = ef | 0;
+              var mag = pow2Int[ek + EXP_INT_OFFSET] * (pow2Frac[ej] + (ef - ej) * (pow2Frac[ej + 1] - pow2Frac[ej]));
+
+              var sm = k0 * r0[b2] + k1 * r1[b2] + k2 * r2[b2] + k3 * r3[b2] + k4 * r4[b2];
+              var ph = specIm[b2] + sm * pRamp[b2];
+              var pu = ph * RAD_TO_LUT;
+              var pidx = Math.floor(pu);
+              var pfrac = pu - pidx;
+              var is2 = pidx & TRIG_MASK;
+              var ic2 = (pidx + TRIG_QUARTER) & TRIG_MASK;
+              respRe[b2] = mag * (sinLut[ic2] + pfrac * (sinLut[ic2 + 1] - sinLut[ic2]));
+              respIm[b2] = mag * (sinLut[is2] + pfrac * (sinLut[is2 + 1] - sinLut[is2]));
+            }
+            fillGaussian(r0, bins, rngState);
+            pHead = pHead + 1 < 5 ? pHead + 1 : 0;
+          } else {
+            for (var b2g = 0; b2g < bins; b2g++) {
+              var x2g = specRe[b2g];
+              if (x2g < -14.0) x2g = -14.0;
+              else if (x2g > 6.0) x2g = 6.0;
+              var yfg = x2g * EXP_LOG2E;
+              var ekg = Math.floor(yfg);
+              var efg = (yfg - ekg) * EXP_FRAC_SIZE;
+              var ejg = efg | 0;
+              var magg = pow2Int[ekg + EXP_INT_OFFSET] * (pow2Frac[ejg] + (efg - ejg) * (pow2Frac[ejg + 1] - pow2Frac[ejg]));
+
+              var smg = 0.0;
+              for (var ki = 0; ki < kw; ki++) {
+                smg += pKernel[ki] * pRing[(pHead + ki) % kw][b2g];
+              }
+              var phg = specIm[b2g] + smg * pRamp[b2g];
+              var pug = phg * RAD_TO_LUT;
+              var pidxg = Math.floor(pug);
+              var pfracg = pug - pidxg;
+              var is2g = pidxg & TRIG_MASK;
+              var ic2g = (pidxg + TRIG_QUARTER) & TRIG_MASK;
+              respRe[b2g] = magg * (sinLut[ic2g] + pfracg * (sinLut[ic2g + 1] - sinLut[ic2g]));
+              respIm[b2g] = magg * (sinLut[is2g] + pfracg * (sinLut[is2g + 1] - sinLut[is2g]));
+            }
+            fillGaussian(pRing[pHead], bins, rngState);
+            pHead = (pHead + 1) % kw;
+          }
+        } else {
+          for (var bh = 0; bh < bins; bh++) {
+            var xh = specRe[bh];
+            if (xh < -14.0) xh = -14.0;
+            else if (xh > 6.0) xh = 6.0;
+            var yfh = xh * EXP_LOG2E;
+            var ekh = Math.floor(yfh);
+            var efh = (yfh - ekh) * EXP_FRAC_SIZE;
+            var ejh = efh | 0;
+            var magh = pow2Int[ekh + EXP_INT_OFFSET] * (pow2Frac[ejh] + (efh - ejh) * (pow2Frac[ejh + 1] - pow2Frac[ejh]));
+
+            var puh = specIm[bh] * RAD_TO_LUT;
+            var pidxh = Math.floor(puh);
+            var pfrach = puh - pidxh;
+            var ish = pidxh & TRIG_MASK;
+            var ich = (pidxh + TRIG_QUARTER) & TRIG_MASK;
+            respRe[bh] = magh * (sinLut[ich] + pfrach * (sinLut[ich + 1] - sinLut[ich]));
+            respIm[bh] = magh * (sinLut[ish] + pfrach * (sinLut[ish + 1] - sinLut[ish]));
+          }
         }
-        var recycled = pRing.shift();
-        for (var rb = 0; rb < bins; rb++) recycled[rb] = rng();
-        pRing.push(recycled);
       } else {
+        // Noise branch: compute base cepstrum FFT & phase cos/sin once per frame
+        if (here !== noiseCachedHere) {
+          noiseCachedHere = here;
+          zRe.fill(0);
+          zIm.fill(0);
+          zRe[0] = coeffs[hBase] * cLift[0];
+          for (var ni = 1; ni < cepCausal; ni++) {
+            var nv = coeffs[hBase + ni] * cLift[ni];
+            var pn = perm[ni >> 1];
+            if (ni & 1) zIm[pn] = nv;
+            else zRe[pn] = nv;
+          }
+          rfft.unpackForward(noiseBaseRe, specIm);
+          for (var nb = 0; nb < bins; nb++) {
+            var pun = specIm[nb] * RAD_TO_LUT;
+            var pidxn = Math.floor(pun);
+            var pfracn = pun - pidxn;
+            var isn = pidxn & TRIG_MASK;
+            var icn = (pidxn + TRIG_QUARTER) & TRIG_MASK;
+            noiseCosPh[nb] = sinLut[icn] + pfracn * (sinLut[icn + 1] - sinLut[icn]);
+            noiseSinPh[nb] = sinLut[isn] + pfracn * (sinLut[isn + 1] - sinLut[isn]);
+          }
+        }
+        var dcShift = coeffs[hBase + split + subOff];
         for (var b3 = 0; b3 < bins; b3++) {
-          var mag3 = Math.exp(Math.max(-14, Math.min(6, re[b3])));
-          var ph3 = im[b3];
-          respRe[b3] = mag3 * Math.cos(ph3);
-          respIm[b3] = mag3 * Math.sin(ph3);
+          var x3 = noiseBaseRe[b3] + dcShift;
+          if (x3 < -14.0) x3 = -14.0;
+          else if (x3 > 6.0) x3 = 6.0;
+          var yf3 = x3 * EXP_LOG2E;
+          var ek3 = Math.floor(yf3);
+          var ef3 = (yf3 - ek3) * EXP_FRAC_SIZE;
+          var ej3 = ef3 | 0;
+          var mag3 = pow2Int[ek3 + EXP_INT_OFFSET] * (pow2Frac[ej3] + (ef3 - ej3) * (pow2Frac[ej3 + 1] - pow2Frac[ej3]));
+          respRe[b3] = mag3 * noiseCosPh[b3];
+          respIm[b3] = mag3 * noiseSinPh[b3];
         }
       }
 
-      // Windowed frame centered on sf * hopSize with pad = fftSize / 2
+      // Windowed frame centered on sf * hopSize with pad = fftSize / 2, packed directly into perm[] slots
       var center = sf * hopSize - pad;
-      for (var t2 = 0; t2 < fftSize; t2++) {
-        var si = center + t2;
-        re[t2] = (si >= 0 && si < samples) ? src[si] * window[t2] : 0.0;
-        im[t2] = 0.0;
-      }
-      fft.forward(re, im);
-
-      // Multiply by complex frequency response (conjugate symmetry)
-      re[0] *= respRe[0]; im[0] = 0.0;
-      re[half] *= respRe[half]; im[half] = 0.0;
-      for (var k = 1; k < half; k++) {
-        var xr = re[k], xi = im[k];
-        var rr = respRe[k], ri = respIm[k];
-        var yr = xr * rr - xi * ri;
-        var yi = xr * ri + xi * rr;
-        re[k] = yr; im[k] = yi;
-        re[fftSize - k] = yr; im[fftSize - k] = -yi;
-      }
-      fft.inverse(re, im);
-
-      for (var o = 0; o < fftSize; o++) {
-        var di = center + o;
-        if (di >= 0 && di < samples) {
-          var w = window[o];
-          out[di] += re[o] * w;
-          wSum[di] += w * w;
+      if (center >= 0 && center + fftSize <= samples) {
+        for (var k = 0; k < half; k++) {
+          var k2 = k << 1;
+          var si0 = center + k2;
+          var pk2 = perm[k];
+          zRe[pk2] = src[si0] * window[k2];
+          zIm[pk2] = src[si0 + 1] * window[k2 + 1];
+        }
+      } else {
+        for (var kb = 0; kb < half; kb++) {
+          var kb2 = kb << 1;
+          var s0 = center + kb2;
+          var s1 = s0 + 1;
+          var pkb = perm[kb];
+          zRe[pkb] = (s0 >= 0 && s0 < samples) ? src[s0] * window[kb2] : 0.0;
+          zIm[pkb] = (s1 >= 0 && s1 < samples) ? src[s1] * window[kb2 + 1] : 0.0;
         }
       }
+      rfft.unpackForward(specRe, specIm);
+
+      // Multiply by complex frequency response (bins 0..half only)
+      specRe[0] *= respRe[0]; specIm[0] = 0.0;
+      specRe[half] *= respRe[half]; specIm[half] = 0.0;
+      for (var bk = 1; bk < half; bk++) {
+        var xr = specRe[bk], xi = specIm[bk];
+        var rr = respRe[bk], ri = respIm[bk];
+        specRe[bk] = xr * rr - xi * ri;
+        specIm[bk] = xr * ri + xi * rr;
+      }
+      rfft.inverseRealIntoOLA(specRe, specIm, out, wSum, center, samples, winInvM, windowSq);
     }
     for (var idx = 0; idx < samples; idx++) {
       out[idx] = wSum[idx] > 1e-8 ? out[idx] / wSum[idx] : 0.0;
@@ -285,11 +694,22 @@
     var qLead = leadFrames * hop / 4.0;
     var qTrail = trailFrames * hop / 4.0;
     var end = totalFrames * hop;
-    for (var i = 0; i < samples; i++) {
-      var up = qLead > 0 ? Math.max(0, Math.min(1, (i - qLead) / Math.max(1.0, qLead))) : 1.0;
-      var dn = qTrail > 0 ? Math.max(0, Math.min(1, (end - qTrail - i) / Math.max(1.0, qTrail))) : (end - i > 0 ? 1.0 : 0.0);
-      var g = (0.5 - 0.5 * Math.cos(Math.PI * up)) * (0.5 - 0.5 * Math.cos(Math.PI * dn));
-      wav[i] *= g;
+    var invLead = 1.0 / (qLead > 1.0 ? qLead : 1.0);
+    var invTrail = 1.0 / (qTrail > 1.0 ? qTrail : 1.0);
+    var leadEnd = qLead > 0 ? Math.min(samples, Math.ceil(qLead + (qLead > 1.0 ? qLead : 1.0))) : 0;
+    var trailStart = qTrail > 0 ? Math.max(0, Math.floor(end - qTrail - (qTrail > 1.0 ? qTrail : 1.0))) : end;
+
+    for (var i = 0; i < leadEnd; i++) {
+      var up = (i - qLead) * invLead;
+      if (up < 0.0) up = 0.0;
+      else if (up > 1.0) up = 1.0;
+      wav[i] *= 0.5 - 0.5 * Math.cos(Math.PI * up);
+    }
+    for (var j = trailStart; j < samples; j++) {
+      var dn = qTrail > 0 ? (end - qTrail - j) * invTrail : (end - j > 0 ? 1.0 : 0.0);
+      if (dn < 0.0) dn = 0.0;
+      else if (dn > 1.0) dn = 1.0;
+      wav[j] *= 0.5 - 0.5 * Math.cos(Math.PI * dn);
     }
   }
 
@@ -305,15 +725,14 @@
     var samples = frames * hop;
 
     var pulses = pulseTrain(f0Hz, sr, hop, limit);
-    var nzRng = makeRng((seed | 0) + 17);
     var nz = new Float32Array(samples);
-    for (var i = 0; i < samples; i++) nz[i] = nzRng();
-    var pRng = makeRng((seed | 0) + 104729);
+    fillGaussian(nz, samples, makeRngState((seed | 0) + 17));
+    var pRngState = makeRngState((seed | 0) + 104729);
 
     var hSteps = Math.floor(hop / synthHop);
     var nSteps = Math.floor(hop / noiseHop);
-    var hOut = filterBranch(pulses, frames, hSteps * frames + 3, synthFft, synthHop, hannWindow(synthFft), true, hCoeffs, cfg, pnDepth, pRng);
-    var nOut = filterBranch(nz, frames, nSteps * frames + 3, noiseFft, noiseHop, hannWindow(noiseFft), false, nCoeffs, cfg, 0.0, null);
+    var hOut = filterBranch(pulses, frames, hSteps * frames + 3, synthFft, synthHop, getHannWindow(synthFft), true, hCoeffs, cfg, pnDepth, pRngState);
+    var nOut = filterBranch(nz, frames, nSteps * frames + 3, noiseFft, noiseHop, getHannWindow(noiseFft), false, nCoeffs, cfg, 0.0, null);
 
     var wav = new Float32Array(samples);
     for (var k = 0; k < samples; k++) wav[k] = hOut[k] + nOut[k];
