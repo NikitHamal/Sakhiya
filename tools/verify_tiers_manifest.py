@@ -76,7 +76,53 @@ def verify(docs_dir: Path) -> list[str]:
     for m in models:
         mid = m["id"]
         mdir = docs_dir / m["dir"]
-        gguf_name = (m.get("artifacts") or {}).get("gguf_file") or "model.q8_0.gguf"
+        artifacts = m.get("artifacts") or {}
+        parts = artifacts.get("parts")
+        gguf_file = artifacts.get("gguf_file")
+
+        if isinstance(parts, list) and parts and not gguf_file:
+            missing_parts = [p for p in parts if not (mdir / p).is_file()]
+            if missing_parts:
+                for p in missing_parts:
+                    errors.append(f"{mid}: missing ONNX part file {mdir / p}")
+                continue
+
+            actual_total = sum((mdir / p).stat().st_size for p in parts)
+            expected_mb_2 = round(actual_total / 1e6, 2)
+            expected_mb_3 = round(actual_total / 1e6, 3)
+
+            sz = m["size"]
+            if sz.get("bytes") != actual_total:
+                errors.append(f"{mid}: manifest size.bytes ({sz.get('bytes')}) != parts total ({actual_total})")
+            if sz.get("int8_bytes") != actual_total:
+                errors.append(f"{mid}: manifest size.int8_bytes ({sz.get('int8_bytes')}) != parts total ({actual_total})")
+            if sz.get("mb") not in (expected_mb_2, expected_mb_3):
+                errors.append(f"{mid}: manifest size.mb ({sz.get('mb')}) != {expected_mb_2} or {expected_mb_3}")
+            if sz.get("onnx_mb") not in (expected_mb_2, expected_mb_3):
+                errors.append(f"{mid}: manifest size.onnx_mb ({sz.get('onnx_mb')}) != {expected_mb_2} or {expected_mb_3}")
+
+            lat = m.get("latency") or {}
+            if lat.get("rtf") is None or lat["rtf"] <= 0:
+                errors.append(f"{mid}: manifest latency.rtf must be a positive number")
+            if lat.get("rtf_onnx") is None or lat["rtf_onnx"] <= 0:
+                errors.append(f"{mid}: manifest latency.rtf_onnx must be a positive number")
+
+            leg = legacy_by_id.get(mid)
+            if leg:
+                if leg.get("int8_bytes") != actual_total:
+                    errors.append(f"{mid}: legacy tiers.int8_bytes ({leg.get('int8_bytes')}) != {actual_total}")
+                if leg.get("mb") not in (expected_mb_2, expected_mb_3):
+                    errors.append(f"{mid}: legacy tiers.mb ({leg.get('mb')}) != {expected_mb_2} or {expected_mb_3}")
+
+            pat = re.compile(rf'(?:["\']?{re.escape(mid)}["\']?)\s*:\s*\{{[^}}]*bytes\s*:\s*(\d+)')
+            match = pat.search(sakhiya_js)
+            if not match:
+                errors.append(f"{mid}: missing from MODELS table in docs/sakhiya.js")
+            elif int(match.group(1)) != actual_total:
+                errors.append(f"{mid}: docs/sakhiya.js bytes ({match.group(1)}) != parts total ({actual_total})")
+            continue
+
+        gguf_name = gguf_file or "model.q8_0.gguf"
         gguf_path = mdir / gguf_name
         onnx_path = mdir / "model.int8.onnx"
 
@@ -155,7 +201,8 @@ def main() -> int:
         for e in errs:
             print(f"  - {e}", file=sys.stderr)
         return 1
-    print(f"OK   {args.docs_dir / 'tiers.json'} matches docs/models/ (all 4 tiers verified)")
+    n_models = len(json.loads((args.docs_dir / "tiers.json").read_text(encoding="utf-8")).get("manifest_v1", {}).get("models", []))
+    print(f"OK   {args.docs_dir / 'tiers.json'} matches docs/models/ (all {n_models} tiers verified)")
     return 0
 
 

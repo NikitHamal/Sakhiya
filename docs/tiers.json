@@ -138,7 +138,7 @@
         "label": "Sakhiya Studio Mini",
         "modality": "tts",
         "dir": "models/sakhiya-studio-mini/",
-        "precision": "int8+fp16",
+        "precision": "mixed",
         "ready": true,
         "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
         "size": {
