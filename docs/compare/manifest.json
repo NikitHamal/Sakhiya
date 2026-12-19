@@ -267,67 +267,12 @@
      "rtf": 0.035
     }
    }
-  },
-  "sakhiya-2": {
-   "sakhiya": {
-    "greet": {
-     "file": "audio/sakhiya-2--sakhiya--greet.mp3",
-     "dur": 5.396,
-     "rtf": 0.028
-    },
-    "home": {
-     "file": "audio/sakhiya-2--sakhiya--home.mp3",
-     "dur": 4.523,
-     "rtf": 0.011
-    },
-    "ask": {
-     "file": "audio/sakhiya-2--sakhiya--ask.mp3",
-     "dur": 4.399,
-     "rtf": 0.025
-    },
-    "wow": {
-     "file": "audio/sakhiya-2--sakhiya--wow.mp3",
-     "dur": 4.892,
-     "rtf": 0.023
-    },
-    "short": {
-     "file": "audio/sakhiya-2--sakhiya--short.mp3",
-     "dur": 1.664,
-     "rtf": 0.024
-    },
-    "nums": {
-     "file": "audio/sakhiya-2--sakhiya--nums.mp3",
-     "dur": 8.64,
-     "rtf": 0.008
-    },
-    "tech": {
-     "file": "audio/sakhiya-2--sakhiya--tech.mp3",
-     "dur": 5.749,
-     "rtf": 0.008
-    },
-    "story": {
-     "file": "audio/sakhiya-2--sakhiya--story.mp3",
-     "dur": 5.835,
-     "rtf": 0.009
-    },
-    "news": {
-     "file": "audio/sakhiya-2--sakhiya--news.mp3",
-     "dur": 9.589,
-     "rtf": 0.008
-    },
-    "long": {
-     "file": "audio/sakhiya-2--sakhiya--long.mp3",
-     "dur": 19.235,
-     "rtf": 0.009
-    }
-   }
   }
  },
  "load_ms": {
   "femto/sakhiya": 1889,
   "micro-am2/sakhiya": 2371,
   "nano/sakhiya": 2063,
-  "v2b/sakhiya": 3202,
-  "sakhiya-2/sakhiya": 3202
+  "v2b/sakhiya": 3202
  }
 }
