@@ -7,13 +7,13 @@
       "variant": "tiny",
       "ready": true,
       "params": 41510385,
-      "int8_bytes": 56104050,
-      "fp16_bytes": 56104050,
-      "mb": 56.1,
-      "onnx_mb": 56.1,
+      "int8_bytes": 59533730,
+      "fp16_bytes": 59533730,
+      "mb": 59.53,
+      "onnx_mb": 59.53,
       "rtf": 0.08,
       "rtf_onnx": 0.08,
-      "desc": "Highest quality. 4-step Flow Matching + Vocos-24kHz neural vocoder right in your browser (56 MB)."
+      "desc": "Highest quality. 4-step Flow Matching + Vocos-24kHz neural vocoder right in your browser (60 MB)."
     },
     {
       "id": "sakhiya-2",
@@ -123,13 +123,13 @@
         "dir": "models/sakhiya-studio/",
         "precision": "int8+fp16",
         "ready": true,
-        "desc": "Highest quality. 4-step Flow Matching + Vocos-24kHz neural vocoder right in your browser (56 MB).",
+        "desc": "Highest quality. 4-step Flow Matching + Vocos-24kHz neural vocoder right in your browser (60 MB).",
         "size": {
-          "bytes": 56104050,
-          "int8_bytes": 56104050,
-          "fp16_bytes": 56104050,
-          "mb": 56.1,
-          "onnx_mb": 56.1
+          "bytes": 59533730,
+          "int8_bytes": 59533730,
+          "fp16_bytes": 59533730,
+          "mb": 59.53,
+          "onnx_mb": 59.53
         },
         "latency": {
           "rtf": 0.08,

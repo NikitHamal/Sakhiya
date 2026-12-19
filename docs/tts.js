@@ -139,9 +139,10 @@ class SakhiyaWeb {
       const bbF = this.cfg.backbone_file || "studio_backbone.int8.onnx";
       const cfmF = this.cfg.cfm_file || "studio_cfm_4step.int8.onnx";
       const vocF = this.cfg.vocos_file || "studio_vocos.fp16.onnx";
-      this.sess.s_bb = await createSessionWithFallback(await modelBytes(base + bbF, onProgress), base + bbF);
-      this.sess.s_cfm = await createSessionWithFallback(await modelBytes(base + cfmF, onProgress), base + cfmF);
-      this.sess.s_voc = await createSessionWithFallback(await modelBytes(base + vocF, onProgress), base + vocF);
+      const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=100";
+      this.sess.s_bb = await createSessionWithFallback(await modelBytes(base + bbF + sv, onProgress), base + bbF + sv);
+      this.sess.s_cfm = await createSessionWithFallback(await modelBytes(base + cfmF + sv, onProgress), base + cfmF + sv);
+      this.sess.s_voc = await createSessionWithFallback(await modelBytes(base + vocF + sv, onProgress), base + vocF + sv);
       this.studio = true;
       this.variant = variant;
       this.loadMs = performance.now() - t0;
