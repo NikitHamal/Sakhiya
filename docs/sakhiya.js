@@ -25,6 +25,7 @@
   }
 
   var MODELS = {
+    "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13723022, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
     "sakhiya-studio": { label: "Sakhiya Studio", bytes: 74746771, note: "Studio quality. 4-step Flow Matching + Vocos-24kHz neural vocoder." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
@@ -487,7 +488,7 @@
     /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "sakhiya-2", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
+      opts = Object.assign({ model: "sakhiya-studio-mini", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       opts.base = new URL(opts.base, location.href).href;
@@ -499,7 +500,7 @@
     },
     /** Fetch the runtime and a model into the HTTP / Cache Storage caches while the page is idle. */
     warm: function (model, base) {
-      base = base || HOME; model = model || "sakhiya-2";
+      base = base || HOME; model = model || "sakhiya-studio-mini";
       if (!/\/$/.test(base)) base += "/";
       var CACHE_NAME = "sakhiya-models-v2";
       var lowFetch = function (u) {
