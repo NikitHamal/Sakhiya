@@ -1,12 +1,12 @@
 {
   "tts": {
     "app.js": "9429e98ddd092b6b7b462c2881daff16981d5553dd1d699c06bec612df16eed7",
-    "compare.js": "217a59dae464c219c20049d6f8f1d41a6f268bdfcbb6c748c2034ce93eb7c3e8",
+    "compare.js": "7f2d8b07b702fa0d38346185f7bf7b8db4cd0e18647869674c368a3ac12a1b5c",
     "mixed.js": "cb88c7c31340f11e52b281277f26b92450ff415a3771a6651a6353c1961e0fe2",
     "nav.js": "64e9a2b76e7e34c92531adca20073f1a6cbfbc1eae2ed05f2d999dd61045cc5d",
     "prosody.js": "15f5584e4c6501a2347e709503ded4edf8ebe2fd67d0250e45f3f0e4d8ec76e4",
     "roman.js": "27bd014efa27c67cbcb24a8d953d6381594dfad5c3496262daf325cf44aff270",
-    "tts.js": "db9e38d67826d0ccdcb6c03ec6153d501159622b5e4ee6edf4f4739e4b060fdc",
+    "tts.js": "a980455ccc376472499dffa58a04b86af258c5ff9a6ba7b7e720b79fe4ee79bc",
     "voca_frontend.js": "0d71f3e1af25a1ab998ab7042fa915916be9b80569c966573dc87273fdb8b3c6"
   }
 }

@@ -185,12 +185,12 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
   workerEnv.self = workerEnv;
   vm.runInContext(source('sakhiya-worker.js'), workerEnv, { filename: 'sakhiya-worker.js' });
 
-  // 1. Cold init: 1 variadic importScripts call with 8 scripts, and concurrent frontend/config/preload start.
+  // 1. Cold init: 1 variadic importScripts call with 9 scripts, and concurrent frontend/config/preload start.
   resolveConfig = 'wait';
   workerEnv.onmessage({ data: { type: 'init', id: 1, base: 'https://example.org/', ort: 'https://ort.test/', v: '95', modelUrl: 'https://example.org/models/v2b/' } });
   await flush();
   assert.equal(importCalls.length, 1, 'Expected a single variadic importScripts call');
-  assert.equal(importCalls[0].length, 8, 'Expected all 8 worker scripts in one importScripts call');
+  assert.equal(importCalls[0].length, 9, 'Expected all 9 worker scripts in one importScripts call');
   assert.ok(timeline.includes('frontend:https://example.org/data/frontend.json'), 'Expected frontend.json load to start before config resolves');
   assert.ok(timeline.includes('fetch:https://example.org/models/v2b/config.json'), 'Expected config.json fetch to start concurrently with frontend.json');
   assert.ok(timeline.includes('preload:https://example.org/wasm/'), 'Expected WASM preload to start concurrently with frontend.json and config.json');
