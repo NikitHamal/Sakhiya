@@ -7,10 +7,10 @@
       "variant": "tiny",
       "ready": true,
       "params": 7868000,
-      "int8_bytes": 13716813,
-      "fp16_bytes": 13716813,
-      "mb": 13.72,
-      "onnx_mb": 13.72,
+      "int8_bytes": 13714703,
+      "fp16_bytes": 13714703,
+      "mb": 13.71,
+      "onnx_mb": 13.71,
       "rtf": 0.055,
       "rtf_onnx": 0.055,
       "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
@@ -127,11 +127,11 @@
         "ready": true,
         "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
         "size": {
-          "bytes": 13716813,
-          "int8_bytes": 13716813,
-          "fp16_bytes": 13716813,
-          "mb": 13.72,
-          "onnx_mb": 13.72
+          "bytes": 13714703,
+          "int8_bytes": 13714703,
+          "fp16_bytes": 13714703,
+          "mb": 13.71,
+          "onnx_mb": 13.71
         },
         "latency": {
           "rtf": 0.055,

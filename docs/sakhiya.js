@@ -25,7 +25,7 @@
   }
 
   var MODELS = {
-    "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13716813, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
+    "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13714703, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
     "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 229452, note: "Compact model for slow connections." },
