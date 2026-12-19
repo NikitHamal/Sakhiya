@@ -216,9 +216,9 @@ class SakhiyaWeb {
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
     if (this.cfg && this.cfg.studio_flow) {
       await this._ensureOrt();
-      const bbF = this.cfg.backbone_file || "studio_backbone.int8.onnx";
-      const cfmF = this.cfg.cfm_file || "studio_cfm_4step.fp16.onnx";
-      const vocF = this.cfg.vocos_file || "studio_vocos.fp16.onnx";
+      const bbF = this.cfg.backbone_file || "mini_backbone.int8.onnx";
+      const cfmF = this.cfg.cfm_file || "mini_cfm_4step.fp16.onnx";
+      const vocF = this.cfg.vocos_file || "mini_vocos.fp16.onnx";
       const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=101";
       this.sess.s_bb = await createSessionWithFallback(await modelBytes(base + bbF + sv, onProgress), base + bbF + sv);
       this.sess.s_cfm = await createSessionWithFallback(await modelBytes(base + cfmF + sv, onProgress), base + cfmF + sv);

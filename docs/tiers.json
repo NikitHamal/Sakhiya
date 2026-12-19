@@ -7,29 +7,13 @@
       "variant": "tiny",
       "ready": true,
       "params": 7868000,
-      "int8_bytes": 13723022,
-      "fp16_bytes": 13723022,
+      "int8_bytes": 13716813,
+      "fp16_bytes": 13716813,
       "mb": 13.72,
       "onnx_mb": 13.72,
       "rtf": 0.055,
       "rtf_onnx": 0.055,
       "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
-      "precision": "int8+fp16"
-    },
-    {
-      "id": "sakhiya-studio",
-      "label": "Sakhiya Studio",
-      "dir": "models/sakhiya-studio/",
-      "variant": "tiny",
-      "ready": true,
-      "params": 41510385,
-      "int8_bytes": 74746771,
-      "fp16_bytes": 74746771,
-      "mb": 74.75,
-      "onnx_mb": 74.75,
-      "rtf": 0.08,
-      "rtf_onnx": 0.08,
-      "desc": "Highest quality. 4-step Flow Matching (FP16) + Vocos-24kHz right in your browser (75 MB).",
       "precision": "int8+fp16"
     },
     {
@@ -143,9 +127,9 @@
         "ready": true,
         "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
         "size": {
-          "bytes": 13723022,
-          "int8_bytes": 13723022,
-          "fp16_bytes": 13723022,
+          "bytes": 13716813,
+          "int8_bytes": 13716813,
+          "fp16_bytes": 13716813,
           "mb": 13.72,
           "onnx_mb": 13.72
         },
@@ -170,56 +154,6 @@
             "mini_backbone.int8.onnx",
             "mini_cfm_4step.fp16.onnx",
             "mini_vocos.fp16.onnx"
-          ]
-        },
-        "audio_contract": {
-          "sample_rate_hz": 24000,
-          "channels": 1,
-          "amplitude_range": [
-            -1.0,
-            1.0
-          ],
-          "amplitude_scale": 1.0,
-          "mastering": "peak_0.90",
-          "eval_clean_supported": true
-        }
-      },
-      {
-        "id": "sakhiya-studio",
-        "label": "Sakhiya Studio",
-        "modality": "tts",
-        "dir": "models/sakhiya-studio/",
-        "precision": "int8+fp16",
-        "ready": true,
-        "desc": "Highest quality. 4-step Flow Matching (FP16) + Vocos-24kHz right in your browser (75 MB).",
-        "size": {
-          "bytes": 74746771,
-          "int8_bytes": 74746771,
-          "fp16_bytes": 74746771,
-          "mb": 74.75,
-          "onnx_mb": 74.75
-        },
-        "latency": {
-          "rtf": 0.08,
-          "rtf_onnx": 0.08
-        },
-        "metrics": {},
-        "voices": [
-          {
-            "id": "sakhiya",
-            "label": "Sakhiya",
-            "gender": "f",
-            "language": "ne"
-          }
-        ],
-        "artifacts": {
-          "variant": "tiny",
-          "params": 41510385,
-          "gguf_file": null,
-          "parts": [
-            "studio_backbone.int8.onnx",
-            "studio_cfm_4step.fp16.onnx",
-            "studio_vocos.fp16.onnx"
           ]
         },
         "audio_contract": {

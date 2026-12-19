@@ -25,8 +25,7 @@
   }
 
   var MODELS = {
-    "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13723022, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
-    "sakhiya-studio": { label: "Sakhiya Studio", bytes: 74746771, note: "Studio quality. 4-step Flow Matching + Vocos-24kHz neural vocoder." },
+    "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13716813, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
     "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 229452, note: "Compact model for slow connections." },
@@ -556,7 +555,14 @@
           }).then(function (cfg) {
             if (!cfg) return;
             var weights;
-            if (cfg.single_graph) {
+            if (cfg.studio_flow) {
+              var srev = cfg.model_rev ? ("?rev=" + encodeURIComponent(cfg.model_rev)) : "";
+              weights = [
+                modelBase + (cfg.backbone_file || "mini_backbone.int8.onnx") + srev,
+                modelBase + (cfg.cfm_file || "mini_cfm_4step.fp16.onnx") + srev,
+                modelBase + (cfg.vocos_file || "mini_vocos.fp16.onnx") + srev
+              ];
+            } else if (cfg.single_graph) {
               weights = [modelBase + "model.q8_0.gguf" + (cfg.model_rev ? "?r=" + encodeURIComponent(cfg.model_rev) : "")];
             } else if (/^apex-/.test(model)) {
               weights = [modelBase + "encoder.int8.onnx", modelBase + "step.int8.onnx", base + "models/shared/vocoder.int8.onnx"];
