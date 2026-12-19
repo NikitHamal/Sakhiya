@@ -195,7 +195,7 @@ async function createSakhiyaEngine(ort, docsDir, tierDir) {
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  for (const jsFile of ["g2p.js", "voca_frontend.js", "prosody.js", "tts.js"]) {
+  for (const jsFile of ["laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "tts.js"]) {
     vm.runInContext(fs.readFileSync(path.join(docsDir, jsFile), "utf-8"), sandbox, { filename: jsFile });
   }
   await sandbox.SK.load("data/frontend.json");
