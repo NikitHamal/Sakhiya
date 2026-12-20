@@ -35,17 +35,17 @@ const V3_CONFIG = { ...JSON.parse(fs.readFileSync(path.join(DOCS, "models", "mic
 const V2B_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v2b", "config.json"), "utf-8"));
 const TIERS_JSON = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8"));
 const TIERS = TIERS_JSON.tiers;
-const MANIFEST_MODELS = new Map((TIERS_JSON.manifest_v1?.models || []).map(m => [m.id, m]));
+const MANIFEST_BY_ID = new Map((TIERS_JSON.manifest_v1?.models || []).map(m => [m.id, m]));
 for (const t of TIERS) {
-  const parts = MANIFEST_MODELS.get(t.id)?.artifacts?.parts;
-  if (Array.isArray(parts) && parts.length > 0) {
+  const parts = MANIFEST_BY_ID.get(t.id)?.artifacts?.parts;
+  if (Array.isArray(parts) && parts.length) {
     let totalBytes = 0;
     for (const part of parts) {
-      const partPath = path.join(DOCS, t.dir, part);
-      assert.ok(fs.existsSync(partPath), `tiers.json lists ${t.id}/${part} but ${partPath} is missing`);
-      totalBytes += fs.statSync(partPath).size;
+      const fp = path.join(DOCS, t.dir, part);
+      assert.ok(fs.existsSync(fp), `tiers.json lists ${t.id} part ${part} but ${fp} is missing`);
+      totalBytes += fs.statSync(fp).size;
     }
-    assert.equal(t.int8_bytes, totalBytes, `Expected ${t.id} int8_bytes in tiers.json to match sum of ONNX part sizes`);
+    assert.equal(t.int8_bytes, totalBytes, `Expected ${t.id} int8_bytes in tiers.json to match sum of artifact parts`);
   } else {
     const onnx = path.join(DOCS, t.dir, "model.int8.onnx");
     assert.ok(fs.existsSync(onnx), `tiers.json lists ${t.id} but ${onnx} is missing`);

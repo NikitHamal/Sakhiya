@@ -122,6 +122,7 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
   let resolveFrontend, resolveConfig, resolveSpeak;
   let failSwitchModel = false;
 
+  let releasedSessions = [];
   const workerEnv = vm.createContext({
     console, URL, Promise, Map, Set, Float32Array, Uint8Array, performance,
     postMessage(msg) { posted.push(msg); },
@@ -150,7 +151,9 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
         async init(_variant, modelUrl) {
           timeline.push('tts.init:' + modelUrl);
           if (failSwitchModel) throw new Error('sv_init_from_buffer failed');
-          this.sess.single = { inputNames: ['dur_mult'] };
+          this.sess.single = { inputNames: ['dur_mult'], dispose() { releasedSessions.push('single:' + modelUrl); } };
+          this.sess.c_enc = { async release() { releasedSessions.push('c_enc:' + modelUrl); } };
+          this.sess.c_dec = { async release() { releasedSessions.push('c_dec:' + modelUrl); } };
         }
         async say(s) {
           synthCalls++;
@@ -187,7 +190,7 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
 
   // 1. Cold init: 1 variadic importScripts call with 9 scripts, concurrent frontend/config start, and config-gated GGUF preload.
   resolveConfig = 'wait';
-  workerEnv.onmessage({ data: { type: 'init', id: 1, base: 'https://example.org/', ort: 'https://ort.test/', v: '95', modelUrl: 'https://example.org/models/v2b/' } });
+  workerEnv.onmessage({ data: { type: 'init', id: 1, base: 'https://example.org/', ort: 'https://ort.test/', v: '107', modelUrl: 'https://example.org/models/v2b/' } });
   await flush();
   assert.equal(importCalls.length, 1, 'Expected a single variadic importScripts call');
   assert.equal(importCalls[0].length, 9, 'Expected all 9 worker scripts in one importScripts call');
@@ -204,7 +207,7 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
   assert.ok(posted.some(m => m.type === 'ready' && m.id === 1), 'Worker must post ready once frontend, preload, and model init finish');
   const wrappedNormalize = workerEnv.SK.normalizeAsync;
 
-  // 2. Serialize switchModel behind in-flight speak; no script/frontend/preload reloads; normalizeAsync wrapper not stacked.
+  // 2. Serialize switchModel behind in-flight speak; no script/frontend/preload reloads; normalizeAsync wrapper not stacked; all sessions released.
   timeline.length = 0;
   resolveSpeak = 'wait';
   workerEnv.onmessage({ data: { type: 'speak', id: 2, text: 'पहिलो', opts: {}, group: 1 } });
@@ -220,6 +223,11 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
   const switchFetchIdx = timeline.indexOf('fetch:https://example.org/models/micro-am2/config.json');
   assert.ok(speakEndIdx >= 0 && switchFetchIdx > speakEndIdx, 'switchModel must run strictly after in-flight speak completes');
   assert.ok(posted.some(m => m.type === 'ready' && m.id === 3));
+  assert.deepEqual(releasedSessions, [
+    'single:https://example.org/models/v2b/',
+    'c_enc:https://example.org/models/v2b/',
+    'c_dec:https://example.org/models/v2b/',
+  ], 'switchModel must release/dispose all entries in tts.sess');
   assert.equal(importCalls.length, 1, 'switchModel must not re-import worker scripts');
   assert.equal(frontendLoads, 1, 'switchModel must not reload data/frontend.json');
   assert.equal(preloadCalls, 1, 'switchModel must not re-preload WASM');
@@ -242,6 +250,26 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
   assert.ok(posted.some(m => m.type === 'ready' && m.id === 6));
   assert.ok(posted.some(m => m.type === 'audio' && m.id === 7));
   assert.equal(workerEnv.SK.normalizeAsync, wrappedNormalize, 'normalizeAsync wrapper must remain unstacked after recovery');
+}
+
+// ---- Regression tests: frontend.json F.direct !-prefix removal & abbreviation-preserving splitting ----
+{
+  const frontend = JSON.parse(source('data/frontend.json'));
+  const bangEntries = Object.entries(frontend.direct || {}).filter(([, v]) => typeof v === 'string' && v.startsWith('!'));
+  assert.equal(bangEntries.length, 0, `Expected 0 !-prefixed entries in frontend.json F.direct, found ${bangEntries.length}`);
+  assert.equal(SK.normalize('bank'), 'बैंक');
+  assert.equal(SK.normalize('bike'), 'बाइक');
+  assert.equal(SK.normalize('bihe'), 'बिहे');
+  assert.doesNotMatch(SK.normalize('ma aaja bank gaye'), /!/, 'Romanized Nepali normalization must not inject literal "!" mid-sentence');
+
+  const prosEnv = vm.createContext({ window: { SK: {} }, console, Float32Array, Math, BigInt });
+  prosEnv.globalThis = prosEnv;
+  vm.runInContext(source('prosody.js'), prosEnv, { filename: 'prosody.js' });
+  const splitAbbr = prosEnv.window.SK.splitText('डा. राम बहादुर आज बि. सं. २०८२ मा आए। अर्को वाक्य।');
+  assert.equal(splitAbbr.length, 1);
+  assert.equal(splitAbbr[0].length, 2, 'Abbreviation periods (डा., बि. सं.) must not split sentences');
+  assert.equal(splitAbbr[0][0][0], 'डा. राम बहादुर आज बि. सं. २०८२ मा आए।');
+  assert.equal(splitAbbr[0][1][0], 'अर्को वाक्य।');
 }
 
 console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling, switchModel, parallel worker init, and disposal');
