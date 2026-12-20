@@ -182,8 +182,12 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   const cDefault = await laya._sayLaya('क, ख। ग।', {});
   assert.equal(cDefault.wav.length, c1.wav.length, '_sayLaya default pause_scale must equal 1.0');
   assert.equal(cClampedHigh.wav.length, c25.wav.length, '_sayLaya pause_scale must clamp at 2.5');
-  // Comma increases from 12 frames to 30 frames (+18 * 256 = +4608 samples), plus scaled sentence gap
-  assert.equal(c25.wav.length - c1.wav.length, 18 * 256 + (Math.round(baseLayaGap * 2.5 * 24) - Math.round(baseLayaGap * 1.0 * 24)));
+  // Comma-split clause adds a 75ms gap scaled by pause_scale, plus the scaled inter-sentence gap
+  assert.equal(
+    c25.wav.length - c1.wav.length,
+    (Math.round(75 * 2.5 * 24) - Math.round(75 * 1.0 * 24)) +
+      (Math.round(baseLayaGap * 2.5 * 24) - Math.round(baseLayaGap * 1.0 * 24))
+  );
 }
 
 console.log('PASS: worker options, pause scaling, and manifest supported_controls tests succeeded.');
