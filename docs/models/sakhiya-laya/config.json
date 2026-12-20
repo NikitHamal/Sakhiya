@@ -177,6 +177,5 @@
   ],
   "default_speaker": "sakhiya",
   "default_spk": 0,
-  "params": 4534987,
-  "ckpt_step": 104000
+  "params": 4534987
 }
