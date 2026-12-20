@@ -1,6 +1,8 @@
-/* Pure-JS SourceFilter DSP for Sakhiya Laya (exact port of laya-tts SourceFilter + phase_field).
- * Zero dependencies, zero WASM needed, runs fast in a Web Worker.
- * Exposes window.LayaSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed) }.
+/* Sakhiya Laya source-filter harmonic+noise vocoder in pure JS.
+ * Exposes window.LayaSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask) }.
+ * Matches NepaliSourceFilterHead (adaptive lifter, raised-cosine noise taper, smoothed sub-frame gains,
+ * optional formant sharpening & vowel noise_cap_db) with radix-4 Real-FFT (N/2 CFFT), cached Hann/lifters,
+ * LUT trig/exp, and batch Box-Muller RNG.
  */
 (function (root) {
   "use strict";
@@ -112,7 +114,6 @@
           re[i + 3] = t1r - t3i; im[i + 3] = t1i + t3r;
         }
       }
-
       var startStage = oddBits ? 0 : 1;
       for (var st = startStage; st < r4Stages.length; st++) {
         var stage = r4Stages[st];
@@ -298,6 +299,27 @@
     return LIFTER_CACHE[key];
   }
 
+  function getNoiseLifter(size, sibTaper) {
+    var key = size + ":n:" + (sibTaper ? 1 : 0);
+    if (!LIFTER_CACHE[key]) {
+      var base = getLifter(size, 0);
+      if (!sibTaper) {
+        LIFTER_CACHE[key] = base;
+      } else {
+        var s = new Float32Array(base);
+        var denom = Math.max(size - 16.0, 1.0);
+        for (var q = 1; q < size; q++) {
+          var t = (q - 16.0) / denom;
+          if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+          var tap = 0.25 + 0.75 * 0.5 * (1.0 + Math.cos(Math.PI * t));
+          s[q] *= tap;
+        }
+        LIFTER_CACHE[key] = s;
+      }
+    }
+    return LIFTER_CACHE[key];
+  }
+
   var KERNEL_CACHE = {};
   function getHannKernel(smooth) {
     if (!KERNEL_CACHE[smooth]) {
@@ -440,7 +462,37 @@
     return out;
   }
 
-  function filterBranch(src, frames, nSub, fftSize, hopSize, winObj, isHarmonic, coeffs, c, phaseDepth, rngState) {
+  // Smooth sub-frame gains matching NepaliSourceFilterHead (gain_smooth_h / gain_smooth_n)
+  function extractSmoothedGains(coeffs, frames, steps, split, stride, isHarmonic) {
+    var n = frames * steps;
+    var raw = new Float32Array(n);
+    for (var f = 0; f < frames; f++) {
+      var base = f * stride + split;
+      for (var s = 0; s < steps; s++) raw[f * steps + s] = coeffs[base + s];
+    }
+    var out = new Float32Array(n);
+    if (n <= 1) { if (n === 1) out[0] = raw[0]; return out; }
+    if (isHarmonic) {
+      // [0.25, 0.50, 0.25] with replicate pad
+      for (var i = 0; i < n; i++) {
+        var xm1 = i > 0 ? raw[i - 1] : raw[0];
+        var xp1 = i + 1 < n ? raw[i + 1] : raw[n - 1];
+        out[i] = 0.25 * xm1 + 0.50 * raw[i] + 0.25 * xp1;
+      }
+    } else {
+      // [0.125, 0.25, 0.25, 0.25, 0.125] with replicate pad
+      for (var j = 0; j < n; j++) {
+        var m2 = j >= 2 ? raw[j - 2] : raw[0];
+        var m1 = j >= 1 ? raw[j - 1] : raw[0];
+        var p1 = j + 1 < n ? raw[j + 1] : raw[n - 1];
+        var p2 = j + 2 < n ? raw[j + 2] : raw[n - 1];
+        out[j] = 0.125 * m2 + 0.25 * m1 + 0.25 * raw[j] + 0.25 * p1 + 0.125 * p2;
+      }
+    }
+    return out;
+  }
+
+  function filterBranch(src, frames, nSub, fftSize, hopSize, winObj, isHarmonic, coeffs, f0Hz, c, phaseDepth, rngState) {
     var rfft = getRealFFT(fftSize);
     var half = fftSize >> 1;
     var bins = half + 1;
@@ -466,8 +518,18 @@
     var cepAnti = isHarmonic ? (c.cep_anti || 16) : 0;
     var split = cepCausal + cepAnti;
     var stride = split + steps;
-    var cLift = getLifter(cepCausal, 0);
+    var useSibTaper = c.noise_sib_taper !== false;
+    var useGainSmooth = c.gain_smooth !== false;
+    var cLift = isHarmonic ? getLifter(cepCausal, 0) : getNoiseLifter(cepCausal, useSibTaper);
     var aLift = isHarmonic && cepAnti > 0 ? getLifter(cepAnti, 1) : null;
+
+    var adaptiveLifter = (isHarmonic && typeof c.adaptive_lifter === "number") ? c.adaptive_lifter : 0.0;
+    var f0Min = c.f0_min || 50.0;
+    var sharpen = (isHarmonic && typeof c.sharpen === "number") ? c.sharpen : 1.0;
+    var sharpFrom = c.sharpen_from || 8;
+    var sharpTo = Math.min(cepCausal, c.sharpen_to || 44);
+
+    var gains = useGainSmooth ? extractSmoothedGains(coeffs, frames, steps, split, stride, isHarmonic) : null;
 
     var smooth = isHarmonic && phaseDepth > 0 ? (c.phase_noise_smooth || 2) : 0;
     var pKernel = smooth > 0 ? getHannKernel(smooth) : null;
@@ -491,42 +553,70 @@
       }
     }
 
-    // For noise branch (!isHarmonic), cepstrum[1..cepCausal-1] is invariant across all subframes
-    // of a frame; only DC offset coeffs[hBase + split + subOff] changes!
-    // Cache base log-mag, cos(ph), sin(ph) per frame to cut noise cepstrum FFTs & phase trig by 4x.
-    var noiseCachedHere = -1;
-    var noiseBaseRe = isHarmonic ? null : new Float32Array(bins);
-    var noiseCosPh = isHarmonic ? null : new Float32Array(bins);
-    var noiseSinPh = isHarmonic ? null : new Float32Array(bins);
-
     var sinLut = SIN_LUT;
     var pow2Int = POW2_INT;
     var pow2Frac = POW2_FRAC;
     var last = frames > 0 ? frames - 1 : 0;
-    var maxClampedSub = steps * frames - 1;
+    var subTotal = frames * steps + 1;
+    var scalePos = frames / subTotal;
 
     for (var sf = 0; sf < nSub; sf++) {
-      var clampedSub = sf <= maxClampedSub ? sf : maxClampedSub;
-      var here = (clampedSub / steps) | 0;
-      if (here > last) here = last;
-      var follow = isHarmonic ? (((clampedSub + 1) / steps) | 0) : here;
-      if (follow > last) follow = last;
-      var subOff = clampedSub - here * steps;
-      var hBase = here * stride;
-      var fBase = follow * stride;
+      var sfC = sf < subTotal ? sf : subTotal - 1;
+      // Match PyTorch F.interpolate(..., mode="linear", align_corners=False)
+      var srcPos = (sfC + 0.5) * scalePos - 0.5;
+      if (srcPos < 0.0) srcPos = 0.0;
+      else if (srcPos > last) srcPos = last;
+      var i0 = srcPos | 0;
+      var i1 = i0 < last ? i0 + 1 : last;
+      var frac = srcPos - i0;
+      var w0 = 1.0 - frac;
+      var b0 = i0 * stride;
+      var b1 = i1 * stride;
+
+      var gIdx = sf < frames * steps ? sf : frames * steps - 1;
+      var gainVal;
+      if (gains) {
+        gainVal = gains[gIdx];
+      } else {
+        var gHere = Math.min((gIdx / steps) | 0, last);
+        gainVal = coeffs[gHere * stride + split + (gIdx % steps)];
+      }
 
       if (isHarmonic) {
         zRe.fill(0);
         zIm.fill(0);
-        zRe[0] = 0.5 * (coeffs[hBase] + coeffs[fBase]) * cLift[0] + coeffs[hBase + split + subOff];
-        for (var i = 1; i < cepCausal; i++) {
-          var cv = 0.5 * (coeffs[hBase + i] + coeffs[fBase + i]) * cLift[i];
-          var pi = perm[i >> 1];
-          if (i & 1) zIm[pi] = cv;
-          else zRe[pi] = cv;
+        zRe[0] = (w0 * coeffs[b0] + frac * coeffs[b1]) * cLift[0] + gainVal;
+        if (adaptiveLifter > 0.0) {
+          var f0Val = w0 * f0Hz[i0] + frac * f0Hz[i1];
+          if (f0Val < f0Min) f0Val = f0Min;
+          var t0 = sr / f0Val;
+          var aStart = adaptiveLifter * t0;
+          var aSpan = (1.0 - adaptiveLifter) * t0;
+          if (aSpan < 1.0) aSpan = 1.0;
+          var invSpan = 1.0 / aSpan;
+          for (var i = 1; i < cepCausal; i++) {
+            var v = (w0 * coeffs[b0 + i] + frac * coeffs[b1 + i]) * cLift[i];
+            if (i > aStart) {
+              var phL = (i - aStart) * invSpan;
+              if (phL >= 1.0) v = 0.0;
+              else v *= 0.5 * (1.0 + Math.cos(Math.PI * phL));
+            }
+            if (sharpen !== 1.0 && i >= sharpFrom && i < sharpTo) v *= sharpen;
+            var pi = perm[i >> 1];
+            if (i & 1) zIm[pi] = v;
+            else zRe[pi] = v;
+          }
+        } else {
+          for (var i2 = 1; i2 < cepCausal; i2++) {
+            var v2 = (w0 * coeffs[b0 + i2] + frac * coeffs[b1 + i2]) * cLift[i2];
+            if (sharpen !== 1.0 && i2 >= sharpFrom && i2 < sharpTo) v2 *= sharpen;
+            var pi2 = perm[i2 >> 1];
+            if (i2 & 1) zIm[pi2] = v2;
+            else zRe[pi2] = v2;
+          }
         }
         for (var a = 0; a < cepAnti; a++) {
-          var av = 0.5 * (coeffs[hBase + cepCausal + a] + coeffs[fBase + cepCausal + a]) * aLift[a];
+          var av = (w0 * coeffs[b0 + cepCausal + a] + frac * coeffs[b1 + cepCausal + a]) * aLift[a];
           var pos = fftSize - 1 - a;
           var pa = perm[pos >> 1];
           if (pos & 1) zIm[pa] = av;
@@ -612,32 +702,18 @@
           }
         }
       } else {
-        // Noise branch: compute base cepstrum FFT & phase cos/sin once per frame
-        if (here !== noiseCachedHere) {
-          noiseCachedHere = here;
-          zRe.fill(0);
-          zIm.fill(0);
-          zRe[0] = coeffs[hBase] * cLift[0];
-          for (var ni = 1; ni < cepCausal; ni++) {
-            var nv = coeffs[hBase + ni] * cLift[ni];
-            var pn = perm[ni >> 1];
-            if (ni & 1) zIm[pn] = nv;
-            else zRe[pn] = nv;
-          }
-          rfft.unpackForward(noiseBaseRe, specIm);
-          for (var nb = 0; nb < bins; nb++) {
-            var pun = specIm[nb] * RAD_TO_LUT;
-            var pidxn = Math.floor(pun);
-            var pfracn = pun - pidxn;
-            var isn = pidxn & TRIG_MASK;
-            var icn = (pidxn + TRIG_QUARTER) & TRIG_MASK;
-            noiseCosPh[nb] = sinLut[icn] + pfracn * (sinLut[icn + 1] - sinLut[icn]);
-            noiseSinPh[nb] = sinLut[isn] + pfracn * (sinLut[isn + 1] - sinLut[isn]);
-          }
+        zRe.fill(0);
+        zIm.fill(0);
+        zRe[0] = (w0 * coeffs[b0] + frac * coeffs[b1]) * cLift[0] + gainVal;
+        for (var ni = 1; ni < cepCausal; ni++) {
+          var nv = (w0 * coeffs[b0 + ni] + frac * coeffs[b1 + ni]) * cLift[ni];
+          var pn = perm[ni >> 1];
+          if (ni & 1) zIm[pn] = nv;
+          else zRe[pn] = nv;
         }
-        var dcShift = coeffs[hBase + split + subOff];
+        rfft.unpackForward(specRe, specIm);
         for (var b3 = 0; b3 < bins; b3++) {
-          var x3 = noiseBaseRe[b3] + dcShift;
+          var x3 = specRe[b3];
           if (x3 < -14.0) x3 = -14.0;
           else if (x3 > 6.0) x3 = 6.0;
           var yf3 = x3 * EXP_LOG2E;
@@ -645,8 +721,14 @@
           var ef3 = (yf3 - ek3) * EXP_FRAC_SIZE;
           var ej3 = ef3 | 0;
           var mag3 = pow2Int[ek3 + EXP_INT_OFFSET] * (pow2Frac[ej3] + (ef3 - ej3) * (pow2Frac[ej3 + 1] - pow2Frac[ej3]));
-          respRe[b3] = mag3 * noiseCosPh[b3];
-          respIm[b3] = mag3 * noiseSinPh[b3];
+
+          var pu3 = specIm[b3] * RAD_TO_LUT;
+          var pidx3 = Math.floor(pu3);
+          var pfrac3 = pu3 - pidx3;
+          var is3 = pidx3 & TRIG_MASK;
+          var ic3 = (pidx3 + TRIG_QUARTER) & TRIG_MASK;
+          respRe[b3] = mag3 * (sinLut[ic3] + pfrac3 * (sinLut[ic3 + 1] - sinLut[ic3]));
+          respIm[b3] = mag3 * (sinLut[is3] + pfrac3 * (sinLut[is3 + 1] - sinLut[is3]));
         }
       }
 
@@ -713,7 +795,7 @@
     }
   }
 
-  function synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed) {
+  function synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask) {
     var sr = cfg.sample_rate || 24000;
     var hop = cfg.hop || 256;
     var synthFft = cfg.synth_fft || 512;
@@ -721,18 +803,51 @@
     var noiseFft = cfg.noise_fft || 256;
     var noiseHop = cfg.noise_hop || 64;
     var limit = cfg.harmonic_limit || 0.47;
-    var pnDepth = (typeof cfg.phase_noise === "number") ? cfg.phase_noise : 0.35;
+    var pnDepth = (typeof cfg.phase_noise === "number") ? cfg.phase_noise : 0.0;
     var samples = frames * hop;
 
     var pulses = pulseTrain(f0Hz, sr, hop, limit);
     var nz = new Float32Array(samples);
     fillGaussian(nz, samples, makeRngState((seed | 0) + 17));
-    var pRngState = makeRngState((seed | 0) + 104729);
+    var pRngState = pnDepth > 0 ? makeRngState((seed | 0) + 104729) : null;
 
     var hSteps = Math.floor(hop / synthHop);
     var nSteps = Math.floor(hop / noiseHop);
-    var hOut = filterBranch(pulses, frames, hSteps * frames + 3, synthFft, synthHop, getHannWindow(synthFft), true, hCoeffs, cfg, pnDepth, pRngState);
-    var nOut = filterBranch(nz, frames, nSteps * frames + 3, noiseFft, noiseHop, getHannWindow(noiseFft), false, nCoeffs, cfg, 0.0, null);
+    var hOut = filterBranch(pulses, frames, hSteps * frames + 3, synthFft, synthHop, getHannWindow(synthFft), true, hCoeffs, f0Hz, cfg, pnDepth, pRngState);
+    var nOut = filterBranch(nz, frames, nSteps * frames + 3, noiseFft, noiseHop, getHannWindow(noiseFft), false, nCoeffs, f0Hz, cfg, 0.0, null);
+
+    var nScale = (typeof cfg.noise_scale === "number") ? cfg.noise_scale : 1.0;
+    if (nScale !== 1.0) {
+      for (var ns = 0; ns < samples; ns++) nOut[ns] *= nScale;
+    }
+
+    if (vowelMask && typeof cfg.noise_cap_db === "number" && frames > 0) {
+      var capLin = Math.pow(10.0, cfg.noise_cap_db / 10.0);
+      var capFrame = new Float32Array(frames);
+      for (var f = 0; f < frames; f++) {
+        if (vowelMask[f] > 0.5) {
+          var hp = 0.0, np = 0.0, b0 = f * hop;
+          for (var s = 0; s < hop; s++) {
+            var hv = hOut[b0 + s], nv = nOut[b0 + s];
+            hp += hv * hv; np += nv * nv;
+          }
+          var ratio = (hp * capLin) / Math.max(np, 1e-20 * hop);
+          capFrame[f] = ratio < 1.0 ? Math.sqrt(ratio) : 1.0;
+        } else {
+          capFrame[f] = 1.0;
+        }
+      }
+      var lastF = frames - 1;
+      var invHop = 1.0 / hop;
+      for (var si = 0; si < samples; si++) {
+        var pos = (si + 0.5) * invHop - 0.5;
+        if (pos < 0.0) pos = 0.0; else if (pos > lastF) pos = lastF;
+        var fi0 = pos | 0;
+        var fi1 = fi0 < lastF ? fi0 + 1 : lastF;
+        var fr = pos - fi0;
+        nOut[si] *= (1.0 - fr) * capFrame[fi0] + fr * capFrame[fi1];
+      }
+    }
 
     var wav = new Float32Array(samples);
     for (var k = 0; k < samples; k++) wav[k] = hOut[k] + nOut[k];
