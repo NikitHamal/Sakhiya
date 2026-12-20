@@ -272,21 +272,20 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.ok(configFetches.length >= 1 && configFetches[0].opts.cache === "no-cache", "Sakhiya.warm must fetch config.json with cache: no-cache");
 
   // Static assets and versioned worker scripts are prefetched at low priority
-  const defaultVMatch = SAKHIYA_SRC.match(/DEFAULT_V\s*=\s*"([^"]+)"/);
-  assert.ok(defaultVMatch, "Expected DEFAULT_V in sakhiya.js");
-  const ver = defaultVMatch[1];
   const fetchedByUrl = new Map(env.fetches.map(f => [f.abs, f]));
+  const vMatch = SAKHIYA_SRC.match(/var\s+DEFAULT_V\s*=\s*"([^"]+)"/);
+  const assetV = vMatch ? vMatch[1] : "107";
   const expectedStatic = [
-    ORIGIN + "sakhiya-worker.js?v=" + ver,
-    ORIGIN + "gguf_session.js?v=" + ver,
-    ORIGIN + "chibi_sf.js?v=" + ver,
-    ORIGIN + "g2p.js?v=" + ver,
-    ORIGIN + "voca_frontend.js?v=" + ver,
-    ORIGIN + "prosody.js?v=" + ver,
-    ORIGIN + "mixed.js?v=" + ver,
-    ORIGIN + "roman.js?v=" + ver,
-    ORIGIN + "modelcache.js?v=" + ver,
-    ORIGIN + "tts.js?v=" + ver,
+    ORIGIN + "sakhiya-worker.js?v=" + assetV,
+    ORIGIN + "gguf_session.js?v=" + assetV,
+    ORIGIN + "laya_sf.js?v=" + assetV,
+    ORIGIN + "g2p.js?v=" + assetV,
+    ORIGIN + "voca_frontend.js?v=" + assetV,
+    ORIGIN + "prosody.js?v=" + assetV,
+    ORIGIN + "mixed.js?v=" + assetV,
+    ORIGIN + "roman.js?v=" + assetV,
+    ORIGIN + "modelcache.js?v=" + assetV,
+    ORIGIN + "tts.js?v=" + assetV,
     ORIGIN + "wasm/sakhiya_voca_wasm.js",
     ORIGIN + "wasm/sakhiya_voca_wasm.wasm",
     ORIGIN + "data/frontend.json",

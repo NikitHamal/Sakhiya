@@ -38,13 +38,13 @@ const STUDIO_CFG = {
   mel_std: new Array(100).fill(1),
 };
 
-const CHIBI_CFG = {
-  arch: "sakhiya-chibi",
-  tier: "sakhiya-chibi",
-  chibi_sf: true,
+const LAYA_CFG = {
+  arch: "sakhiya-laya",
+  tier: "sakhiya-laya",
+  laya_sf: true,
   sample_rate: 24000,
-  enc_file: "chibi_enc.int8.onnx",
-  dec_file: "chibi_dec.int8.onnx",
+  enc_file: "laya_enc.int8.onnx",
+  dec_file: "laya_dec.int8.onnx",
   default_speed: 1.0,
   default_pitch_range: 1.0,
   model_rev: "crev1",
@@ -104,7 +104,7 @@ function makeStreamResponse(chunks, contentLength) {
   };
 }
 
-function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, skImpl = null, chibiSfImpl = null, mcImpl = null } = {}) {
+function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, skImpl = null, layaSfImpl = null, mcImpl = null } = {}) {
   const createdSessions = [];
   const sandbox = {
     console, URL, Promise, Map, Set, Math, BigInt,
@@ -137,7 +137,7 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
       async normalizeAsync(text) { return text; },
       vocaSymbols() { return { sym: ["<s>", "k", "a", "</s>"], stress: [0, 0, 1, 0] }; },
     },
-    ChibiSF: chibiSfImpl || {
+    LayaSF: layaSfImpl || {
       synthesize() { return Float32Array.of(0.1, 0.25, -0.25, 1.4, -1.4); },
     },
   };
@@ -161,7 +161,7 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
     fetchImpl: async url => {
       const s = String(url);
       if (s.endsWith("sakhiya-studio-mini/config.json")) return { ok: true, async json() { return structuredClone(STUDIO_CFG); } };
-      if (s.endsWith("sakhiya-chibi/config.json")) return { ok: true, async json() { return structuredClone(CHIBI_CFG); } };
+      if (s.endsWith("sakhiya-laya/config.json")) return { ok: true, async json() { return structuredClone(LAYA_CFG); } };
       if (s.endsWith("sakhiya-2/config.json")) return { ok: true, async json() { return structuredClone(GGUF_CFG); } };
       if (s.endsWith("sakhiya-2-onnx/config.json")) return { ok: true, async json() { return structuredClone(GGUF_CFG); } };
       if (s.endsWith(".gguf") && !ggufAvailable) return { ok: false, status: 404 };
@@ -206,14 +206,14 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
   assert.deepEqual(released, studioIds, "Re-running init with a new variant must release all prior Studio Mini sessions");
   const studioFp16Ids = [tts.sess.s_bb.id, tts.sess.s_cfm.id, tts.sess.s_voc.id];
 
-  // Switch base to Chibi (2 ONNX sessions: c_enc, c_dec)
-  await tts.init("tiny", "models/sakhiya-chibi/");
-  assert.deepEqual(released.slice(3), studioFp16Ids, "Switching base from Studio Mini to Chibi must release all 3 Studio Mini sessions");
-  const chibiIds = [tts.sess.c_enc.id, tts.sess.c_dec.id];
+  // Switch base to Laya (2 ONNX sessions: c_enc, c_dec)
+  await tts.init("tiny", "models/sakhiya-laya/");
+  assert.deepEqual(released.slice(3), studioFp16Ids, "Switching base from Studio Mini to Laya must release all 3 Studio Mini sessions");
+  const layaIds = [tts.sess.c_enc.id, tts.sess.c_dec.id];
 
   // Switch base to GGUF single_graph
   await tts.init("tiny", "models/sakhiya-2/");
-  assert.deepEqual(released.slice(6), chibiIds, "Switching from Chibi to GGUF must release c_enc and c_dec");
+  assert.deepEqual(released.slice(6), layaIds, "Switching from Laya to GGUF must release c_enc and c_dec");
   const ggufId = tts.sess.single.id;
   assert.equal(tts.sess.single._isGGUF, true);
 
@@ -243,7 +243,7 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
   assert.deepEqual(Object.keys(tts.sess), [], "disposeSessions must reset this.sess to {}");
 }
 
-// ---- 2. _sayStudio and _sayChibi: eval_clean, audio_contract, expression, and lang ----
+// ---- 2. _sayStudio and _sayLaya: eval_clean, audio_contract, expression, and lang ----
 {
   const vocaLangs = [];
   const normLangs = [];
@@ -260,7 +260,7 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
       async normalizeAsync(text, lang) { normLangs.push(lang); return text; },
       vocaSymbols(chunk, lang) { vocaLangs.push(lang); return { sym: ["<s>", "k", "a", "</s>"], stress: [0, 0, 1, 0] }; },
     },
-    chibiSfImpl: {
+    layaSfImpl: {
       synthesize() { return Float32Array.of(0.1, 0.25, -0.25, 1.4, -1.4); },
     },
   });
@@ -306,11 +306,11 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
   assert.equal(studioClean.audio_contract.peak_norm, null);
   assert.equal(vocaLangs[1], "ne", "_sayStudio must default lang to 'ne'");
 
-  // 2b. _sayChibi contract
-  const chibi = new sandbox.SakhiyaWeb();
-  chibi.cfg = structuredClone(CHIBI_CFG);
-  chibi.chibi = true;
-  chibi.sess = {
+  // 2b. _sayLaya contract
+  const laya = new sandbox.SakhiyaWeb();
+  laya.cfg = structuredClone(LAYA_CFG);
+  laya.laya = true;
+  laya.sess = {
     c_enc: {
       async run() {
         return {
@@ -332,25 +332,25 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
     },
   };
 
-  const chibiProd = await chibi.say("नमस्ते", { eval_clean: false, expression: 1.65, lang: "en" });
-  const chibiTier = TIERS_JSON.manifest_v1.models.find(m => m.id === "sakhiya-chibi").audio_contract;
-  let chibiProdPeak = 0;
-  for (const x of chibiProd.wav) chibiProdPeak = Math.max(chibiProdPeak, Math.abs(x));
-  assert.ok(Math.abs(chibiProdPeak - 0.90) < 1e-5, `Production _sayChibi should peak-normalize to 0.90, got ${chibiProdPeak}`);
-  assert.equal(chibiProd.audio_contract.sample_rate_hz, chibiTier.sample_rate_hz);
-  assert.equal(chibiProd.audio_contract.channels, chibiTier.channels);
-  assert.deepEqual([...chibiProd.audio_contract.amplitude_range], chibiTier.amplitude_range);
-  assert.equal(chibiProd.audio_contract.eval_clean, false);
-  assert.equal(chibiProd.audio_contract.peak_norm, 0.90);
-  assert.ok(Math.abs(decPitchRanges[0] - 1.65) < 1e-6, "_sayChibi must honor opt.expression");
-  assert.equal(vocaLangs[2], "en", "_sayChibi must forward opt.lang to SK.vocaSymbols");
+  const layaProd = await laya.say("नमस्ते", { eval_clean: false, expression: 1.65, lang: "en" });
+  const layaTier = TIERS_JSON.manifest_v1.models.find(m => m.id === "sakhiya-laya").audio_contract;
+  let layaProdPeak = 0;
+  for (const x of layaProd.wav) layaProdPeak = Math.max(layaProdPeak, Math.abs(x));
+  assert.ok(Math.abs(layaProdPeak - 0.90) < 1e-5, `Production _sayLaya should peak-normalize to 0.90, got ${layaProdPeak}`);
+  assert.equal(layaProd.audio_contract.sample_rate_hz, layaTier.sample_rate_hz);
+  assert.equal(layaProd.audio_contract.channels, layaTier.channels);
+  assert.deepEqual([...layaProd.audio_contract.amplitude_range], layaTier.amplitude_range);
+  assert.equal(layaProd.audio_contract.eval_clean, false);
+  assert.equal(layaProd.audio_contract.peak_norm, 0.90);
+  assert.ok(Math.abs(decPitchRanges[0] - 1.65) < 1e-6, "_sayLaya must honor opt.expression");
+  assert.equal(vocaLangs[2], "en", "_sayLaya must forward opt.lang to SK.vocaSymbols");
 
-  const chibiClean = await chibi.say("नमस्ते", { eval_clean: true, pitch_scale: 1.35 });
-  assert.deepEqual([...chibiClean.wav], [0.10000000149011612, 0.25, -0.25, 1, -1], "eval_clean _sayChibi must skip peak norm and clamp to [-1, 1]");
-  assert.equal(chibiClean.audio_contract.eval_clean, true);
-  assert.equal(chibiClean.audio_contract.peak_norm, null);
-  assert.ok(Math.abs(decPitchRanges[1] - 1.35) < 1e-6, "_sayChibi must fall back to opt.pitch_scale when opt.expression is omitted");
-  assert.equal(vocaLangs[3], "ne", "_sayChibi must default lang to 'ne'");
+  const layaClean = await laya.say("नमस्ते", { eval_clean: true, pitch_scale: 1.35 });
+  assert.deepEqual([...layaClean.wav], [0.10000000149011612, 0.25, -0.25, 1, -1], "eval_clean _sayLaya must skip peak norm and clamp to [-1, 1]");
+  assert.equal(layaClean.audio_contract.eval_clean, true);
+  assert.equal(layaClean.audio_contract.peak_norm, null);
+  assert.ok(Math.abs(decPitchRanges[1] - 1.35) < 1e-6, "_sayLaya must fall back to opt.pitch_scale when opt.expression is omitted");
+  assert.equal(vocaLangs[3], "ne", "_sayLaya must default lang to 'ne'");
 }
 
 // ---- 3. Worker lifecycle: GGUF preload gating, multi-part disposal on switchModel, expression + audio_contract forwarding ----
@@ -410,7 +410,7 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
           },
         },
       };
-      workerEnv.ChibiSF = {
+      workerEnv.LayaSF = {
         synthesize() { return Float32Array.of(0.2, -0.2, 0.3, -0.3); },
       };
       workerEnv.SakhiyaGGUF = {
@@ -434,7 +434,7 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
     fetch(url) {
       const s = String(url);
       if (s.includes("sakhiya-studio-mini/config.json")) return Promise.resolve({ ok: true, async json() { return structuredClone(STUDIO_CFG); } });
-      if (s.includes("sakhiya-chibi/config.json")) return Promise.resolve({ ok: true, async json() { return structuredClone(CHIBI_CFG); } });
+      if (s.includes("sakhiya-laya/config.json")) return Promise.resolve({ ok: true, async json() { return structuredClone(LAYA_CFG); } });
       if (s.includes("sakhiya-2/config.json") || s.includes("micro-am2/config.json")) {
         return Promise.resolve({ ok: true, async json() { return structuredClone(GGUF_CFG); } });
       }
@@ -461,29 +461,29 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
   assert.equal(studioAudio.audio_contract.eval_clean, true);
   assert.equal(studioAudio.audio_contract.peak_norm, null);
 
-  // Switch to Chibi -> releases all 3 Studio Mini ONNX sessions, still zero GGUF preload calls
-  workerEnv.onmessage({ data: { type: "switchModel", id: 3, modelUrl: "https://example.org/models/sakhiya-chibi/" } });
+  // Switch to Laya -> releases all 3 Studio Mini ONNX sessions, still zero GGUF preload calls
+  workerEnv.onmessage({ data: { type: "switchModel", id: 3, modelUrl: "https://example.org/models/sakhiya-laya/" } });
   await flush();
   await flush();
   assert.ok(posted.some(m => m.type === "ready" && m.id === 3));
   assert.equal(released.length, 3, "Switching away from Studio Mini must release all 3 ONNX sessions");
-  assert.equal(preloadCalls.length, 0, "Switching to sakhiya-chibi must NOT call SakhiyaGGUF.preload");
+  assert.equal(preloadCalls.length, 0, "Switching to sakhiya-laya must NOT call SakhiyaGGUF.preload");
 
-  // Speak on Chibi with two different expression values -> pitch_range changes and audio_contract forwarded
+  // Speak on Laya with two different expression values -> pitch_range changes and audio_contract forwarded
   workerEnv.onmessage({ data: { type: "speak", id: 4, text: "नमस्ते", opts: { expression: 0.6 }, group: 2 } });
   workerEnv.onmessage({ data: { type: "speak", id: 5, text: "नमस्ते", opts: { expression: 1.8, eval_clean: true }, group: 2 } });
   await flush();
   await flush();
-  assert.deepEqual(decPitchRanges.map(v => Number(v.toFixed(2))), [0.6, 1.8], "Worker expression option must change Chibi pitch_range");
-  const chibiAudio = posted.find(m => m.type === "audio" && m.id === 5);
-  assert.ok(chibiAudio && chibiAudio.audio_contract && chibiAudio.audio_contract.eval_clean === true);
+  assert.deepEqual(decPitchRanges.map(v => Number(v.toFixed(2))), [0.6, 1.8], "Worker expression option must change Laya pitch_range");
+  const layaAudio = posted.find(m => m.type === "audio" && m.id === 5);
+  assert.ok(layaAudio && layaAudio.audio_contract && layaAudio.audio_contract.eval_clean === true);
 
-  // Switch to GGUF tier -> releases both Chibi ONNX sessions and triggers GGUF preload once
+  // Switch to GGUF tier -> releases both Laya ONNX sessions and triggers GGUF preload once
   workerEnv.onmessage({ data: { type: "switchModel", id: 6, modelUrl: "https://example.org/models/sakhiya-2/" } });
   await flush();
   await flush();
   assert.ok(posted.some(m => m.type === "ready" && m.id === 6));
-  assert.equal(released.length, 5, "Switching away from Chibi must release c_enc and c_dec (total 5 ONNX releases)");
+  assert.equal(released.length, 5, "Switching away from Laya must release c_enc and c_dec (total 5 ONNX releases)");
   assert.deepEqual(preloadCalls.filter(Boolean), ["https://example.org/wasm/"], "Switching to GGUF single_graph tier must call SakhiyaGGUF.preload(base + 'wasm/') once");
 
   // Switch to another GGUF tier -> disposes previous GGUF session and does NOT re-preload WASM from worker
@@ -582,12 +582,12 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
 // ---- 5. Cached multi-part ONNX aggregate progress (all cached vs mixed) ----
 {
   const cachedMap = new Map([
-    ["models/sakhiya-chibi/chibi_enc.int8.onnx?rev=crev1", { bytes: 400, cached: true }],
-    ["models/sakhiya-chibi/chibi_dec.int8.onnx?rev=crev1", { bytes: 600, cached: true }],
+    ["models/sakhiya-laya/laya_enc.int8.onnx?rev=crev1", { bytes: 400, cached: true }],
+    ["models/sakhiya-laya/laya_dec.int8.onnx?rev=crev1", { bytes: 600, cached: true }],
   ]);
   const { sandbox } = createTtsSandbox({
     fetchImpl: async url => {
-      if (String(url).endsWith("config.json")) return { ok: true, async json() { return structuredClone(CHIBI_CFG); } };
+      if (String(url).endsWith("config.json")) return { ok: true, async json() { return structuredClone(LAYA_CFG); } };
       throw new Error("Unexpected fetch: " + url);
     },
     mcImpl: {
@@ -601,7 +601,7 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
 
   const events = [];
   const tts = new sandbox.SakhiyaWeb();
-  await tts.init("tiny", "models/sakhiya-chibi/", p => events.push({ ...p }));
+  await tts.init("tiny", "models/sakhiya-laya/", p => events.push({ ...p }));
   const finalEvt = events[events.length - 1];
   assert.equal(finalEvt.loaded, 1000);
   assert.equal(finalEvt.total, 1000);

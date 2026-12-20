@@ -193,22 +193,22 @@ class SakhiyaWeb {
     await this.disposeSessions();
     const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
     const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
-    if (this.cfg && this.cfg.chibi_sf) {
+    if (this.cfg && this.cfg.laya_sf) {
       await this._ensureOrt();
-      const encF = this.cfg.enc_file || "chibi_enc.int8.onnx";
-      const decF = this.cfg.dec_file || "chibi_dec.int8.onnx";
+      const encF = this.cfg.enc_file || "laya_enc.int8.onnx";
+      const decF = this.cfg.dec_file || "laya_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
       const encUrl = base + encF + cv, decUrl = base + decF + cv;
       const [encBytes, decBytes] = await fetchModelParts([encUrl, decUrl], onProgress);
       this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
       this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
-      this.chibi = true;
+      this.laya = true;
       this.studio = false;
       this.variant = variant;
       this.loadMs = performance.now() - t0;
       return;
     }
-    this.chibi = false;
+    this.laya = false;
     if (this.cfg && this.cfg.studio_flow) {
       await this._ensureOrt();
       const bbF = this.cfg.backbone_file || "mini_backbone.int8.onnx";
@@ -611,6 +611,32 @@ class SakhiyaWeb {
     for (let i = 0; i < n; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; const x = (s / 2147483648) - 1; y += lp * (x - y); o[i] = y; }
     return o;
   }
+  _cleanFloor(wav, sr, threshDb = -36, ratio = 3.0) {
+    const n = wav.length;
+    if (!n) return;
+    const win = Math.max(1, Math.round(sr * 0.020)), half = win >> 1;
+    const pref = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + wav[i] * wav[i];
+    const gArr = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = i > half ? i - half : 0, b = i + half < n ? i + half : n;
+      const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, b - a));
+      const db = 20 * Math.log10(rms + 1e-7);
+      if (db < threshDb) {
+        const attenDb = Math.min(36, (threshDb - db) * (ratio - 1));
+        gArr[i] = Math.pow(10, -attenDb / 20);
+      } else {
+        gArr[i] = 1.0;
+      }
+    }
+    const sWin = Math.max(1, Math.round(sr * 0.008)), sHalf = sWin >> 1;
+    const gPref = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) gPref[i + 1] = gPref[i] + gArr[i];
+    for (let i = 0; i < n; i++) {
+      const a = i > sHalf ? i - sHalf : 0, b = i + sHalf < n ? i + sHalf : n;
+      wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
+    }
+  }
   _splitToPlan(norm, evalClean = false) {
     if (window.SK && typeof window.SK.splitText === "function") {
       const paras = window.SK.splitText(norm);
@@ -742,7 +768,7 @@ class SakhiyaWeb {
         }
       }
       if (isLong && wav.length > 0) {
-        const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20) * 6;
+        const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
       }
       let peak = 1e-6;
@@ -756,7 +782,7 @@ class SakhiyaWeb {
     const ms = performance.now() - t0;
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
   }
-  async _sayChibi(text, opt = {}) {
+  async _sayLaya(text, opt = {}) {
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
     const evalClean = !!opt.eval_clean;
     const lang = opt.lang || "ne";
@@ -831,7 +857,7 @@ class SakhiyaWeb {
       });
       const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
       const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
-      const w = self.ChibiSF.synthesize(
+      const w = self.LayaSF.synthesize(
         decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
         T, lead, trail, c, 42 + ci * 7919
       );
@@ -851,6 +877,7 @@ class SakhiyaWeb {
     let off = 0;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
     if (!evalClean) {
+      this._cleanFloor(wav, sr, -48, 2.5);
       if (isLong && wav.length > 0) {
         const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
@@ -867,7 +894,7 @@ class SakhiyaWeb {
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
   }
   async say(text, opt = {}) {
-    if (this.chibi) return this._sayChibi(text, opt);
+    if (this.laya) return this._sayLaya(text, opt);
     if (this.studio) return this._sayStudio(text, opt);
     if (this.tag && !opt._notags && TAG_RE.test(String(text))) return this.sayTags(text, opt);
     if (this.bi && opt.lang !== "sa") return this.sayBi(text, opt);

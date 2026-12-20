@@ -4,7 +4,7 @@
    Started by sakhiya.js; not meant to be loaded directly. */
 "use strict";
 self.window = self;
-const WORKER_SCRIPTS = ["gguf_session.js", "chibi_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
+const WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
 let tts = null, ready = null, queue = Promise.resolve();
 let cancelledThrough = 0;
 let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false;
@@ -67,7 +67,7 @@ async function loadModel(cfg) {
   engine._vocoderUrl = null;
   self.MC.registerModel(engine.base, engine.cfg.model_rev);
   let wasmP = Promise.resolve();
-  if (!ggufPreloaded && parsed && parsed.single_graph && !parsed.studio_flow && !parsed.chibi_sf && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function") {
+  if (!ggufPreloaded && parsed && parsed.single_graph && !parsed.studio_flow && !parsed.laya_sf && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function") {
     ggufPreloaded = true;
     const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
     wasmP = self.SakhiyaGGUF.preload(wasmBase).catch(() => { ggufPreloaded = false; return null; });
