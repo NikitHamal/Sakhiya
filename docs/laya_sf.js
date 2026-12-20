@@ -1,5 +1,5 @@
-/* Sakhiya Chibi source-filter harmonic+noise vocoder in pure JS.
- * Exposes window.ChibiSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed) }.
+/* Sakhiya Laya source-filter harmonic+noise vocoder in pure JS.
+ * Exposes window.LayaSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed) }.
  * Optimized with Real-FFT (N/2 CFFT), cached Hann/noise cepstrum, interpolated trig LUT, and Marsaglia RNG.
  */
 (function (root) {
@@ -481,5 +481,5 @@
     return wav;
   }
 
-  root.ChibiSF = { synthesize: synthesize };
+  root.LayaSF = { synthesize: synthesize };
 })(typeof self !== "undefined" ? self : (typeof window !== "undefined" ? window : globalThis));

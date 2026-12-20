@@ -13,23 +13,27 @@
       "onnx_mb": 13.41,
       "rtf": 0.055,
       "rtf_onnx": 0.055,
+      "closed_loop_wer": 0.1378,
+      "closed_loop_cer": 0.0288,
       "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
       "precision": "int8+fp16"
     },
     {
-      "id": "sakhiya-chibi",
-      "label": "Sakhiya Chibi",
-      "dir": "models/sakhiya-chibi/",
+      "id": "sakhiya-laya",
+      "label": "Sakhiya Laya",
+      "dir": "models/sakhiya-laya/",
       "variant": "tiny",
       "ready": true,
       "params": 4534987,
-      "int8_bytes": 5055952,
-      "fp16_bytes": 5055952,
-      "mb": 5.06,
-      "onnx_mb": 5.06,
+      "int8_bytes": 5096502,
+      "fp16_bytes": 5096502,
+      "mb": 5.1,
+      "onnx_mb": 5.1,
       "rtf": 0.025,
       "rtf_onnx": 0.025,
-      "desc": "Compact & expressive. 4.5M source-filter voice with weight-only INT8 (5.1 MB).",
+      "closed_loop_wer": 0.0978,
+      "closed_loop_cer": 0.0251,
+      "desc": "Compact & expressive. Crisp, airy 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
       "precision": "int8"
     },
     {
@@ -153,7 +157,10 @@
           "rtf": 0.055,
           "rtf_onnx": 0.055
         },
-        "metrics": {},
+        "metrics": {
+          "closed_loop_wer": 0.1378,
+          "closed_loop_cer": 0.0288
+        },
         "voices": [
           {
             "id": "sakhiya",
@@ -185,25 +192,28 @@
         }
       },
       {
-        "id": "sakhiya-chibi",
-        "label": "Sakhiya Chibi",
+        "id": "sakhiya-laya",
+        "label": "Sakhiya Laya",
         "modality": "tts",
-        "dir": "models/sakhiya-chibi/",
+        "dir": "models/sakhiya-laya/",
         "precision": "int8",
         "ready": true,
-        "desc": "Compact & expressive. 4.5M source-filter voice with lively prosody at half the size (5.4 MB).",
+        "desc": "Compact & expressive. Crisp, airy 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
         "size": {
-          "bytes": 5055952,
-          "int8_bytes": 5055952,
-          "fp16_bytes": 5055952,
-          "mb": 5.06,
-          "onnx_mb": 5.06
+          "bytes": 5096502,
+          "int8_bytes": 5096502,
+          "fp16_bytes": 5096502,
+          "mb": 5.1,
+          "onnx_mb": 5.1
         },
         "latency": {
           "rtf": 0.025,
           "rtf_onnx": 0.025
         },
-        "metrics": {},
+        "metrics": {
+          "closed_loop_wer": 0.0978,
+          "closed_loop_cer": 0.0251
+        },
         "voices": [
           {
             "id": "sakhiya",
@@ -217,8 +227,8 @@
           "params": 4534987,
           "gguf_file": null,
           "parts": [
-            "chibi_enc.int8.onnx",
-            "chibi_dec.int8.onnx"
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
           ]
         },
         "audio_contract": {

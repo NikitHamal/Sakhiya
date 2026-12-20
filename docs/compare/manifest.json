@@ -52,6 +52,60 @@
   }
  ],
  "clips": {
+  "sakhiya-2": {
+   "sakhiya": {
+    "greet": {
+     "file": "audio/sakhiya-2--sakhiya--greet.mp3",
+     "dur": 5.494,
+     "rtf": 0.2
+    },
+    "home": {
+     "file": "audio/sakhiya-2--sakhiya--home.mp3",
+     "dur": 4.341,
+     "rtf": 0.162
+    },
+    "ask": {
+     "file": "audio/sakhiya-2--sakhiya--ask.mp3",
+     "dur": 4.595,
+     "rtf": 0.175
+    },
+    "wow": {
+     "file": "audio/sakhiya-2--sakhiya--wow.mp3",
+     "dur": 5.042,
+     "rtf": 0.185
+    },
+    "short": {
+     "file": "audio/sakhiya-2--sakhiya--short.mp3",
+     "dur": 1.493,
+     "rtf": 0.144
+    },
+    "nums": {
+     "file": "audio/sakhiya-2--sakhiya--nums.mp3",
+     "dur": 8.32,
+     "rtf": 0.183
+    },
+    "tech": {
+     "file": "audio/sakhiya-2--sakhiya--tech.mp3",
+     "dur": 6.123,
+     "rtf": 0.168
+    },
+    "story": {
+     "file": "audio/sakhiya-2--sakhiya--story.mp3",
+     "dur": 6.048,
+     "rtf": 0.168
+    },
+    "news": {
+     "file": "audio/sakhiya-2--sakhiya--news.mp3",
+     "dur": 9.419,
+     "rtf": 0.186
+    },
+    "long": {
+     "file": "audio/sakhiya-2--sakhiya--long.mp3",
+     "dur": 19.394,
+     "rtf": 0.232
+    }
+   }
+  },
   "v2b": {
    "sakhiya": {
     "greet": {
@@ -272,161 +326,107 @@
    "sakhiya": {
     "greet": {
      "file": "audio/sakhiya-studio-mini--sakhiya--greet.mp3",
-     "dur": 4.09,
-     "sr": 24000
+     "dur": 4.218,
+     "rtf": 0.297
     },
     "home": {
      "file": "audio/sakhiya-studio-mini--sakhiya--home.mp3",
-     "dur": 4.11,
-     "sr": 24000
+     "dur": 4.156,
+     "rtf": 0.273
     },
     "ask": {
      "file": "audio/sakhiya-studio-mini--sakhiya--ask.mp3",
-     "dur": 3.37,
-     "sr": 24000
+     "dur": 3.596,
+     "rtf": 0.264
     },
     "wow": {
      "file": "audio/sakhiya-studio-mini--sakhiya--wow.mp3",
-     "dur": 3.78,
-     "sr": 24000
+     "dur": 3.751,
+     "rtf": 0.266
     },
     "short": {
      "file": "audio/sakhiya-studio-mini--sakhiya--short.mp3",
-     "dur": 1.28,
-     "sr": 24000
+     "dur": 1.311,
+     "rtf": 0.292
     },
     "nums": {
      "file": "audio/sakhiya-studio-mini--sakhiya--nums.mp3",
-     "dur": 7.9,
-     "sr": 24000
+     "dur": 7.991,
+     "rtf": 0.273
     },
     "tech": {
      "file": "audio/sakhiya-studio-mini--sakhiya--tech.mp3",
-     "dur": 5.03,
-     "sr": 24000
+     "dur": 5.171,
+     "rtf": 0.269
     },
     "story": {
      "file": "audio/sakhiya-studio-mini--sakhiya--story.mp3",
-     "dur": 5.12,
-     "sr": 24000
+     "dur": 5.106,
+     "rtf": 0.267
     },
     "news": {
      "file": "audio/sakhiya-studio-mini--sakhiya--news.mp3",
-     "dur": 8.59,
-     "sr": 24000
+     "dur": 8.741,
+     "rtf": 0.277
     },
     "long": {
      "file": "audio/sakhiya-studio-mini--sakhiya--long.mp3",
-     "dur": 17.95,
-     "sr": 24000
+     "dur": 18.511,
+     "rtf": 0.289
     }
    }
   },
-  "sakhiya-chibi": {
+  "sakhiya-laya": {
    "sakhiya": {
     "greet": {
-     "file": "audio/sakhiya-chibi--sakhiya--greet.mp3",
-     "dur": 5.15,
-     "rtf": 0.025
+     "file": "audio/sakhiya-laya--sakhiya--greet.mp3",
+     "dur": 5.287,
+     "rtf": 0.254
     },
     "home": {
-     "file": "audio/sakhiya-chibi--sakhiya--home.mp3",
-     "dur": 4.55,
-     "rtf": 0.025
+     "file": "audio/sakhiya-laya--sakhiya--home.mp3",
+     "dur": 4.565,
+     "rtf": 0.25
     },
     "ask": {
-     "file": "audio/sakhiya-chibi--sakhiya--ask.mp3",
-     "dur": 4.15,
-     "rtf": 0.025
+     "file": "audio/sakhiya-laya--sakhiya--ask.mp3",
+     "dur": 4.315,
+     "rtf": 0.212
     },
     "wow": {
-     "file": "audio/sakhiya-chibi--sakhiya--wow.mp3",
-     "dur": 4.56,
-     "rtf": 0.025
+     "file": "audio/sakhiya-laya--sakhiya--wow.mp3",
+     "dur": 4.415,
+     "rtf": 0.216
     },
     "short": {
-     "file": "audio/sakhiya-chibi--sakhiya--short.mp3",
-     "dur": 1.55,
-     "rtf": 0.025
+     "file": "audio/sakhiya-laya--sakhiya--short.mp3",
+     "dur": 1.557,
+     "rtf": 0.219
     },
     "nums": {
-     "file": "audio/sakhiya-chibi--sakhiya--nums.mp3",
-     "dur": 8.43,
-     "rtf": 0.025
+     "file": "audio/sakhiya-laya--sakhiya--nums.mp3",
+     "dur": 8.565,
+     "rtf": 0.284
     },
     "tech": {
-     "file": "audio/sakhiya-chibi--sakhiya--tech.mp3",
-     "dur": 5.56,
-     "rtf": 0.025
+     "file": "audio/sakhiya-laya--sakhiya--tech.mp3",
+     "dur": 5.557,
+     "rtf": 0.243
     },
     "story": {
-     "file": "audio/sakhiya-chibi--sakhiya--story.mp3",
-     "dur": 5.81,
-     "rtf": 0.025
+     "file": "audio/sakhiya-laya--sakhiya--story.mp3",
+     "dur": 5.803,
+     "rtf": 0.241
     },
     "news": {
-     "file": "audio/sakhiya-chibi--sakhiya--news.mp3",
-     "dur": 9.25,
-     "rtf": 0.025
+     "file": "audio/sakhiya-laya--sakhiya--news.mp3",
+     "dur": 9.195,
+     "rtf": 0.258
     },
     "long": {
-     "file": "audio/sakhiya-chibi--sakhiya--long.mp3",
-     "dur": 18.68,
-     "rtf": 0.025
-    }
-   }
-  },
-  "sakhiya-2": {
-   "sakhiya": {
-    "greet": {
-     "file": "audio/sakhiya-2--sakhiya--greet.mp3",
-     "dur": 5.494,
-     "rtf": 0.2
-    },
-    "home": {
-     "file": "audio/sakhiya-2--sakhiya--home.mp3",
-     "dur": 4.341,
-     "rtf": 0.162
-    },
-    "ask": {
-     "file": "audio/sakhiya-2--sakhiya--ask.mp3",
-     "dur": 4.595,
-     "rtf": 0.175
-    },
-    "wow": {
-     "file": "audio/sakhiya-2--sakhiya--wow.mp3",
-     "dur": 5.042,
-     "rtf": 0.185
-    },
-    "short": {
-     "file": "audio/sakhiya-2--sakhiya--short.mp3",
-     "dur": 1.493,
-     "rtf": 0.144
-    },
-    "nums": {
-     "file": "audio/sakhiya-2--sakhiya--nums.mp3",
-     "dur": 8.32,
-     "rtf": 0.183
-    },
-    "tech": {
-     "file": "audio/sakhiya-2--sakhiya--tech.mp3",
-     "dur": 6.123,
-     "rtf": 0.168
-    },
-    "story": {
-     "file": "audio/sakhiya-2--sakhiya--story.mp3",
-     "dur": 6.048,
-     "rtf": 0.168
-    },
-    "news": {
-     "file": "audio/sakhiya-2--sakhiya--news.mp3",
-     "dur": 9.419,
-     "rtf": 0.186
-    },
-    "long": {
-     "file": "audio/sakhiya-2--sakhiya--long.mp3",
-     "dur": 19.394,
-     "rtf": 0.232
+     "file": "audio/sakhiya-laya--sakhiya--long.mp3",
+     "dur": 18.936,
+     "rtf": 0.271
     }
    }
   }

@@ -44,13 +44,28 @@ const env = vm.createContext({
   fetch: async file => ({ json: async () => JSON.parse(source(file)) })
 });
 env.window = env;
-for (const file of ['g2p.js', 'sakhiya.js']) vm.runInContext(source(file), env, { filename: file });
+for (const file of ['g2p.js', 'voca_frontend.js', 'sakhiya.js']) vm.runInContext(source(file), env, { filename: file });
 const { SK, Sakhiya } = env;
 await SK.load();
 for (const input of ['-५°C', '−5°C']) assert.equal(SK.expand(input), 'माइनस पाँच डिग्री सेल्सियस');
 assert.equal(SK.expand('५ mg'), 'पाँच मिलिग्राम');
 assert.equal(SK.expand('2.5mL'), 'दुई दशमलव पाँच मिलिलिटर');
+assert.equal(SK.expand('२५ cm, १० mm, ६० km/h, 5 m/s, 512 MB, 16 GB, 2.4 GHz'), 'पच्चिस सेन्टिमिटर, दश मिलिमिटर, साठी किलोमिटर प्रति घण्टा, पाँच मिटर प्रति सेकेन्ड, पाँच सय बाह्र एमबी, सोह्र जिबी, दुई दशमलव चार गिगाहर्ज');
 assert.equal(SK.expand('१०:३० बजे।'), 'दश बजेर तिस मिनेट।');
+assert.equal(SK.expand('10:30 baje'), 'दश बजेर तिस मिनेट');
+assert.equal(SK.expand('रु. ५०० र ने. रु. १२००'), 'पाँच सय रुपैयाँ र एक हजार दुई सय नेपाली रुपैयाँ');
+assert.equal(SK.expandNepaliAbbreviations('रु. ५०० र ने. रु. १२००'), 'रु. ५०० र ने. रु. १२००');
+assert.equal(SK.expandNepaliAbbreviations('ने. रु. र रु.'), 'नेपाली रुपैयाँ र रुपैयाँ');
+assert.equal(SK.normalize('aaja 10:30 baje office ma wifi upload garnuhos'), 'आज दश बजेर तिस मिनेट अफिस म वाइफाइ अपलोड गर्नुहोस्');
+assert.equal(SK.normalize('baje'), 'बजे');
+const biRes = SK.vocaSymbolsBi('aaja 10:30 baje office ma upload garnuhos');
+assert.ok(biRes.words.some(([w]) => w === 'आज'), 'Romanized aaja should map to आज in vocaSymbolsBi');
+assert.ok(biRes.words.some(([w]) => w === 'गर्नुहोस्'), 'Romanized garnuhos should stay on Nepali path in vocaSymbolsBi');
+assert.ok(biRes.words.some(([w]) => w === 'upload'), 'English loanword upload should take English path in vocaSymbolsBi');
+assert.deepEqual(Array.from(SK.wordToPhones('भटमास')), ['bʱ','ʌ','ʈ','m','a','s']);
+assert.deepEqual(Array.from(SK.wordToPhones('वाह')), ['w','a']);
+assert.deepEqual(Array.from(SK.wordToPhones('कमजोर')), ['k','ʌ','m','dz','o','r']);
+assert.deepEqual(Array.from(SK.wordToPhones('मजबुत')), ['m','ʌ','dz','b','u','t̪']);
 assert.equal(SK.expand('३-५'), 'तीन देखि पाँच');
 assert.doesNotMatch(SK.expand('२०८२-०१-१५'), /माइनस/);
 
