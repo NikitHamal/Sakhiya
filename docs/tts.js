@@ -574,6 +574,39 @@ class SakhiyaWeb {
       wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
     }
   }
+  _levelSpeech(wav, sr) {
+    const n = wav.length;
+    if (!n) return;
+    let pk = 1e-6;
+    for (let i = 0; i < n; i++) { const a = Math.abs(wav[i]); if (a > pk) pk = a; }
+    const pre = 0.90 / pk;
+    for (let i = 0; i < n; i++) wav[i] *= pre;
+    const win = Math.max(1, Math.round(sr * 0.140)), half = win >> 1;
+    const pref = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + wav[i] * wav[i];
+    const gArr = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = i > half ? i - half : 0, b = i + half < n ? i + half : n;
+      const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, b - a));
+      const db = 20 * Math.log10(rms + 1e-7);
+      let gainDb = 0.0;
+      if (db > -44.0 && db < -19.0) {
+        const fade = db < -36.0 ? (db + 44.0) / 8.0 : 1.0;
+        const lift = Math.min(5.5, (-19.0 - db) * 0.42);
+        gainDb = lift * fade;
+      } else if (db > -13.5) {
+        gainDb = -(db + 13.5) * 0.45;
+      }
+      gArr[i] = Math.pow(10, gainDb / 20);
+    }
+    const sWin = Math.max(1, Math.round(sr * 0.060)), sHalf = sWin >> 1;
+    const gPref = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) gPref[i + 1] = gPref[i] + gArr[i];
+    for (let i = 0; i < n; i++) {
+      const a = i > sHalf ? i - sHalf : 0, b = i + sHalf < n ? i + sHalf : n;
+      wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
+    }
+  }
   _splitToPlan(norm, evalClean = false) {
     if (window.SK && typeof window.SK.splitText === "function") {
       const paras = window.SK.splitText(norm);
@@ -812,7 +845,8 @@ class SakhiyaWeb {
     let off = 0;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
     if (!evalClean) {
-      this._cleanFloor(wav, sr, -48, 2.5);
+      this._levelSpeech(wav, sr);
+      this._cleanFloor(wav, sr, -52, 2.0);
       if (isLong && wav.length > 0) {
         const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
