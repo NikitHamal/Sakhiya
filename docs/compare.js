@@ -19,9 +19,9 @@
     { id: "sakhiya-studio-mini", tierId: "sakhiya-studio-mini", label: "Sakhiya Studio Mini", badge: "Default", badgeCls: "top", size: "13.4 MB", params: "7.9M", featured: true, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB)." },
     { id: "sakhiya-laya", tierId: "sakhiya-laya", label: "Sakhiya Laya", badge: "5.1 MB", badgeCls: "top", size: "5.1 MB", params: "4.5M", featured: true, note: "Compact & expressive. Clean, natural 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB)." },
     { id: "v2b", tierId: "sakhiya-2", label: "Sakhiya 2", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants." },
-    { id: "micro-am2", tierId: "sakhiya-2-lite", label: "Sakhiya 2 Lite", badge: "1.1 MB", badgeCls: "", size: "1.1 MB", params: "1.0M", note: "1M parameters. Good quality at about a tenth of the size." },
-    { id: "nano", tierId: "sakhiya-2-nano", label: "Sakhiya 2 Nano", badge: "229 KB", badgeCls: "", size: "229 KB", params: "152K", note: "Compact model for slow connections." },
-    { id: "femto", tierId: "sakhiya-2-femto", label: "Sakhiya 2 Femto", badge: "58 KB", badgeCls: "", size: "58 KB", params: "38K", note: "The smallest Nepali voice we ship." },
+    { id: "micro-am2", tierId: "sakhiya-2-lite", label: "Sakhiya 2 Lite", badge: "1.1 MB", badgeCls: "", size: "1.1 MB", params: "991K", note: "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB)." },
+    { id: "nano", tierId: "sakhiya-2-nano", label: "Sakhiya 2 Nano", badge: "237 KB", badgeCls: "", size: "237 KB", params: "178K", note: "Compact 178K source-filter voice for slow connections (237 KB)." },
+    { id: "femto", tierId: "sakhiya-2-femto", label: "Sakhiya 2 Femto", badge: "57 KB", badgeCls: "", size: "57 KB", params: "36K", note: "The smallest Nepali voice we ship (57 KB)." },
   ];
 
   function modelsFromTiers(doc) {
@@ -101,7 +101,7 @@
     return (m[v] && m[v][sentId]) ? m[v][sentId] : null;
   }
 
-  const AUDIO_V = "90";
+  const AUDIO_V = "91";
   const audioUrl = c => "compare/" + c.file + "?v=" + AUDIO_V;
 
   function preloadSentence(sentId) {

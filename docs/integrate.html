@@ -103,27 +103,27 @@
 <td><code>sakhiya-2-lite</code></td>
 <td>Sakhiya 2 Lite</td>
 <td>1.1 MB</td>
-<td>GGUF</td>
-<td>1.0 M</td>
-<td>14.22% / 3.47%</td>
-<td>Good quality at about a tenth of the size.</td>
+<td>ONNX (2 parts)</td>
+<td>991 K</td>
+<td>9.33% / 2.29%</td>
+<td>Clean Laya source-filter voice with sub-10% WER.</td>
 </tr>
 <tr>
 <td><code>sakhiya-2-nano</code></td>
 <td>Sakhiya 2 Nano</td>
-<td>229 KB</td>
-<td>GGUF</td>
-<td>152 K</td>
-<td>15.56% / 4.73%</td>
-<td>Compact model for slow connections.</td>
+<td>237 KB</td>
+<td>ONNX (2 parts)</td>
+<td>178 K</td>
+<td>10.67% / 2.66%</td>
+<td>Compact source-filter voice for slow connections.</td>
 </tr>
 <tr>
 <td><code>sakhiya-2-femto</code></td>
 <td>Sakhiya 2 Femto</td>
-<td>58 KB</td>
-<td>GGUF</td>
-<td>38 K</td>
-<td>17.78% / 4.73%</td>
+<td>57 KB</td>
+<td>ONNX (2 parts)</td>
+<td>36 K</td>
+<td>18.67% / 5.02%</td>
 <td>The smallest Nepali voice we ship.</td>
 </tr>
 </tbody></table></div>
@@ -261,6 +261,9 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
   models/sakhiya-studio-mini/{config.json, mini_backbone.int8.onnx, mini_cfm_4step.fp16.onnx, mini_vocos.fp16.onnx}
   models/sakhiya-laya/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
+  models/micro-am2/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/nano/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/femto/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
   translit/  (complete directory for Romanized input)
 </code></pre>
 <pre><code class="language-html">&lt;script src=&quot;/sakhiya/sakhiya.js&quot;&gt;&lt;/script&gt;

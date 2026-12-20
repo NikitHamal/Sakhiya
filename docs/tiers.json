@@ -65,22 +65,17 @@
       "dir": "models/micro-am2/",
       "variant": "tiny",
       "ready": true,
-      "params": 997515,
-      "int8_bytes": 1579287,
-      "gguf_bytes": 1116512,
-      "fp16_bytes": 2460165,
-      "mb": 1.117,
-      "onnx_mb": 1.579,
-      "gguf_file": "model.q8_0.gguf",
-      "gguf_exact_mb": 1.117,
-      "gguf_f16_mb": 2.022,
-      "rtf": 0.0486,
-      "rtf_onnx": 0.01013,
-      "rtf_ggml_mt": 0.01351,
-      "ggml_min_cosine_exact": 0.997228,
-      "closed_loop_wer": 0.1422,
-      "closed_loop_cer": 0.0347,
-      "desc": "1M parameters. Good quality at about a tenth of the size."
+      "params": 990587,
+      "int8_bytes": 1100076,
+      "fp16_bytes": 1100076,
+      "mb": 1.1,
+      "onnx_mb": 1.1,
+      "rtf": 0.104,
+      "rtf_onnx": 0.104,
+      "closed_loop_wer": 0.0933,
+      "closed_loop_cer": 0.0229,
+      "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
+      "precision": "int8"
     },
     {
       "id": "sakhiya-2-nano",
@@ -88,22 +83,17 @@
       "dir": "models/nano/",
       "variant": "tiny",
       "ready": true,
-      "params": 152134,
-      "int8_bytes": 242432,
-      "gguf_bytes": 229452,
-      "fp16_bytes": 725035,
-      "mb": 0.229,
-      "onnx_mb": 0.242,
-      "gguf_file": "model.q8_0.gguf",
-      "gguf_exact_mb": 0.229,
-      "gguf_f16_mb": 0.322,
-      "rtf": 0.03094,
-      "rtf_onnx": 0.00761,
-      "rtf_ggml_mt": 0.01006,
-      "ggml_min_cosine_exact": 0.998944,
-      "closed_loop_wer": 0.1556,
-      "closed_loop_cer": 0.0473,
-      "desc": "Compact model for slow connections."
+      "params": 178187,
+      "int8_bytes": 236856,
+      "fp16_bytes": 236856,
+      "mb": 0.237,
+      "onnx_mb": 0.237,
+      "rtf": 0.1,
+      "rtf_onnx": 0.1,
+      "closed_loop_wer": 0.1067,
+      "closed_loop_cer": 0.0266,
+      "desc": "Compact 178K source-filter voice for slow connections (237 KB).",
+      "precision": "int8"
     },
     {
       "id": "sakhiya-2-femto",
@@ -111,22 +101,17 @@
       "dir": "models/femto/",
       "variant": "tiny",
       "ready": true,
-      "params": 38222,
-      "int8_bytes": 93485,
-      "gguf_bytes": 58476,
-      "fp16_bytes": 326876,
-      "mb": 0.058,
-      "onnx_mb": 0.093,
-      "gguf_file": "model.q8_0.gguf",
-      "gguf_exact_mb": 0.058,
-      "gguf_f16_mb": 0.088,
-      "rtf": 0.02443,
-      "rtf_onnx": 0.00626,
-      "rtf_ggml_mt": 0.00892,
-      "ggml_min_cosine_exact": 0.999744,
-      "closed_loop_wer": 0.1778,
-      "closed_loop_cer": 0.0473,
-      "desc": "The smallest Nepali voice we ship."
+      "params": 36379,
+      "int8_bytes": 56647,
+      "fp16_bytes": 56647,
+      "mb": 0.057,
+      "onnx_mb": 0.057,
+      "rtf": 0.098,
+      "rtf_onnx": 0.098,
+      "closed_loop_wer": 0.1867,
+      "closed_loop_cer": 0.0502,
+      "desc": "The smallest Nepali voice we ship (57 KB).",
+      "precision": "int8"
     }
   ],
   "schema_version": "model-manifest.v1",
@@ -306,33 +291,23 @@
         "label": "Sakhiya 2 Lite",
         "modality": "tts",
         "dir": "models/micro-am2/",
-        "precision": "q8_0",
+        "precision": "int8",
         "ready": true,
-        "desc": "1M parameters. Good quality at about a tenth of the size.",
+        "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
         "size": {
-          "bytes": 1116512,
-          "int8_bytes": 1579287,
-          "fp16_bytes": 2460165,
-          "mb": 1.117,
-          "onnx_mb": 1.579,
-          "gguf_exact_mb": 1.117,
-          "gguf_f16_mb": 2.022
+          "bytes": 1100076,
+          "int8_bytes": 1100076,
+          "fp16_bytes": 1100076,
+          "mb": 1.1,
+          "onnx_mb": 1.1
         },
         "latency": {
-          "rtf": 0.0486,
-          "rtf_onnx": 0.01013,
-          "rtf_ggml_mt": 0.01351
+          "rtf": 0.104,
+          "rtf_onnx": 0.104
         },
         "metrics": {
-          "wer": 0.1422,
-          "wer_all": null,
-          "cer": 0.0347,
-          "utmos": null,
-          "ne_pcer": null,
-          "sa_pcer": null,
-          "ggml_min_cosine_exact": 0.997228,
-          "closed_loop_wer": 0.1422,
-          "closed_loop_cer": 0.0347
+          "closed_loop_wer": 0.0933,
+          "closed_loop_cer": 0.0229
         },
         "voices": [
           {
@@ -344,9 +319,12 @@
         ],
         "artifacts": {
           "variant": "tiny",
-          "params": 997515,
-          "gguf_file": "model.q8_0.gguf",
-          "parts": null
+          "params": 990587,
+          "gguf_file": null,
+          "parts": [
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
+          ]
         },
         "audio_contract": {
           "sample_rate_hz": 24000,
@@ -356,7 +334,7 @@
             1.0
           ],
           "amplitude_scale": 1.0,
-          "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
+          "mastering": "peak_0.90",
           "eval_clean_supported": true
         }
       },
@@ -365,33 +343,23 @@
         "label": "Sakhiya 2 Nano",
         "modality": "tts",
         "dir": "models/nano/",
-        "precision": "q8_0",
+        "precision": "int8",
         "ready": true,
-        "desc": "Compact model for slow connections.",
+        "desc": "Compact 178K source-filter voice for slow connections (237 KB).",
         "size": {
-          "bytes": 229452,
-          "int8_bytes": 242432,
-          "fp16_bytes": 725035,
-          "mb": 0.229,
-          "onnx_mb": 0.242,
-          "gguf_exact_mb": 0.229,
-          "gguf_f16_mb": 0.322
+          "bytes": 236856,
+          "int8_bytes": 236856,
+          "fp16_bytes": 236856,
+          "mb": 0.237,
+          "onnx_mb": 0.237
         },
         "latency": {
-          "rtf": 0.03094,
-          "rtf_onnx": 0.00761,
-          "rtf_ggml_mt": 0.01006
+          "rtf": 0.1,
+          "rtf_onnx": 0.1
         },
         "metrics": {
-          "wer": 0.1556,
-          "wer_all": null,
-          "cer": 0.0473,
-          "utmos": null,
-          "ne_pcer": null,
-          "sa_pcer": null,
-          "ggml_min_cosine_exact": 0.998944,
-          "closed_loop_wer": 0.1556,
-          "closed_loop_cer": 0.0473
+          "closed_loop_wer": 0.1067,
+          "closed_loop_cer": 0.0266
         },
         "voices": [
           {
@@ -403,9 +371,12 @@
         ],
         "artifacts": {
           "variant": "tiny",
-          "params": 152134,
-          "gguf_file": "model.q8_0.gguf",
-          "parts": null
+          "params": 178187,
+          "gguf_file": null,
+          "parts": [
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
+          ]
         },
         "audio_contract": {
           "sample_rate_hz": 24000,
@@ -415,7 +386,7 @@
             1.0
           ],
           "amplitude_scale": 1.0,
-          "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
+          "mastering": "peak_0.90",
           "eval_clean_supported": true
         }
       },
@@ -424,33 +395,23 @@
         "label": "Sakhiya 2 Femto",
         "modality": "tts",
         "dir": "models/femto/",
-        "precision": "q8_0",
+        "precision": "int8",
         "ready": true,
-        "desc": "The smallest Nepali voice we ship.",
+        "desc": "The smallest Nepali voice we ship (57 KB).",
         "size": {
-          "bytes": 58476,
-          "int8_bytes": 93485,
-          "fp16_bytes": 326876,
-          "mb": 0.058,
-          "onnx_mb": 0.093,
-          "gguf_exact_mb": 0.058,
-          "gguf_f16_mb": 0.088
+          "bytes": 56647,
+          "int8_bytes": 56647,
+          "fp16_bytes": 56647,
+          "mb": 0.057,
+          "onnx_mb": 0.057
         },
         "latency": {
-          "rtf": 0.02443,
-          "rtf_onnx": 0.00626,
-          "rtf_ggml_mt": 0.00892
+          "rtf": 0.098,
+          "rtf_onnx": 0.098
         },
         "metrics": {
-          "wer": 0.1778,
-          "wer_all": null,
-          "cer": 0.0473,
-          "utmos": null,
-          "ne_pcer": null,
-          "sa_pcer": null,
-          "ggml_min_cosine_exact": 0.999744,
-          "closed_loop_wer": 0.1778,
-          "closed_loop_cer": 0.0473
+          "closed_loop_wer": 0.1867,
+          "closed_loop_cer": 0.0502
         },
         "voices": [
           {
@@ -462,9 +423,12 @@
         ],
         "artifacts": {
           "variant": "tiny",
-          "params": 38222,
-          "gguf_file": "model.q8_0.gguf",
-          "parts": null
+          "params": 36379,
+          "gguf_file": null,
+          "parts": [
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
+          ]
         },
         "audio_contract": {
           "sample_rate_hz": 24000,
@@ -474,7 +438,7 @@
             1.0
           ],
           "amplitude_scale": 1.0,
-          "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
+          "mastering": "peak_0.90",
           "eval_clean_supported": true
         }
       }
