@@ -103,7 +103,6 @@
     "pitch_add",
     "energy_add"
   ],
-  "ckpt_step": 8000,
   "params": 9710987,
   "default_polish": {
     "open_limit": 7800.0,
