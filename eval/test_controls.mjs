@@ -11,7 +11,7 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   const tiersDoc = JSON.parse(source('tiers.json'));
   const expected = {
     'sakhiya-studio-mini': ['speed', 'pause', 'energy'],
-    'sakhiya-chibi': ['speed', 'pause', 'expression', 'energy'],
+    'sakhiya-laya': ['speed', 'pause', 'expression', 'energy'],
     'sakhiya-2': ['speed', 'pause', 'expression', 'pitch', 'energy'],
     'sakhiya-2-lite': ['speed', 'pause', 'expression', 'pitch', 'energy'],
     'sakhiya-2-nano': ['speed', 'pause', 'expression', 'pitch', 'energy'],
@@ -30,7 +30,7 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   const capturedOpts = [];
   const configs = {
     'studio-mini': { sample_rate: 24000, default_speed: 1.04, default_spk: 2, model_rev: 'r1' },
-    'chibi': { sample_rate: 24000, default_speed: 1.0, default_pitch_range: 1.0, default_spk: 0, model_rev: 'r2' },
+    'laya': { sample_rate: 24000, default_speed: 1.0, default_pitch_range: 1.0, default_spk: 0, model_rev: 'r2' },
     'v2b': { sample_rate: 24000, default_spk: 0, model_rev: 'r3' },
   };
   let activeKind = 'studio-mini';
@@ -59,7 +59,7 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
       };
     },
     fetch(url) {
-      if (url.includes('chibi')) activeKind = 'chibi';
+      if (url.includes('laya')) activeKind = 'laya';
       else if (url.includes('v2b')) activeKind = 'v2b';
       else activeKind = 'studio-mini';
       return Promise.resolve({ ok: true, async json() { return configs[activeKind]; } });
@@ -68,9 +68,9 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   workerEnv.self = workerEnv;
   vm.runInContext(source('sakhiya-worker.js'), workerEnv, { filename: 'sakhiya-worker.js' });
 
-  workerEnv.onmessage({ data: { type: 'init', id: 1, base: 'https://example.org/', ort: 'https://ort.test/', v: '107', modelUrl: 'https://example.org/models/sakhiya-studio-mini/' } });
+  workerEnv.onmessage({ data: { type: 'init', id: 1, base: 'https://example.org/', ort: 'https://ort.test/', v: '108', modelUrl: 'https://example.org/models/sakhiya-studio-mini/' } });
   workerEnv.onmessage({ data: { type: 'speak', id: 2, text: 'नमस्ते।', opts: { speed: 1.0, pause: 2.5 }, group: 1 } });
-  workerEnv.onmessage({ data: { type: 'switchModel', id: 3, modelUrl: 'https://example.org/models/sakhiya-chibi/' } });
+  workerEnv.onmessage({ data: { type: 'switchModel', id: 3, modelUrl: 'https://example.org/models/sakhiya-laya/' } });
   workerEnv.onmessage({ data: { type: 'speak', id: 4, text: 'नमस्ते।', opts: { speed: 1.0, expression: 1.8, pause: 2.0 }, group: 2 } });
   workerEnv.onmessage({ data: { type: 'speak', id: 5, text: 'नमस्ते।', opts: {}, group: 3 } });
   workerEnv.onmessage({ data: { type: 'switchModel', id: 6, modelUrl: 'https://example.org/models/v2b/' } });
@@ -81,7 +81,7 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   assert.ok(Math.abs(capturedOpts[0].opts.rate - 1.04) < 1e-6, 'Studio Mini at 1.00x must use default_speed 1.04');
   assert.equal(capturedOpts[0].opts.pause_scale, 2.5);
   assert.equal(capturedOpts[1].opts.rate, 1.0);
-  assert.equal(capturedOpts[1].opts.expression, 1.8, 'Chibi must receive expression option');
+  assert.equal(capturedOpts[1].opts.expression, 1.8, 'Laya must receive expression option');
   assert.equal(capturedOpts[1].opts.pitch_scale, 1.8);
   assert.equal(capturedOpts[1].opts.pause_scale, 2.0);
   assert.equal(capturedOpts[2].opts.expression, 1.0, 'Omitted expression must default to default_pitch_range/1.0');
@@ -89,7 +89,7 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   assert.ok(Math.abs(capturedOpts[3].opts.rate - 1.12) < 1e-6, 'Sakhiya 2 ctl model without default_speed must keep 1.12');
 }
 
-// 3. Verify _sayStudio() and _sayChibi() scale silence gaps and commaMin by clamped pause_scale
+// 3. Verify _sayStudio() and _sayLaya() scale silence gaps and commaMin by clamped pause_scale
 {
   const ttsEnv = vm.createContext({
     console, performance, Float32Array, Int32Array, BigInt64Array, Uint8Array, BigInt, Math, Map, Set,
@@ -105,7 +105,7 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
         return { sym, stress: sym.map(() => 0) };
       }
     },
-    ChibiSF: {
+    LayaSF: {
       synthesize(_h, _n, _f0, T) { return new Float32Array(T * 256).fill(0.2); }
     },
   });
@@ -143,17 +143,17 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   assert.equal(sClampedHigh.wav.length, s25.wav.length, '_sayStudio pause_scale must clamp at 2.5');
   assert.equal(sClampedLow.wav.length, 2400 + Math.round(baseStudioGap * 0.3 * 24), '_sayStudio pause_scale must clamp at 0.3');
 
-  // _sayChibi gap scaling + commaMin scaling + clamping
-  const chibi = new ttsEnv.SakhiyaWeb();
-  chibi.chibi = true;
-  chibi.cfg = {
+  // _sayLaya gap scaling + commaMin scaling + clamping
+  const laya = new ttsEnv.SakhiyaWeb();
+  laya.laya = true;
+  laya.cfg = {
     sample_rate: 24000, default_speed: 1.0, default_pitch_range: 1.0,
     comma_id: 4, comma_min_frames: 12,
     symbols: ['_', '|', '<s>', '</s>', ',', 'k', 'a'],
     phone_ids: [5, 6], edge_ids: [2, 3], vowel_ids: [6],
   };
   let lastPitchRange = null;
-  chibi.sess = {
+  laya.sess = {
     c_enc: {
       run: async ({ tokens }) => {
         const L = tokens.dims[1];
@@ -171,19 +171,19 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
       }
     }
   };
-  const chibiPlan = chibi._splitToPlan('क, ख। ग।', false);
-  assert.equal(chibiPlan.length, 2, '_splitToPlan must split two Nepali sentences for Chibi');
-  assert.ok(chibiPlan[0].gapMs > 0, 'Expected positive inter-sentence gapMs for Chibi');
-  const baseChibiGap = chibiPlan[0].gapMs;
-  const c1 = await chibi._sayChibi('क, ख। ग।', { pause_scale: 1.0, expression: 1.5 });
+  const layaPlan = laya._splitToPlan('क, ख। ग।', false);
+  assert.equal(layaPlan.length, 2, '_splitToPlan must split two Nepali sentences for Laya');
+  assert.ok(layaPlan[0].gapMs > 0, 'Expected positive inter-sentence gapMs for Laya');
+  const baseLayaGap = layaPlan[0].gapMs;
+  const c1 = await laya._sayLaya('क, ख। ग।', { pause_scale: 1.0, expression: 1.5 });
   assert.equal(lastPitchRange, 1.5);
-  const c25 = await chibi._sayChibi('क, ख। ग।', { pause_scale: 2.5, expression: 1.5 });
-  const cClampedHigh = await chibi._sayChibi('क, ख। ग।', { pause_scale: 10.0, expression: 1.5 });
-  const cDefault = await chibi._sayChibi('क, ख। ग।', {});
-  assert.equal(cDefault.wav.length, c1.wav.length, '_sayChibi default pause_scale must equal 1.0');
-  assert.equal(cClampedHigh.wav.length, c25.wav.length, '_sayChibi pause_scale must clamp at 2.5');
+  const c25 = await laya._sayLaya('क, ख। ग।', { pause_scale: 2.5, expression: 1.5 });
+  const cClampedHigh = await laya._sayLaya('क, ख। ग।', { pause_scale: 10.0, expression: 1.5 });
+  const cDefault = await laya._sayLaya('क, ख। ग।', {});
+  assert.equal(cDefault.wav.length, c1.wav.length, '_sayLaya default pause_scale must equal 1.0');
+  assert.equal(cClampedHigh.wav.length, c25.wav.length, '_sayLaya pause_scale must clamp at 2.5');
   // Comma increases from 12 frames to 30 frames (+18 * 256 = +4608 samples), plus scaled sentence gap
-  assert.equal(c25.wav.length - c1.wav.length, 18 * 256 + (Math.round(baseChibiGap * 2.5 * 24) - Math.round(baseChibiGap * 1.0 * 24)));
+  assert.equal(c25.wav.length - c1.wav.length, 18 * 256 + (Math.round(baseLayaGap * 2.5 * 24) - Math.round(baseLayaGap * 1.0 * 24)));
 }
 
 console.log('PASS: worker options, pause scaling, and manifest supported_controls tests succeeded.');

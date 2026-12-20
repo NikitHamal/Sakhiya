@@ -27,7 +27,7 @@ const controlHintText = supported => {
   if (!missing.length) return "";
   const missKeys = new Set(missing.map(([k]) => k));
   const parts = [];
-  if (missKeys.has("expression")) parts.push("Expressiveness works on Sakhiya Chibi and Sakhiya 2.");
+  if (missKeys.has("expression")) parts.push("Expressiveness works on Sakhiya Laya and Sakhiya 2.");
   if (missKeys.has("pitch")) parts.push("Pitch works on Sakhiya 2 models.");
   const other = missing.filter(([k]) => k !== "expression" && k !== "pitch").map(([, label]) => label);
   if (other.length) parts.push(`${other.join(", ")} not supported on ${tier()?.label || "this model"}.`);
