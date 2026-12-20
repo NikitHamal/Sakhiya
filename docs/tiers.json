@@ -33,7 +33,7 @@
       "rtf_onnx": 0.025,
       "closed_loop_wer": 0.0978,
       "closed_loop_cer": 0.0251,
-      "desc": "Compact & expressive. Crisp, airy 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
+      "desc": "Compact & expressive. Clean, natural 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
       "precision": "int8"
     },
     {
@@ -198,7 +198,7 @@
         "dir": "models/sakhiya-laya/",
         "precision": "int8",
         "ready": true,
-        "desc": "Compact & expressive. Crisp, airy 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
+        "desc": "Compact & expressive. Clean, natural 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
         "size": {
           "bytes": 5096502,
           "int8_bytes": 5096502,
