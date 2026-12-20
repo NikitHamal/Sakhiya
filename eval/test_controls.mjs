@@ -13,9 +13,9 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
     'sakhiya-studio-mini': ['speed', 'pause', 'energy'],
     'sakhiya-laya': ['speed', 'pause', 'expression', 'energy'],
     'sakhiya-2': ['speed', 'pause', 'expression', 'pitch', 'energy'],
-    'sakhiya-2-lite': ['speed', 'pause', 'expression', 'pitch', 'energy'],
-    'sakhiya-2-nano': ['speed', 'pause', 'expression', 'pitch', 'energy'],
-    'sakhiya-2-femto': ['speed', 'pause', 'expression', 'pitch', 'energy'],
+    'sakhiya-2-lite': ['speed', 'pause', 'expression', 'energy'],
+    'sakhiya-2-nano': ['speed', 'pause', 'expression', 'energy'],
+    'sakhiya-2-femto': ['speed', 'pause', 'expression', 'energy'],
   };
   for (const t of tiersDoc.tiers) {
     assert.deepEqual(t.supported_controls, expected[t.id], `tiers[].supported_controls mismatch for ${t.id}`);

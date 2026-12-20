@@ -1,7 +1,9 @@
 {
- "model": "nano",
- "params": 152134,
- "sample_rate": 24000,
- "int8_bytes": 242441,
- "fp16_bytes": 725035
+  "bytes": 236856,
+  "int8_bytes": 236856,
+  "enc_bytes": 85666,
+  "dec_bytes": 151190,
+  "mb": 0.237,
+  "onnx_mb": 0.237,
+  "model_rev": "945f7b2d0d5c2bf2"
 }
