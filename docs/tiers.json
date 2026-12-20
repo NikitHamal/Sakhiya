@@ -30,7 +30,7 @@
       "rtf": 0.0986,
       "rtf_onnx": 0.0986,
       "desc": "Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
-      "precision": "int8+fp16"
+      "precision": "mixed"
     },
     {
       "id": "sakhiya-2",
@@ -187,7 +187,7 @@
         "label": "Sakhiya Studio Mini",
         "modality": "tts",
         "dir": "models/sakhiya-studio-mini/",
-        "precision": "int8+fp16",
+        "precision": "mixed",
         "ready": true,
         "desc": "Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
         "size": {
