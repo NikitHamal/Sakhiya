@@ -80,12 +80,12 @@
 <td>Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder.</td>
 </tr>
 <tr>
-<td><code>sakhiya-chibi</code></td>
-<td>Sakhiya Chibi</td>
+<td><code>sakhiya-laya</code></td>
+<td>Sakhiya Laya</td>
 <td>5.1 MB</td>
 <td>ONNX (2 parts)</td>
 <td>4.5 M</td>
-<td>Compact &amp; expressive source-filter voice with weight-only INT8.</td>
+<td>Compact &amp; expressive. Crisp, airy 4.5M source-filter voice with sub-10% closed-loop WER.</td>
 </tr>
 <tr>
 <td><code>sakhiya-2</code></td>
@@ -246,13 +246,13 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 <h2 id="self-hosting">Self-hosting</h2>
 <p>Copy the runtime and each required model from the same revision of <code>docs/</code>.</p>
 <pre><code>/sakhiya/
-  sakhiya.js  sakhiya-worker.js  gguf_session.js  chibi_sf.js  g2p.js
+  sakhiya.js  sakhiya-worker.js  gguf_session.js  laya_sf.js  g2p.js
   voca_frontend.js  prosody.js  mixed.js  roman.js  modelcache.js  tts.js
   data/frontend.json
   wasm/sakhiya_voca_wasm.js
   wasm/sakhiya_voca_wasm.wasm
   models/sakhiya-studio-mini/{config.json, mini_backbone.int8.onnx, mini_cfm_4step.fp16.onnx, mini_vocos.fp16.onnx}
-  models/sakhiya-chibi/{config.json, chibi_enc.int8.onnx, chibi_dec.int8.onnx}
+  models/sakhiya-laya/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   translit/  (complete directory for Romanized input)
 </code></pre>

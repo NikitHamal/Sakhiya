@@ -1,9 +1,9 @@
 {
-  "model_rev": "6d7335c6e3310ec3",
-  "arch": "sakhiya-chibi",
+  "model_rev": "3b358cb20cc31b9f",
+  "arch": "sakhiya-laya",
   "version": "1.0",
-  "tier": "sakhiya-chibi",
-  "chibi_sf": true,
+  "tier": "sakhiya-laya",
+  "laya_sf": true,
   "sample_rate": 24000,
   "hop": 256,
   "synth_fft": 512,
@@ -24,8 +24,8 @@
   "comma_min_frames": 12,
   "default_speed": 1.0,
   "default_pitch_range": 1.0,
-  "enc_file": "chibi_enc.int8.onnx",
-  "dec_file": "chibi_dec.int8.onnx",
+  "enc_file": "laya_enc.int8.onnx",
+  "dec_file": "laya_dec.int8.onnx",
   "symbols": [
     "_",
     "|",
@@ -178,5 +178,5 @@
   "default_speaker": "sakhiya",
   "default_spk": 0,
   "params": 4534987,
-  "ckpt_step": 100000
+  "ckpt_step": 104000
 }
