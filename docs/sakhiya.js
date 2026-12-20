@@ -12,7 +12,7 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "111";
+  var DEFAULT_V = "112";
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   // The smaller Sakhiya 2 voices keep their original asset directories.
   function modelFolder(id) {
@@ -28,13 +28,13 @@
     "sakhiya-laya": { label: "Sakhiya Laya", bytes: 5096502, note: "Default. Clean, natural 4.5M source-filter voice (5.1 MB)." },
     "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13410921, note: "Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB)." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
-    "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "1M parameters. Good quality, small download." },
-    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 229452, note: "Compact model for slow connections." },
-    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 58476, note: "Smallest download." },
+    "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1100076, note: "1M parameters. Clean Laya source-filter voice, small download." },
+    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 236856, note: "Compact source-filter model for slow connections." },
+    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 56647, note: "Smallest download (57 KB)." },
     v2b: { label: "Sakhiya 2", bytes: 10517568, note: "Alias for sakhiya-2." },
-    "micro-am2": { label: "Sakhiya 2 Lite", bytes: 1116512, note: "Alias for sakhiya-2-lite." },
-    nano: { label: "Sakhiya Nano", bytes: 229452, note: "229 KB." },
-    femto: { label: "Sakhiya Femto", bytes: 58476, note: "58 KB." }
+    "micro-am2": { label: "Sakhiya 2 Lite", bytes: 1100076, note: "Alias for sakhiya-2-lite." },
+    nano: { label: "Sakhiya Nano", bytes: 236856, note: "237 KB." },
+    femto: { label: "Sakhiya Femto", bytes: 56647, note: "57 KB." }
   };
   var SR_DEFAULT = 24000;
 

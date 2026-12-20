@@ -1,7 +1,9 @@
 {
- "model": "femto",
- "params": 38222,
- "sample_rate": 24000,
- "int8_bytes": 93494,
- "fp16_bytes": 326876
+  "bytes": 56647,
+  "int8_bytes": 56647,
+  "enc_bytes": 21404,
+  "dec_bytes": 35243,
+  "mb": 0.057,
+  "onnx_mb": 0.057,
+  "model_rev": "bc97f9594e9b0548"
 }

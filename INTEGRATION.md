@@ -37,9 +37,9 @@ Playing audio needs a user gesture (a click or tap) in every browser, so call `p
 | `sakhiya-studio-mini` | Sakhiya Studio Mini | 13.4 MB | 7.9 M | 13.78% / 2.88% | Default. Near-Studio quality with 4-step Flow Matching. |
 | `sakhiya-laya` | Sakhiya Laya | 5.1 MB | 4.5 M | 9.78% / 2.44% | Compact & expressive source-filter voice with sub-10% WER. |
 | `sakhiya-2` | Sakhiya 2 | 10.5 MB | 9.7 M | 12.89% / 2.73% | Clear, natural Nepali speech for news and long text. |
-| `sakhiya-2-lite` | Sakhiya 2 Lite | 1.12 MB | 1.0 M | 14.22% / 3.47% | Good quality at about a tenth of the size. |
-| `sakhiya-2-nano` | Sakhiya 2 Nano | 229 KB | 152 K | 15.56% / 4.73% | Very slow connections. |
-| `sakhiya-2-femto` | Sakhiya 2 Femto | 58 KB | 38 K | 17.78% / 4.73% | The smallest option. |
+| `sakhiya-2-lite` | Sakhiya 2 Lite | 1.10 MB | 991 K | 9.33% / 2.29% | Clean Laya source-filter voice with sub-10% WER. |
+| `sakhiya-2-nano` | Sakhiya 2 Nano | 237 KB | 178 K | 10.67% / 2.66% | Compact source-filter voice for slow connections. |
+| `sakhiya-2-femto` | Sakhiya 2 Femto | 57 KB | 36 K | 18.67% / 5.02% | The smallest option. |
 
 All six speak Nepali with one voice (Sakhiya) at 24 kHz on CPU. Smaller models are less natural and make more pronunciation mistakes. Pick `sakhiya-studio-mini` or `sakhiya-laya` for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.
 
