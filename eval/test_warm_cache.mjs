@@ -30,8 +30,8 @@ const MODELCACHE_SRC = fs.readFileSync(path.join(DOCS, "modelcache.js"), "utf-8"
 const SAKHIYA_SRC = fs.readFileSync(path.join(DOCS, "sakhiya.js"), "utf-8");
 const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
 
-// Versioned-model path: Micro's real config with a test model_rev (no shipped tier sets one today).
-const V3_CONFIG = { ...JSON.parse(fs.readFileSync(path.join(DOCS, "models", "micro-am2", "config.json"), "utf-8")), model_rev: "r1" };
+// Versioned-model path: Sakhiya 2's real single_graph config with a test model_rev.
+const V3_CONFIG = { ...JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-2", "config.json"), "utf-8")), model_rev: "r1" };
 const V2B_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v2b", "config.json"), "utf-8"));
 const TIERS_JSON = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8"));
 const TIERS = TIERS_JSON.tiers;
@@ -53,8 +53,8 @@ for (const t of TIERS) {
   }
   if (t.gguf_file) assert.ok(fs.existsSync(path.join(DOCS, t.dir, t.gguf_file)), `tiers.json lists ${t.id}/${t.gguf_file} but the file is missing`);
 }
-const V3_BYTES = TIERS.find(t => t.id === "sakhiya-2-lite").int8_bytes;
-assert.equal(V3_CONFIG.single_graph, true, "Expected micro-am2 single_graph to be true");
+const V3_BYTES = TIERS.find(t => t.id === "sakhiya-2").int8_bytes;
+assert.equal(V3_CONFIG.single_graph, true, "Expected sakhiya-2 single_graph to be true");
 
 const ORIGIN = "https://sakhiya.test/app/";
 const V3_REV_URL = `${ORIGIN}models/micro-am2/model.q8_0.gguf?r=${encodeURIComponent(V3_CONFIG.model_rev)}`;
