@@ -1,5 +1,5 @@
 {
-  "model_rev": "6d7335c6e3310ec3",
+  "model_rev": "3b358cb20cc31b9f",
   "arch": "sakhiya-laya",
   "version": "1.0",
   "tier": "sakhiya-laya",
@@ -178,5 +178,5 @@
   "default_speaker": "sakhiya",
   "default_spk": 0,
   "params": 4534987,
-  "ckpt_step": 100000
+  "ckpt_step": 104000
 }

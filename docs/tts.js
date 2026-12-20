@@ -548,6 +548,32 @@ class SakhiyaWeb {
     for (let i = 0; i < n; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; const x = (s / 2147483648) - 1; y += lp * (x - y); o[i] = y; }
     return o;
   }
+  _cleanFloor(wav, sr, threshDb = -36, ratio = 3.0) {
+    const n = wav.length;
+    if (!n) return;
+    const win = Math.max(1, Math.round(sr * 0.020)), half = win >> 1;
+    const pref = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + wav[i] * wav[i];
+    const gArr = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = i > half ? i - half : 0, b = i + half < n ? i + half : n;
+      const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, b - a));
+      const db = 20 * Math.log10(rms + 1e-7);
+      if (db < threshDb) {
+        const attenDb = Math.min(36, (threshDb - db) * (ratio - 1));
+        gArr[i] = Math.pow(10, -attenDb / 20);
+      } else {
+        gArr[i] = 1.0;
+      }
+    }
+    const sWin = Math.max(1, Math.round(sr * 0.008)), sHalf = sWin >> 1;
+    const gPref = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) gPref[i + 1] = gPref[i] + gArr[i];
+    for (let i = 0; i < n; i++) {
+      const a = i > sHalf ? i - sHalf : 0, b = i + sHalf < n ? i + sHalf : n;
+      wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
+    }
+  }
   _splitToPlan(norm, evalClean = false) {
     if (window.SK && typeof window.SK.splitText === "function") {
       const paras = window.SK.splitText(norm);
@@ -677,7 +703,7 @@ class SakhiyaWeb {
     }
     if (!evalClean) {
       if (isLong && wav.length > 0) {
-        const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20) * 6;
+        const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
       }
       let peak = 1e-6;
@@ -786,6 +812,7 @@ class SakhiyaWeb {
     let off = 0;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
     if (!evalClean) {
+      this._cleanFloor(wav, sr, -48, 2.5);
       if (isLong && wav.length > 0) {
         const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
