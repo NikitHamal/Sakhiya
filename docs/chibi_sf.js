@@ -1,80 +1,149 @@
-/* Pure-JS SourceFilter DSP for Sakhiya Chibi (exact port of chibi-tts SourceFilter + phase_field).
- * Zero dependencies, zero WASM needed, runs fast in a Web Worker.
+/* Sakhiya Chibi source-filter harmonic+noise vocoder in pure JS.
  * Exposes window.ChibiSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed) }.
+ * Optimized with Real-FFT (N/2 CFFT), cached Hann/noise cepstrum, interpolated trig LUT, and Marsaglia RNG.
  */
 (function (root) {
   "use strict";
-
   var PHASE_STEPS = 1 << 24;
 
-  function makeFFT(n) {
-    var half = n >> 1;
-    var bitrev = new Uint16Array(n);
-    var bits = Math.round(Math.log2(n));
-    for (var i = 0; i < n; i++) {
+  // Real-FFT of size N using N/2 complex FFT
+  function makeRFFT(n) {
+    var m = n >> 1;
+    var q = m >> 1;
+    var bitrev = new Uint16Array(m);
+    var bits = Math.round(Math.log2(m));
+    for (var i = 0; i < m; i++) {
       var x = i, r = 0;
       for (var b = 0; b < bits; b++) { r = (r << 1) | (x & 1); x >>= 1; }
       bitrev[i] = r;
     }
-    var cosT = new Float32Array(half);
-    var sinT = new Float32Array(half);
-    for (var k = 0; k < half; k++) {
-      var ang = -2.0 * Math.PI * k / n;
-      cosT[k] = Math.cos(ang);
-      sinT[k] = Math.sin(ang);
+    var cosM = new Float32Array(q);
+    var sinM = new Float32Array(q);
+    for (var k = 0; k < q; k++) {
+      var ang = -2.0 * Math.PI * k / m;
+      cosM[k] = Math.cos(ang);
+      sinM[k] = Math.sin(ang);
     }
-    return {
-      n: n,
-      forward: function (re, im) {
-        var i, j, tmp;
-        for (i = 0; i < n; i++) {
-          j = bitrev[i];
-          if (j > i) {
-            tmp = re[i]; re[i] = re[j]; re[j] = tmp;
-            tmp = im[i]; im[i] = im[j]; im[j] = tmp;
+    var cosN = new Float32Array(q + 1);
+    var sinN = new Float32Array(q + 1);
+    for (var k2 = 0; k2 <= q; k2++) {
+      var ang2 = -2.0 * Math.PI * k2 / n;
+      cosN[k2] = Math.cos(ang2);
+      sinN[k2] = Math.sin(ang2);
+    }
+    var cRe = new Float32Array(m);
+    var cIm = new Float32Array(m);
+
+    function cfft(re, im, inv) {
+      var i, j, tmp;
+      for (i = 0; i < m; i++) {
+        j = bitrev[i];
+        if (j > i) {
+          tmp = re[i]; re[i] = re[j]; re[j] = tmp;
+          tmp = im[i]; im[i] = im[j]; im[j] = tmp;
+        }
+      }
+      // size = 2
+      for (i = 0; i < m; i += 2) {
+        var r0 = re[i], i0 = im[i], r1 = re[i + 1], i1 = im[i + 1];
+        re[i] = r0 + r1; im[i] = i0 + i1;
+        re[i + 1] = r0 - r1; im[i + 1] = i0 - i1;
+      }
+      // size = 4 (w0 = (1,0), w1 = (0, -1) fwd / (0, 1) inv)
+      var s4 = inv ? 1.0 : -1.0;
+      for (i = 0; i < m; i += 4) {
+        var a0r = re[i], a0i = im[i], a2r = re[i + 2], a2i = im[i + 2];
+        re[i] = a0r + a2r; im[i] = a0i + a2i;
+        re[i + 2] = a0r - a2r; im[i + 2] = a0i - a2i;
+        var a1r = re[i + 1], a1i = im[i + 1], a3r = re[i + 3], a3i = im[i + 3];
+        var t3r = -s4 * a3i, t3i = s4 * a3r;
+        re[i + 1] = a1r + t3r; im[i + 1] = a1i + t3i;
+        re[i + 3] = a1r - t3r; im[i + 3] = a1i - t3i;
+      }
+      var sign = inv ? -1.0 : 1.0;
+      for (var size = 8; size <= m; size <<= 1) {
+        var hs = size >> 1;
+        var step = m / size;
+        for (i = 0; i < m; i += size) {
+          for (var k = 0, idx = 0; k < hs; k++, idx += step) {
+            var wr = cosM[idx], wi = sign * sinM[idx];
+            var a = i + k, b = a + hs;
+            var rb = re[b], ib = im[b];
+            var tr = wr * rb - wi * ib;
+            var ti = wr * ib + wi * rb;
+            var ra = re[a], ia = im[a];
+            re[b] = ra - tr; im[b] = ia - ti;
+            re[a] = ra + tr; im[a] = ia + ti;
           }
         }
-        for (var size = 2; size <= n; size <<= 1) {
-          var hs = size >> 1;
-          var step = n / size;
-          for (i = 0; i < n; i += size) {
-            for (var k = 0; k < hs; k++) {
-              var idx = k * step;
-              var wr = cosT[idx], wi = sinT[idx];
-              var a = i + k, b = a + hs;
-              var tr = wr * re[b] - wi * im[b];
-              var ti = wr * im[b] + wi * re[b];
-              re[b] = re[a] - tr;
-              im[b] = im[a] - ti;
-              re[a] += tr;
-              im[a] += ti;
-            }
+      }
+    }
+
+    return {
+      n: n,
+      forwardReal: function (x, outRe, outIm) {
+        for (var i = 0; i < m; i++) {
+          cRe[i] = x[2 * i];
+          cIm[i] = x[2 * i + 1];
+        }
+        cfft(cRe, cIm, false);
+        outRe[0] = cRe[0] + cIm[0]; outIm[0] = 0.0;
+        outRe[m] = cRe[0] - cIm[0]; outIm[m] = 0.0;
+        for (var k = 1; k <= q; k++) {
+          var k2 = m - k;
+          var r1 = cRe[k], i1 = cIm[k];
+          var r2 = cRe[k2], i2 = cIm[k2];
+          var xr = 0.5 * (r1 + r2), xi = 0.5 * (i1 - i2);
+          var yr = 0.5 * (i1 + i2), yi = -0.5 * (r1 - r2);
+          var wr = cosN[k], wi = sinN[k];
+          var tr = wr * yr - wi * yi;
+          var ti = wr * yi + wi * yr;
+          outRe[k] = xr + tr; outIm[k] = xi + ti;
+          if (k2 !== k) {
+            outRe[k2] = xr - tr; outIm[k2] = -(xi - ti);
           }
         }
       },
-      inverse: function (re, im) {
-        var i;
-        for (i = 0; i < n; i++) im[i] = -im[i];
-        this.forward(re, im);
-        var inv = 1.0 / n;
-        for (i = 0; i < n; i++) {
-          re[i] *= inv;
-          im[i] = -im[i] * inv;
+      inverseReal: function (specRe, specIm, out) {
+        cRe[0] = 0.5 * (specRe[0] + specRe[m]);
+        cIm[0] = 0.5 * (specRe[0] - specRe[m]);
+        for (var k = 1; k <= q; k++) {
+          var k2 = m - k;
+          var ar = specRe[k], ai = specIm[k];
+          var br = specRe[k2], bi = specIm[k2];
+          var xr = 0.5 * (ar + br), xi = 0.5 * (ai - bi);
+          var dr = 0.5 * (ar - br), di = 0.5 * (ai + bi);
+          var wr = cosN[k], wi = -sinN[k];
+          var yr = wr * dr - wi * di;
+          var yi = wr * di + wi * dr;
+          cRe[k] = xr - yi; cIm[k] = xi + yr;
+          if (k2 !== k) {
+            cRe[k2] = xr + yi; cIm[k2] = -(xi - yr);
+          }
+        }
+        cfft(cRe, cIm, true);
+        var inv = 1.0 / m;
+        for (var i = 0; i < m; i++) {
+          out[2 * i] = cRe[i] * inv;
+          out[2 * i + 1] = cIm[i] * inv;
         }
       }
     };
   }
 
-  var FFT_CACHE = {};
-  function getFFT(n) {
-    if (!FFT_CACHE[n]) FFT_CACHE[n] = makeFFT(n);
-    return FFT_CACHE[n];
+  var RFFT_CACHE = {};
+  function getRFFT(n) {
+    if (!RFFT_CACHE[n]) RFFT_CACHE[n] = makeRFFT(n);
+    return RFFT_CACHE[n];
   }
-
-  function hannWindow(n) {
-    var w = new Float32Array(n);
-    for (var i = 0; i < n; i++) w[i] = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * i / n));
-    return w;
+  var WIN_CACHE = {};
+  function getHann(n) {
+    if (!WIN_CACHE[n]) {
+      var w = new Float32Array(n);
+      for (var i = 0; i < n; i++) w[i] = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * i / n));
+      WIN_CACHE[n] = w;
+    }
+    return WIN_CACHE[n];
   }
 
   function makeLifter(size, first) {
@@ -84,9 +153,10 @@
     return s;
   }
 
+  // Fast Marsaglia polar RNG (no trig, ~2x faster than Box-Muller)
   function makeRng(seed) {
     var s = (seed >>> 0) || 1;
-    var spare = null;
+    var spare = 0.0, hasSpare = false;
     function uni() {
       s = (s + 0x6D2B79F5) >>> 0;
       var t = Math.imul(s ^ (s >>> 15), 1 | s);
@@ -94,13 +164,52 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296.0;
     }
     return function gaussian() {
-      if (spare !== null) { var v = spare; spare = null; return v; }
-      var u1 = Math.max(1e-7, uni()), u2 = uni();
-      var r = Math.sqrt(-2.0 * Math.log(u1));
-      var ang = 2.0 * Math.PI * u2;
-      spare = r * Math.sin(ang);
-      return r * Math.cos(ang);
+      if (hasSpare) { hasSpare = false; return spare; }
+      var u, v, r2;
+      do {
+        u = 2.0 * uni() - 1.0;
+        v = 2.0 * uni() - 1.0;
+        r2 = u * u + v * v;
+      } while (r2 >= 1.0 || r2 === 0.0);
+      var mul = Math.sqrt(-2.0 * Math.log(r2) / r2);
+      spare = v * mul;
+      hasSpare = true;
+      return u * mul;
     };
+  }
+
+  var LUT_N = 8192;
+  var INV_2PI = 0.5 / Math.PI;
+  var SIN_LUT = new Float32Array(LUT_N + 1);
+  var COS_LUT = new Float32Array(LUT_N + 1);
+  for (var li = 0; li <= LUT_N; li++) {
+    var la = 2.0 * Math.PI * li / LUT_N;
+    SIN_LUT[li] = Math.sin(la);
+    COS_LUT[li] = Math.cos(la);
+  }
+  function fastSinCyc(cyc) {
+    var p = (cyc - Math.floor(cyc)) * LUT_N;
+    var i = p | 0;
+    var s0 = SIN_LUT[i];
+    return s0 + (p - i) * (SIN_LUT[i + 1] - s0);
+  }
+  function fastCosCyc(cyc) {
+    var p = (cyc - Math.floor(cyc)) * LUT_N;
+    var i = p | 0;
+    var c0 = COS_LUT[i];
+    return c0 + (p - i) * (COS_LUT[i + 1] - c0);
+  }
+  var LN2 = Math.LN2;
+  var INV_LN2 = 1.0 / Math.LN2;
+  var POW2_TAB = new Float64Array(32);
+  for (var pi = 0; pi < 32; pi++) POW2_TAB[pi] = Math.pow(2, pi - 21);
+  function fastExp(x) {
+    if (x < -14.0) x = -14.0;
+    else if (x > 6.0) x = 6.0;
+    var k = Math.round(x * INV_LN2);
+    var f = x - k * LN2;
+    var p = 1.0 + f * (1.0 + f * (0.5 + f * (0.16666666666666666 + f * (0.041666666666666664 + f * 0.008333333333333333))));
+    return p * POW2_TAB[k + 21];
   }
 
   function pulseTrain(f0, sr, hop, limit) {
@@ -108,27 +217,34 @@
     var samples = frames * hop;
     var out = new Float32Array(samples);
     var cycleInt = 0;
-    var twoPi = 2.0 * Math.PI;
+    var invSr = 1.0 / sr;
+    var invHop = 1.0 / hop;
+    var limitSr = limit * sr;
     for (var f = 0; f < frames; f++) {
-      var l0 = Math.log(Math.max(1.0, f0[f]));
-      var l1 = Math.log(Math.max(1.0, f + 1 < frames ? f0[f + 1] : f0[f]));
+      var f0Here = Math.max(1.0, f0[f]);
+      var f0Next = Math.max(1.0, f + 1 < frames ? f0[f + 1] : f0[f]);
+      var ratio = Math.pow(f0Next / f0Here, invHop);
+      var freq = f0Here;
       var within = 0.0;
       var base = f * hop;
       var startFrac = cycleInt / PHASE_STEPS;
       for (var s = 0; s < hop; s++) {
-        var r = s / hop;
-        var freq = Math.exp(l0 * (1.0 - r) + l1 * r);
-        within += freq / sr;
+        within += freq * invSr;
         var cyc = within + startFrac;
-        var theta = twoPi * (cyc - Math.floor(cyc));
-        var harm = Math.max(1.0, limit * sr / freq);
-        var whole = Math.floor(harm);
-        var denom = 2.0 * Math.sin(theta * 0.5);
-        var core = Math.abs(denom) < 1e-6
-          ? whole
-          : Math.sin((whole + 0.5) * theta) / denom - 0.5;
-        var val = core + (harm - whole) * Math.cos((whole + 1.0) * theta);
+        var fracCyc = cyc - (cyc | 0);
+        var harm = limitSr / freq;
+        if (harm < 1.0) harm = 1.0;
+        var whole = harm | 0;
+        var denom = 2.0 * fastSinCyc(0.5 * fracCyc);
+        var core;
+        if (denom > -1e-5 && denom < 1e-5) {
+          core = whole;
+        } else {
+          core = fastSinCyc((whole + 0.5) * fracCyc) / denom - 0.5;
+        }
+        var val = core + (harm - whole) * fastCosCyc((whole + 1.0) * fracCyc);
         out[base + s] = val * Math.sqrt(2.0 / harm);
+        freq *= ratio;
       }
       var frac = within - Math.floor(within);
       cycleInt = (cycleInt + Math.round(frac * PHASE_STEPS)) % PHASE_STEPS;
@@ -151,15 +267,16 @@
   }
 
   function filterBranch(src, frames, nSub, fftSize, hopSize, window, isHarmonic, coeffs, c, phaseDepth, rng) {
-    var fft = getFFT(fftSize);
+    var rfft = getRFFT(fftSize);
     var half = fftSize >> 1;
     var bins = half + 1;
     var samples = src.length;
     var pad = fftSize >> 1;
     var out = new Float32Array(samples);
     var wSum = new Float32Array(samples);
-    var re = new Float32Array(fftSize);
-    var im = new Float32Array(fftSize);
+    var xBuf = new Float32Array(fftSize);
+    var specRe = new Float32Array(bins);
+    var specIm = new Float32Array(bins);
     var respRe = new Float32Array(bins);
     var respIm = new Float32Array(bins);
 
@@ -170,7 +287,7 @@
     var cepAnti = isHarmonic ? (c.cep_anti || 16) : 0;
     var split = cepCausal + cepAnti;
     var stride = split + steps;
-    var cLift = isHarmonic ? makeLifter(cepCausal, 0) : makeLifter(cepCausal, 0);
+    var cLift = makeLifter(cepCausal, 0);
     var aLift = isHarmonic && cepAnti > 0 ? makeLifter(cepAnti, 1) : null;
 
     var smooth = isHarmonic && phaseDepth > 0 ? (c.phase_noise_smooth || 2) : 0;
@@ -195,81 +312,111 @@
     }
 
     var last = Math.max(0, frames - 1);
+    var prevNoiseHere = -1;
+    var unitRe = new Float32Array(bins);
+    var unitIm = new Float32Array(bins);
+
     for (var sf = 0; sf < nSub; sf++) {
       var clampedSub = sf < steps * frames ? sf : steps * frames - 1;
-      var here = Math.min(Math.floor(clampedSub / steps), last);
-      var follow = isHarmonic ? Math.min(Math.floor((clampedSub + 1) / steps), last) : here;
+      var here = Math.min((clampedSub / steps) | 0, last);
       var subOff = clampedSub % steps;
       var hBase = here * stride;
-      var fBase = follow * stride;
 
-      re.fill(0); im.fill(0);
       if (isHarmonic) {
-        re[0] = 0.5 * (coeffs[hBase] + coeffs[fBase]) * cLift[0] + coeffs[hBase + split + subOff];
+        var follow = Math.min(((clampedSub + 1) / steps) | 0, last);
+        var fBase = follow * stride;
+        xBuf.fill(0, cepCausal, fftSize - cepAnti);
+        xBuf[0] = 0.5 * (coeffs[hBase] + coeffs[fBase]) * cLift[0] + coeffs[hBase + split + subOff];
         for (var i = 1; i < cepCausal; i++) {
-          re[i] = 0.5 * (coeffs[hBase + i] + coeffs[fBase + i]) * cLift[i];
+          xBuf[i] = 0.5 * (coeffs[hBase + i] + coeffs[fBase + i]) * cLift[i];
         }
         for (var a = 0; a < cepAnti; a++) {
-          re[fftSize - 1 - a] = 0.5 * (coeffs[hBase + cepCausal + a] + coeffs[fBase + cepCausal + a]) * aLift[a];
+          xBuf[fftSize - 1 - a] = 0.5 * (coeffs[hBase + cepCausal + a] + coeffs[fBase + cepCausal + a]) * aLift[a];
+        }
+        rfft.forwardReal(xBuf, specRe, specIm);
+        if (pKernel) {
+          var kw2 = pKernel.length;
+          if (kw2 === 5) {
+            var pr0 = pRing[0], pr1 = pRing[1], pr2 = pRing[2], pr3 = pRing[3], pr4 = pRing[4];
+            var pk0 = pKernel[0], pk1 = pKernel[1], pk2 = pKernel[2], pk3 = pKernel[3], pk4 = pKernel[4];
+            for (var b2 = 0; b2 < bins; b2++) {
+              var mag = fastExp(specRe[b2]);
+              var sm = pk0 * pr0[b2] + pk1 * pr1[b2] + pk2 * pr2[b2] + pk3 * pr3[b2] + pk4 * pr4[b2];
+              var cyc = (specIm[b2] + sm * pRamp[b2]) * INV_2PI;
+              var p = (cyc - Math.floor(cyc)) * LUT_N;
+              var idxL = p | 0;
+              var fracL = p - idxL;
+              var c0 = COS_LUT[idxL], s0 = SIN_LUT[idxL];
+              respRe[b2] = mag * (c0 + fracL * (COS_LUT[idxL + 1] - c0));
+              respIm[b2] = mag * (s0 + fracL * (SIN_LUT[idxL + 1] - s0));
+            }
+          } else {
+            for (var b2 = 0; b2 < bins; b2++) {
+              var mag = fastExp(specRe[b2]);
+              var ph = specIm[b2];
+              var sm = 0.0;
+              for (var ki = 0; ki < kw2; ki++) sm += pKernel[ki] * pRing[ki][b2];
+              var cyc = (ph + sm * pRamp[b2]) * INV_2PI;
+              respRe[b2] = mag * fastCosCyc(cyc);
+              respIm[b2] = mag * fastSinCyc(cyc);
+            }
+          }
+          var recycled = pRing.shift();
+          for (var rb = 0; rb < bins; rb++) recycled[rb] = rng();
+          pRing.push(recycled);
+        } else {
+          for (var b3 = 0; b3 < bins; b3++) {
+            var rval3 = specRe[b3];
+            if (rval3 < -14) rval3 = -14; else if (rval3 > 6) rval3 = 6;
+            var mag3 = Math.exp(rval3);
+            respRe[b3] = mag3 * Math.cos(specIm[b3]);
+            respIm[b3] = mag3 * Math.sin(specIm[b3]);
+          }
         }
       } else {
-        re[0] = coeffs[hBase] * cLift[0] + coeffs[hBase + split + subOff];
-        for (var ni = 1; ni < cepCausal; ni++) {
-          re[ni] = coeffs[hBase + ni] * cLift[ni];
+        if (here !== prevNoiseHere) {
+          prevNoiseHere = here;
+          xBuf.fill(0, cepCausal, fftSize);
+          xBuf[0] = coeffs[hBase] * cLift[0];
+          for (var ni = 1; ni < cepCausal; ni++) xBuf[ni] = coeffs[hBase + ni] * cLift[ni];
+          rfft.forwardReal(xBuf, specRe, specIm);
+          for (var b4 = 0; b4 < bins; b4++) {
+            var rv4 = specRe[b4];
+            if (rv4 < -14) rv4 = -14; else if (rv4 > 6) rv4 = 6;
+            var mg4 = Math.exp(rv4);
+            unitRe[b4] = mg4 * Math.cos(specIm[b4]);
+            unitIm[b4] = mg4 * Math.sin(specIm[b4]);
+          }
         }
-      }
-      fft.forward(re, im);
-
-      if (pKernel) {
-        var kw2 = pKernel.length;
-        for (var b2 = 0; b2 < bins; b2++) {
-          var mag = Math.exp(Math.max(-14, Math.min(6, re[b2])));
-          var ph = im[b2];
-          var sm = 0.0;
-          for (var ki = 0; ki < kw2; ki++) sm += pKernel[ki] * pRing[ki][b2];
-          ph += sm * pRamp[b2];
-          respRe[b2] = mag * Math.cos(ph);
-          respIm[b2] = mag * Math.sin(ph);
-        }
-        var recycled = pRing.shift();
-        for (var rb = 0; rb < bins; rb++) recycled[rb] = rng();
-        pRing.push(recycled);
-      } else {
-        for (var b3 = 0; b3 < bins; b3++) {
-          var mag3 = Math.exp(Math.max(-14, Math.min(6, re[b3])));
-          var ph3 = im[b3];
-          respRe[b3] = mag3 * Math.cos(ph3);
-          respIm[b3] = mag3 * Math.sin(ph3);
+        var gGain = Math.exp(coeffs[hBase + split + subOff]);
+        for (var b5 = 0; b5 < bins; b5++) {
+          respRe[b5] = unitRe[b5] * gGain;
+          respIm[b5] = unitIm[b5] * gGain;
         }
       }
 
-      // Windowed frame centered on sf * hopSize with pad = fftSize / 2
       var center = sf * hopSize - pad;
       for (var t2 = 0; t2 < fftSize; t2++) {
         var si = center + t2;
-        re[t2] = (si >= 0 && si < samples) ? src[si] * window[t2] : 0.0;
-        im[t2] = 0.0;
+        xBuf[t2] = (si >= 0 && si < samples) ? src[si] * window[t2] : 0.0;
       }
-      fft.forward(re, im);
+      rfft.forwardReal(xBuf, specRe, specIm);
 
-      // Multiply by complex frequency response (conjugate symmetry)
-      re[0] *= respRe[0]; im[0] = 0.0;
-      re[half] *= respRe[half]; im[half] = 0.0;
+      specRe[0] *= respRe[0]; specIm[0] = 0.0;
+      specRe[half] *= respRe[half]; specIm[half] = 0.0;
       for (var k = 1; k < half; k++) {
-        var xr = re[k], xi = im[k];
+        var xr = specRe[k], xi = specIm[k];
         var rr = respRe[k], ri = respIm[k];
-        var yr = xr * rr - xi * ri;
-        var yi = xr * ri + xi * rr;
-        re[k] = yr; im[k] = yi;
-        re[fftSize - k] = yr; im[fftSize - k] = -yi;
+        specRe[k] = xr * rr - xi * ri;
+        specIm[k] = xr * ri + xi * rr;
       }
-      fft.inverse(re, im);
+      rfft.inverseReal(specRe, specIm, xBuf);
 
       for (var o = 0; o < fftSize; o++) {
         var di = center + o;
         if (di >= 0 && di < samples) {
           var w = window[o];
-          out[di] += re[o] * w;
+          out[di] += xBuf[o] * w;
           wSum[di] += w * w;
         }
       }
@@ -285,11 +432,17 @@
     var qLead = leadFrames * hop / 4.0;
     var qTrail = trailFrames * hop / 4.0;
     var end = totalFrames * hop;
-    for (var i = 0; i < samples; i++) {
-      var up = qLead > 0 ? Math.max(0, Math.min(1, (i - qLead) / Math.max(1.0, qLead))) : 1.0;
+    var leadEnd = qLead > 0 ? Math.min(samples, Math.ceil(qLead + Math.max(1.0, qLead))) : 0;
+    var trailStart = qTrail > 0 ? Math.max(0, Math.floor(end - qTrail - Math.max(1.0, qTrail))) : Math.max(0, Math.floor(end));
+    for (var i = 0; i < leadEnd; i++) {
+      var up = Math.max(0, Math.min(1, (i - qLead) / Math.max(1.0, qLead)));
       var dn = qTrail > 0 ? Math.max(0, Math.min(1, (end - qTrail - i) / Math.max(1.0, qTrail))) : (end - i > 0 ? 1.0 : 0.0);
-      var g = (0.5 - 0.5 * Math.cos(Math.PI * up)) * (0.5 - 0.5 * Math.cos(Math.PI * dn));
-      wav[i] *= g;
+      wav[i] *= (0.5 - 0.5 * Math.cos(Math.PI * up)) * (0.5 - 0.5 * Math.cos(Math.PI * dn));
+    }
+    var i2 = Math.max(leadEnd, trailStart);
+    for (var j = i2; j < samples; j++) {
+      var dn2 = qTrail > 0 ? Math.max(0, Math.min(1, (end - qTrail - j) / Math.max(1.0, qTrail))) : (end - j > 0 ? 1.0 : 0.0);
+      wav[j] *= 0.5 - 0.5 * Math.cos(Math.PI * dn2);
     }
   }
 
@@ -312,8 +465,8 @@
 
     var hSteps = Math.floor(hop / synthHop);
     var nSteps = Math.floor(hop / noiseHop);
-    var hOut = filterBranch(pulses, frames, hSteps * frames + 3, synthFft, synthHop, hannWindow(synthFft), true, hCoeffs, cfg, pnDepth, pRng);
-    var nOut = filterBranch(nz, frames, nSteps * frames + 3, noiseFft, noiseHop, hannWindow(noiseFft), false, nCoeffs, cfg, 0.0, null);
+    var hOut = filterBranch(pulses, frames, hSteps * frames + 3, synthFft, synthHop, getHann(synthFft), true, hCoeffs, cfg, pnDepth, pRng);
+    var nOut = filterBranch(nz, frames, nSteps * frames + 3, noiseFft, noiseHop, getHann(noiseFft), false, nCoeffs, cfg, 0.0, null);
 
     var wav = new Float32Array(samples);
     for (var k = 0; k < samples; k++) wav[k] = hOut[k] + nOut[k];

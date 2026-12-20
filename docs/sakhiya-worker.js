@@ -151,8 +151,15 @@ self.onmessage = e => {
   } else if (m.type === "switchModel") {
     queue = queue.then(async () => {
       if (ready) { try { await ready; } catch (_) {} }
-      if (tts && tts.sess && tts.sess.single && typeof tts.sess.single.dispose === "function") {
-        try { tts.sess.single.dispose(); } catch (_) {}
+      if (tts && tts.sess) {
+        for (const s of Object.values(tts.sess)) {
+          if (!s) continue;
+          try {
+            if (typeof s.release === "function") await s.release();
+            else if (typeof s.dispose === "function") s.dispose();
+          } catch (_) {}
+        }
+        tts.sess = {};
       }
       tts = null;
       ready = null;
@@ -178,7 +185,7 @@ self.onmessage = e => {
         if (!tts) throw new Error("Model is not loaded");
         const r = await render(m.text, m.opts || {});
         const wav = r.wav;
-        post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones }, [wav.buffer]);
+        post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones, audio_contract: r.audio_contract }, [wav.buffer]);
       } catch (err) { post({ type: "error", id: m.id, message: String(err && err.message || err) }); }
     });
   }

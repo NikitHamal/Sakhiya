@@ -111,6 +111,7 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   });
   ttsEnv.window = ttsEnv;
   ttsEnv.self = ttsEnv;
+  vm.runInContext(source('prosody.js'), ttsEnv, { filename: 'prosody.js' });
   vm.runInContext(source('tts.js'), ttsEnv, { filename: 'tts.js' });
 
   // _sayStudio gap scaling + clamping
@@ -128,15 +129,19 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
     s_cfm: { run: async () => ({ velocity: { data: new Float32Array(400) } }) },
     s_voc: { run: async () => ({ real: { data: new Float32Array(1) }, imag: { data: new Float32Array(1) } }) },
   };
+  const studioPlan = studio._splitToPlan('पहिलो। दोस्रो।', false);
+  assert.equal(studioPlan.length, 2, '_splitToPlan must split two Nepali sentences');
+  assert.ok(studioPlan[0].gapMs > 0, 'Expected positive inter-sentence gapMs from _splitToPlan');
+  const baseStudioGap = studioPlan[0].gapMs;
   const s1 = await studio._sayStudio('पहिलो। दोस्रो।', { pause_scale: 1.0 });
   const s25 = await studio._sayStudio('पहिलो। दोस्रो।', { pause_scale: 2.5 });
   const sClampedHigh = await studio._sayStudio('पहिलो। दोस्रो।', { pause_scale: 10.0 });
   const sClampedLow = await studio._sayStudio('पहिलो। दोस्रो।', { pause_scale: 0.05 });
   const sDefault = await studio._sayStudio('पहिलो। दोस्रो।', {});
   assert.equal(sDefault.wav.length, s1.wav.length, '_sayStudio default pause_scale must equal 1.0');
-  assert.equal(s25.wav.length - s1.wav.length, Math.floor(Math.round(270 * 2.5) * 24) - Math.floor(270 * 24));
+  assert.equal(s25.wav.length - s1.wav.length, Math.round(baseStudioGap * 2.5 * 24) - Math.round(baseStudioGap * 1.0 * 24));
   assert.equal(sClampedHigh.wav.length, s25.wav.length, '_sayStudio pause_scale must clamp at 2.5');
-  assert.equal(sClampedLow.wav.length, 2400 + Math.floor(Math.round(270 * 0.3) * 24), '_sayStudio pause_scale must clamp at 0.3');
+  assert.equal(sClampedLow.wav.length, 2400 + Math.round(baseStudioGap * 0.3 * 24), '_sayStudio pause_scale must clamp at 0.3');
 
   // _sayChibi gap scaling + commaMin scaling + clamping
   const chibi = new ttsEnv.SakhiyaWeb();
@@ -166,13 +171,19 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
       }
     }
   };
+  const chibiPlan = chibi._splitToPlan('क, ख। ग।', false);
+  assert.equal(chibiPlan.length, 2, '_splitToPlan must split two Nepali sentences for Chibi');
+  assert.ok(chibiPlan[0].gapMs > 0, 'Expected positive inter-sentence gapMs for Chibi');
+  const baseChibiGap = chibiPlan[0].gapMs;
   const c1 = await chibi._sayChibi('क, ख। ग।', { pause_scale: 1.0, expression: 1.5 });
   assert.equal(lastPitchRange, 1.5);
   const c25 = await chibi._sayChibi('क, ख। ग।', { pause_scale: 2.5, expression: 1.5 });
+  const cClampedHigh = await chibi._sayChibi('क, ख। ग।', { pause_scale: 10.0, expression: 1.5 });
   const cDefault = await chibi._sayChibi('क, ख। ग।', {});
   assert.equal(cDefault.wav.length, c1.wav.length, '_sayChibi default pause_scale must equal 1.0');
-  // Comma increases from 12 frames to 30 frames (+18 * 256 = +4608 samples), plus sentence gap (+405ms * 24 = +9720 samples)
-  assert.equal(c25.wav.length - c1.wav.length, 18 * 256 + (Math.floor(Math.round(270 * 2.5) * 24) - Math.floor(270 * 24)));
+  assert.equal(cClampedHigh.wav.length, c25.wav.length, '_sayChibi pause_scale must clamp at 2.5');
+  // Comma increases from 12 frames to 30 frames (+18 * 256 = +4608 samples), plus scaled sentence gap
+  assert.equal(c25.wav.length - c1.wav.length, 18 * 256 + (Math.round(baseChibiGap * 2.5 * 24) - Math.round(baseChibiGap * 1.0 * 24)));
 }
 
 console.log('PASS: worker options, pause scaling, and manifest supported_controls tests succeeded.');
