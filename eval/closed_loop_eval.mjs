@@ -261,8 +261,8 @@ async function createSakhiyaEngine(ort, docsDir, tierDir, useGguf = false) {
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   const scripts = useGguf
-    ? ["gguf_session.js", "g2p.js", "voca_frontend.js", "prosody.js", "tts.js"]
-    : ["g2p.js", "voca_frontend.js", "prosody.js", "tts.js"];
+    ? ["gguf_session.js", "chibi_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "tts.js"]
+    : ["chibi_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "tts.js"];
   for (const jsFile of scripts) {
     vm.runInContext(fs.readFileSync(path.join(docsDir, jsFile), "utf-8"), sandbox, { filename: jsFile });
   }

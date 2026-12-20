@@ -7,13 +7,13 @@
       "variant": "tiny",
       "ready": true,
       "params": 7868000,
-      "int8_bytes": 13714703,
-      "fp16_bytes": 13714703,
-      "mb": 13.71,
-      "onnx_mb": 13.71,
+      "int8_bytes": 13410921,
+      "fp16_bytes": 13410921,
+      "mb": 13.41,
+      "onnx_mb": 13.41,
       "rtf": 0.055,
       "rtf_onnx": 0.055,
-      "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
+      "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
       "precision": "int8+fp16"
     },
     {
@@ -23,13 +23,13 @@
       "variant": "tiny",
       "ready": true,
       "params": 4534987,
-      "int8_bytes": 5386063,
-      "fp16_bytes": 5386063,
-      "mb": 5.39,
-      "onnx_mb": 5.39,
+      "int8_bytes": 5055952,
+      "fp16_bytes": 5055952,
+      "mb": 5.06,
+      "onnx_mb": 5.06,
       "rtf": 0.025,
       "rtf_onnx": 0.025,
-      "desc": "Compact & expressive. 4.5M source-filter voice with lively prosody at half the size (5.4 MB).",
+      "desc": "Compact & expressive. 4.5M source-filter voice with weight-only INT8 (5.1 MB).",
       "precision": "int8"
     },
     {
@@ -141,13 +141,13 @@
         "dir": "models/sakhiya-studio-mini/",
         "precision": "int8+fp16",
         "ready": true,
-        "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.7 MB).",
+        "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
         "size": {
-          "bytes": 13714703,
-          "int8_bytes": 13714703,
-          "fp16_bytes": 13714703,
-          "mb": 13.71,
-          "onnx_mb": 13.71
+          "bytes": 13410921,
+          "int8_bytes": 13410921,
+          "fp16_bytes": 13410921,
+          "mb": 13.41,
+          "onnx_mb": 13.41
         },
         "latency": {
           "rtf": 0.055,
@@ -193,11 +193,11 @@
         "ready": true,
         "desc": "Compact & expressive. 4.5M source-filter voice with lively prosody at half the size (5.4 MB).",
         "size": {
-          "bytes": 5386063,
-          "int8_bytes": 5386063,
-          "fp16_bytes": 5386063,
-          "mb": 5.39,
-          "onnx_mb": 5.39
+          "bytes": 5055952,
+          "int8_bytes": 5055952,
+          "fp16_bytes": 5055952,
+          "mb": 5.06,
+          "onnx_mb": 5.06
         },
         "latency": {
           "rtf": 0.025,

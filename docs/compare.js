@@ -5,8 +5,8 @@
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
   const MODELS = [
-    { id: "sakhiya-studio-mini", label: "Sakhiya Studio Mini", badge: "Default", badgeCls: "top", size: "13.7 MB", params: "7.9M", featured: true, note: "Near-Studio quality at 13.7 MB. 4-step Flow Matching + compact neural vocoder." },
-    { id: "sakhiya-chibi", label: "Sakhiya Chibi", badge: "5.4 MB", badgeCls: "top", size: "5.4 MB", params: "4.5M", featured: true, note: "Compact & expressive 4.5M source-filter voice with lively prosody." },
+    { id: "sakhiya-studio-mini", label: "Sakhiya Studio Mini", badge: "Default", badgeCls: "top", size: "13.4 MB", params: "7.9M", featured: true, note: "Near-Studio quality at 13.4 MB. 4-step Flow Matching + compact neural vocoder." },
+    { id: "sakhiya-chibi", label: "Sakhiya Chibi", badge: "5.1 MB", badgeCls: "top", size: "5.1 MB", params: "4.5M", featured: true, note: "Compact & expressive 4.5M source-filter voice with lively prosody." },
     { id: "sakhiya-2", label: "Sakhiya 2", badge: "New", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Natural pacing, pauses, and cleaner consonants." },
     { id: "v2b", label: "Sakhiya v2b", badge: "Previous", badgeCls: "", size: "10.5 MB", params: "9.7M", note: "Previous flagship kept here for direct side-by-side comparison." },
     { id: "micro-am2", label: "Sakhiya 2 Lite", badge: "1M tiny", badgeCls: "", size: "1.6 MB", params: "1.0M", note: "1M parameters. Good quality at a fraction of the size." },

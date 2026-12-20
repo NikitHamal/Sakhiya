@@ -1,7 +1,8 @@
 {
-  "bytes": 13714703,
-  "mb": 13.71,
-  "backbone_bytes": 3702684,
-  "cfm_bytes": 5122189,
-  "vocos_bytes": 4889830
+  "bytes": 13410921,
+  "int8_bytes": 13410921,
+  "fp16_bytes": 13410921,
+  "mb": 13.41,
+  "onnx_mb": 13.41,
+  "model_rev": "1bf91ca59f39fcb1"
 }
