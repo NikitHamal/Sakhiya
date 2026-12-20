@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * Regression tests and simulated cold-load benchmark for parallel ONNX runtime
- * and model downloads in SakhiyaWeb.init (`chibi_sf` and `studio_flow`).
+ * and model downloads in SakhiyaWeb.init (`laya_sf` and `studio_flow`).
  *
  * Verifies:
- *   1. `chibi_sf`: `_ensureOrt()` and both ONNX model downloads start concurrently
+ *   1. `laya_sf`: `_ensureOrt()` and both ONNX model downloads start concurrently
  *      before any resolves; `importScripts` runs only after `ort.wasm.min.js` fetch
  *      completes; ONNX sessions compile sequentially (`c_enc` then `c_dec`) with
  *      preserved session keys, query strings, and instance flags.
@@ -22,7 +22,7 @@
  *      unhandled rejections and no partial `variant` or `sess` state.
  *   6. `createSessionWithFallback` retry from `graphOptimizationLevel: "all"` to `"basic"`.
  *   7. Simulated cold-load wall-time benchmark comparing sequential sum vs parallel
- *      max-download + sequential-compile latency for `studio_flow` and `chibi_sf`.
+ *      max-download + sequential-compile latency for `studio_flow` and `laya_sf`.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -34,7 +34,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOCS = path.resolve(__dirname, "..", "docs");
 const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
 
-const CHIBI_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-chibi", "config.json"), "utf-8"));
+const LAYA_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-laya", "config.json"), "utf-8"));
 const STUDIO_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-studio-mini", "config.json"), "utf-8"));
 
 const ORIGIN = "https://sakhiya.test/app/";
@@ -121,7 +121,7 @@ function createWorkerSandbox({ fetch: fetchImpl, mcGet: mcGetImpl, importScripts
 const unhandled = [];
 process.on("unhandledRejection", err => unhandled.push(err));
 
-// ---- Test 1: chibi_sf starts _ensureOrt() and both ONNX downloads concurrently, compiles sequentially ----
+// ---- Test 1: laya_sf starts _ensureOrt() and both ONNX downloads concurrently, compiles sequentially ----
 {
   const started = [];
   const ortFetchDef = deferred();
@@ -138,20 +138,20 @@ process.on("unhandledRejection", err => unhandled.push(err));
         return makeMockResponse("/* ort */", { headers: { "content-type": "application/javascript" } });
       }
       if (url.endsWith("config.json")) {
-        return makeMockResponse(CHIBI_CFG, { headers: { "content-type": "application/json" } });
+        return makeMockResponse(LAYA_CFG, { headers: { "content-type": "application/json" } });
       }
       throw new Error("Unexpected fetch: " + url);
     },
     async mcGet(url, _warming, onProgress) {
       started.push("mc:" + url);
-      if (url.includes("chibi_enc")) {
+      if (url.includes("laya_enc")) {
         if (onProgress) onProgress({ loaded: 0, total: 2000, cached: false, url });
         await encDef.promise;
         if (onProgress) onProgress({ loaded: 2000, total: 2000, cached: false, url });
         const b = new Uint8Array(2000); b[0] = 1;
         return b.buffer;
       }
-      if (url.includes("chibi_dec")) {
+      if (url.includes("laya_dec")) {
         if (onProgress) onProgress({ loaded: 0, total: 3000, cached: false, url });
         await decDef.promise;
         if (onProgress) onProgress({ loaded: 3000, total: 3000, cached: false, url });
@@ -179,13 +179,13 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   const progress = [];
   const tts = new sandbox.SakhiyaWeb();
-  const initP = tts.init("tiny", "models/sakhiya-chibi/", p => progress.push({ ...p }));
+  const initP = tts.init("tiny", "models/sakhiya-laya/", p => progress.push({ ...p }));
   await flushAsync(4);
 
-  const expectedEnc = `models/sakhiya-chibi/${CHIBI_CFG.enc_file}?rev=${CHIBI_CFG.model_rev}`;
-  const expectedDec = `models/sakhiya-chibi/${CHIBI_CFG.dec_file}?rev=${CHIBI_CFG.model_rev}`;
+  const expectedEnc = `models/sakhiya-laya/${LAYA_CFG.enc_file}?rev=${LAYA_CFG.model_rev}`;
+  const expectedDec = `models/sakhiya-laya/${LAYA_CFG.dec_file}?rev=${LAYA_CFG.model_rev}`;
   assert.deepEqual(started, ["ort:fetch", "mc:" + expectedEnc, "mc:" + expectedDec],
-    "Expected _ensureOrt() and both chibi_sf ONNX downloads to start before any resolves");
+    "Expected _ensureOrt() and both laya_sf ONNX downloads to start before any resolves");
   assert.equal(importCalls.length, 0, "importScripts must not run before ort.wasm.min.js fetch completes");
 
   // Resolve out of order (dec before enc before ort) to confirm deterministic compile order
@@ -205,7 +205,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   ], "Expected deterministic sequential compilation: c_enc then c_dec");
   assert.equal(tts.sess.c_enc._tag, 1);
   assert.equal(tts.sess.c_dec._tag, 2);
-  assert.equal(tts.chibi, true);
+  assert.equal(tts.laya, true);
   assert.equal(tts.studio, false);
   assert.equal(tts.variant, "tiny");
   assert.ok(typeof tts.loadMs === "number" && tts.loadMs >= 0);
@@ -291,7 +291,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.equal(tts.sess.s_cfm._tag, 22);
   assert.equal(tts.sess.s_voc._tag, 33);
   assert.equal(tts.studio, true);
-  assert.equal(tts.chibi, false);
+  assert.equal(tts.laya, false);
   assert.equal(tts.variant, "tiny");
 }
 
@@ -426,11 +426,11 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const { sandbox } = createWorkerSandbox({
     async fetch(url) {
       if (url === ORT_SCRIPT_URL) return makeMockResponse("/* ort */");
-      if (url.endsWith("config.json")) return makeMockResponse(CHIBI_CFG);
+      if (url.endsWith("config.json")) return makeMockResponse(LAYA_CFG);
       throw new Error("Unexpected fetch: " + url);
     },
     async mcGet(url, _warming, onProgress) {
-      if (url.includes("chibi_enc")) {
+      if (url.includes("laya_enc")) {
         onProgress({ loaded: 0, total: 1000, cached: false, url });
         await encDone.promise;
         onProgress({ loaded: 1000, total: 1000, cached: false, url });
@@ -451,7 +451,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   const events = [];
   const tts = new sandbox.SakhiyaWeb();
-  const initP = tts.init("tiny", "models/sakhiya-chibi/", p => events.push({ ...p }));
+  const initP = tts.init("tiny", "models/sakhiya-laya/", p => events.push({ ...p }));
   await flushAsync(4);
 
   encDone.resolve();
@@ -471,11 +471,11 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const { sandbox } = createWorkerSandbox({
     async fetch(url) {
       if (url === ORT_SCRIPT_URL) return makeMockResponse("/* ort */");
-      if (url.endsWith("config.json")) return makeMockResponse(CHIBI_CFG);
+      if (url.endsWith("config.json")) return makeMockResponse(LAYA_CFG);
       throw new Error("Unexpected fetch: " + url);
     },
     async mcGet(url, _warming, onProgress) {
-      if (url.includes("chibi_enc")) {
+      if (url.includes("laya_enc")) {
         await f0.promise;
         onProgress({ loaded: 1200, total: 1200, cached: true, url });
         return new ArrayBuffer(1200);
@@ -491,7 +491,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   const events = [];
   const tts = new sandbox.SakhiyaWeb();
-  const initP = tts.init("tiny", "models/sakhiya-chibi/", p => events.push({ ...p }));
+  const initP = tts.init("tiny", "models/sakhiya-laya/", p => events.push({ ...p }));
   await flushAsync(4);
 
   f0.resolve();
@@ -509,11 +509,11 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const { sandbox } = createWorkerSandbox({
     async fetch(url) {
       if (url === ORT_SCRIPT_URL) return makeMockResponse("/* ort */");
-      if (url.endsWith("config.json")) return makeMockResponse(CHIBI_CFG);
+      if (url.endsWith("config.json")) return makeMockResponse(LAYA_CFG);
       throw new Error("Unexpected fetch: " + url);
     },
     async mcGet(url, _warming, onProgress) {
-      const cached = url.includes("chibi_enc");
+      const cached = url.includes("laya_enc");
       const size = cached ? 1200 : 1800;
       onProgress({ loaded: size, total: size, cached, url });
       return new ArrayBuffer(size);
@@ -524,7 +524,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   });
   const events = [];
   const tts = new sandbox.SakhiyaWeb();
-  await tts.init("tiny", "models/sakhiya-chibi/", p => events.push({ ...p }));
+  await tts.init("tiny", "models/sakhiya-laya/", p => events.push({ ...p }));
   assert.ok(events.every(e => e.cached === false), "cached must be false if any file was fetched over network");
   assert.deepEqual(events[events.length - 1], { loaded: 3000, total: 3000, cached: false });
 }
@@ -566,11 +566,11 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const { sandbox } = createWorkerSandbox({
     async fetch(url) {
       if (url === ORT_SCRIPT_URL) return makeMockResponse("/* ort */");
-      if (url.endsWith("config.json")) return makeMockResponse({ ...CHIBI_CFG, model_rev: undefined });
+      if (url.endsWith("config.json")) return makeMockResponse({ ...LAYA_CFG, model_rev: undefined });
       throw new Error("Unexpected fetch: " + url);
     },
     async mcGet(url) {
-      assert.ok(url.endsWith("?v=106"), "Expected default chibi ?v=106 cache-busting query string when model_rev is absent");
+      assert.ok(url.endsWith("?v=106"), "Expected default laya ?v=106 cache-busting query string when model_rev is absent");
       return new ArrayBuffer(512);
     },
     ortFactory() {
@@ -590,7 +590,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   });
 
   const tts = new sandbox.SakhiyaWeb();
-  await tts.init("tiny", "models/sakhiya-chibi/");
+  await tts.init("tiny", "models/sakhiya-laya/");
   assert.deepEqual(optsSeen, ["all", "basic", "all"]);
   assert.equal(tts.sess.c_enc.opt, "basic");
   assert.equal(tts.sess.c_dec.opt, "all");
@@ -651,10 +651,10 @@ await runBenchmark(
   15
 );
 await runBenchmark(
-  "chibi_sf (sakhiya-chibi)",
-  CHIBI_CFG,
-  "models/sakhiya-chibi/",
-  { ort: 40, chibi_enc: 55, chibi_dec: 75 },
+  "laya_sf (sakhiya-laya)",
+  LAYA_CFG,
+  "models/sakhiya-laya/",
+  { ort: 40, laya_enc: 55, laya_dec: 75 },
   15
 );
 

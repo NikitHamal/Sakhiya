@@ -17,9 +17,9 @@
       "precision": "int8+fp16"
     },
     {
-      "id": "sakhiya-chibi",
-      "label": "Sakhiya Chibi",
-      "dir": "models/sakhiya-chibi/",
+      "id": "sakhiya-laya",
+      "label": "Sakhiya Laya",
+      "dir": "models/sakhiya-laya/",
       "variant": "tiny",
       "ready": true,
       "params": 4534987,
@@ -184,10 +184,10 @@
         }
       },
       {
-        "id": "sakhiya-chibi",
-        "label": "Sakhiya Chibi",
+        "id": "sakhiya-laya",
+        "label": "Sakhiya Laya",
         "modality": "tts",
-        "dir": "models/sakhiya-chibi/",
+        "dir": "models/sakhiya-laya/",
         "precision": "int8",
         "ready": true,
         "desc": "Compact & expressive. 4.5M source-filter voice with lively prosody at half the size (5.4 MB).",
@@ -216,8 +216,8 @@
           "params": 4534987,
           "gguf_file": null,
           "parts": [
-            "chibi_enc.int8.onnx",
-            "chibi_dec.int8.onnx"
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
           ]
         },
         "audio_contract": {

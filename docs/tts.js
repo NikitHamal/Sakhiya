@@ -196,9 +196,9 @@ class SakhiyaWeb {
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
     this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
-    if (this.cfg && this.cfg.chibi_sf) {
-      const encF = this.cfg.enc_file || "chibi_enc.int8.onnx";
-      const decF = this.cfg.dec_file || "chibi_dec.int8.onnx";
+    if (this.cfg && this.cfg.laya_sf) {
+      const encF = this.cfg.enc_file || "laya_enc.int8.onnx";
+      const decF = this.cfg.dec_file || "laya_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
       const encUrl = base + encF + cv, decUrl = base + decF + cv;
       const prog = createProgressAggregator(2, onProgress);
@@ -209,13 +209,13 @@ class SakhiyaWeb {
       ]);
       this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
       this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
-      this.chibi = true;
+      this.laya = true;
       this.studio = false;
       this.variant = variant;
       this.loadMs = performance.now() - t0;
       return;
     }
-    this.chibi = false;
+    this.laya = false;
     if (this.cfg && this.cfg.studio_flow) {
       const bbF = this.cfg.backbone_file || "mini_backbone.int8.onnx";
       const cfmF = this.cfg.cfm_file || "mini_cfm_4step.fp16.onnx";
@@ -618,24 +618,57 @@ class SakhiyaWeb {
     const s0 = Math.max(0, i0 * hop - pad), s1 = Math.min(w.length, (i1 + 1) * hop + pad);
     return w.slice(s0, s1);
   }
+  _roomNoise(n, seed, lp) {
+    const o = new Float32Array(n); let s = seed >>> 0 || 1, y = 0;
+    for (let i = 0; i < n; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; const x = (s / 2147483648) - 1; y += lp * (x - y); o[i] = y; }
+    return o;
+  }
+  _splitToPlan(norm, evalClean = false) {
+    if (window.SK && typeof window.SK.splitText === "function") {
+      const paras = window.SK.splitText(norm);
+      const items = [];
+      let k = 0;
+      for (let pi = 0; pi < paras.length; pi++) {
+        const para = paras[pi];
+        for (let si = 0; si < para.length; si++) {
+          const [s, kind] = para[si];
+          const isLast = (pi === paras.length - 1) && (si === para.length - 1);
+          const isParaEnd = si === para.length - 1;
+          const gapKind = isLast ? null : (isParaEnd ? "para" : kind);
+          const [, rateMult] = (!evalClean && paras.length > 1 && para.length > 1 && window.SK.sentenceShift)
+            ? window.SK.sentenceShift(si, para.length, si === 0, isParaEnd)
+            : [0, 1];
+          const wordCount = s.trim().split(/\s+/).filter(Boolean).length;
+          const gapMs = gapKind
+            ? (window.SK.pauseMs ? window.SK.pauseMs(gapKind, wordCount, k) : (gapKind === "para" ? 880 : gapKind === "line" ? 540 : gapKind === "q" ? 380 : gapKind === "excl" ? 320 : 340))
+            : 0;
+          items.push({ text: s, gapMs, rateMult, index: k });
+          k++;
+        }
+      }
+      if (items.length) return items;
+    }
+    const t = String(norm || "").trim();
+    return t ? [{ text: t, gapMs: 0, rateMult: 1, index: 0 }] : [];
+  }
   async _sayStudio(text, opt = {}) {
     const t0 = performance.now(), sr = Number(this.cfg.sample_rate || 24000);
+    const evalClean = !!opt.eval_clean;
+    const lang = opt.lang || "ne";
     const steps = Number(opt.steps || this.cfg.default_steps || 4);
     const temp = Number(opt.temp ?? this.cfg.default_temp ?? 0.5);
-    const speed = Number(opt.rate || this.cfg.default_speed || 1.04);
+    const baseSpeed = Number(opt.rate || this.cfg.default_speed || 1.04);
+    const pauseScale = Number(opt.pause_scale ?? 1.0);
     const sway = Number(this.cfg.sway ?? -0.3);
     const melMean = this.cfg.mel_mean, melStd = this.cfg.mel_std;
-    const norm = await SK.normalizeAsync(String(text || ""), opt.lang || "ne");
-    const rawParts = norm.split(/([।\.?!]+)\s*/);
-    const chunks = [];
-    for (let i = 0; i < rawParts.length; i += 2) {
-      const seg = (rawParts[i] || "").trim(), punc = (rawParts[i + 1] || "").trim();
-      if (seg) {
-        const gap = punc.includes("?") ? 240 : (punc.includes("!") ? 220 : ((punc.includes("।") || punc.includes(".")) ? 270 : 0));
-        chunks.push([seg + punc, gap]);
-      }
+    const norm = await SK.normalizeAsync(String(text || ""), lang);
+    const chunks = this._splitToPlan(norm, evalClean);
+    const isLong = chunks.length > 1;
+    const scope = isLong ? "long_form" : "chunk";
+    if (!chunks.length) {
+      const ms = performance.now() - t0;
+      return { wav: new Float32Array(0), sr, ms, rtf: 0, norm, phones: "", mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
     }
-    if (chunks.length) chunks[chunks.length - 1][1] = 0;
     const symMap = new Map(this.cfg.symbols.map((s, i) => [s, i]));
     const ts = new Float32Array(steps + 1);
     for (let i = 0; i <= steps; i++) {
@@ -643,7 +676,7 @@ class SakhiyaWeb {
       ts[i] = u + sway * (Math.cos(Math.PI * 0.5 * u) - 1 + u);
     }
     const pieces = [], phs = [];
-    let seed = 42;
+    let seed = 42, gPrev = null;
     const randn = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       const u1 = Math.max(1e-7, seed / 4294967296);
@@ -652,9 +685,10 @@ class SakhiyaWeb {
       return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
     };
     for (let ci = 0; ci < chunks.length; ci++) {
-      const [chunk, gapMs] = chunks[ci];
+      const { text: chunk, gapMs, rateMult } = chunks[ci];
+      const speed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
       seed = 42 + ci * 7919;
-      const vo = SK.vocaSymbols(chunk, "ne");
+      const vo = SK.vocaSymbols(chunk, lang);
       const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = vo.stress || new Array(ids.length).fill(0);
       phs.push(vo.sym.join(" "));
@@ -684,16 +718,23 @@ class SakhiyaWeb {
       const vocOut = await this.sess.s_voc.run({ mel: new ort.Tensor("float32", x, [1, nMels, T]) });
       let w = this._istftCenter(vocOut.real.data, vocOut.imag.data, T);
       w = this._trimEdges(w, sr);
+      if (!evalClean && isLong && w.length > 0) {
+        let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
+        const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9;
+        const g = Math.min(1.6, Math.max(0.6, 0.085 / rms));
+        gPrev = gPrev === null ? g : 0.45 * gPrev + 0.55 * g;
+        for (let i = 0; i < w.length; i++) w[i] *= gPrev;
+      }
       const fn = Math.min(Math.floor(0.01 * sr), Math.floor(w.length / 4));
       for (let i = 0; i < fn; i++) { const g = i / fn; w[i] *= g; w[w.length - 1 - i] *= g; }
       pieces.push(w);
-      if (gapMs > 0) pieces.push(new Float32Array(Math.floor(gapMs * sr / 1000)));
+      const effGap = Math.round(gapMs * pauseScale * sr / 1000);
+      if (effGap > 0) pieces.push(new Float32Array(effGap));
     }
     let total = 0; for (const p of pieces) total += p.length;
     const wav = new Float32Array(total);
-    let pos = 0, peak = 1e-6;
+    let pos = 0;
     for (const p of pieces) { wav.set(p, pos); pos += p.length; }
-    for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
     const hsDb = Number(this.cfg.high_shelf_db ?? 0);
     const hsHz = Number(this.cfg.high_shelf_hz ?? 7500);
     if (hsDb !== 0 && wav.length > 0) {
@@ -704,33 +745,42 @@ class SakhiyaWeb {
       const a0 = (A + 1) - (A - 1) * cw + sa, a1 = 2 * ((A - 1) - (A + 1) * cw), a2 = (A + 1) - (A - 1) * cw - sa;
       const B0 = b0 / a0, B1 = b1 / a0, B2 = b2 / a0, A1 = a1 / a0, A2 = a2 / a0;
       let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-      peak = 1e-6;
       for (let i = 0; i < wav.length; i++) {
         const x0 = wav[i], y0 = B0 * x0 + B1 * x1 + B2 * x2 - A1 * y1 - A2 * y2;
         x2 = x1; x1 = x0; y2 = y1; y1 = y0; wav[i] = y0;
-        const a = Math.abs(y0); if (a > peak) peak = a;
       }
     }
-    const sc = 0.90 / peak;
-    for (let i = 0; i < wav.length; i++) wav[i] *= sc;
+    if (!evalClean) {
+      if (isLong && wav.length > 0) {
+        const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20) * 6;
+        for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
+      }
+      let peak = 1e-6;
+      for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
+      const targetPk = isLong ? 0.89 : 0.90;
+      const sc = targetPk / peak;
+      for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
+    } else {
+      for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
+    }
     const ms = performance.now() - t0;
-    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [] };
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
   }
-  async _sayChibi(text, opt = {}) {
+  async _sayLaya(text, opt = {}) {
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
-    const speed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
-    const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? c.default_pitch_range ?? 1.0)));
-    const norm = await SK.normalizeAsync(String(text || ""), opt.lang || "ne");
-    const rawParts = norm.split(/([।\.?!]+)\s*/);
-    const chunks = [];
-    for (let i = 0; i < rawParts.length; i += 2) {
-      const seg = (rawParts[i] || "").trim(), punc = (rawParts[i + 1] || "").trim();
-      if (seg) {
-        const gap = punc.includes("?") ? 240 : (punc.includes("!") ? 220 : ((punc.includes("।") || punc.includes(".")) ? 270 : 0));
-        chunks.push([seg + punc, gap]);
-      }
+    const evalClean = !!opt.eval_clean;
+    const lang = opt.lang || "ne";
+    const baseSpeed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
+    const pauseScale = Number(opt.pause_scale ?? 1.0);
+    const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? opt.pitch_scale ?? c.default_pitch_range ?? 1.0)));
+    const norm = await SK.normalizeAsync(String(text || ""), lang);
+    const chunks = this._splitToPlan(norm, evalClean);
+    const isLong = chunks.length > 1;
+    const scope = isLong ? "long_form" : "chunk";
+    if (!chunks.length) {
+      const ms = performance.now() - t0;
+      return { wav: new Float32Array(0), sr, ms, rtf: 0, norm, phones: "", mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
     }
-    if (chunks.length) chunks[chunks.length - 1][1] = 0;
     const symMap = new Map(c.symbols.map((s, i) => [s, i]));
     const phoneSet = new Set(c.phone_ids || []);
     const edgeSet = new Set(c.edge_ids || [2, 3]);
@@ -739,9 +789,11 @@ class SakhiyaWeb {
     const commaMin = Number(c.comma_min_frames || 12);
     const maxLog = Math.log1p(400);
     const pieces = [], phs = [];
+    let gPrev = null;
     for (let ci = 0; ci < chunks.length; ci++) {
-      const [chunk, gapMs] = chunks[ci];
-      const vo = SK.vocaSymbols(chunk, "ne");
+      const { text: chunk, gapMs, rateMult } = chunks[ci];
+      const speed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
+      const vo = SK.vocaSymbols(chunk, lang);
       const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = vo.stress || new Array(ids.length).fill(0);
       phs.push(vo.sym.join(" "));
@@ -789,25 +841,43 @@ class SakhiyaWeb {
       });
       const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
       const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
-      const w = self.ChibiSF.synthesize(
+      const w = self.LayaSF.synthesize(
         decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
         T, lead, trail, c, 42 + ci * 7919
       );
+      if (!evalClean && isLong && w.length > 0) {
+        let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
+        const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9;
+        const g = Math.min(1.6, Math.max(0.6, 0.085 / rms));
+        gPrev = gPrev === null ? g : 0.45 * gPrev + 0.55 * g;
+        for (let i = 0; i < w.length; i++) w[i] *= gPrev;
+      }
       pieces.push(w);
-      if (gapMs > 0) pieces.push(new Float32Array(Math.floor(gapMs * sr / 1000)));
+      const effGap = Math.round(gapMs * pauseScale * sr / 1000);
+      if (effGap > 0) pieces.push(new Float32Array(effGap));
     }
     let total = 0; for (const p of pieces) total += p.length;
     const wav = new Float32Array(total);
-    let off = 0, peak = 1e-6;
+    let off = 0;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
-    for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
-    const sc = 0.90 / peak;
-    for (let i = 0; i < wav.length; i++) wav[i] *= sc;
+    if (!evalClean) {
+      if (isLong && wav.length > 0) {
+        const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
+        for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
+      }
+      let peak = 1e-6;
+      for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
+      const targetPk = isLong ? 0.89 : 0.90;
+      const sc = targetPk / peak;
+      for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
+    } else {
+      for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
+    }
     const ms = performance.now() - t0;
-    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [] };
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
   }
   async say(text, opt = {}) {
-    if (this.chibi) return this._sayChibi(text, opt);
+    if (this.laya) return this._sayLaya(text, opt);
     if (this.studio) return this._sayStudio(text, opt);
     if (this.tag && !opt._notags && TAG_RE.test(String(text))) return this.sayTags(text, opt);
     if (this.bi && opt.lang !== "sa") return this.sayBi(text, opt);
