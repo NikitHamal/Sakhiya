@@ -68,6 +68,7 @@
 <th>Size</th>
 <th>Format</th>
 <th>Parameters</th>
+<th>Closed-loop WER / CER</th>
 <th>Use it for</th>
 </tr>
 </thead>
@@ -77,6 +78,7 @@
 <td>13.4 MB</td>
 <td>ONNX (3 parts)</td>
 <td>7.9 M</td>
+<td>13.78% / 2.88%</td>
 <td>Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder.</td>
 </tr>
 <tr>
@@ -85,7 +87,8 @@
 <td>5.1 MB</td>
 <td>ONNX (2 parts)</td>
 <td>4.5 M</td>
-<td>Compact &amp; expressive. Crisp, airy 4.5M source-filter voice with sub-10% closed-loop WER.</td>
+<td>9.78% / 2.44%</td>
+<td>Compact &amp; expressive source-filter voice with sub-10% closed-loop WER.</td>
 </tr>
 <tr>
 <td><code>sakhiya-2</code></td>
@@ -93,7 +96,8 @@
 <td>10.5 MB</td>
 <td>GGUF</td>
 <td>9.7 M</td>
-<td>Best GGUF quality. Clear, natural Nepali speech for news and long text.</td>
+<td>12.89% / 2.73%</td>
+<td>Clear, natural Nepali speech for news and long text.</td>
 </tr>
 <tr>
 <td><code>sakhiya-2-lite</code></td>
@@ -101,6 +105,7 @@
 <td>1.1 MB</td>
 <td>GGUF</td>
 <td>1.0 M</td>
+<td>14.22% / 3.47%</td>
 <td>Good quality at about a tenth of the size.</td>
 </tr>
 <tr>
@@ -109,6 +114,7 @@
 <td>229 KB</td>
 <td>GGUF</td>
 <td>152 K</td>
+<td>15.56% / 4.73%</td>
 <td>Compact model for slow connections.</td>
 </tr>
 <tr>
@@ -117,10 +123,11 @@
 <td>58 KB</td>
 <td>GGUF</td>
 <td>38 K</td>
+<td>17.78% / 4.73%</td>
 <td>The smallest Nepali voice we ship.</td>
 </tr>
 </tbody></table></div>
-<p>All six speak Nepali with one voice (Sakhiya) at 24 kHz. Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-studio-mini</code> (the default) unless download size is a hard constraint, and let users switch if you want to offer a data-saver option.</p>
+<p>All six speak Nepali with one voice (Sakhiya) at 24 kHz on CPU. Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-studio-mini</code> (the default) or <code>sakhiya-laya</code> for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
 <h2 id="javascript-sdk-reference">JavaScript SDK reference</h2>
 <h3 id="sakhiyaloadoptions-promise"><code>Sakhiya.load(options) → Promise&lt;Voice&gt;</code></h3>
 <div class="tbl"><table>
