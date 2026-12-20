@@ -758,12 +758,27 @@ class SakhiyaWeb {
     const pauseScale = Number(opt.pause_scale ?? 1.0);
     const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? opt.pitch_scale ?? c.default_pitch_range ?? 1.0)));
     const norm = await SK.normalizeAsync(String(text || ""), lang);
-    const chunks = this._splitToPlan(norm, evalClean);
-    const isLong = chunks.length > 1;
+    const sentChunks = this._splitToPlan(norm, evalClean);
+    const isLong = sentChunks.length > 1;
     const scope = isLong ? "long_form" : "chunk";
-    if (!chunks.length) {
+    if (!sentChunks.length) {
       const ms = performance.now() - t0;
       return { wav: new Float32Array(0), sr, ms, rtf: 0, norm, phones: "", mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
+    }
+    const chunks = [];
+    for (const sc of sentChunks) {
+      const parts = sc.text.split(/\s*,\s*/).filter(s => /[\u0900-\u097F]/.test(s));
+      if (parts.length <= 1) {
+        chunks.push(sc);
+      } else {
+        for (let pi = 0; pi < parts.length; pi++) {
+          chunks.push({
+            text: parts[pi],
+            gapMs: pi < parts.length - 1 ? 75 : sc.gapMs,
+            rateMult: sc.rateMult,
+          });
+        }
+      }
     }
     const symMap = new Map(c.symbols.map((s, i) => [s, i]));
     const phoneSet = new Set(c.phone_ids || []);
