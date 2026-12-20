@@ -164,53 +164,53 @@
    "sakhiya": {
     "greet": {
      "file": "audio/micro-am2--sakhiya--greet.mp3",
-     "dur": 4.702,
-     "rtf": 0.15
+     "dur": 5.234,
+     "rtf": 0.096
     },
     "home": {
      "file": "audio/micro-am2--sakhiya--home.mp3",
-     "dur": 4,
-     "rtf": 0.099
+     "dur": 5.185,
+     "rtf": 0.102
     },
     "ask": {
      "file": "audio/micro-am2--sakhiya--ask.mp3",
-     "dur": 4.118,
-     "rtf": 0.075
+     "dur": 4.261,
+     "rtf": 0.106
     },
     "wow": {
      "file": "audio/micro-am2--sakhiya--wow.mp3",
-     "dur": 4.626,
-     "rtf": 0.07
+     "dur": 4.725,
+     "rtf": 0.102
     },
     "short": {
      "file": "audio/micro-am2--sakhiya--short.mp3",
-     "dur": 1.483,
-     "rtf": 0.063
+     "dur": 1.995,
+     "rtf": 0.105
     },
     "nums": {
      "file": "audio/micro-am2--sakhiya--nums.mp3",
-     "dur": 7.872,
-     "rtf": 0.064
+     "dur": 8.267,
+     "rtf": 0.102
     },
     "tech": {
      "file": "audio/micro-am2--sakhiya--tech.mp3",
-     "dur": 5.387,
-     "rtf": 0.055
+     "dur": 5.579,
+     "rtf": 0.103
     },
     "story": {
      "file": "audio/micro-am2--sakhiya--story.mp3",
-     "dur": 5.259,
-     "rtf": 0.054
+     "dur": 5.771,
+     "rtf": 0.103
     },
     "news": {
      "file": "audio/micro-am2--sakhiya--news.mp3",
-     "dur": 8.672,
-     "rtf": 0.066
+     "dur": 9.067,
+     "rtf": 0.111
     },
     "long": {
      "file": "audio/micro-am2--sakhiya--long.mp3",
-     "dur": 17.982,
-     "rtf": 0.069
+     "dur": 17.72,
+     "rtf": 0.107
     }
    }
   },
@@ -218,53 +218,53 @@
    "sakhiya": {
     "greet": {
      "file": "audio/nano--sakhiya--greet.mp3",
-     "dur": 4.614,
-     "rtf": 0.136
+     "dur": 5.17,
+     "rtf": 0.092
     },
     "home": {
      "file": "audio/nano--sakhiya--home.mp3",
-     "dur": 3.733,
-     "rtf": 0.083
+     "dur": 5.174,
+     "rtf": 0.111
     },
     "ask": {
      "file": "audio/nano--sakhiya--ask.mp3",
-     "dur": 4.044,
-     "rtf": 0.068
+     "dur": 4.24,
+     "rtf": 0.098
     },
     "wow": {
      "file": "audio/nano--sakhiya--wow.mp3",
-     "dur": 4.473,
-     "rtf": 0.056
+     "dur": 4.693,
+     "rtf": 0.113
     },
     "short": {
      "file": "audio/nano--sakhiya--short.mp3",
-     "dur": 1.312,
-     "rtf": 0.069
+     "dur": 1.952,
+     "rtf": 0.102
     },
     "nums": {
      "file": "audio/nano--sakhiya--nums.mp3",
-     "dur": 6.933,
-     "rtf": 0.073
+     "dur": 8.331,
+     "rtf": 0.104
     },
     "tech": {
      "file": "audio/nano--sakhiya--tech.mp3",
-     "dur": 5.216,
-     "rtf": 0.038
+     "dur": 5.515,
+     "rtf": 0.104
     },
     "story": {
      "file": "audio/nano--sakhiya--story.mp3",
-     "dur": 5.067,
-     "rtf": 0.038
+     "dur": 5.664,
+     "rtf": 0.102
     },
     "news": {
      "file": "audio/nano--sakhiya--news.mp3",
-     "dur": 8.107,
-     "rtf": 0.038
+     "dur": 8.907,
+     "rtf": 0.099
     },
     "long": {
      "file": "audio/nano--sakhiya--long.mp3",
-     "dur": 16.605,
-     "rtf": 0.042
+     "dur": 17.24,
+     "rtf": 0.098
     }
    }
   },
@@ -272,53 +272,53 @@
    "sakhiya": {
     "greet": {
      "file": "audio/femto--sakhiya--greet.mp3",
-     "dur": 4.559,
-     "rtf": 0.131
+     "dur": 5.298,
+     "rtf": 0.12
     },
     "home": {
      "file": "audio/femto--sakhiya--home.mp3",
-     "dur": 4.096,
-     "rtf": 0.076
+     "dur": 5.462,
+     "rtf": 0.097
     },
     "ask": {
      "file": "audio/femto--sakhiya--ask.mp3",
-     "dur": 4.023,
-     "rtf": 0.064
+     "dur": 4.293,
+     "rtf": 0.094
     },
     "wow": {
      "file": "audio/femto--sakhiya--wow.mp3",
-     "dur": 4.489,
-     "rtf": 0.052
+     "dur": 4.874,
+     "rtf": 0.095
     },
     "short": {
      "file": "audio/femto--sakhiya--short.mp3",
-     "dur": 1.333,
-     "rtf": 0.062
+     "dur": 1.984,
+     "rtf": 0.1
     },
     "nums": {
      "file": "audio/femto--sakhiya--nums.mp3",
-     "dur": 6.997,
-     "rtf": 0.055
+     "dur": 8.438,
+     "rtf": 0.097
     },
     "tech": {
      "file": "audio/femto--sakhiya--tech.mp3",
-     "dur": 5.067,
-     "rtf": 0.031
+     "dur": 5.728,
+     "rtf": 0.097
     },
     "story": {
      "file": "audio/femto--sakhiya--story.mp3",
-     "dur": 4.885,
-     "rtf": 0.042
+     "dur": 5.856,
+     "rtf": 0.096
     },
     "news": {
      "file": "audio/femto--sakhiya--news.mp3",
-     "dur": 7.968,
-     "rtf": 0.037
+     "dur": 9.088,
+     "rtf": 0.096
     },
     "long": {
      "file": "audio/femto--sakhiya--long.mp3",
-     "dur": 15.637,
-     "rtf": 0.035
+     "dur": 17.272,
+     "rtf": 0.096
     }
    }
   },
