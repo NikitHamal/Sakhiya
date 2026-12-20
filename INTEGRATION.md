@@ -32,14 +32,16 @@ Playing audio needs a user gesture (a click or tap) in every browser, so call `p
 
 ## Models
 
-| `model` | Name | Size (GGUF) | Parameters | Use it for |
-|---|---|---|---|---|
-| `sakhiya-2` | Sakhiya 2 | 10.52 MB | 9.7 M | Best quality. News and long text. |
-| `sakhiya-2-lite` | Sakhiya 2 Lite | 1.12 MB | 1.0 M | Good quality at about a tenth of the size. |
-| `sakhiya-2-nano` | Sakhiya 2 Nano | 322 KB | 152 K | Very slow connections. |
-| `sakhiya-2-femto` | Sakhiya 2 Femto | 58 KB | 38 K | The smallest option. |
+| `model` | Name | Size | Parameters | Closed-loop WER / CER | Use it for |
+|---|---|---|---|---|---|
+| `sakhiya-studio-mini` | Sakhiya Studio Mini | 13.4 MB | 7.9 M | 13.78% / 2.88% | Default. Near-Studio quality with 4-step Flow Matching. |
+| `sakhiya-laya` | Sakhiya Laya | 5.1 MB | 4.5 M | 9.78% / 2.44% | Compact & expressive source-filter voice with sub-10% WER. |
+| `sakhiya-2` | Sakhiya 2 | 10.5 MB | 9.7 M | 12.89% / 2.73% | Clear, natural Nepali speech for news and long text. |
+| `sakhiya-2-lite` | Sakhiya 2 Lite | 1.12 MB | 1.0 M | 14.22% / 3.47% | Good quality at about a tenth of the size. |
+| `sakhiya-2-nano` | Sakhiya 2 Nano | 229 KB | 152 K | 15.56% / 4.73% | Very slow connections. |
+| `sakhiya-2-femto` | Sakhiya 2 Femto | 58 KB | 38 K | 17.78% / 4.73% | The smallest option. |
 
-All four speak Nepali with one voice (Sakhiya) at 24 kHz. Smaller models are less natural and make more pronunciation mistakes. Pick `v2b` unless download size is a hard constraint, and let users switch if you want to offer a data-saver option.
+All six speak Nepali with one voice (Sakhiya) at 24 kHz on CPU. Smaller models are less natural and make more pronunciation mistakes. Pick `sakhiya-studio-mini` or `sakhiya-laya` for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.
 
 ## JavaScript SDK reference
 
@@ -47,7 +49,7 @@ All four speak Nepali with one voice (Sakhiya) at 24 kHz. Smaller models are les
 
 | Option | Default | Meaning |
 |---|---|---|
-| `model` | `"v2b"` | One of the model ids above. |
+| `model` | `"sakhiya-studio-mini"` | One of the model ids above. |
 | `base` | folder of `sakhiya.js` | URL of the folder that contains the runtime files and `models/`. Set this when you self-host. |
 | `modelUrl` | `base + "models/<model>/"` | Override the model folder. |
 | `onStatus(stage)` | none | Called with `"runtime"` and then `"model"` while loading. |

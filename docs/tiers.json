@@ -32,7 +32,7 @@
       "rtf": 0.025,
       "rtf_onnx": 0.025,
       "closed_loop_wer": 0.0978,
-      "closed_loop_cer": 0.0251,
+      "closed_loop_cer": 0.0244,
       "desc": "Compact & expressive. Clean, natural 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
       "precision": "int8"
     },
@@ -79,8 +79,8 @@
       "rtf_onnx": 0.01013,
       "rtf_ggml_mt": 0.01351,
       "ggml_min_cosine_exact": 0.997228,
-      "closed_loop_wer": 0.3611,
-      "closed_loop_cer": 0.1234,
+      "closed_loop_wer": 0.1422,
+      "closed_loop_cer": 0.0347,
       "desc": "1M parameters. Good quality at about a tenth of the size."
     },
     {
@@ -102,8 +102,8 @@
       "rtf_onnx": 0.00761,
       "rtf_ggml_mt": 0.01006,
       "ggml_min_cosine_exact": 0.998944,
-      "closed_loop_wer": 0.2778,
-      "closed_loop_cer": 0.105,
+      "closed_loop_wer": 0.1556,
+      "closed_loop_cer": 0.0473,
       "desc": "Compact model for slow connections."
     },
     {
@@ -125,8 +125,8 @@
       "rtf_onnx": 0.00626,
       "rtf_ggml_mt": 0.00892,
       "ggml_min_cosine_exact": 0.999744,
-      "closed_loop_wer": 0.2917,
-      "closed_loop_cer": 0.126,
+      "closed_loop_wer": 0.1778,
+      "closed_loop_cer": 0.0473,
       "desc": "The smallest Nepali voice we ship."
     }
   ],
@@ -136,7 +136,7 @@
     "schema_version": "model-manifest.v1",
     "modality": "tts",
     "default_model": "sakhiya-studio-mini",
-    "note": "Measured GGUF Q8_0 sizes, single-threaded WASM SIMD128 RTFs (10-clip Nepali set), 4-thread native GGUF RTFs, and Shrota Base closed-loop WER/CER.",
+    "note": "Measured model sizes, CPU real-time factors, and 32-prompt closed-loop Nepali WER/CER.",
     "models": [
       {
         "id": "sakhiya-studio-mini",
@@ -212,7 +212,7 @@
         },
         "metrics": {
           "closed_loop_wer": 0.0978,
-          "closed_loop_cer": 0.0251
+          "closed_loop_cer": 0.0244
         },
         "voices": [
           {
@@ -326,15 +326,15 @@
           "rtf_ggml_mt": 0.01351
         },
         "metrics": {
-          "wer": 0.3611,
+          "wer": 0.1422,
           "wer_all": null,
-          "cer": 0.1234,
+          "cer": 0.0347,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
           "ggml_min_cosine_exact": 0.997228,
-          "closed_loop_wer": 0.3611,
-          "closed_loop_cer": 0.1234
+          "closed_loop_wer": 0.1422,
+          "closed_loop_cer": 0.0347
         },
         "voices": [
           {
@@ -385,15 +385,15 @@
           "rtf_ggml_mt": 0.01006
         },
         "metrics": {
-          "wer": 0.2778,
+          "wer": 0.1556,
           "wer_all": null,
-          "cer": 0.105,
+          "cer": 0.0473,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
           "ggml_min_cosine_exact": 0.998944,
-          "closed_loop_wer": 0.2778,
-          "closed_loop_cer": 0.105
+          "closed_loop_wer": 0.1556,
+          "closed_loop_cer": 0.0473
         },
         "voices": [
           {
@@ -444,15 +444,15 @@
           "rtf_ggml_mt": 0.00892
         },
         "metrics": {
-          "wer": 0.2917,
+          "wer": 0.1778,
           "wer_all": null,
-          "cer": 0.126,
+          "cer": 0.0473,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
           "ggml_min_cosine_exact": 0.999744,
-          "closed_loop_wer": 0.2917,
-          "closed_loop_cer": 0.126
+          "closed_loop_wer": 0.1778,
+          "closed_loop_cer": 0.0473
         },
         "voices": [
           {
