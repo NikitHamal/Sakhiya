@@ -1,6 +1,6 @@
-/* Pure-JS SourceFilter DSP for Sakhiya Chibi (exact port of chibi-tts SourceFilter + phase_field).
+/* Pure-JS SourceFilter DSP for Sakhiya Laya (exact port of laya-tts SourceFilter + phase_field).
  * Zero dependencies, zero WASM needed, runs fast in a Web Worker.
- * Exposes window.ChibiSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed) }.
+ * Exposes window.LayaSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed) }.
  */
 (function (root) {
   "use strict";
@@ -747,5 +747,5 @@
     return wav;
   }
 
-  root.ChibiSF = { synthesize: synthesize };
+  root.LayaSF = { synthesize: synthesize };
 })(typeof self !== "undefined" ? self : (typeof window !== "undefined" ? window : globalThis));
