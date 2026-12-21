@@ -86,7 +86,7 @@ def verify(docs_dir: Path) -> list[str]:
                 errors.append(f"{mid}: missing ONNX part file(s) {missing} in {mdir}")
                 continue
             actual_bytes = sum((mdir / p).stat().st_size for p in parts)
-            expected_mb = round(actual_bytes / 1e6, 2)
+            expected_mb = round(actual_bytes / 1e6, 3 if actual_bytes < 1_000_000 else 2)
 
             sz = m["size"]
             if sz.get("bytes") != actual_bytes:
