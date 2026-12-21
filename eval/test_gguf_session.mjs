@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Regression tests for the hardened GGUF WebAssembly runtime and docs/gguf_session.js:
- *   1. Concurrent multi-session isolation: creating a nano session and then a femto session
- *      in the same process leaves nano synthesis bit-identical to a single-session run.
+ *   1. Concurrent multi-session isolation: creating two sessions in the same WASM process
+ *      and running distinct inputs leaves session A synthesis bit-identical to a single-session run.
  *   2. dispose() frees the handle and rejects subsequent run() calls.
  *   3. Input length validation: mismatched stress, dur_mult, pitch_add, or energy_add lengths
  *      throw descriptive RangeError before calling _malloc or writing to WASM memory.
@@ -24,8 +24,7 @@ const DOCS = path.resolve(__dirname, "..", "docs");
 const GGUF_SESSION_SRC = fs.readFileSync(path.join(DOCS, "gguf_session.js"), "utf-8");
 const WASM_JS_SRC = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_voca_wasm.js"), "utf-8");
 const WASM_BIN = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_voca_wasm.wasm"));
-const NANO_BYTES = fs.readFileSync(path.join(DOCS, "models", "nano", "model.q8_0.gguf"));
-const FEMTO_BYTES = fs.readFileSync(path.join(DOCS, "models", "femto", "model.q8_0.gguf"));
+const MODEL_BYTES = fs.readFileSync(path.join(DOCS, "models", "sakhiya-2", "model.q8_0.gguf"));
 
 function createWasmFactory() {
   return new Function("require", "__dirname", "__filename", WASM_JS_SRC + "\nreturn SakhiyaVocaWasm;")(
@@ -58,53 +57,54 @@ function makeSandbox(extra = {}) {
 }
 
 const SAMPLE_TOKENS = Int32Array.from([4, 12, 18, 25, 9, 31, 14, 22, 7, 19, 11, 28]);
+const SAMPLE_TOKENS_B = Int32Array.from([6, 15, 21, 8, 17, 29, 10, 24, 5, 13, 20, 27]);
 
 async function testConcurrentSessionsAndDispose() {
-  // Single-session baseline for nano
+  // Single-session baseline for session A
   const factory1 = createWasmFactory();
   const sb1 = makeSandbox({
     SakhiyaVocaWasm: () => factory1({ wasmBinary: WASM_BIN }),
   });
-  const nanoAlone = await sb1.SakhiyaGGUF.createSession(NANO_BYTES);
-  const aloneOut = await nanoAlone.run({ tokens: SAMPLE_TOKENS });
-  assert.ok(aloneOut.audio.data.length > 0, "Expected non-empty nano audio");
-  nanoAlone.dispose();
+  const sessAlone = await sb1.SakhiyaGGUF.createSession(MODEL_BYTES);
+  const aloneOut = await sessAlone.run({ tokens: SAMPLE_TOKENS });
+  assert.ok(aloneOut.audio.data.length > 0, "Expected non-empty baseline audio");
+  sessAlone.dispose();
 
-  // Multi-session test: create nano, THEN create femto in the same WASM instance
+  // Multi-session test: create session A, THEN create session B in the same WASM instance
   const factory2 = createWasmFactory();
   const sb2 = makeSandbox({
     SakhiyaVocaWasm: () => factory2({ wasmBinary: WASM_BIN }),
   });
-  const nanoSess = await sb2.SakhiyaGGUF.createSession(NANO_BYTES);
-  const femtoSess = await sb2.SakhiyaGGUF.createSession(FEMTO_BYTES);
-  assert.notEqual(nanoSess._handle, femtoSess._handle, "Expected distinct C++ handles");
+  const sessA = await sb2.SakhiyaGGUF.createSession(MODEL_BYTES);
+  const sessB = await sb2.SakhiyaGGUF.createSession(MODEL_BYTES);
+  assert.notEqual(sessA._handle, sessB._handle, "Expected distinct C++ handles");
 
-  const femtoOut = await femtoSess.run({ tokens: SAMPLE_TOKENS });
-  assert.ok(femtoOut.audio.data.length > 0, "Expected non-empty femto audio");
+  const outB = await sessB.run({ tokens: SAMPLE_TOKENS_B });
+  assert.ok(outB.audio.data.length > 0, "Expected non-empty session B audio");
 
-  const nanoConcurrentOut = await nanoSess.run({ tokens: SAMPLE_TOKENS });
+  const concurrentOutA = await sessA.run({ tokens: SAMPLE_TOKENS });
   assert.equal(
-    nanoConcurrentOut.audio.data.length,
+    concurrentOutA.audio.data.length,
     aloneOut.audio.data.length,
-    "Concurrent nano audio length must match isolated run"
+    "Concurrent session A audio length must match isolated run"
   );
   for (let i = 0; i < aloneOut.audio.data.length; i++) {
     assert.equal(
-      nanoConcurrentOut.audio.data[i],
+      concurrentOutA.audio.data[i],
       aloneOut.audio.data[i],
-      `Concurrent nano sample ${i} diverged from isolated run`
+      `Concurrent session A sample ${i} diverged from isolated run`
     );
   }
 
-  // Dispose nano; femto must keep working, while nano.run() must reject
-  nanoSess.dispose();
-  assert.equal(nanoSess.disposed, true, "nanoSess.disposed must be true after dispose()");
-  await assert.rejects(() => nanoSess.run({ tokens: SAMPLE_TOKENS }), /disposed/i);
+  // Dispose session A; session B must keep working, while sessA.run() must reject
+  sessA.dispose();
+  assert.equal(sessA.disposed, true, "sessA.disposed must be true after dispose()");
+  await assert.rejects(() => sessA.run({ tokens: SAMPLE_TOKENS }), /disposed/i);
 
-  const femtoAfterNanoDispose = await femtoSess.run({ tokens: SAMPLE_TOKENS });
-  assert.equal(femtoAfterNanoDispose.audio.data.length, femtoOut.audio.data.length);
-  femtoSess.dispose();
-  assert.equal(femtoSess.disposed, true);
+  const outBAfterDispose = await sessB.run({ tokens: SAMPLE_TOKENS_B });
+  assert.equal(outBAfterDispose.audio.data.length, outB.audio.data.length);
+  sessB.dispose();
+  assert.equal(sessB.disposed, true);
 }
 
 async function testLengthValidationBeforeMalloc() {
