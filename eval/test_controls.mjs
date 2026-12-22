@@ -12,6 +12,7 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   const expected = {
     'sakhiya-studio-mini': ['speed', 'pause', 'energy'],
     'sakhiya-laya': ['speed', 'pause', 'expression', 'energy'],
+    'sakhiya-laya-en': ['speed', 'pause', 'expression', 'energy'],
     'sakhiya-2': ['speed', 'pause', 'expression', 'pitch', 'energy'],
     'sakhiya-2-lite': ['speed', 'pause', 'expression', 'energy'],
     'sakhiya-2-nano': ['speed', 'pause', 'expression', 'energy'],
