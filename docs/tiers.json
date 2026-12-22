@@ -37,6 +37,23 @@
       "precision": "int8"
     },
     {
+      "id": "sakhiya-laya-en",
+      "label": "Sakhiya Laya EN",
+      "dir": "models/sakhiya-laya-en/",
+      "lang": "en",
+      "variant": "tiny",
+      "ready": true,
+      "params": 4539979,
+      "int8_bytes": 5183685,
+      "fp16_bytes": 5183685,
+      "mb": 4.94,
+      "onnx_mb": 4.94,
+      "rtf": 0.025,
+      "rtf_onnx": 0.025,
+      "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.94 MB).",
+      "precision": "int8"
+    },
+    {
       "id": "sakhiya-2",
       "label": "Sakhiya 2",
       "dir": "models/sakhiya-2/",
@@ -127,7 +144,7 @@
         "label": "Sakhiya Studio Mini",
         "modality": "tts",
         "dir": "models/sakhiya-studio-mini/",
-        "precision": "int8+fp16",
+        "precision": "mixed",
         "ready": true,
         "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
         "size": {
@@ -209,6 +226,55 @@
         "artifacts": {
           "variant": "tiny",
           "params": 4534987,
+          "gguf_file": null,
+          "parts": [
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
+          ]
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.90",
+          "eval_clean_supported": true
+        }
+      },
+      {
+        "id": "sakhiya-laya-en",
+        "label": "Sakhiya Laya EN",
+        "modality": "tts",
+        "dir": "models/sakhiya-laya-en/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.94 MB).",
+        "size": {
+          "bytes": 5183685,
+          "int8_bytes": 5183685,
+          "fp16_bytes": 5183685,
+          "mb": 4.94,
+          "onnx_mb": 4.94
+        },
+        "latency": {
+          "rtf": 0.025,
+          "rtf_onnx": 0.025
+        },
+        "metrics": {},
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya EN",
+            "gender": "f",
+            "language": "en"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 4539979,
           "gguf_file": null,
           "parts": [
             "laya_enc.int8.onnx",

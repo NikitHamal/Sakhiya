@@ -24,8 +24,8 @@ const DOCS = path.resolve(__dirname, "..", "docs");
 const GGUF_SESSION_SRC = fs.readFileSync(path.join(DOCS, "gguf_session.js"), "utf-8");
 const WASM_JS_SRC = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_voca_wasm.js"), "utf-8");
 const WASM_BIN = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_voca_wasm.wasm"));
-const NANO_BYTES = fs.readFileSync(path.join(DOCS, "models", "nano", "model.q8_0.gguf"));
-const FEMTO_BYTES = fs.readFileSync(path.join(DOCS, "models", "femto", "model.q8_0.gguf"));
+const NANO_BYTES = fs.readFileSync(path.join(DOCS, "models", "sakhiya-2", "model.q8_0.gguf"));
+const FEMTO_BYTES = fs.readFileSync(path.join(DOCS, "models", "v2b", "model.q8_0.gguf"));
 
 function createWasmFactory() {
   return new Function("require", "__dirname", "__filename", WASM_JS_SRC + "\nreturn SakhiyaVocaWasm;")(

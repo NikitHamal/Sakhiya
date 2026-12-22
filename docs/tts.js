@@ -753,11 +753,14 @@ class SakhiyaWeb {
   async _sayLaya(text, opt = {}) {
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
     const evalClean = !!opt.eval_clean;
-    const lang = opt.lang || "ne";
+    const isEn = c.lang === "en" || (Array.isArray(c.symbols) && c.symbols[1] === "<bos>");
+    const lang = isEn ? "en" : (opt.lang || "ne");
     const baseSpeed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
     const pauseScale = Number(opt.pause_scale ?? 1.0);
     const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? opt.pitch_scale ?? c.default_pitch_range ?? 1.0)));
-    const norm = await SK.normalizeAsync(String(text || ""), lang);
+    const norm = isEn
+      ? (SK.normalizeEn ? SK.normalizeEn(String(text || "")) : String(text || "").trim())
+      : await SK.normalizeAsync(String(text || ""), lang);
     const sentChunks = this._splitToPlan(norm, evalClean);
     const isLong = sentChunks.length > 1;
     const scope = isLong ? "long_form" : "chunk";
@@ -766,17 +769,44 @@ class SakhiyaWeb {
       return { wav: new Float32Array(0), sr, ms, rtf: 0, norm, phones: "", mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
     }
     const chunks = [];
-    for (const sc of sentChunks) {
-      const parts = sc.text.split(/\s*,\s*/).filter(s => /[\u0900-\u097F]/.test(s));
-      if (parts.length <= 1) {
-        chunks.push(sc);
-      } else {
-        for (let pi = 0; pi < parts.length; pi++) {
-          chunks.push({
-            text: parts[pi],
-            gapMs: pi < parts.length - 1 ? 75 : sc.gapMs,
-            rateMult: sc.rateMult,
-          });
+    if (isEn) {
+      for (const sc of sentChunks) {
+        const ws = sc.text.trim().split(/\s+/).filter(Boolean);
+        if (ws.length <= 28) {
+          chunks.push(sc);
+        } else {
+          let cur = [];
+          const sub = [];
+          for (let wi = 0; wi < ws.length; wi++) {
+            cur.push(ws[wi]);
+            if (cur.length >= 14 && /[,;—:]$/.test(ws[wi]) && ws.length - wi - 1 >= 6) {
+              sub.push(cur.join(" "));
+              cur = [];
+            }
+          }
+          if (cur.length) sub.push(cur.join(" "));
+          for (let pi = 0; pi < sub.length; pi++) {
+            chunks.push({
+              text: sub[pi],
+              gapMs: pi < sub.length - 1 ? 120 : sc.gapMs,
+              rateMult: sc.rateMult,
+            });
+          }
+        }
+      }
+    } else {
+      for (const sc of sentChunks) {
+        const parts = sc.text.split(/\s*,\s*/).filter(s => /[\u0900-\u097F]/.test(s));
+        if (parts.length <= 1) {
+          chunks.push(sc);
+        } else {
+          for (let pi = 0; pi < parts.length; pi++) {
+            chunks.push({
+              text: parts[pi],
+              gapMs: pi < parts.length - 1 ? 75 : sc.gapMs,
+              rateMult: sc.rateMult,
+            });
+          }
         }
       }
     }
@@ -786,20 +816,24 @@ class SakhiyaWeb {
     const vowelSet = new Set(c.vowel_ids || []);
     const commaId = Number.isInteger(c.comma_id) ? c.comma_id : -1;
     const commaMin = Number(c.comma_min_frames || 12);
+    const encHasStress = !!(this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const maxLog = Math.log1p(400);
     const pieces = [], phs = [];
     let gPrev = null;
     for (let ci = 0; ci < chunks.length; ci++) {
       const { text: chunk, gapMs, rateMult } = chunks[ci];
       const speed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
-      const vo = SK.vocaSymbols(chunk, lang);
+      const vo = isEn ? SK.vocaSymbolsEn(chunk, c.symbols) : SK.vocaSymbols(chunk, lang);
       const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = vo.stress || new Array(ids.length).fill(0);
       phs.push(vo.sym.join(" "));
-      const encOut = await this.sess.c_enc.run({
+      const encFeeds = {
         tokens: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
-        stress: new ort.Tensor("int64", BigInt64Array.from(st.map(BigInt)), [1, st.length]),
-      });
+      };
+      if (encHasStress) {
+        encFeeds.stress = new ort.Tensor("int64", BigInt64Array.from(st.map(BigInt)), [1, st.length]);
+      }
+      const encOut = await this.sess.c_enc.run(encFeeds);
       const hidden = encOut.hidden.data, C = encOut.hidden.dims[2];
       const durLog = encOut.dur_log.data, pauseLogit = encOut.pause_logit.data;
       const durs = new Array(ids.length);
