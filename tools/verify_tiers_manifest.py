@@ -104,12 +104,12 @@ def verify(docs_dir: Path) -> list[str]:
         parts = art.get("parts")
         sz = m["size"]
         lat = m.get("latency") or {}
+        met = m.get("metrics") or {}
         leg = legacy_by_id.get(mid)
 
         cfg_path = mdir / "config.json"
         if not cfg_path.is_file():
             errors.append(f"{mid}: missing config.json at {cfg_path}")
-
         if gguf_name:
             gguf_path = mdir / gguf_name
             onnx_path = mdir / "model.int8.onnx"
@@ -145,7 +145,6 @@ def verify(docs_dir: Path) -> list[str]:
             if lat.get("rtf_ggml_mt") is None or lat["rtf_ggml_mt"] <= 0:
                 errors.append(f"{mid}: manifest latency.rtf_ggml_mt must be a positive number")
 
-            met = m.get("metrics") or {}
             for k in ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact"):
                 if met.get(k) is None:
                     errors.append(f"{mid}: manifest metrics.{k} must not be null")
@@ -187,6 +186,8 @@ def verify(docs_dir: Path) -> list[str]:
                 errors.append(f"{mid}: manifest size.onnx_mb ({sz.get('onnx_mb')}) != {expected_mb}")
             if lat.get("rtf") is None or lat["rtf"] <= 0:
                 errors.append(f"{mid}: manifest latency.rtf must be a positive number")
+            if mid in ("nano", "sakhiya-2-nano") and actual_total >= 250_000:
+                errors.append(f"{mid}: ONNX parts ({actual_total} B) must be under 250,000 B")
 
             if leg:
                 if leg.get("int8_bytes") != actual_total:

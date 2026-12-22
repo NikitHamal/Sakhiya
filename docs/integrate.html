@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Integrate Sakhiya · Nepali text-to-speech SDK</title>
-<meta name="description" content="Add Nepali text-to-speech to any website with one script tag. Six models, runs in the browser, free during the research preview.">
+<meta name="description" content="Add Nepali and English text-to-speech to any website with one script tag. Seven models, runs in the browser, free during the research preview.">
 <meta name="theme-color" content="#faf9f5">
 <script src="styles/theme.js?v=98"></script>
 <link rel="icon" href="styles/mark.svg">
@@ -91,6 +91,15 @@
 <td>Compact &amp; expressive source-filter voice with sub-10% closed-loop WER.</td>
 </tr>
 <tr>
+<td><code>sakhiya-laya-en</code></td>
+<td>Sakhiya Laya EN</td>
+<td>5.2 MB</td>
+<td>ONNX (2 parts)</td>
+<td>4.5 M</td>
+<td>—</td>
+<td>Compact English source-filter voice running in the browser.</td>
+</tr>
+<tr>
 <td><code>sakhiya-2</code></td>
 <td>Sakhiya 2</td>
 <td>10.5 MB</td>
@@ -127,7 +136,7 @@
 <td>The smallest Nepali voice we ship.</td>
 </tr>
 </tbody></table></div>
-<p>All six speak Nepali with one voice (Sakhiya) at 24 kHz on CPU. Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-studio-mini</code> (the default) or <code>sakhiya-laya</code> for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
+<p>All seven run at 24 kHz on CPU (six Nepali voices and one English voice, <code>sakhiya-laya-en</code>). Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-studio-mini</code> (the default) or <code>sakhiya-laya</code> for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
 <h2 id="javascript-sdk-reference">JavaScript SDK reference</h2>
 <h3 id="sakhiyaloadoptions-promise"><code>Sakhiya.load(options) → Promise&lt;Voice&gt;</code></h3>
 <div class="tbl"><table>
@@ -260,6 +269,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
   wasm/sakhiya_voca_wasm.wasm
   models/sakhiya-studio-mini/{config.json, mini_backbone.int8.onnx, mini_cfm_4step.fp16.onnx, mini_vocos.fp16.onnx}
   models/sakhiya-laya/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/sakhiya-laya-en/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   models/micro-am2/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/nano/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}

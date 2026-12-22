@@ -24,12 +24,15 @@
     { id: "femto", tierId: "sakhiya-2-femto", label: "Sakhiya 2 Femto", badge: "57 KB", badgeCls: "", size: "57 KB", params: "36K", note: "The smallest Nepali voice we ship (57 KB)." },
   ];
 
-  function modelsFromTiers(doc) {
+  function modelsFromTiers(doc, manifest) {
     const canonical = doc && doc.manifest_v1 && Array.isArray(doc.manifest_v1.models) ? doc.manifest_v1.models : null;
     const raw = canonical || (doc && Array.isArray(doc.tiers) ? doc.tiers : null);
     if (!raw || !raw.length) return MODELS;
     const defaultId = (doc.manifest_v1 && doc.manifest_v1.default_model) || raw[0].id;
-    return raw.map(m => {
+    const clips = manifest && manifest.clips ? manifest.clips : null;
+    const filtered = clips ? raw.filter(m => Boolean(clips[CLIP_KEY_BY_TIER[m.id] || m.id])) : raw;
+    if (!filtered.length) return MODELS;
+    return filtered.map(m => {
       const clipId = CLIP_KEY_BY_TIER[m.id] || m.id;
       const bytes = (m.size && (m.size.bytes ?? m.size.int8_bytes)) ?? m.gguf_bytes ?? m.int8_bytes ?? 0;
       const paramsNum = (m.artifacts && m.artifacts.params) ?? m.params ?? 0;
@@ -524,7 +527,7 @@
   ])
     .then(([manifestDoc, tiersDoc]) => {
       MANIFEST = manifestDoc;
-      if (tiersDoc) MODELS = modelsFromTiers(tiersDoc);
+      if (tiersDoc) MODELS = modelsFromTiers(tiersDoc, manifestDoc);
       populatePickers();
       wire();
       renderAll();

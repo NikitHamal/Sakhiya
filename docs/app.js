@@ -10,7 +10,9 @@ const PRESETS = [
 ["समाचार · सेयर बजार","पहिलो समाचार कृत्रिम बुद्धिमत्ता बृहत र विश्व सेयर बजारसँग सम्बन्धित छ। प्रसिद्ध एआई अनुसन्धान कम्पनी एन्थ्रोपिकको सेयर बजारमा कारोबार खुलेको पहिलो दिनमै १७ प्रतिशतले उल्लेखनीय वृद्धि भएको छ। तर लगानीकर्ताहरूको नाफा सुरक्षित गर्ने होडबाजीका कारण अर्को दिन करिब १४ प्रतिशतले गिरावट आयो जसले गर्दा अन्य प्रमुख प्रविधि कम्पनीहरूको सेयर मूल्यमा समेत ठूलो उतारचढाव देखिएको छ। विश्लेषकहरूका अनुसार एआई पूर्वाधारमा भइरहेको अर्बौँ डलरको लगानीले आगामी त्रैमासिकमा बजारलाई थप संवेदनशील बनाउने निश्चित छ।","ne"],
 ["समाचार · जलविद्युत","नेपाल विद्युत प्राधिकरणले आगामी वर्षायाममा थप चार सय पचास मेगावाट स्वच्छ जलविद्युत ऊर्जा छिमेकी मुलुकहरूमा निर्यात गर्ने महत्त्वाकांक्षी योजना सार्वजनिक गरेको छ।","ne"],
 ["समाचार · बैंकिङ","नेपाल राष्ट्र बैंकका अनुसार पछिल्लो एक वर्षमा मोबाइल बैंकिङ र क्यूआर कोडमार्फत हुने डिजिटल कारोबारमा उल्लेखनीय वृद्धि भएसँगै साइबर सुरक्षामा विशेष सतर्कता अपनाइएको छ।","ne"],
-["समाचार · मौसम","पश्चिमी वायुको सामान्य प्रभावका कारण आज काठमाडौँ उपत्यका लगायत पहाडी भूभागमा मौसम आंशिक बदली रहे पनि आन्तरिक तथा अन्तर्राष्ट्रिय हवाई उडानहरू नियमित रूपमा सञ्चालन भइरहेका छन्।","ne"]];
+["समाचार · मौसम","पश्चिमी वायुको सामान्य प्रभावका कारण आज काठमाडौँ उपत्यका लगायत पहाडी भूभागमा मौसम आंशिक बदली रहे पनि आन्तरिक तथा अन्तर्राष्ट्रिय हवाई उडानहरू नियमित रूपमा सञ्चालन भइरहेका छन्।","ne"],
+["English · Greeting","Hello! I'm Sakhiya Laya, a compact English voice running right in your browser. Type any sentence here and press Speak to hear it.","en"],
+["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 4.94 megabyte model can speak naturally right on your laptop or phone!","en"]];
 // Multipliers on each model's recommended delivery (1.00 = recommended).
 const SLIDERS = [["speed", "Speed", .7, 1.5, .01, 1, "×"], ["pause", "Pauses", .3, 2.5, .01, 1, "×"], ["expression", "Expressiveness", .5, 1.8, .01, 1, "×"], ["pitch", "Pitch", -.6, .6, .01, 0, ""], ["energy", "Loudness", .6, 1.5, .01, 1, "×"]];
 const put = (id, t) => { const e = $(id), n = e.lastElementChild; if (n) n.textContent = t; e.hidden = !t; };
@@ -42,13 +44,31 @@ async function renderStorage() {
   }
 }
 
+function syncTierLang(t) {
+  const ta = $("#text");
+  if (!ta || !t) return;
+  const lang = t.lang || "ne";
+  ta.lang = lang;
+  ta.placeholder = lang === "en" ? "Type or paste English text here…" : "यहाँ नेपाली लेख्नुहोस्…";
+  const cur = ta.value.trim();
+  const isNePreset = PRESETS.some(p => p[2] !== "en" && p[1].trim() === cur);
+  const isEnPreset = PRESETS.some(p => p[2] === "en" && p[1].trim() === cur);
+  if (lang === "en" && (!cur || isNePreset || /[\u0900-\u097F]/.test(cur))) {
+    const enSample = PRESETS.find(p => p[2] === "en");
+    if (enSample) { ta.value = enSample[1]; ta.dispatchEvent(new Event("input")); }
+  } else if (lang !== "en" && (!cur || isEnPreset)) {
+    ta.value = PRESETS[0][1];
+    ta.dispatchEvent(new Event("input"));
+  }
+}
+
 /* ---- model picker and model list ---- */
 function renderTiers() {
   const box = $("#tiers"); box.innerHTML = "";
   TIERS.forEach(t => {
     const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)}</small></span>`);
     b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
-    b.onclick = () => { stopPlayback(); st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "Ready to load " + t.label); };
+    b.onclick = () => { stopPlayback(); st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "Ready to load " + t.label); syncTierLang(t); };
     box.appendChild(b);
   });
   const list = $("#modelList"); if (!list) return; list.innerHTML = "";
@@ -67,7 +87,7 @@ function renderTiers() {
     const c = el("div", "card", `<div class="card-h"><span class="ms i-memory" aria-hidden="true"></span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
       <p>${t.desc}</p><p class="muted">${fmtParams(t.params)} parameters · 24 kHz · runs on CPU in the browser</p>
       <div class="actions"><button type="button" class="btn tonal" data-try="${t.id}"><span class="ms i-play_arrow" aria-hidden="true"></span>Try it</button><span class="grow"></span>${dlAction}</div>${onnxFiles}`);
-    c.querySelector("[data-try]").onclick = () => { st.tier = t.id; renderTiers(); renderStorage(); location.hash = "#studio"; };
+    c.querySelector("[data-try]").onclick = () => { st.tier = t.id; renderTiers(); renderStorage(); syncTierLang(t); location.hash = "#studio"; };
     const toggle = c.querySelector(".onnx-toggle");
     if (toggle) {
       const panel = c.querySelector(".onnx-files");
@@ -157,7 +177,7 @@ async function speak() {
   $("#msg").textContent = ""; $("#dl").hidden = true; setBusy(true, "Starting…");
   try {
     const v = await getVoice();
-    const t0 = performance.now(), opts = Object.assign({ lang: "ne" }, sliderValues());
+    const t0 = performance.now(), opts = Object.assign({ lang: (tier() && tier().lang) || "ne" }, sliderValues());
     const pb = playback = v.play(text, opts);
     pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").className = "ms i-stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
     pb.on("chunk", e => { $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : ""; });
@@ -167,7 +187,7 @@ async function speak() {
 }
 async function download() {   // full-length WAV, rendered in the worker
   const a = $("#dl"); if (a.dataset.busy) return; a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
-  try { const v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: "ne" }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
+  try { const v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: (tier() && tier().lang) || "ne" }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
   catch (e) { $("#msg").textContent = "Error: " + e.message; }
   lab.textContent = old; delete a.dataset.busy;
 }
@@ -225,6 +245,7 @@ function init() {
         id: m.id,
         label: m.label,
         dir: m.dir,
+        lang: (m.voices && m.voices[0] && m.voices[0].language) || "ne",
         desc: m.desc,
         params: m.artifacts?.params ?? 0,
         int8_bytes: m.size?.bytes ?? m.size?.int8_bytes ?? 0,
