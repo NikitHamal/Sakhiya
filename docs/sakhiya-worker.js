@@ -44,7 +44,7 @@ function installNormalizeWrapper() {
   // transliterator. Only load it for Latin words left after unit expansion.
   const normalize = self.SK.normalizeAsync;
   self.SK.normalizeAsync = async (text, lang = 'ne') => {
-    if (!self.ort && lang !== 'sa' && /[A-Za-z]/.test(self.SK.expand(text))) {
+    if (!self.ort && lang !== 'sa' && lang !== 'en' && /[A-Za-z]/.test(self.SK.expand(text))) {
       post({ type: "roman", state: "loading", loaded: 0, total: 0, cached: false });
       try { await tts._ensureOrt(); }
       catch (err) { console.warn('Roman runtime unavailable, using lexicon', err); }
@@ -115,7 +115,7 @@ function engineOptions(o) {
   const base = self.STYLES.neutral, n = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
   const spk = (tts.cfg.spk2id || {})[tts.cfg.default_speaker || "sakhiya"] ?? Number(tts.cfg.default_spk || 0);
   return {
-    lang: o.lang || "ne", spk, style: "neutral",
+    lang: (tts.cfg && tts.cfg.lang) || o.lang || "ne", spk, style: "neutral",
     rate: (tts.cfg.base_rate ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),
     pause_scale: base.pause_scale * n(o.pause, 1),
     expression: n(o.expression, 1),

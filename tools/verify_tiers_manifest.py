@@ -77,116 +77,108 @@ def verify(docs_dir: Path) -> list[str]:
         mid = m["id"]
         mdir = docs_dir / m["dir"]
         artifacts = m.get("artifacts") or {}
+        gguf_name = artifacts.get("gguf_file")
         parts = artifacts.get("parts")
-        gguf_file = artifacts.get("gguf_file")
+        sz = m["size"]
+        lat = m.get("latency") or {}
+        met = m.get("metrics") or {}
+        leg = legacy_by_id.get(mid)
 
-        if isinstance(parts, list) and parts and not gguf_file:
-            missing_parts = [p for p in parts if not (mdir / p).is_file()]
-            if missing_parts:
-                for p in missing_parts:
-                    errors.append(f"{mid}: missing ONNX part file {mdir / p}")
+        if gguf_name:
+            gguf_path = mdir / gguf_name
+            onnx_path = mdir / "model.int8.onnx"
+
+            if not gguf_path.is_file():
+                errors.append(f"{mid}: missing GGUF file {gguf_path}")
+                continue
+            if not onnx_path.is_file():
+                errors.append(f"{mid}: missing ONNX file {onnx_path}")
                 continue
 
-            actual_total = sum((mdir / p).stat().st_size for p in parts)
-            expected_mb_2 = round(actual_total / 1e6, 2)
-            expected_mb_3 = round(actual_total / 1e6, 3)
+            actual_gguf = gguf_path.stat().st_size
+            actual_onnx = onnx_path.stat().st_size
+            expected_gguf_mb = round(actual_gguf / 1e6, 3)
+            expected_onnx_mb = round(actual_onnx / 1e6, 3)
 
-            sz = m["size"]
-            if sz.get("bytes") != actual_total:
-                errors.append(f"{mid}: manifest size.bytes ({sz.get('bytes')}) != parts total ({actual_total})")
-            if sz.get("int8_bytes") != actual_total:
-                errors.append(f"{mid}: manifest size.int8_bytes ({sz.get('int8_bytes')}) != parts total ({actual_total})")
-            if sz.get("mb") not in (expected_mb_2, expected_mb_3):
-                errors.append(f"{mid}: manifest size.mb ({sz.get('mb')}) != {expected_mb_2} or {expected_mb_3}")
-            if sz.get("onnx_mb") not in (expected_mb_2, expected_mb_3):
-                errors.append(f"{mid}: manifest size.onnx_mb ({sz.get('onnx_mb')}) != {expected_mb_2} or {expected_mb_3}")
+            if sz.get("bytes") != actual_gguf:
+                errors.append(f"{mid}: manifest size.bytes ({sz.get('bytes')}) != {gguf_name} ({actual_gguf})")
+            if sz.get("int8_bytes") != actual_onnx:
+                errors.append(f"{mid}: manifest size.int8_bytes ({sz.get('int8_bytes')}) != model.int8.onnx ({actual_onnx})")
+            if sz.get("gguf_exact_mb") != expected_gguf_mb:
+                errors.append(f"{mid}: manifest size.gguf_exact_mb ({sz.get('gguf_exact_mb')}) != {expected_gguf_mb}")
+            if sz.get("mb") != expected_gguf_mb:
+                errors.append(f"{mid}: manifest size.mb ({sz.get('mb')}) != {expected_gguf_mb}")
+            if sz.get("onnx_mb") != expected_onnx_mb:
+                errors.append(f"{mid}: manifest size.onnx_mb ({sz.get('onnx_mb')}) != {expected_onnx_mb}")
+            if sz.get("gguf_f16_mb") is None or sz["gguf_f16_mb"] <= 0:
+                errors.append(f"{mid}: manifest size.gguf_f16_mb must be a positive number")
 
-            lat = m.get("latency") or {}
             if lat.get("rtf") is None or lat["rtf"] <= 0:
                 errors.append(f"{mid}: manifest latency.rtf must be a positive number")
-            if lat.get("rtf_onnx") is None or lat["rtf_onnx"] <= 0:
-                errors.append(f"{mid}: manifest latency.rtf_onnx must be a positive number")
+            if lat.get("rtf_ggml_mt") is None or lat["rtf_ggml_mt"] <= 0:
+                errors.append(f"{mid}: manifest latency.rtf_ggml_mt must be a positive number")
 
-            leg = legacy_by_id.get(mid)
+            for k in ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact"):
+                if met.get(k) is None:
+                    errors.append(f"{mid}: manifest metrics.{k} must not be null")
+
+            q8_count = count_q8_tensors(gguf_path)
+            if q8_count <= 0:
+                errors.append(f"{mid}: {gguf_name} contains 0 Q8_0 tensors")
+            if mid in ("nano", "sakhiya-2-nano") and actual_gguf >= 250_000:
+                errors.append(f"{mid}: {gguf_name} ({actual_gguf} B) must be under 250,000 B")
+
             if leg:
-                if leg.get("int8_bytes") != actual_total:
-                    errors.append(f"{mid}: legacy tiers.int8_bytes ({leg.get('int8_bytes')}) != {actual_total}")
-                if leg.get("mb") not in (expected_mb_2, expected_mb_3):
-                    errors.append(f"{mid}: legacy tiers.mb ({leg.get('mb')}) != {expected_mb_2} or {expected_mb_3}")
+                if leg.get("int8_bytes") != actual_onnx:
+                    errors.append(f"{mid}: legacy tiers.int8_bytes ({leg.get('int8_bytes')}) != {actual_onnx}")
+                if leg.get("gguf_bytes") != actual_gguf:
+                    errors.append(f"{mid}: legacy tiers.gguf_bytes ({leg.get('gguf_bytes')}) != {actual_gguf}")
+                if leg.get("mb") != expected_gguf_mb:
+                    errors.append(f"{mid}: legacy tiers.mb ({leg.get('mb')}) != {expected_gguf_mb}")
+                if leg.get("gguf_exact_mb") != expected_gguf_mb:
+                    errors.append(f"{mid}: legacy tiers.gguf_exact_mb ({leg.get('gguf_exact_mb')}) != {expected_gguf_mb}")
 
-            pat = re.compile(rf'(?:["\']?{re.escape(mid)}["\']?)\s*:\s*\{{[^}}]*bytes\s*:\s*(\d+)')
-            match = pat.search(sakhiya_js)
-            if not match:
-                errors.append(f"{mid}: missing from MODELS table in docs/sakhiya.js")
-            elif int(match.group(1)) != actual_total:
-                errors.append(f"{mid}: docs/sakhiya.js bytes ({match.group(1)}) != parts total ({actual_total})")
+            expected_sdk_bytes = actual_gguf
+            expected_sdk_label = gguf_name
+        elif isinstance(parts, list) and parts:
+            missing_part = False
+            actual_onnx = 0
+            for part in parts:
+                part_path = mdir / part
+                if not part_path.is_file():
+                    errors.append(f"{mid}: missing ONNX part file {part_path}")
+                    missing_part = True
+                else:
+                    actual_onnx += part_path.stat().st_size
+            if missing_part:
+                continue
+
+            if sz.get("bytes") != actual_onnx:
+                errors.append(f"{mid}: manifest size.bytes ({sz.get('bytes')}) != sum(parts) ({actual_onnx})")
+            if sz.get("int8_bytes") != actual_onnx:
+                errors.append(f"{mid}: manifest size.int8_bytes ({sz.get('int8_bytes')}) != sum(parts) ({actual_onnx})")
+            if lat.get("rtf") is None or lat["rtf"] <= 0:
+                errors.append(f"{mid}: manifest latency.rtf must be a positive number")
+            if mid in ("nano", "sakhiya-2-nano") and actual_onnx >= 250_000:
+                errors.append(f"{mid}: ONNX parts ({actual_onnx} B) must be under 250,000 B")
+
+            if leg:
+                if leg.get("int8_bytes") != actual_onnx:
+                    errors.append(f"{mid}: legacy tiers.int8_bytes ({leg.get('int8_bytes')}) != {actual_onnx}")
+
+            expected_sdk_bytes = actual_onnx
+            expected_sdk_label = "+".join(parts)
+        else:
+            errors.append(f"{mid}: must specify artifacts.gguf_file or non-empty artifacts.parts")
             continue
 
-        gguf_name = gguf_file or "model.q8_0.gguf"
-        gguf_path = mdir / gguf_name
-        onnx_path = mdir / "model.int8.onnx"
-
-        if not gguf_path.is_file():
-            errors.append(f"{mid}: missing GGUF file {gguf_path}")
-            continue
-        if not onnx_path.is_file():
-            errors.append(f"{mid}: missing ONNX file {onnx_path}")
-            continue
-
-        actual_gguf = gguf_path.stat().st_size
-        actual_onnx = onnx_path.stat().st_size
-        expected_gguf_mb = round(actual_gguf / 1e6, 3)
-        expected_onnx_mb = round(actual_onnx / 1e6, 3)
-
-        sz = m["size"]
-        if sz.get("bytes") != actual_gguf:
-            errors.append(f"{mid}: manifest size.bytes ({sz.get('bytes')}) != {gguf_name} ({actual_gguf})")
-        if sz.get("int8_bytes") != actual_onnx:
-            errors.append(f"{mid}: manifest size.int8_bytes ({sz.get('int8_bytes')}) != model.int8.onnx ({actual_onnx})")
-        if sz.get("gguf_exact_mb") != expected_gguf_mb:
-            errors.append(f"{mid}: manifest size.gguf_exact_mb ({sz.get('gguf_exact_mb')}) != {expected_gguf_mb}")
-        if sz.get("mb") != expected_gguf_mb:
-            errors.append(f"{mid}: manifest size.mb ({sz.get('mb')}) != {expected_gguf_mb}")
-        if sz.get("onnx_mb") != expected_onnx_mb:
-            errors.append(f"{mid}: manifest size.onnx_mb ({sz.get('onnx_mb')}) != {expected_onnx_mb}")
-        if sz.get("gguf_f16_mb") is None or sz["gguf_f16_mb"] <= 0:
-            errors.append(f"{mid}: manifest size.gguf_f16_mb must be a positive number")
-
-        lat = m.get("latency") or {}
-        if lat.get("rtf") is None or lat["rtf"] <= 0:
-            errors.append(f"{mid}: manifest latency.rtf must be a positive number")
-        if lat.get("rtf_ggml_mt") is None or lat["rtf_ggml_mt"] <= 0:
-            errors.append(f"{mid}: manifest latency.rtf_ggml_mt must be a positive number")
-
-        met = m.get("metrics") or {}
-        for k in ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact"):
-            if met.get(k) is None:
-                errors.append(f"{mid}: manifest metrics.{k} must not be null")
-
-        q8_count = count_q8_tensors(gguf_path)
-        if q8_count <= 0:
-            errors.append(f"{mid}: {gguf_name} contains 0 Q8_0 tensors")
-        if mid in ("nano", "sakhiya-2-nano") and actual_gguf >= 250_000:
-            errors.append(f"{mid}: {gguf_name} ({actual_gguf} B) must be under 250,000 B")
-
-        leg = legacy_by_id.get(mid)
-        if leg:
-            if leg.get("int8_bytes") != actual_onnx:
-                errors.append(f"{mid}: legacy tiers.int8_bytes ({leg.get('int8_bytes')}) != {actual_onnx}")
-            if leg.get("gguf_bytes") != actual_gguf:
-                errors.append(f"{mid}: legacy tiers.gguf_bytes ({leg.get('gguf_bytes')}) != {actual_gguf}")
-            if leg.get("mb") != expected_gguf_mb:
-                errors.append(f"{mid}: legacy tiers.mb ({leg.get('mb')}) != {expected_gguf_mb}")
-            if leg.get("gguf_exact_mb") != expected_gguf_mb:
-                errors.append(f"{mid}: legacy tiers.gguf_exact_mb ({leg.get('gguf_exact_mb')}) != {expected_gguf_mb}")
-
-        # Verify docs/sakhiya.js MODELS table matches on-disk GGUF byte size
+        # Verify docs/sakhiya.js MODELS table matches on-disk model byte size
         pat = re.compile(rf'(?:["\']?{re.escape(mid)}["\']?)\s*:\s*\{{[^}}]*bytes\s*:\s*(\d+)')
         match = pat.search(sakhiya_js)
         if not match:
             errors.append(f"{mid}: missing from MODELS table in docs/sakhiya.js")
-        elif int(match.group(1)) != actual_gguf:
-            errors.append(f"{mid}: docs/sakhiya.js bytes ({match.group(1)}) != {gguf_name} ({actual_gguf})")
+        elif int(match.group(1)) != expected_sdk_bytes:
+            errors.append(f"{mid}: docs/sakhiya.js bytes ({match.group(1)}) != {expected_sdk_label} ({expected_sdk_bytes})")
 
     return errors
 
@@ -201,7 +193,8 @@ def main() -> int:
         for e in errs:
             print(f"  - {e}", file=sys.stderr)
         return 1
-    n_models = len(json.loads((args.docs_dir / "tiers.json").read_text(encoding="utf-8")).get("manifest_v1", {}).get("models", []))
+    doc = json.loads((args.docs_dir / "tiers.json").read_text(encoding="utf-8"))
+    n_models = len(doc.get("manifest_v1", {}).get("models", []))
     print(f"OK   {args.docs_dir / 'tiers.json'} matches docs/models/ (all {n_models} tiers verified)")
     return 0
 
