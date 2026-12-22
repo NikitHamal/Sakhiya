@@ -12,9 +12,21 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "112";
+  var DEFAULT_V = "113";
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   // The smaller Sakhiya 2 voices keep their original asset directories.
+  var HF_MODEL_URLS = {
+    "sakhiya-studio-mini": "https://huggingface.co/NikitHamal/sakhiya-studio-mini/resolve/main/",
+    "sakhiya-laya": "https://huggingface.co/NikitHamal/sakhiya-laya/resolve/main/",
+    "sakhiya-2": "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/",
+    v2b: "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/",
+    "sakhiya-2-lite": "https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/",
+    "micro-am2": "https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/",
+    "sakhiya-2-nano": "https://huggingface.co/NikitHamal/sakhiya-2-nano/resolve/main/",
+    nano: "https://huggingface.co/NikitHamal/sakhiya-2-nano/resolve/main/",
+    "sakhiya-2-femto": "https://huggingface.co/NikitHamal/sakhiya-2-femto/resolve/main/",
+    femto: "https://huggingface.co/NikitHamal/sakhiya-2-femto/resolve/main/"
+  };
   function modelFolder(id) {
     switch (id) {
       case "sakhiya-2-lite": return "micro-am2";
@@ -23,10 +35,14 @@
       default: return id;
     }
   }
+  function defaultModelUrl(base, id) {
+    return HF_MODEL_URLS[id] || (base + "models/" + modelFolder(id) + "/");
+  }
 
   var MODELS = {
     "sakhiya-laya": { label: "Sakhiya Laya", bytes: 5096502, note: "Default. Clean, natural 4.5M source-filter voice (5.1 MB)." },
     "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13410921, note: "Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB)." },
+    "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 5183685, lang: "en", note: "Compact English 4.54M source-filter voice (4.94 MB)." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1100076, note: "1M parameters. Clean Laya source-filter voice, small download." },
     "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 236856, note: "Compact source-filter model for slow connections." },
@@ -178,7 +194,7 @@
     var self = this;
     return this._call({
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
-      modelUrl: opts.modelUrl || (opts.base + "models/" + modelFolder(opts.model) + "/")
+      modelUrl: opts.modelUrl || defaultModelUrl(opts.base, opts.model)
     }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
 
@@ -548,7 +564,7 @@
           base + "data/frontend.json"
         ].concat(WORKER_SCRIPTS.map(function (f) { return base + f + q; }));
         staticUrls.forEach(lowFetch);
-        var modelBase = base + "models/" + modelFolder(model) + "/";
+        var modelBase = defaultModelUrl(base, model);
         try {
           fetch(modelBase + "config.json", { cache: "no-cache" }).then(function (r) {
             if (!r || !r.ok) return null;

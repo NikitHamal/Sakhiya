@@ -402,7 +402,7 @@
     st.s = s;
   }
 
-  function pulseTrain(f0, sr, hop, limit) {
+  function pulseTrain(f0, sr, hop, limit, cfg, vowelMask, rng) {
     var frames = f0.length;
     var samples = frames * hop;
     var out = new Float32Array(samples);
@@ -410,15 +410,34 @@
     var invSr = 1.0 / sr;
     var invHop = 1.0 / hop;
     var invPhaseSteps = 1.0 / PHASE_STEPS;
-    var limitSr = limit * sr;
+    var maxLimitSr = limit * sr;
     var sinLut = SIN_LUT;
+    var hasDualLimit = !!(cfg && vowelMask && typeof cfg.open_limit === "number" && typeof cfg.consonant_limit === "number");
+    var openLim = hasDualLimit ? Math.min(maxLimitSr, cfg.open_limit) : maxLimitSr;
+    var consLim = hasDualLimit ? Math.min(maxLimitSr, cfg.consonant_limit) : maxLimitSr;
+    var f0Min = (cfg && typeof cfg.f0_min === "number") ? cfg.f0_min : 1.0;
+    var f0Max = (cfg && typeof cfg.f0_max === "number") ? cfg.f0_max : 0.0;
+    var jitter = (cfg && typeof cfg.jitter === "number" && cfg.jitter > 0.0) ? cfg.jitter : 0.0;
+    var shimmer = (cfg && typeof cfg.shimmer === "number" && cfg.shimmer > 0.0) ? cfg.shimmer : 0.0;
+    var clampF0 = function (v) {
+      if (v < f0Min) v = f0Min;
+      if (f0Max > 0.0 && v > f0Max) v = f0Max;
+      return v < 1.0 ? 1.0 : v;
+    };
 
     for (var f = 0; f < frames; f++) {
-      var f0a = f0[f] > 1.0 ? f0[f] : 1.0;
-      var f0b = f + 1 < frames ? f0[f + 1] : f0[f];
-      if (f0b < 1.0) f0b = 1.0;
-      var stepMul = f0a === f0b ? 1.0 : Math.exp((Math.log(f0b) - Math.log(f0a)) * invHop);
-      var freq = f0a;
+      var f0Here = clampF0(f0[f]);
+      var f0Next = clampF0(f + 1 < frames ? f0[f + 1] : f0[f]);
+      if (jitter > 0.0 && rng) {
+        f0Here = clampF0(f0Here * (1.0 + jitter * rng()));
+      }
+      var amp = (shimmer > 0.0 && rng) ? Math.max(0.2, 1.0 + shimmer * rng()) : 1.0;
+      var limHere = hasDualLimit ? (consLim + (openLim - consLim) * Math.max(0.0, Math.min(1.0, vowelMask[f]))) : maxLimitSr;
+      var limNext = hasDualLimit ? (consLim + (openLim - consLim) * Math.max(0.0, Math.min(1.0, vowelMask[f + 1 < frames ? f + 1 : f]))) : maxLimitSr;
+      var limStep = (limNext - limHere) * invHop;
+      var stepMul = f0Here === f0Next ? 1.0 : Math.pow(f0Next / f0Here, invHop);
+      var freq = f0Here;
+      var lim = limHere;
       var within = 0.0;
       var base = f * hop;
       var cyc = cycleInt * invPhaseSteps;
@@ -429,7 +448,7 @@
         cyc += inc;
         if (cyc >= 1.0) cyc -= 1.0;
 
-        var harm = limitSr / freq;
+        var harm = lim / freq;
         if (harm < 1.0) harm = 1.0;
         var whole = harm | 0;
 
@@ -447,14 +466,14 @@
           var s1 = sinLut[i1] + (u1 - idx1) * (sinLut[i1 + 1] - sinLut[i1]);
           core = s1 / denom - 0.5;
         }
-
         var u2 = (whole + 1.0) * cyc * TRIG_SIZE;
         var idx2 = u2 | 0;
         var i2 = (idx2 + TRIG_QUARTER) & TRIG_MASK;
         var c2 = sinLut[i2] + (u2 - idx2) * (sinLut[i2 + 1] - sinLut[i2]);
 
-        out[base + s] = (core + (harm - whole) * c2) * Math.sqrt(2.0 / harm);
+        out[base + s] = (core + (harm - whole) * c2) * Math.sqrt(2.0 / harm) * amp;
         freq *= stepMul;
+        lim += limStep;
       }
       var frac = within - Math.floor(within);
       cycleInt = (cycleInt + Math.round(frac * PHASE_STEPS)) % PHASE_STEPS;
@@ -806,9 +825,25 @@
     var pnDepth = (typeof cfg.phase_noise === "number") ? cfg.phase_noise : 0.0;
     var samples = frames * hop;
 
-    var pulses = pulseTrain(f0Hz, sr, hop, limit);
+    var jsRng = null;
+    if ((typeof cfg.jitter === "number" && cfg.jitter > 0) || (typeof cfg.shimmer === "number" && cfg.shimmer > 0)) {
+      var jsState = makeRngState((seed | 0) + 7919);
+      var jsBuf = new Float32Array(1);
+      jsRng = function () {
+        fillGaussian(jsBuf, 1, jsState);
+        return jsBuf[0];
+      };
+    }
+    var pulses = pulseTrain(f0Hz, sr, hop, limit, cfg, vowelMask, jsRng);
     var nz = new Float32Array(samples);
     fillGaussian(nz, samples, makeRngState((seed | 0) + 17));
+    var breathDepth = (typeof cfg.breath_depth === "number" && cfg.breath_depth > 0.0) ? cfg.breath_depth : 0.0;
+    if (breathDepth > 0.0) {
+      var bMod = 1.0 - 0.5 * breathDepth;
+      for (var bi = 0; bi < samples; bi++) {
+        nz[bi] *= bMod + 0.5 * breathDepth * (1.0 + Math.tanh(pulses[bi]));
+      }
+    }
     var pRngState = pnDepth > 0 ? makeRngState((seed | 0) + 104729) : null;
 
     var hSteps = Math.floor(hop / synthHop);
