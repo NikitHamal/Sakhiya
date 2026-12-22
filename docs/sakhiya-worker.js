@@ -44,7 +44,7 @@ function installNormalizeWrapper() {
   // transliterator. Only load it for Latin words left after unit expansion.
   const normalize = self.SK.normalizeAsync;
   self.SK.normalizeAsync = async (text, lang = 'ne') => {
-    if (!self.ort && lang !== 'sa' && /[A-Za-z]/.test(self.SK.expand(text))) {
+    if (!self.ort && lang !== 'sa' && lang !== 'en' && /[A-Za-z]/.test(self.SK.expand(text))) {
       post({ type: "roman", state: "loading", loaded: 0, total: 0, cached: false });
       try { await tts._ensureOrt(); }
       catch (err) { console.warn('Roman runtime unavailable, using lexicon', err); }
@@ -105,7 +105,7 @@ function engineOptions(o) {
   const basePitch = cfg.base_pitch_shift ?? base.pitch_shift ?? 0.0;
   const basePitchScale = cfg.pitch_scale ?? base.pitch_scale ?? 1.12;
   return {
-    lang: o.lang || "ne", spk, style: "neutral",
+    lang: cfg.lang || o.lang || "ne", spk, style: "neutral",
     rate: baseRate * n(o.speed, 1),
     pause_scale: base.pause_scale * n(o.pause, 1),
     expression: n(o.expression, 1),
