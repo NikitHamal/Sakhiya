@@ -12,7 +12,7 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "114";
+  var DEFAULT_V = "116";
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   // The smaller Sakhiya 2 voices keep their original asset directories.
   var HF_MODEL_URLS = {
@@ -60,7 +60,7 @@
   var MODELS = {
     "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13410921, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
     "sakhiya-laya": { label: "Sakhiya Laya", bytes: 5096502, note: "Compact & expressive. Clean, natural 4.5M source-filter voice (5.1 MB)." },
-    "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 5183685, lang: "en", note: "Compact English 4.54M source-filter voice (4.94 MB)." },
+    "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 5183685, lang: "en", note: "Compact English 4.54M source-filter voice (5.2 MB)." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1100076, note: "1M parameters. Clean Laya source-filter voice, small download." },
     "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 236856, note: "Compact source-filter model for slow connections." },
@@ -73,7 +73,7 @@
   var SR_DEFAULT = 24000;
 
   // a "." that ends an abbreviation (डा. प्र.म. नं. बि. सं. p.m. Dec. ...) is not a sentence end
-  var ABBR_RE = new RegExp("(?:^|[\\s(\\[\"'“‘])" + "(?:जि\\.\\s*प्र\\.\\s*का|प्रा\\.\\s*डा|प्र\\.\\s*म|[वब]ि\\.\\s*सं|[ईइ]\\.\\s*सं|ने\\.\\s*रु|कि\\.\\s*ग्रा|कि\\.\\s*मि|से\\.\\s*म[िी]|मि\\.\\s*म[िी]|मि\\.\\s*लि|नं|रु|रू|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|mt|no|vs|etc|e\\.g|i\\.e|a\\.m|p\\.m|u\\.s|u\\.s\\.a|u\\.k|jan|feb|mar|apr|aug|sep|sept|oct|nov|dec|inc|ltd|corp|dept|approx|avg)\\." + "$", "i"), ABBR_IN = /(?:^|[\s(\["'“‘])(?:जि|जि\.\s*प्र|प्रा|प्र|[वब]ि|[ईइ]|ने|कि|से|मि)\.$/, ABBR_NEXT = /^\s*(?:प्र|का|डा|म|सं|रु|ग्रा|मि|मी|लि)\./;
+  var ABBR_RE = new RegExp("(?:^|[\\s(\\[\"'“‘])" + "(?:जि\\.\\s*प्र\\.\\s*का|प्रा\\.\\s*डा|प्र\\.\\s*म|[वब]ि\\.\\s*सं|[ईइ]\\.\\s*सं|ने\\.\\s*रु|कि\\.\\s*ग्रा|कि\\.\\s*मि|से\\.\\s*म[िी]|मि\\.\\s*म[िी]|मि\\.\\s*लि|नं|रु|रू|डा|प्रो|स्व|पं|rs|npr|dr|mr|mrs|ms|prof|sr|jr|st|mt|no|vs|etc|e\\.g|i\\.e|a\\.i|a\\.m|p\\.m|u\\.s|u\\.s\\.a|u\\.k|jan|feb|mar|apr|aug|sep|sept|oct|nov|dec|inc|ltd|corp|dept|approx|avg)\\." + "$", "i"), ABBR_IN = /(?:^|[\s(\["'“‘])(?:जि|जि\.\s*प्र|प्रा|प्र|[वब]ि|[ईइ]|ने|कि|से|मि)\.$/, ABBR_NEXT = /^\s*(?:प्र|का|डा|म|सं|रु|ग्रा|मि|मी|लि)\./;
   function isAbbr(head, rest) { return ABBR_RE.test(head) || (ABBR_IN.test(head) && ABBR_NEXT.test(rest)); }
   function splitSentences(para) {
     var sents = [], start = 0, i = 0, n = para.length;
@@ -211,10 +211,14 @@
   Voice.prototype._init = function (opts) {
     var self = this;
     var urls = opts.modelUrl ? [opts.modelUrl] : resolveModelUrls(opts.base, opts.model);
+    var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
+      ? opts.expectedBytes
+      : (!opts.modelUrl && MODELS[opts.model] ? MODELS[opts.model].bytes : 0);
     return this._call({
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
       modelUrl: urls[0],
-      fallbackModelUrl: urls[1] || null
+      fallbackModelUrl: urls[1] || null,
+      expectedBytes: expectedBytes
     }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
 
@@ -489,11 +493,14 @@
       : resolveModelUrls(this.base, model);
     var modelUrl = urls[0];
     var fallbackModelUrl = urls[1] || null;
+    var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
+      ? opts.expectedBytes
+      : (!opts.modelUrl && MODELS[model] ? MODELS[model].bytes : 0);
     this.stop();
     if (this._group > 0) this._worker.postMessage({ type: "cancel", group: this._group });
     var self = this;
     if (typeof opts.onStatus === "function") this._onStatus = opts.onStatus;
-    return this._call({ type: "switchModel", modelUrl: modelUrl, fallbackModelUrl: fallbackModelUrl }, [], opts.onStatus).then(
+    return this._call({ type: "switchModel", modelUrl: modelUrl, fallbackModelUrl: fallbackModelUrl, expectedBytes: expectedBytes }, [], opts.onStatus).then(
       function (m) {
         self.model = model;
         self.info = m.info;

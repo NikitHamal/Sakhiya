@@ -46,11 +46,11 @@
       "params": 4539979,
       "int8_bytes": 5183685,
       "fp16_bytes": 5183685,
-      "mb": 4.94,
-      "onnx_mb": 4.94,
-      "rtf": 0.025,
-      "rtf_onnx": 0.025,
-      "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.94 MB).",
+      "mb": 5.18,
+      "onnx_mb": 5.18,
+      "rtf": 0.052,
+      "rtf_onnx": 0.052,
+      "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (5.2 MB).",
       "precision": "int8"
     },
     {
@@ -252,19 +252,22 @@
         "dir": "models/sakhiya-laya-en/",
         "precision": "int8",
         "ready": true,
-        "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.94 MB).",
+        "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (5.2 MB).",
         "size": {
           "bytes": 5183685,
           "int8_bytes": 5183685,
           "fp16_bytes": 5183685,
-          "mb": 4.94,
-          "onnx_mb": 4.94
+          "mb": 5.18,
+          "onnx_mb": 5.18
         },
         "latency": {
-          "rtf": 0.025,
-          "rtf_onnx": 0.025
+          "rtf": 0.052,
+          "rtf_onnx": 0.052
         },
-        "metrics": {},
+        "metrics": {
+          "closed_loop_wer": null,
+          "closed_loop_cer": null
+        },
         "voices": [
           {
             "id": "sakhiya",

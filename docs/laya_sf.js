@@ -1,5 +1,5 @@
 /* Sakhiya Laya source-filter harmonic+noise vocoder in pure JS.
- * Exposes window.LayaSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask, mvfHz) }.
+ * Exposes window.LayaSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask, mvfHz, hissMask) }.
  * Matches NepaliSourceFilterHead (adaptive lifter, raised-cosine noise taper, smoothed sub-frame gains,
  * split-band voicing-gated pulse zeroing & noise cross-fade, optional formant sharpening & vowel noise_cap_db)
  * with Real-FFT (N/2 CFFT), cached Hann, LUT trig, and Marsaglia RNG.
@@ -631,7 +631,7 @@
     return out;
   }
 
-  function synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask, mvfHz) {
+  function synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask, mvfHz, hissMask) {
     var sr = cfg.sample_rate || 24000;
     var hop = cfg.hop || 256;
     var synthFft = cfg.synth_fft || 512;
@@ -650,6 +650,15 @@
 
     var jsRng = ((typeof cfg.jitter === "number" && cfg.jitter > 0) || (typeof cfg.shimmer === "number" && cfg.shimmer > 0)) ? makeRng((seed | 0) + 7919) : null;
     var pulses = pulseTrain(f0Hz, sr, hop, limit, cfg, vowelMask, jsRng, thetaOut, useSplitBand);
+    // no voice inside s, sh and ch (it sounds rough): noise of the same strength instead; split-band voices do this themselves
+    if (hissMask && !useSplitBand) {
+      var hRng = makeRng((seed | 0) + 31337), hScale = Math.sqrt(0.5 / limit);
+      for (var hf = 1; hf + 1 < frames; hf++) {
+        if (hissMask[hf - 1] && hissMask[hf] && hissMask[hf + 1]) {
+          for (var hs = hf * hop, hEnd = hs + hop; hs < hEnd; hs++) pulses[hs] = hRng() * hScale;
+        }
+      }
+    }
     var nzRng = makeRng((seed | 0) + 17);
     var nz = new Float32Array(samples);
     for (var i = 0; i < samples; i++) nz[i] = nzRng();
