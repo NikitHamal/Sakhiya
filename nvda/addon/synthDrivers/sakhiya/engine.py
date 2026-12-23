@@ -1,0 +1,85 @@
+"""The speech engine (sakhiya64.dll or sakhiya32.dll, built from nvda/engine) seen from Python."""
+import ctypes as C
+import json
+import os
+import struct
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BITS = struct.calcsize("P") * 8
+LIBRARY = os.environ.get("SAKHIYA_LIB") or os.path.join(HERE, "sakhiya%d.dll" % BITS)
+FRAME = 256  # samples
+EDGES = {"ne": ("<s>", "</s>"), "en": ("<bos>", "<eos>")}
+
+
+class Params(C.Structure):
+    _fields_ = [
+        ("speed", C.c_float),
+        ("squeeze_from", C.c_float),
+        ("pitch", C.c_float),
+        ("expression", C.c_float),
+        ("gain", C.c_float),
+        ("pause", C.c_float),
+        ("max_lead", C.c_int32),
+        ("max_trail", C.c_int32),
+        ("seed", C.c_uint32),
+        ("raw", C.c_int32),
+    ]
+
+
+def load_library():
+    lib = C.CDLL(LIBRARY)
+    lib.sk_load.restype = C.c_void_p
+    lib.sk_load.argtypes = [C.c_char_p, C.c_size_t]
+    lib.sk_start.argtypes = [C.c_void_p, C.c_void_p, C.c_void_p, C.c_int, C.POINTER(Params), C.c_void_p]
+    lib.sk_read.argtypes = [C.c_void_p, C.c_void_p, C.c_int]
+    lib.sk_free.argtypes = lib.sk_cancel.argtypes = [C.c_void_p]
+    lib.sk_free.restype = lib.sk_cancel.restype = None
+    lib.sk_cpu.restype = C.c_char_p
+    return lib
+
+
+def voice_path(name):
+    return os.path.join(HERE, "voices", name + ".skv")
+
+
+class Voice(object):
+    BLOCK = 4800
+
+    def __init__(self, lib, name, lang):
+        with open(voice_path(name), "rb") as f:
+            data = f.read()
+        with open(os.path.join(HERE, "voices", lang + ".json"), "rb") as f:
+            self._ids = {s: i for i, s in enumerate(json.loads(f.read().decode("utf-8")))}
+        self._lib, self._edges = lib, EDGES[lang]
+        self._handle = lib.sk_load(data, len(data))
+        if not self._handle:
+            raise RuntimeError("The voice file %s could not be read" % name)
+        self._buffer = (C.c_int16 * self.BLOCK)()
+
+    def start(self, phones, stress, speed, squeeze_from, pitch, expression, gain, max_lead=1, max_trail=3):
+        """Prepares a piece. -> for each phone, the sample where it ends; None if cancelled."""
+        n = len(phones) + 2
+        ids = (C.c_int32 * n)(self._ids[self._edges[0]], *[self._ids[p] for p in phones])
+        ids[n - 1] = self._ids[self._edges[1]]
+        marks = (C.c_int32 * n)(0, *stress)
+        ends = (C.c_int32 * n)()
+        p = Params(speed, squeeze_from, pitch, expression, gain, 1.0, max_lead, max_trail, 42, 0)
+        total = self._lib.sk_start(self._handle, ids, marks, n, C.byref(p), ends)
+        if total < 0:
+            raise RuntimeError("sk_start returned %d for %s" % (total, " ".join(phones)))
+        return list(ends)[1:-1] if total else None
+
+    def read(self, most):
+        """The next samples as bytes; empty at the end or when cancelled."""
+        n = self._lib.sk_read(self._handle, self._buffer, min(most, self.BLOCK))
+        return C.string_at(self._buffer, n * 2) if n > 0 else b""
+
+    def cancel(self):
+        """May be called from any thread."""
+        if self._handle:
+            self._lib.sk_cancel(self._handle)
+
+    def close(self):
+        if self._handle:
+            handle, self._handle = self._handle, None
+            self._lib.sk_free(handle)

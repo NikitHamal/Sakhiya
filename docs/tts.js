@@ -40,6 +40,13 @@ function resolveUrl(base, rel) {
   const p = new URL(rel, "http://local/" + base.replace(/^\/+/, "")).pathname;
   return base.startsWith("/") ? p : p.replace(/^\/+/, "");
 }
+function isBilingualConfig(c) {
+  if (!c) return false;
+  if (c.lang === "ne-en") return true;
+  if (c.vocab === "bi79" || c.vocab === "bi81") return true;
+  if (Array.isArray(c.symbols) && c.symbols.length >= 79 && c.symbols[1] === "|") return true;
+  return false;
+}
 const STYLES = {
   neutral: { style_id: 0, rate: 0.96, pitch_shift: 0.0, pitch_scale: 1.12, energy_scale: 1.0, pause_scale: 1.0 },
   news: { style_id: 0, rate: 0.96, pitch_shift: -0.03, pitch_scale: 1.12, energy_scale: 1.06, pause_scale: 1.0 },
@@ -128,11 +135,59 @@ class SakhiyaWeb {
     ort.env.wasm.wasmPaths = ORT_URL;
     ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
   }
-  async init(variant = "fp16", base = "models/", onProgress = null) {
+  async _loadParts(urls, onProgress, expectedTotal = 0) {
+    const parts = urls.length;
+    if (typeof onProgress !== "function") {
+      const out = [];
+      for (const u of urls) out.push(await modelBytes(u, null));
+      return out;
+    }
+    const partTotals = new Array(parts).fill(0);
+    let completedBytes = 0;
+    let maxLoaded = 0;
+    let allCached = true;
+    const emit = (payload) => {
+      try { onProgress(payload); } catch (_) {}
+    };
+    const out = [];
+    for (let i = 0; i < parts; i++) {
+      const url = urls[i];
+      let partSawCached = false;
+      const bytes = await modelBytes(url, p => {
+        if (!p) return;
+        const pLoaded = Math.max(0, Number(p.loaded) || 0);
+        const pTotal = Math.max(0, Number(p.total) || 0);
+        if (pTotal > partTotals[i]) partTotals[i] = pTotal;
+        if (pLoaded > partTotals[i]) partTotals[i] = pLoaded;
+        if (p.cached) {
+          partSawCached = true;
+          return;
+        }
+        allCached = false;
+        const loaded = Math.max(maxLoaded, completedBytes + pLoaded);
+        maxLoaded = loaded;
+        const knownSum = partTotals.reduce((a, b) => a + b, 0);
+        const allKnown = i === parts - 1 && pTotal > 0;
+        const total = expectedTotal > 0
+          ? Math.max(expectedTotal, knownSum, loaded)
+          : (allKnown ? Math.max(knownSum, loaded) : 0);
+        emit({ loaded, total, cached: false, part: i + 1, parts, phase: "downloading", url: p.url || url });
+      });
+      if (!partSawCached) allCached = false;
+      partTotals[i] = bytes.byteLength;
+      completedBytes += bytes.byteLength;
+      if (completedBytes > maxLoaded) maxLoaded = completedBytes;
+      out.push(bytes);
+    }
+    const finalTotal = Math.max(completedBytes, maxLoaded);
+    emit({ loaded: finalTotal, total: finalTotal, cached: allCached, part: parts, parts, phase: "initializing" });
+    return out;
+  }
+  async init(variant = "fp16", base = "models/", onProgress = null, expectedTotal = 0) {
     const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
     if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
-    this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
+    this.bi = isBilingualConfig(this.cfg); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
     if (this.cfg && this.cfg.laya_sf) {
       await this._ensureOrt();
@@ -140,15 +195,32 @@ class SakhiyaWeb {
       const decF = this.cfg.dec_file || "laya_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
       let lexP = null;
-      if (this.cfg.lang === "en" && SK && typeof SK.loadEnLexicon === "function") {
+      let biLexP = null;
+      if (this.bi && SK && typeof SK.loadBiEnLexicon === "function") {
+        const biLexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
+          ? (self.SAKHIYA_BASE + "data/en_lexicon_bi79.tsv.gz")
+          : resolveUrl(base, "../../data/en_lexicon_bi79.tsv.gz");
+        biLexP = SK.loadBiEnLexicon(biLexUrl);
+        this._biLexPromise = biLexP;
+      } else if (this.cfg.lang === "en" && SK && typeof SK.loadEnLexicon === "function") {
         const lexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
           ? (self.SAKHIYA_BASE + "data/en_lexicon.tsv")
           : resolveUrl(base, "../../data/en_lexicon.tsv");
         lexP = SK.loadEnLexicon(lexUrl);
       }
-      this.sess.c_enc = await createSessionWithFallback(await modelBytes(base + encF + cv, onProgress), base + encF + cv);
-      this.sess.c_dec = await createSessionWithFallback(await modelBytes(base + decF + cv, onProgress), base + decF + cv);
+      const encUrl = base + encF + cv, decUrl = base + decF + cv;
+      const [encBytes, decBytes] = await this._loadParts([encUrl, decUrl], onProgress, expectedTotal);
+      this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
+      this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
       if (lexP) await lexP;
+      if (biLexP) {
+        let timer = null;
+        await Promise.race([
+          biLexP,
+          new Promise(res => { timer = setTimeout(res, 250); }),
+        ]).catch(() => {});
+        if (timer !== null) clearTimeout(timer);
+      }
       this.laya = true;
       this.studio = false;
       this.variant = variant;
@@ -162,9 +234,11 @@ class SakhiyaWeb {
       const cfmF = this.cfg.cfm_file || "mini_cfm_4step.fp16.onnx";
       const vocF = this.cfg.vocos_file || "mini_vocos.fp16.onnx";
       const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=101";
-      this.sess.s_bb = await createSessionWithFallback(await modelBytes(base + bbF + sv, onProgress), base + bbF + sv);
-      this.sess.s_cfm = await createSessionWithFallback(await modelBytes(base + cfmF + sv, onProgress), base + cfmF + sv);
-      this.sess.s_voc = await createSessionWithFallback(await modelBytes(base + vocF + sv, onProgress), base + vocF + sv);
+      const bbUrl = base + bbF + sv, cfmUrl = base + cfmF + sv, vocUrl = base + vocF + sv;
+      const [bbBytes, cfmBytes, vocBytes] = await this._loadParts([bbUrl, cfmUrl, vocUrl], onProgress, expectedTotal);
+      this.sess.s_bb = await createSessionWithFallback(bbBytes, bbUrl);
+      this.sess.s_cfm = await createSessionWithFallback(cfmBytes, cfmUrl);
+      this.sess.s_voc = await createSessionWithFallback(vocBytes, vocUrl);
       this.studio = true;
       this.variant = variant;
       this.loadMs = performance.now() - t0;
@@ -582,7 +656,9 @@ class SakhiyaWeb {
       wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
     }
   }
-  _levelSpeech(wav, sr) {
+  // hisses: [start, end) sample ranges of s, sh and ch. They are quiet by nature, so they are left out of the measuring
+  // and take the gain of the speech beside them; otherwise the hiss of छ is turned up against its vowel.
+  _levelSpeech(wav, sr, hisses = []) {
     const n = wav.length;
     if (!n) return;
     let pk = 1e-6;
@@ -591,11 +667,16 @@ class SakhiyaWeb {
     for (let i = 0; i < n; i++) wav[i] *= pre;
     const win = Math.max(1, Math.round(sr * 0.140)), half = win >> 1;
     const pref = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + wav[i] * wav[i];
+    const isHiss = new Uint8Array(n), count = new Uint32Array(n + 1);
+    for (const [a, b] of hisses) isHiss.fill(1, a, Math.min(b, n));
+    for (let i = 0; i < n; i++) {
+      pref[i + 1] = pref[i] + (isHiss[i] ? 0 : wav[i] * wav[i]);
+      count[i + 1] = count[i] + (isHiss[i] ? 0 : 1);
+    }
     const gArr = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const a = i > half ? i - half : 0, b = i + half < n ? i + half : n;
-      const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, b - a));
+      const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, count[b] - count[a]));
       const db = 20 * Math.log10(rms + 1e-7);
       let gainDb = 0.0;
       if (db > -44.0 && db < -19.0) {
@@ -606,6 +687,14 @@ class SakhiyaWeb {
         gainDb = -(db + 13.5) * 0.45;
       }
       gArr[i] = Math.pow(10, gainDb / 20);
+    }
+    for (let a = 0; a < n; a++) {
+      if (!isHiss[a]) continue;
+      let b = a;
+      while (b < n && isHiss[b]) b++;
+      const before = a > 0 ? gArr[a - 1] : Infinity, after = b < n ? gArr[b] : Infinity, g = Math.min(before, after);
+      gArr.fill(g === Infinity ? 1 : g, a, b);
+      a = b;
     }
     const sWin = Math.max(1, Math.round(sr * 0.060)), sHalf = sWin >> 1;
     const gPref = new Float64Array(n + 1);
@@ -762,15 +851,19 @@ class SakhiyaWeb {
   async _sayLaya(text, opt = {}) {
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
     const evalClean = !!opt.eval_clean;
-    const isEn = c.lang === "en" || (Array.isArray(c.symbols) && c.symbols[1] === "<bos>");
-    const lang = isEn ? "en" : (opt.lang || "ne");
+    const isBi = isBilingualConfig(c);
+    const isEn = !isBi && (c.lang === "en" || (Array.isArray(c.symbols) && c.symbols[1] === "<bos>"));
+    const biLang = (opt.lang === "en" || opt.lang === "ne") ? opt.lang : "auto";
+    const lang = isEn ? "en" : (isBi ? biLang : (opt.lang || "ne"));
     const baseSpeed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
     const rawPause = opt.pause_scale == null ? 1.0 : Number(opt.pause_scale);
     const pauseScale = Math.max(0.3, Math.min(2.5, Number.isFinite(rawPause) ? rawPause : 1.0));
     const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? opt.pitch_scale ?? c.default_pitch_range ?? 1.0)));
     const norm = isEn
       ? (SK.normalizeEn ? SK.normalizeEn(String(text || "")) : String(text || "").trim())
-      : await SK.normalizeAsync(String(text || ""), lang);
+      : isBi
+        ? String(text || "").normalize("NFC").trim()
+        : await SK.normalizeAsync(String(text || ""), lang);
     const sentChunks = this._splitToPlan(norm, evalClean);
     const isLong = sentChunks.length > 1;
     const scope = isLong ? "long_form" : "chunk";
@@ -810,8 +903,9 @@ class SakhiyaWeb {
         }
       }
     } else {
+      const clauseRe = isBi ? /[A-Za-z\u0900-\u097F]/ : /[\u0900-\u097F]/;
       for (const sc of sentChunks) {
-        const parts = sc.text.split(/\s*,\s*/).filter(s => /[\u0900-\u097F]/.test(s));
+        const parts = sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));
         if (parts.length <= 1) {
           chunks.push(sc);
         } else {
@@ -833,12 +927,17 @@ class SakhiyaWeb {
     const commaMin = Math.max(1, Math.round(Number(c.comma_min_frames || 12) * pauseScale));
     const encHasStress = !!(this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const maxLog = Math.log1p(400);
+    const hissSet = new Set(["s", "ʃ", "ts", "tsʰ", "tʃ"].map(s => symMap.get(s)).filter(i => i !== undefined));
+    const hisses = [];
+    let madeSamples = 0;
     const pieces = [], phs = [];
     let gPrev = null, enWordCount = 0;
     for (let ci = 0; ci < chunks.length; ci++) {
       const { text: chunk, gapMs, rateMult } = chunks[ci];
       const speed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
-      const vo = isEn ? SK.vocaSymbolsEn(chunk, c.symbols) : SK.vocaSymbols(chunk, lang);
+      const vo = isEn
+        ? SK.vocaSymbolsEn(chunk, c.symbols)
+        : (isBi ? SK.vocaSymbolsBi(chunk, biLang, c.symbols) : SK.vocaSymbols(chunk, lang));
       if (isEn) {
         if (!vo.words || vo.words.length === 0) continue;
         enWordCount += vo.words.length;
@@ -874,7 +973,7 @@ class SakhiyaWeb {
       const consLim = Number(typeof c.consonant_limit === "number" ? c.consonant_limit : 2600.0);
       const expH = new Float32Array(T * C);
       const ff = new Float32Array(T * 3);
-      const vm = new Float32Array(T);
+      const vm = new Float32Array(T), hiss = new Uint8Array(T);
       const frameKind = useSplit ? new Uint8Array(T) : null;
       let pos = 0;
       for (let i = 0; i < ids.length; i++) {
@@ -889,6 +988,7 @@ class SakhiyaWeb {
           for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
           ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
           vm[pos] = isV;
+          hiss[pos] = hissSet.has(ids[i]) ? 1 : 0;
           if (frameKind) frameKind[pos] = kind;
           pos++;
         }
@@ -921,8 +1021,11 @@ class SakhiyaWeb {
       const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
       const w = self.LayaSF.synthesize(
         decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
-        T, lead, trail, c, 42 + ci * 7919, vm, mvf
+        T, lead, trail, c, 42 + ci * 7919, vm, mvf, hiss
       );
+      for (let t = 0, hopLen = w.length / T; t < T; t++) {
+        if (hiss[t]) hisses.push([madeSamples + Math.round(t * hopLen), madeSamples + Math.round((t + 1) * hopLen)]);
+      }
       if (!evalClean && isLong && w.length > 0) {
         let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
         const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9;
@@ -933,6 +1036,7 @@ class SakhiyaWeb {
       pieces.push(w);
       const effGap = Math.round(gapMs * pauseScale * sr / 1000);
       if (effGap > 0) pieces.push(new Float32Array(effGap));
+      madeSamples += w.length + Math.max(0, effGap);
     }
     if (isEn && enWordCount === 0) {
       const err = new Error("Sakhiya Laya EN speaks English text. Switch to a Nepali voice or enter English text.");
@@ -945,7 +1049,7 @@ class SakhiyaWeb {
     for (const p of pieces) { wav.set(p, off); off += p.length; }
     if (!evalClean) {
       if (!isEn) {
-        this._levelSpeech(wav, sr);
+        this._levelSpeech(wav, sr, hisses);
         this._cleanFloor(wav, sr, -52, 2.0);
       }
       if (isLong && wav.length > 0) {

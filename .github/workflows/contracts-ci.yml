@@ -32,3 +32,5 @@ jobs:
         run: node eval/test_sdk.mjs
       - name: Run GGUF WASM session handle and validation tests
         run: node eval/test_gguf_session.mjs
+      - name: Run bi79 bilingual LayaSF routing and lazy lexicon tests
+        run: node eval/test_bilingual_laya_routing.mjs

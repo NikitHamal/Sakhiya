@@ -1,0 +1,131 @@
+"""Numbers, dates, times, money and units in Nepali text -> Devanagari words."""
+import re
+
+_U = ("शून्य एक दुई तीन चार पाँच छ सात आठ नौ दश एघार बाह्र तेह्र चौध पन्ध्र सोह्र सत्र अठार उन्नाइस "
+      "बिस एक्काइस बाइस तेइस चौबिस पच्चिस छब्बिस सत्ताइस अट्ठाइस उनन्तिस तिस "
+      "एकतिस बत्तिस तेत्तिस चौँतिस पैँतिस छत्तिस सैँतिस अठतिस उनन्चालिस चालिस "
+      "एकचालिस बयालिस त्रिचालिस चवालिस पैँतालिस छयालिस सतचालिस अठचालिस उनन्चास पचास "
+      "एकाउन्न बाउन्न त्रिपन्न चौवन्न पचपन्न छपन्न सन्ताउन्न अन्ठाउन्न उनान्साठी साठी "
+      "एकसट्ठी बैसट्ठी त्रिसट्ठी चौँसट्ठी पैँसट्ठी छैसट्ठी सतसट्ठी अठसट्ठी उनान्सत्तरी सत्तरी "
+      "एकहत्तर बहत्तर त्रिहत्तर चौहत्तर पचहत्तर छयाहत्तर सतहत्तर अठहत्तर उनासी असी "
+      "एकासी बयासी त्रियासी चौरासी पचासी छयासी सतासी अठासी उनान्नब्बे नब्बे "
+      "एकान्नब्बे बयान्नब्बे त्रियान्नब्बे चौरान्नब्बे पन्चान्नब्बे छयान्नब्बे सन्तान्नब्बे अन्ठान्नब्बे उनान्सय").split()
+assert len(_U) == 100, len(_U)
+_BIG = [(10**11, "खर्ब"), (10**9, "अर्ब"), (10**7, "करोड"), (10**5, "लाख"), (1000, "हजार"), (100, "सय")]
+MONTHS = "बैशाख जेठ असार श्रावण भदौ असोज कात्तिक मंसिर पौष माघ फागुन चैत".split()
+_DIG = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
+
+def num_words(n):
+    if n < 100:
+        return _U[n]
+    for v, w in _BIG:
+        if n >= v:
+            q, r = divmod(n, v)
+            head = num_words(q) + " " + w
+            return head + (" " + num_words(r) if r else "")
+    return ""
+
+
+def digits_words(s):
+    return " ".join(_U[int(c)] for c in s)
+
+
+def _year(y):
+    h, r = divmod(y, 100)
+    return num_words(h) + " सय" + (" " + num_words(r) if r else "")
+
+
+def _number(tok):
+    tok = tok.replace(",", "")
+    if "." in tok:
+        a, b = tok.split(".", 1)
+        return num_words(int(a or 0)) + " दशमलव " + digits_words(b)
+    if len(tok) > 1 and tok[0] == "0":
+        return digits_words(tok)
+    if len(tok) > 13:
+        return digits_words(tok)
+    return num_words(int(tok))
+
+
+# Standard Nepali abbreviations, read as words. The abbreviation must start a word and end on its own '.' (not '..').
+_W = r"(^|[^\u0900-\u097F])"
+_NE_ABBREVS = [(re.compile(_W + pat + r"(?!\.)"), rep) for pat, rep in (
+    (r"जि\.\s*प्र\.\s*का\.", "जिल्ला प्रशासन कार्यालय"),
+    (r"प्रा\.\s*डा\.", "प्राध्यापक डाक्टर"),
+    (r"डा\.", "डाक्टर"),
+    (r"प्र\.\s*म\.", "प्रधानमन्त्री"),
+    (r"[वब]ि\.\s*सं\.", "विक्रम संवत्"),
+    (r"[ईइ]\.\s*सं\.", "ईस्वी संवत्"),
+    (r"कि\.\s*ग्रा\.", "किलोग्राम"),
+    (r"से\.\s*म[िी]\.", "सेन्टिमिटर"),
+    (r"मि\.\s*म[िी]\.", "मिलिमिटर"),
+    (r"मि\.\s*लि\.", "मिलिलिटर"),
+    (r"नं\.", "नम्बर"),
+)]
+
+
+def _ordinal(num, suffix):
+    """२६औँ -> छब्बिसौँ (the vowel joins the number word; no 'छब्बिस-औँ' hiatus)."""
+    w = _number(num)
+    if w and "\u0915" <= w[-1] <= "\u0939":
+        return w + "\u094c" + ("\u0901" if "ँ" in suffix else "\u0902")
+    return w + suffix
+
+
+UNITS = {
+    "km/h": "किलोमिटर प्रति घण्टा", "kmph": "किलोमिटर प्रति घण्टा", "m/s": "मिटर प्रति सेकेन्ड", "mg": "मिलिग्राम", "g": "ग्राम", "gm": "ग्राम",
+    "kg": "किलोग्राम", "µg": "माइक्रोग्राम", "mcg": "माइक्रोग्राम", "l": "लिटर", "ml": "मिलिलिटर", "cm": "सेन्टिमिटर", "mm": "मिलिमिटर",
+    "hr": "घण्टा", "hz": "हर्ज", "khz": "किलोहर्ज", "mhz": "मेगाहर्ज", "ghz": "गिगाहर्ज",
+    "kb": "केबी", "mb": "एमबी", "gb": "जीबी", "tb": "टीबी",
+}
+_UNIT_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r"|μg)(?![\u0900-\u097FA-Za-z/])", re.I)
+_HAS_DIGIT = re.compile(r"\d").search
+
+
+def expand_numbers(text):
+    t = text.translate(_DIG)
+    for pat, word in _NE_ABBREVS:
+        t = pat.sub(lambda m: m[1] + word, t)
+    if not _HAS_DIGIT(t):
+        return t
+    # a sign, but not the dash of a date, a range or a phone number
+    t = re.sub(r"(^|[\s(=:])[-−]\s*(?=\d)", r"\1माइनस ", t)
+    t = re.sub(r"(^|[\s(+\-])\.(\d+)", r"\g<1>0.\2", t)
+    # dates: YYYY-MM-DD or YYYY/MM/DD (Bikram Sambat style)
+    def date(m):
+        y, mo, d = int(m[1]), int(m[2]), int(m[3])
+        if 1 <= mo <= 12 and 1 <= d <= 32:
+            return f"{num_words(y)} साल {MONTHS[mo-1]} {num_words(d)} गते"
+        return m[0]
+    t = re.sub(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b", date, t)
+    # 8:30 / 8:30 बजे -> "आठ बजेर तिस मिनेट" (a following बजे is absorbed, never doubled)
+    t = re.sub(r"\b(\d{1,2}):(\d{2})\b(?:\s*(?:बजे(?![\u0900-\u0963\u0966-\u097F])|baje\b))?", lambda m: num_words(int(m[1])) + " बजेर " + num_words(int(m[2])) + " मिनेट"
+               if int(m[2]) else num_words(int(m[1])) + " बजे", t)
+    _num = r"\d[\d,]*(?:\.\d+)?"
+    t = re.sub(rf"(^|[^\u0900-\u097FA-Za-z])ने\.\s*(?:रु|रू)\.?\s*({_num})", lambda m: m[1] + _number(m[2]) + " नेपाली रुपैयाँ", t)
+    t = re.sub(rf"(^|[^\u0900-\u097FA-Za-z])(?:रु\.?|रू\.?|rs\.?|npr|nrs)\s*({_num})", lambda m: m[1] + _number(m[2]) + " रुपैयाँ", t, flags=re.IGNORECASE)
+    t = re.sub(rf"({_num})\s*(?:(?:रु|रू)\.?|rs\.?|npr|nrs)(?![\u0900-\u097FA-Za-z])", lambda m: _number(m[1]) + " रुपैयाँ", t, flags=re.IGNORECASE)
+    t = re.sub(rf"(?:(^|[^\u0900-\u097FA-Za-z])usd|\$)\s*({_num})", lambda m: (m[1] or "") + _number(m[2]) + " डलर", t, flags=re.IGNORECASE)
+    t = re.sub(rf"({_num})\s*usd(?![\u0900-\u097FA-Za-z])", lambda m: _number(m[1]) + " डलर", t, flags=re.IGNORECASE)
+    # Nepali mobile numbers are read digit by digit, as are country codes and landlines (01-4412345)
+    t = re.sub(r"(^|\D)(9[678]\d{8})(?!\d)", lambda m: m[1] + digits_words(m[2]), t)
+    t = re.sub(r"\+\s*(\d{1,4})(?=[\s\-]|$)", lambda m: digits_words(m[1]), t)
+    t = re.sub(r"(^|\D)(0\d{1,2})[-\s]?(\d{6,8})(?!\d)", lambda m: m[1] + digits_words(m[2]) + ", " + digits_words(m[3]), t)
+    # years 1100-1999 the way people say them: सन् १९९० -> उन्नाइस सय नब्बे
+    t = re.sub(r"(सन्\s*)(1[1-9]\d\d)(?!\d)", lambda m: m[1] + _year(int(m[2])), t)
+    t = re.sub(r"(^|\D)(1[1-9]\d\d)(?=\s*(?:साल|ई\.|मा(?![\u0900-\u097F])|को\s+दशक))", lambda m: m[1] + _year(int(m[2])), t)
+    t = re.sub(rf"({_num})\s*%", lambda m: _number(m[1]) + " प्रतिशत", t)
+    t = re.sub(rf"({_num})\s*(?:कि\.?\s*मि\.?|किमी(?![\u0900-\u097F])|km(?![\u0900-\u097FA-Za-z]))", lambda m: _number(m[1]) + " किलोमिटर", t, flags=re.IGNORECASE)
+    t = _UNIT_RE.sub(lambda m: _number(m[1]) + " " + UNITS[m[2].lower().replace("μ", "µ")], t)
+    t = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*(?:°\s*[Cc]|℃)", lambda m: _number(m[1]) + " डिग्री सेल्सियस", t)
+    t = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*(?:°\s*[Ff]|℉)", lambda m: _number(m[1]) + " डिग्री फरेनहाइट", t)
+    t = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*°", lambda m: _number(m[1]) + " डिग्री", t)
+    # ordinals: २६औँ / २६औं -> छब्बिसौँ
+    t = re.sub(r"(\d[\d,]*)\s*(औँ|औं)", lambda m: _ordinal(m[1], m[2]), t)
+    # ranges: २८-३० -> अट्ठाइस देखि तिस
+    t = re.sub(r"(^|[^\d/\-.,:])([1-9]\d{0,3})\s*[-–]\s*([1-9]\d{0,3})(?![\d/\-])", lambda m: m[1] + _number(m[2]) + " देखि " + _number(m[3]), t)
+    t = re.sub(r"\d[\d,]*(?:\.\d+)?", lambda m: _number(m[0].rstrip(",")), t)
+    return t
+

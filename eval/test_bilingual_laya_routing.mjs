@@ -1,0 +1,380 @@
+// Automated Node tests for bi79 LayaSF bilingual routing, lazy compressed IPA lexicon loading,
+// comma-clause retention, offline/timeout resilience, and regression parity for Nepali/English tiers.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DOCS = path.join(ROOT, 'docs');
+const FRONTEND_JSON = JSON.parse(fs.readFileSync(path.join(DOCS, 'data', 'frontend.json'), 'utf8'));
+const BI_LEX_GZ = fs.readFileSync(path.join(DOCS, 'data', 'en_lexicon_bi79.tsv.gz'));
+const NE_LAYA_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-laya', 'config.json'), 'utf8'));
+const EN_LAYA_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-laya-en', 'config.json'), 'utf8'));
+const SINGLE_GRAPH_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-2', 'config.json'), 'utf8'));
+
+function makeMockOrt(recorded) {
+  class Tensor {
+    constructor(type, data, dims) {
+      this.type = type;
+      this.data = data;
+      this.dims = dims;
+    }
+  }
+  return {
+    Tensor,
+    env: { wasm: {} },
+    InferenceSession: {
+      async create(_bytes, _opts) {
+        return {
+          inputNames: ['tokens', 'stress'],
+          async run(feeds) {
+            if (feeds.tokens) {
+              const ids = Array.from(feeds.tokens.data, Number);
+              const stress = feeds.stress ? Array.from(feeds.stress.data, Number) : [];
+              recorded.push({ ids, stress });
+              const N = ids.length, C = 4;
+              return {
+                hidden: { data: new Float32Array(N * C), dims: [1, N, C] },
+                dur_log: { data: new Float32Array(N).fill(Math.log1p(2)), dims: [1, N] },
+                pause_logit: { data: new Float32Array(N).fill(1.0), dims: [1, N] },
+              };
+            }
+            const T = feeds.vowel_mask.dims[1];
+            return {
+              h_coeffs: { data: new Float32Array(T * 98), dims: [1, T, 98] },
+              n_coeffs: { data: new Float32Array(T * 36), dims: [1, T, 36] },
+              f0_hz: { data: new Float32Array(T).fill(180), dims: [1, T] },
+            };
+          },
+        };
+      },
+    },
+  };
+}
+
+async function createEnv({ fetchHandler, mc } = {}) {
+  const recorded = [];
+  const fetchedUrls = [];
+  const env = vm.createContext({
+    console,
+    URL,
+    Response,
+    TextDecoder,
+    TextEncoder,
+    DecompressionStream,
+    AbortController,
+    performance,
+    setTimeout,
+    clearTimeout,
+    BigInt,
+    BigInt64Array,
+    Float32Array,
+    Float64Array,
+    Uint8Array,
+    Uint32Array,
+    DataView,
+    ArrayBuffer,
+    Blob,
+    document: {},
+    location: new URL('https://example.org/docs/'),
+    ort: makeMockOrt(recorded),
+    LayaSF: {
+      synthesize(_h, _n, _f0, T) {
+        const out = new Float32Array(Math.max(16, T * 16));
+        out[0] = 0.25;
+        return out;
+      },
+    },
+    fetch: async (url, init) => {
+      const u = String(url);
+      if (u.endsWith('frontend.json')) return { ok: true, json: async () => FRONTEND_JSON };
+      fetchedUrls.push(u);
+      if (fetchHandler) return await fetchHandler(u, init);
+      throw new Error('Unexpected fetch: ' + url);
+    },
+  });
+  env.window = env;
+  env.self = env;
+  if (mc) env.MC = mc;
+  for (const f of ['g2p.js', 'voca_frontend.js', 'prosody.js', 'roman.js', 'tts.js']) {
+    vm.runInContext(fs.readFileSync(path.join(DOCS, f), 'utf8'), env, { filename: f });
+  }
+  await env.SK.load('data/frontend.json', FRONTEND_JSON);
+  return { env, recorded, fetchedUrls };
+}
+
+function makeBi79Config(biSyms, overrides = {}) {
+  const pause = new Set(['_', '|', '<s>', '</s>', ',', '.', '?', '!', ';']);
+  return Object.assign({
+    arch: 'sakhiya-laya-bilingual',
+    version: '2.0',
+    tier: 'sakhiya-laya',
+    lang: 'ne-en',
+    vocab: 'bi79',
+    laya_sf: true,
+    sample_rate: 24000,
+    enc_file: 'laya_enc.int8.onnx',
+    dec_file: 'laya_dec.int8.onnx',
+    symbols: biSyms,
+    phone_ids: biSyms.map((s, i) => (pause.has(s) ? -1 : i)).filter(i => i >= 0),
+    edge_ids: [biSyms.indexOf('<s>'), biSyms.indexOf('</s>')],
+    vowel_ids: [],
+    comma_id: biSyms.indexOf(','),
+  }, overrides);
+}
+
+// 1. Test bi79 detection (lang: "ne-en", vocab: "bi79", and 79-symbol table without single_graph),
+//    English IPA emission at indices 61..78, comma-separated English clause retention, and MC caching.
+{
+  const cacheGets = [];
+  const mc = {
+    async get(url) {
+      cacheGets.push(String(url));
+      if (String(url).endsWith('en_lexicon_bi79.tsv.gz')) {
+        return BI_LEX_GZ.buffer.slice(BI_LEX_GZ.byteOffset, BI_LEX_GZ.byteOffset + BI_LEX_GZ.byteLength);
+      }
+      return new Uint8Array(8).buffer;
+    },
+  };
+  let activeCfg = null;
+  const { env, recorded } = await createEnv({
+    mc,
+    fetchHandler: async (url) => {
+      if (url.endsWith('config.json')) return { ok: true, json: async () => activeCfg };
+      throw new Error('Unexpected fetch: ' + url);
+    },
+  });
+
+  const biSyms = env.SK.BILINGUAL_SYMBOLS;
+  assert.equal(biSyms.length, 79, 'BILINGUAL_SYMBOLS must have 79 entries');
+  assert.equal(biSyms[1], '|');
+
+  // Test all three detection triggers independently of single_graph
+  for (const cfgVariant of [
+    makeBi79Config(biSyms),
+    makeBi79Config(biSyms, { lang: undefined, vocab: 'bi79' }),
+    makeBi79Config(biSyms, { lang: undefined, vocab: undefined }),
+  ]) {
+    activeCfg = cfgVariant;
+    const sw = new env.SakhiyaWeb();
+    await sw.init('tiny', 'models/sakhiya-laya-bi/');
+    assert.equal(sw.bi, true, 'bi79 LayaSF must set this.bi = true without single_graph');
+    assert.equal(sw.laya, true);
+  }
+
+  assert.equal(env.SK.hasBiEnLexicon(), true, 'Lazy bi79 lexicon should be loaded');
+  assert.ok(cacheGets.some(u => u.endsWith('data/en_lexicon_bi79.tsv.gz')), 'Lexicon must load via window.MC cache when available');
+  assert.equal(cacheGets.filter(u => u.endsWith('data/en_lexicon_bi79.tsv.gz')).length, 1, 'Lexicon should be loaded once and memoized');
+
+  // Synthesize a code-switched sentence with a comma-separated English-only clause
+  activeCfg = makeBi79Config(biSyms);
+  const sw = new env.SakhiyaWeb();
+  await sw.init('tiny', 'models/sakhiya-laya-bi/');
+  recorded.length = 0;
+
+  const text = 'नमस्ते, please check your microphone, आजको meeting सुरु भयो।';
+  const res = await sw.say(text, { eval_clean: true });
+  assert.equal(recorded.length, 3, 'Comma-separated English-only clause must be retained (3 chunks)');
+  const allIds = recorded.flatMap(r => r.ids);
+  const enIpaIds = allIds.filter(id => id >= 61 && id <= 78);
+  assert.ok(enIpaIds.length > 0, 'bi79 _sayLaya must emit English IPA tokens at indices 61..78');
+  // Verify exact parity with direct SK.vocaSymbolsBi per chunk
+  const expectedChunks = ['नमस्ते', 'please check your microphone', 'आजको meeting सुरु भयो।'];
+  const symMap = new Map(biSyms.map((s, i) => [s, i]));
+  for (let i = 0; i < expectedChunks.length; i++) {
+    const exp = env.SK.vocaSymbolsBi(expectedChunks[i], 'auto', biSyms);
+    const expIds = Array.from(exp.sym, s => symMap.get(s));
+    assert.deepEqual(recorded[i].ids, expIds, `Chunk ${i} IDs must match SK.vocaSymbolsBi`);
+    assert.deepEqual(recorded[i].stress, Array.from(exp.stress), `Chunk ${i} stress must match SK.vocaSymbolsBi`);
+  }
+  assert.ok(res.wav.length > 0);
+}
+
+// 2. Test curated RAW_EN_LEX protection and ROMAN_NE_HINTS protection
+{
+  const { env } = await createEnv();
+  const biSyms = env.SK.BILINGUAL_SYMBOLS;
+  const beforeSakhiya = Array.from(env.SK.vocaSymbolsBi('sakhiya', 'en', biSyms).sym);
+  const beforeUpload = Array.from(env.SK.vocaSymbolsBi('upload', 'en', biSyms).sym);
+  const added = env.SK.setBiEnLexicon([
+    'sakhiya\tp ˈɑ p',
+    'upload\tk ˈæ t̪',
+    'namaste\tk ˈæ t̪',
+    'microphone\tm ˈaɪ k ɹ ə f oʊ n',
+  ].join('\n'));
+  assert.equal(added, 1, 'Only non-curated, non-hint words should be added');
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('sakhiya', 'en', biSyms).sym), beforeSakhiya, 'Curated RAW_EN_LEX must not be overridden');
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('upload', 'en', biSyms).sym), beforeUpload, 'Synced curated word upload must not be overridden');
+  assert.equal(env.SK.isEnglishWord('namaste', true, false), false, 'ROMAN_NE_HINTS word namaste must stay Nepali');
+  assert.deepEqual(
+    Array.from(env.SK.vocaSymbolsBi('microphone', 'en', biSyms).sym),
+    ['<s>', 'm', 'aɪ', 'k', 'ɹ', 'ə', 'f', 'oʊ', 'n', '</s>'],
+    'Loaded bi79 lexicon entry must be used'
+  );
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('AI', 'auto', biSyms).sym), ['<s>', 'eɪ', 'aɪ', '</s>']);
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('A.I.', 'auto', biSyms).sym), ['<s>', 'eɪ', 'aɪ', '</s>']);
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi("AI's", 'auto', biSyms).sym), ['<s>', 'eɪ', 'aɪ', 'z', '</s>']);
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('AIs', 'auto', biSyms).sym), ['<s>', 'eɪ', 'aɪ', 'z', '</s>']);
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('GenAI', 'auto', biSyms).sym), ['<s>', 'dʒ', 'ɛ', 'n', 'eɪ', 'aɪ', '</s>']);
+}
+
+// 3. Test offline / slow-network resilience: init() never blocks or fails, playback works with fallback,
+//    and subsequent playback upgrades once lexicon loads.
+{
+  let resolveSlow = null;
+  let activeCfg = null;
+  const { env, recorded } = await createEnv({
+    fetchHandler: async (url) => {
+      if (url.endsWith('config.json')) return { ok: true, json: async () => activeCfg };
+      if (url.endsWith('.onnx') || url.includes('.onnx?')) return { ok: true, arrayBuffer: async () => new Uint8Array(8).buffer };
+      if (url.endsWith('en_lexicon_bi79.tsv.gz')) {
+        return await new Promise((resolve) => { resolveSlow = resolve; });
+      }
+      throw new Error('Unexpected fetch: ' + url);
+    },
+  });
+  const biSyms = env.SK.BILINGUAL_SYMBOLS;
+  activeCfg = makeBi79Config(biSyms);
+  const sw = new env.SakhiyaWeb();
+  const t0 = performance.now();
+  await sw.init('tiny', 'models/sakhiya-laya-bi/');
+  const elapsed = performance.now() - t0;
+  assert.ok(elapsed < 1500, `Slow lexicon must not block init indefinitely (took ${elapsed.toFixed(0)}ms)`);
+  assert.equal(env.SK.hasBiEnLexicon(), false, 'Lexicon still pending during first playback');
+
+  // First playback succeeds immediately using RAW_EN_LEX + enLtsWord fallback
+  recorded.length = 0;
+  const fallbackRes = await sw.say('आजको choreography एकदम राम्रो छ।', { eval_clean: true });
+  assert.ok(fallbackRes.wav.length > 0 && recorded.length === 1);
+  const fallbackIds = recorded[0].ids.slice();
+
+  // Now complete the slow lexicon fetch -> subsequent playback upgrades automatically
+  resolveSlow({
+    ok: true,
+    arrayBuffer: async () => BI_LEX_GZ.buffer.slice(BI_LEX_GZ.byteOffset, BI_LEX_GZ.byteOffset + BI_LEX_GZ.byteLength),
+  });
+  await sw._biLexPromise;
+  assert.equal(env.SK.hasBiEnLexicon(), true, 'Lexicon should upgrade once background fetch completes');
+
+  recorded.length = 0;
+  await sw.say('आजको choreography एकदम राम्रो छ।', { eval_clean: true });
+  const upgradedIds = recorded[0].ids.slice();
+  assert.notDeepEqual(upgradedIds, fallbackIds, 'Subsequent utterance should upgrade from LTS fallback to CMUdict IPA');
+}
+
+// 4. Test network failure (HTTP 500) falls back cleanly and allows retry
+{
+  let shouldFail = true;
+  const { env } = await createEnv({
+    fetchHandler: async (url) => {
+      if (url.endsWith('en_lexicon_bi79.tsv.gz')) {
+        if (shouldFail) return { ok: false, status: 500 };
+        return {
+          ok: true,
+          arrayBuffer: async () => BI_LEX_GZ.buffer.slice(BI_LEX_GZ.byteOffset, BI_LEX_GZ.byteOffset + BI_LEX_GZ.byteLength),
+        };
+      }
+      throw new Error('Unexpected fetch: ' + url);
+    },
+  });
+  const ok1 = await env.SK.loadBiEnLexicon('https://example.org/docs/data/en_lexicon_bi79.tsv.gz');
+  assert.equal(ok1, false);
+  assert.equal(env.SK.hasBiEnLexicon(), false);
+  shouldFail = false;
+  const ok2 = await env.SK.loadBiEnLexicon('https://example.org/docs/data/en_lexicon_bi79.tsv.gz');
+  assert.equal(ok2, true);
+  assert.equal(env.SK.hasBiEnLexicon(), true);
+}
+
+// 5. Regression check: Nepali-only (sakhiya-laya), English-only (sakhiya-laya-en), and single-graph (sakhiya-2)
+//    must NOT fetch en_lexicon_bi79.tsv.gz and must keep identical routing & phoneme IDs.
+{
+  let activeCfg = NE_LAYA_CFG;
+  const { env, recorded, fetchedUrls } = await createEnv({
+    fetchHandler: async (url) => {
+      if (url.endsWith('config.json')) return { ok: true, json: async () => activeCfg };
+      if (url.endsWith('en_lexicon.tsv')) return { ok: true, text: async () => 'hello\th ə l ˈoʊ\n' };
+      return { ok: true, arrayBuffer: async () => new Uint8Array(8).buffer };
+    },
+  });
+
+  // Nepali LayaSF
+  const swNe = new env.SakhiyaWeb();
+  await swNe.init('tiny', 'models/sakhiya-laya/');
+  assert.equal(swNe.bi, false, 'sakhiya-laya must remain non-bilingual');
+  assert.equal(fetchedUrls.some(u => u.includes('en_lexicon_bi79')), false, 'Nepali LayaSF must not fetch bi79 lexicon');
+  recorded.length = 0;
+  await swNe.say('नमस्ते, नेपाल सुन्दर छ।', { eval_clean: true });
+  const neMap = new Map(NE_LAYA_CFG.symbols.map((s, i) => [s, i]));
+  assert.deepEqual(recorded[0].ids, Array.from(env.SK.vocaSymbols('नमस्ते', 'ne').sym, s => neMap.get(s)));
+  assert.deepEqual(recorded[1].ids, Array.from(env.SK.vocaSymbols('नेपाल सुन्दर छ।', 'ne').sym, s => neMap.get(s)));
+
+  // English LayaSF
+  activeCfg = EN_LAYA_CFG;
+  const swEn = new env.SakhiyaWeb();
+  await swEn.init('tiny', 'models/sakhiya-laya-en/');
+  assert.equal(swEn.bi, false, 'sakhiya-laya-en must remain English-only');
+  assert.equal(fetchedUrls.some(u => u.includes('en_lexicon_bi79')), false, 'English LayaSF must not fetch bi79 lexicon');
+  recorded.length = 0;
+  await swEn.say('Hello world.', { eval_clean: true });
+  const enMap = new Map(EN_LAYA_CFG.symbols.map((s, i) => [s, i]));
+  assert.deepEqual(recorded[0].ids, Array.from(env.SK.vocaSymbolsEn('Hello world.', EN_LAYA_CFG.symbols).sym, s => enMap.get(s)));
+
+  // Single-graph Nepali (sakhiya-2)
+  activeCfg = SINGLE_GRAPH_CFG;
+  const swSg = new env.SakhiyaWeb();
+  await swSg.init('tiny', 'models/sakhiya-2/');
+  assert.equal(swSg.bi, false, 'sakhiya-2 (61-symbol single-graph) must remain non-bilingual');
+  assert.equal(swSg.laya, false);
+  assert.equal(fetchedUrls.some(u => u.includes('en_lexicon_bi79')), false, 'Single-graph Nepali must not fetch bi79 lexicon');
+}
+
+// 6. Verify 15-prompt benchmark OOV rate drops from >50% to <10% with en_lexicon_bi79.tsv.gz
+{
+  const PROMPTS = [
+    'नमस्ते, आजको weather forecast अनुसार काठमाडौँमा हल्का वर्षा हुनेछ।',
+    'कृपया यो presentation slide र spreadsheet भोलि बिहानसम्म पठाउनुहोस्।',
+    'आजको conference call मा engineering architecture र scalability बारे छलफल भयो।',
+    'मेरो smartphone को microphone र speaker राम्ररी काम गरिरहेको छैन।',
+    'तपाईँले पठाउनुभएको invoice र receipt मैले verify गरिसकेँ।',
+    'यो hospital मा emergency ambulance र pharmacy सुविधा २४ घण्टा उपलब्ध छ।',
+    'हाम्रो university मा scholarship र internship को deadline अर्को हप्ता हो।',
+    'कृपया browser cache clear गरेर application reload गर्नुहोस्।',
+    'बजारमा organic vegetables, fresh fruits, र dairy products पाइन्छन्।',
+    'यो documentary फिल्मको cinematography र background soundtrack अद्भुत छ।',
+    'आजको traffic congestion ले गर्दा airport पुग्न आधा घण्टा ढिला भयो।',
+    'तपाईँको subscription renewal र payment confirmation email मा आएको छ।',
+    'Please schedule a comprehensive diagnostic review, and confirm availability.',
+    'Artificial intelligence, machine learning, and speech synthesis work offline.',
+    'नमस्ते, please verify your credentials, त्यसपछि dashboard खुल्नेछ।',
+  ];
+  const rawTsv = zlib.gunzipSync(BI_LEX_GZ).toString('utf8');
+  const loadedSet = new Set();
+  for (const line of rawTsv.split(/\r?\n/)) {
+    const tab = line.indexOf('\t');
+    if (tab > 0) loadedSet.add(line.slice(0, tab));
+  }
+  const { env } = await createEnv();
+  const vocaSrc = fs.readFileSync(path.join(DOCS, 'voca_frontend.js'), 'utf8');
+  const rawLex = JSON.parse(vocaSrc.match(/const RAW_EN_LEX = (\{.*?\});/)[1]);
+  const curatedSet = new Set(Object.keys(rawLex));
+
+  let totalTokens = 0, oovBefore = 0, oovAfter = 0;
+  for (const p of PROMPTS) {
+    const words = p.match(/[A-Za-z][A-Za-z']*/g) || [];
+    for (const w of words) {
+      const lw = w.toLowerCase();
+      totalTokens++;
+      if (!curatedSet.has(lw)) oovBefore++;
+      if (!curatedSet.has(lw) && !loadedSet.has(lw)) oovAfter++;
+    }
+  }
+  const rateBefore = oovBefore / totalTokens;
+  const rateAfter = oovAfter / totalTokens;
+  assert.ok(rateBefore > 0.40, `Expected baseline OOV > 40%, got ${(rateBefore * 100).toFixed(2)}%`);
+  assert.ok(rateAfter < 0.10, `Expected OOV after bi79 lexicon < 10%, got ${(rateAfter * 100).toFixed(2)}%`);
+  console.log(`PASS: bi79 LayaSF routing, lazy lexicon, resilience, and regression tests succeeded (15-prompt OOV: ${(rateBefore * 100).toFixed(1)}% -> ${(rateAfter * 100).toFixed(1)}%).`);
+}

@@ -209,14 +209,16 @@ async function getVoice() {
     if (s === "runtime") {
       status("starting engine…");
     } else if (s === "model") {
-      if (d && d.cached) {
+      const initializing = d && (
+        d.phase === "initializing"
+        || (!d.phase && (d.cached || (d.total > 0 && d.loaded >= d.total)))
+        || (d.cached && (!d.parts || d.part >= d.parts))
+      );
+      if (initializing) {
         status(`${t.label} · initializing…`);
         $("#golbl").textContent = "Loading model…";
       } else if (d && d.loaded > 0) {
-        if (d.total > 0 && d.loaded >= d.total) {
-          status(`${t.label} · initializing…`);
-          $("#golbl").textContent = "Loading model…";
-        } else if (d.total > 0) {
+        if (d.total > 0) {
           status(`${t.label} · ${fmtSize(d.loaded)} / ${fmtSize(d.total)}`);
         } else {
           status(`${t.label} · downloading ${fmtSize(d.loaded)}…`);
@@ -244,8 +246,8 @@ async function getVoice() {
   const canSwitch = voice && !voice._disposed && typeof voice.switchModel === "function";
   if (canSwitch) voiceTier = null;
   const req = canSwitch
-    ? voice.switchModel({ model: t.id, onStatus })
-    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, onStatus });
+    ? voice.switchModel({ model: t.id, expectedBytes: t.int8_bytes, onStatus })
+    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, expectedBytes: t.int8_bytes, onStatus });
   const p = req
     .then(v => {
       voice = v;
