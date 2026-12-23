@@ -124,63 +124,100 @@ class SakhiyaWeb {
     for (let i = 0; i < out.length; i++) out[i] = y[i + p] / Math.max(env[i + p], 1e-8);
     return this._masterChunk(out, evalClean);
   }
-  async _ensureOrt() {
-    if (!window.ort) {
-      if (typeof importScripts === "function") {
-        importScripts(ORT_URL + "ort.wasm.min.js");
-      } else {
-        await new Promise((res, rej) => { const s = document.createElement("script"); s.src = ORT_URL + "ort.wasm.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  _ensureOrt() {
+    if (this._ortP) return this._ortP;
+    const p = (async () => {
+      if (!window.ort) {
+        const url = ORT_URL + "ort.wasm.min.js";
+        if (typeof importScripts === "function") {
+          try {
+            if (typeof fetch === "function") {
+              const r = await fetch(url);
+              if (r && r.ok) {
+                if (typeof r.arrayBuffer === "function") await r.arrayBuffer();
+                else if (typeof r.text === "function") await r.text();
+              }
+            }
+          } catch (_) {}
+          importScripts(url);
+        } else {
+          await new Promise((res, rej) => { const s = document.createElement("script"); s.src = url; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+        }
       }
-    }
-    ort.env.wasm.wasmPaths = ORT_URL;
-    ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
+      ort.env.wasm.wasmPaths = ORT_URL;
+      ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
+    })().catch(err => {
+      if (this._ortP === p) this._ortP = null;
+      throw err;
+    });
+    this._ortP = p;
+    return p;
   }
   async _loadParts(urls, onProgress, expectedTotal = 0) {
     const parts = urls.length;
     if (typeof onProgress !== "function") {
-      const out = [];
-      for (const u of urls) out.push(await modelBytes(u, null));
-      return out;
+      return Promise.all(urls.map(u => modelBytes(u, null)));
     }
-    const partTotals = new Array(parts).fill(0);
-    let completedBytes = 0;
+    const files = urls.map(() => ({ loaded: 0, total: 0, cached: false, done: false }));
     let maxLoaded = 0;
-    let allCached = true;
+    let lastLoaded = -1, lastTotal = -1, lastCached = false, lastPhase = "";
     const emit = (payload) => {
       try { onProgress(payload); } catch (_) {}
     };
-    const out = [];
-    for (let i = 0; i < parts; i++) {
-      const url = urls[i];
-      let partSawCached = false;
-      const bytes = await modelBytes(url, p => {
+    const emitProgress = (url, phase) => {
+      let loaded = 0, knownSum = 0, allKnown = true, allCached = true, doneCount = 0;
+      for (const f of files) {
+        loaded += f.loaded;
+        if (f.total > 0) knownSum += f.total;
+        else if (f.done) knownSum += f.loaded;
+        else allKnown = false;
+        if (!f.cached) allCached = false;
+        if (f.done) doneCount++;
+      }
+      if (loaded > maxLoaded) maxLoaded = loaded;
+      else loaded = maxLoaded;
+      const total = phase === "initializing"
+        ? Math.max(knownSum, loaded)
+        : (expectedTotal > 0
+          ? Math.max(expectedTotal, knownSum, loaded)
+          : (allKnown ? Math.max(knownSum, loaded) : 0));
+      const cached = phase === "initializing" ? allCached : false;
+      if (loaded === lastLoaded && total === lastTotal && cached === lastCached && phase === lastPhase) return;
+      lastLoaded = loaded;
+      lastTotal = total;
+      lastCached = cached;
+      lastPhase = phase;
+      const payload = {
+        loaded,
+        total,
+        cached,
+        part: phase === "initializing" ? parts : Math.min(parts, doneCount + 1),
+        parts,
+        phase,
+      };
+      if (url) payload.url = url;
+      emit(payload);
+    };
+    const out = await Promise.all(urls.map((url, i) =>
+      modelBytes(url, p => {
         if (!p) return;
+        const f = files[i];
         const pLoaded = Math.max(0, Number(p.loaded) || 0);
         const pTotal = Math.max(0, Number(p.total) || 0);
-        if (pTotal > partTotals[i]) partTotals[i] = pTotal;
-        if (pLoaded > partTotals[i]) partTotals[i] = pLoaded;
-        if (p.cached) {
-          partSawCached = true;
-          return;
-        }
-        allCached = false;
-        const loaded = Math.max(maxLoaded, completedBytes + pLoaded);
-        maxLoaded = loaded;
-        const knownSum = partTotals.reduce((a, b) => a + b, 0);
-        const allKnown = i === parts - 1 && pTotal > 0;
-        const total = expectedTotal > 0
-          ? Math.max(expectedTotal, knownSum, loaded)
-          : (allKnown ? Math.max(knownSum, loaded) : 0);
-        emit({ loaded, total, cached: false, part: i + 1, parts, phase: "downloading", url: p.url || url });
-      });
-      if (!partSawCached) allCached = false;
-      partTotals[i] = bytes.byteLength;
-      completedBytes += bytes.byteLength;
-      if (completedBytes > maxLoaded) maxLoaded = completedBytes;
-      out.push(bytes);
-    }
-    const finalTotal = Math.max(completedBytes, maxLoaded);
-    emit({ loaded: finalTotal, total: finalTotal, cached: allCached, part: parts, parts, phase: "initializing" });
+        if (pLoaded > f.loaded) f.loaded = pLoaded;
+        if (pTotal > f.total) f.total = pTotal;
+        if (f.total > 0 && f.loaded > f.total) f.total = f.loaded;
+        if (p.cached) f.cached = true;
+        emitProgress(p.url || url, "downloading");
+      }).then(bytes => {
+        const f = files[i];
+        f.done = true;
+        if (bytes.byteLength > f.loaded) f.loaded = bytes.byteLength;
+        if (f.total < f.loaded) f.total = f.loaded;
+        return bytes;
+      })
+    ));
+    emitProgress(null, "initializing");
     return out;
   }
   async init(variant = "fp16", base = "models/", onProgress = null, expectedTotal = 0) {
@@ -190,26 +227,28 @@ class SakhiyaWeb {
     this.bi = isBilingualConfig(this.cfg); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
     if (this.cfg && this.cfg.laya_sf) {
-      await this._ensureOrt();
       const encF = this.cfg.enc_file || "laya_enc.int8.onnx";
       const decF = this.cfg.dec_file || "laya_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
+      const encUrl = base + encF + cv, decUrl = base + decF + cv;
       let lexP = null;
       let biLexP = null;
-      if (this.bi && SK && typeof SK.loadBiEnLexicon === "function") {
+      if (this.bi && typeof SK !== "undefined" && SK && typeof SK.loadBiEnLexicon === "function") {
         const biLexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
           ? (self.SAKHIYA_BASE + "data/en_lexicon_bi79.tsv.gz")
           : resolveUrl(base, "../../data/en_lexicon_bi79.tsv.gz");
         biLexP = SK.loadBiEnLexicon(biLexUrl);
         this._biLexPromise = biLexP;
-      } else if (this.cfg.lang === "en" && SK && typeof SK.loadEnLexicon === "function") {
+      } else if (this.cfg.lang === "en" && typeof SK !== "undefined" && SK && typeof SK.loadEnLexicon === "function") {
         const lexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
           ? (self.SAKHIYA_BASE + "data/en_lexicon.tsv")
           : resolveUrl(base, "../../data/en_lexicon.tsv");
         lexP = SK.loadEnLexicon(lexUrl);
       }
-      const encUrl = base + encF + cv, decUrl = base + decF + cv;
-      const [encBytes, decBytes] = await this._loadParts([encUrl, decUrl], onProgress, expectedTotal);
+      const [, [encBytes, decBytes]] = await Promise.all([
+        this._ensureOrt(),
+        this._loadParts([encUrl, decUrl], onProgress, expectedTotal),
+      ]);
       this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
       this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
       if (lexP) await lexP;
@@ -229,13 +268,15 @@ class SakhiyaWeb {
     }
     this.laya = false;
     if (this.cfg && this.cfg.studio_flow) {
-      await this._ensureOrt();
       const bbF = this.cfg.backbone_file || "mini_backbone.int8.onnx";
       const cfmF = this.cfg.cfm_file || "mini_cfm_4step.fp16.onnx";
       const vocF = this.cfg.vocos_file || "mini_vocos.fp16.onnx";
       const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=101";
       const bbUrl = base + bbF + sv, cfmUrl = base + cfmF + sv, vocUrl = base + vocF + sv;
-      const [bbBytes, cfmBytes, vocBytes] = await this._loadParts([bbUrl, cfmUrl, vocUrl], onProgress, expectedTotal);
+      const [, [bbBytes, cfmBytes, vocBytes]] = await Promise.all([
+        this._ensureOrt(),
+        this._loadParts([bbUrl, cfmUrl, vocUrl], onProgress, expectedTotal),
+      ]);
       this.sess.s_bb = await createSessionWithFallback(bbBytes, bbUrl);
       this.sess.s_cfm = await createSessionWithFallback(cfmBytes, cfmUrl);
       this.sess.s_voc = await createSessionWithFallback(vocBytes, vocUrl);
