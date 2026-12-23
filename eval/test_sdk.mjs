@@ -108,7 +108,26 @@ assert.equal(terminates, 0, 'switchModel must not terminate the worker');
 assert.equal(voice.model, 'micro-am2');
 assert.equal(active.playing, false);
 assert.ok(workerLog.some(m => m.type === 'cancel'), 'switchModel should cancel active playback group');
-assert.ok(workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://example.org/models/micro-am2/'));
+assert.ok(
+  workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/' && m.expectedBytes === Sakhiya.models['micro-am2'].bytes),
+  'switchModel should resolve default HF Hub URL and expectedBytes for micro-am2'
+);
+assert.equal(Sakhiya.resolveModelUrl('sakhiya-laya', 'https://example.org/'), 'https://huggingface.co/NikitHamal/sakhiya-laya/resolve/main/');
+assert.equal(Sakhiya.resolveModelUrl('sakhiya-laya-en', 'https://example.org/'), 'https://example.org/models/sakhiya-laya-en/');
+
+workerLog.length = 0;
+await voice.switchModel({ model: 'sakhiya-laya-en' });
+assert.ok(
+  workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://example.org/models/sakhiya-laya-en/' && m.expectedBytes === Sakhiya.models['sakhiya-laya-en'].bytes),
+  'switchModel should keep local path resolution for sakhiya-laya-en'
+);
+
+workerLog.length = 0;
+await voice.switchModel({ model: 'sakhiya-laya', modelUrl: '/custom-models/my-laya/' });
+assert.ok(
+  workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://example.org/custom-models/my-laya/' && m.expectedBytes === 0),
+  'switchModel must preserve custom modelUrl overrides'
+);
 
 switchBehavior = 'error';
 await assert.rejects(voice.switchModel({ model: 'nano' }), /switch failed/);
@@ -466,4 +485,345 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   pb.stop();
   pVoice.dispose();
   console.log('PASS: streaming progress, Roman forwarding, norm payload, and inline playback controls');
+}
+
+// ---- Regression tests: unified URL resolution, MC.cachedBytes matchers, multi-part progress aggregation, and Studio app.js ----
+{
+  const tiersData = JSON.parse(source('tiers.json'));
+  const tiers = tiersData.tiers;
+
+  // 1. MC.cachedBytes supports string prefix, array of prefixes, and predicate function
+  const buckets = new Map();
+  const mockCaches = {
+    async open(name) {
+      if (!buckets.has(name)) buckets.set(name, new Map());
+      const store = buckets.get(name);
+      return {
+        async match(req) { const key = typeof req === 'string' ? req : req.url; return store.get(key); },
+        async put(req, res) { const key = typeof req === 'string' ? req : req.url; store.set(key, res); },
+        async keys() { return [...store.keys()].map(url => ({ url })); },
+        async delete(req) { const key = typeof req === 'string' ? req : req.url; return store.delete(key); }
+      };
+    },
+    async delete(name) { buckets.delete(name); }
+  };
+  class CacheResp {
+    constructor(buf, init = {}) {
+      this._buf = buf;
+      this.headers = { get: k => (init.headers || {})[k.toLowerCase()] || null };
+    }
+    async arrayBuffer() { return this._buf; }
+    clone() { return this; }
+    async blob() { return { size: this._buf.byteLength }; }
+  }
+  const cacheStore = await mockCaches.open('sakhiya-models-v2');
+  const seededFiles = [
+    ['https://huggingface.co/NikitHamal/sakhiya-studio-mini/resolve/main/mini_backbone.int8.onnx?rev=1', 5000000],
+    ['https://huggingface.co/NikitHamal/sakhiya-studio-mini/resolve/main/mini_cfm_4step.fp16.onnx?rev=1', 4410921],
+    ['https://huggingface.co/NikitHamal/sakhiya-studio-mini/resolve/main/mini_vocos.fp16.onnx?rev=1', 4000000],
+    ['https://huggingface.co/NikitHamal/sakhiya-laya/resolve/main/laya_enc.int8.onnx?rev=1', 2000000],
+    ['https://huggingface.co/NikitHamal/sakhiya-laya/resolve/main/laya_dec.int8.onnx?rev=1', 3096502],
+    ['https://example.org/models/sakhiya-laya-en/laya_enc.int8.onnx?rev=1', 2039087],
+    ['https://example.org/models/sakhiya-laya-en/laya_dec.int8.onnx?rev=1', 3144598],
+    ['https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/model.q8_0.gguf?r=1', 10517568],
+    ['https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/laya_enc.int8.onnx?rev=1', 1100076],
+    ['https://huggingface.co/NikitHamal/sakhiya-2-nano/resolve/main/laya_enc.int8.onnx?rev=1', 236856],
+    ['https://huggingface.co/NikitHamal/sakhiya-2-femto/resolve/main/laya_enc.int8.onnx?rev=1', 56647],
+  ];
+  for (const [u, sz] of seededFiles) {
+    await cacheStore.put(u, new CacheResp(new ArrayBuffer(sz), { headers: { 'content-length': String(sz) } }));
+  }
+
+  const mcEnv = vm.createContext({
+    URL, Map, Uint8Array, ArrayBuffer, console,
+    location: new URL('https://example.org/'),
+    navigator: {},
+    caches: mockCaches,
+    Response: CacheResp,
+  });
+  mcEnv.window = mcEnv;
+  vm.runInContext(source('modelcache.js'), mcEnv, { filename: 'modelcache.js' });
+  assert.equal(await mcEnv.MC.cachedBytes('/models/sakhiya-laya-en/'), 5183685, 'string prefix matcher must remain compatible');
+  assert.equal(
+    await mcEnv.MC.cachedBytes(['https://huggingface.co/NikitHamal/sakhiya-studio-mini/resolve/main/', '/models/sakhiya-studio-mini/']),
+    13410921,
+    'array prefix matcher must sum matching HF Hub URLs'
+  );
+  assert.equal(
+    await mcEnv.MC.cachedBytes(url => url.includes('/sakhiya-laya/')),
+    5096502,
+    'predicate matcher must filter by URL'
+  );
+
+  // 2. Multi-part progress aggregation in SakhiyaWeb.init (studio_flow 3-part & laya_sf 2-part: cold, warm, partial)
+  const makeChunkedResp = (sizes, withContentLength = true) => {
+    const total = sizes.reduce((a, b) => a + b, 0);
+    const chunks = sizes.map(s => new Uint8Array(s).fill(1));
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: k => (k.toLowerCase() === 'content-length' && withContentLength ? String(total) : 'application/octet-stream') },
+      body: {
+        getReader() {
+          let i = 0;
+          return {
+            async read() {
+              if (i >= chunks.length) return { done: true, value: undefined };
+              return { done: false, value: chunks[i++] };
+            }
+          };
+        }
+      },
+      async arrayBuffer() { return new ArrayBuffer(total); }
+    };
+  };
+
+  async function runMultiPartScenario(cfg, partSizes, cachedSet, expectedTotal) {
+    const events = [];
+    let sessionCreates = 0;
+    const ttsEnv = vm.createContext({
+      URL, Map, Set, Uint8Array, Uint32Array, Float32Array, Float64Array, Int32Array, ArrayBuffer, BigInt, BigInt64Array,
+      Math, console, performance, location: new URL('https://example.org/'),
+      ort: {
+        env: { wasm: { wasmPaths: '', numThreads: 1 } },
+        InferenceSession: { async create() { sessionCreates++; return { inputNames: [] }; } }
+      },
+      MC: {
+        async get(url, _warm, onProgress) {
+          const fname = Object.keys(partSizes).find(k => url.includes(k));
+          const chunks = partSizes[fname];
+          const total = chunks.reduce((a, b) => a + b, 0);
+          if (cachedSet.has(fname)) {
+            if (onProgress) onProgress({ loaded: total, total, cached: true, url });
+            return new ArrayBuffer(total);
+          }
+          let loaded = 0;
+          if (onProgress) onProgress({ loaded: 0, total, cached: false, url });
+          for (const sz of chunks) {
+            loaded += sz;
+            if (onProgress) onProgress({ loaded, total, cached: false, url });
+          }
+          return new ArrayBuffer(total);
+        }
+      },
+      fetch: async url => {
+        if (url.endsWith('config.json')) return { ok: true, async json() { return cfg; } };
+        const fname = Object.keys(partSizes).find(k => url.includes(k));
+        return makeChunkedResp(partSizes[fname]);
+      }
+    });
+    ttsEnv.window = ttsEnv;
+    ttsEnv.self = ttsEnv;
+    vm.runInContext(source('tts.js'), ttsEnv, { filename: 'tts.js' });
+    const engine = new ttsEnv.SakhiyaWeb();
+    await engine.init('tiny', 'https://huggingface.co/NikitHamal/test/resolve/main/', p => events.push({ ...p }), expectedTotal);
+    return { events, sessionCreates };
+  }
+
+  // studio_flow (3 parts) cold download
+  const studioCold = await runMultiPartScenario(
+    { studio_flow: true, model_rev: 'r1', sample_rate: 24000 },
+    { 'mini_backbone.int8.onnx': [2000, 3000], 'mini_cfm_4step.fp16.onnx': [1500, 2500], 'mini_vocos.fp16.onnx': [1000, 2000] },
+    new Set(),
+    12000
+  );
+  assert.equal(studioCold.sessionCreates, 3);
+  const coldDownloads = studioCold.events.filter(e => e.phase === 'downloading');
+  const coldInits = studioCold.events.filter(e => e.phase === 'initializing');
+  assert.ok(coldDownloads.length >= 6, 'Expected streaming download events across all 3 parts');
+  assert.equal(coldInits.length, 1, 'Expected exactly one initializing event after all 3 parts finish');
+  for (let i = 1; i < studioCold.events.length; i++) {
+    assert.ok(studioCold.events[i].loaded >= studioCold.events[i - 1].loaded, 'Aggregate loaded bytes must be strictly non-decreasing');
+  }
+  assert.equal(coldInits[0].loaded, 12000);
+  assert.equal(coldInits[0].total, 12000);
+  assert.equal(coldInits[0].cached, false);
+  assert.equal(coldInits[0].part, 3);
+  assert.equal(coldInits[0].parts, 3);
+
+  // studio_flow (3 parts) warm cache
+  const studioWarm = await runMultiPartScenario(
+    { studio_flow: true, model_rev: 'r1', sample_rate: 24000 },
+    { 'mini_backbone.int8.onnx': [5000], 'mini_cfm_4step.fp16.onnx': [4000], 'mini_vocos.fp16.onnx': [3000] },
+    new Set(['mini_backbone.int8.onnx', 'mini_cfm_4step.fp16.onnx', 'mini_vocos.fp16.onnx']),
+    12000
+  );
+  assert.equal(studioWarm.events.filter(e => e.phase === 'downloading').length, 0, 'Warm cache load must not emit downloading events');
+  assert.equal(studioWarm.events.length, 1);
+  assert.deepEqual(studioWarm.events[0], { loaded: 12000, total: 12000, cached: true, part: 3, parts: 3, phase: 'initializing' });
+
+  // laya_sf (2 parts) partial cache (part 1 cached, part 2 downloaded)
+  const layaPartial = await runMultiPartScenario(
+    { laya_sf: true, model_rev: 'r1', sample_rate: 24000 },
+    { 'laya_enc.int8.onnx': [2000], 'laya_dec.int8.onnx': [1000, 2000] },
+    new Set(['laya_enc.int8.onnx']),
+    5000
+  );
+  const partialDownloads = layaPartial.events.filter(e => e.phase === 'downloading');
+  assert.ok(partialDownloads.length >= 2);
+  assert.equal(partialDownloads[0].loaded, 2000, 'Partial cache download must start from cached part byte offset');
+  assert.equal(partialDownloads[0].part, 2);
+  assert.equal(partialDownloads[0].parts, 2);
+  const partialInits = layaPartial.events.filter(e => e.phase === 'initializing');
+  assert.equal(partialInits.length, 1);
+  assert.equal(partialInits[0].cached, false);
+  assert.equal(partialInits[0].loaded, 5000);
+
+  // 3. Studio app.js: tierForUrl, renderStorage(), getVoice(), and onStatus()
+  const domElements = new Map();
+  function makeEl(tag, cls = '', html = '') {
+    const node = {
+      tag, className: cls, _innerHTML: html, textContent: '', hidden: false,
+      value: '', dataset: {}, children: [], attrs: {},
+      get innerHTML() { return this._innerHTML; },
+      set innerHTML(v) { this._innerHTML = v; this.children.length = 0; },
+      classList: { toggle() {}, contains() { return false; } },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      addEventListener() {},
+      dispatchEvent() {},
+      appendChild(c) { this.children.push(c); return c; },
+      querySelector(sel) {
+        if (sel === 'button') return { onclick: null };
+        if (sel === '[data-try]') return { onclick: null };
+        if (sel === 'input') return { oninput: null };
+        return makeEl('span');
+      },
+      get lastElementChild() {
+        if (!this._child) this._child = { textContent: '' };
+        return this._child;
+      },
+      contains() { return false; }
+    };
+    return node;
+  }
+  for (const id of ['#storage', '#storageTotal', '#tiers', '#modelList', '#text', '#count', '#presets', '#clearText', '#primarySliders', '#sliders', '#reset', '#go', '#golbl', '#dl', '#clearModels', '#mdl', '#rtf', '#msg']) {
+    domElements.set(id, makeEl('div'));
+  }
+  domElements.set('.examples', makeEl('details'));
+  domElements.set('#go .ms', makeEl('span'));
+
+  const statusHistory = [];
+  const origMdl = domElements.get('#mdl');
+  const mdlChild = {
+    _t: '',
+    get textContent() { return this._t; },
+    set textContent(v) { this._t = v; statusHistory.push({ mdl: v, golbl: domElements.get('#golbl').textContent }); }
+  };
+  Object.defineProperty(origMdl, 'lastElementChild', { get: () => mdlChild });
+
+  let capturedOnStatus = null;
+  const appEnv = vm.createContext({
+    URL, Map, Set, Promise, console, performance,
+    Event: class Event { constructor(t) { this.type = t; } },
+    location: new URL('https://example.org/'),
+    document: {
+      querySelector: s => {
+        if (s.startsWith('#r_') || s.startsWith('#v_')) {
+          if (!domElements.has(s)) domElements.set(s, makeEl('input'));
+        }
+        return domElements.get(s) || null;
+      },
+      createElement: t => makeEl(t),
+      addEventListener() {},
+    },
+    MC: mcEnv.MC,
+    Sakhiya: {
+      resolveModelUrl: Sakhiya.resolveModelUrl,
+      warm() {},
+      load(opts) {
+        capturedOnStatus = opts.onStatus;
+        return Promise.resolve({
+          _disposed: false,
+          info: { loadMs: 250 },
+          switchModel(o) { capturedOnStatus = o.onStatus; return Promise.resolve(this); }
+        });
+      }
+    },
+    fetch: async () => ({ json: async () => tiersData }),
+  });
+  appEnv.window = appEnv;
+  vm.runInContext(source('app.js'), appEnv, { filename: 'app.js' });
+  await flush();
+  await flush();
+
+  // Verify tierForUrl matches all 6 HF Hub Nepali models and local sakhiya-laya-en + self-hosted local URLs
+  const tierForUrl = vm.runInContext('tierForUrl', appEnv);
+  for (const t of tiers) {
+    const hfOrDefault = Sakhiya.resolveModelUrl(t.id, 'https://example.org/') + 'weight.onnx';
+    const localSelfHosted = 'https://selfhosted.test/' + t.dir + 'weight.onnx';
+    assert.equal(tierForUrl(hfOrDefault)?.id, t.id, `tierForUrl must match resolved URL for ${t.id}`);
+    assert.equal(tierForUrl(localSelfHosted)?.id, t.id, `tierForUrl must match local URL for ${t.id}`);
+  }
+
+  // Verify sakhiya-worker.js forwards phase, part, parts, and expectedBytes
+  {
+    const wPosted = [];
+    let receivedExpected = null;
+    const wEnv = vm.createContext({
+      console, URL, Promise, Map, Set, Float32Array, Uint8Array,
+      performance: { now: () => 1000 },
+      postMessage(msg) { wPosted.push(msg); },
+      importScripts() {
+        wEnv.SK = { load: () => Promise.resolve(), expand: t => t, async normalizeAsync(t) { return t; } };
+        wEnv.STYLES = { neutral: { pause_scale: 1, pitch_scale: 1, pitch_shift: 0, energy_scale: 1 } };
+        wEnv.MC = { registerModel() {} };
+        wEnv.SakhiyaWeb = class {
+          constructor() { this.sess = {}; this.cfg = null; this.loadMs = 10; }
+          async init(_v, _u, onProgress, expectedTotal) {
+            receivedExpected = expectedTotal;
+            onProgress({ loaded: 1000, total: expectedTotal, cached: false, part: 1, parts: 3, phase: 'downloading' });
+            onProgress({ loaded: 5000, total: expectedTotal, cached: false, part: 2, parts: 3, phase: 'downloading' });
+            onProgress({ loaded: expectedTotal, total: expectedTotal, cached: false, part: 3, parts: 3, phase: 'initializing' });
+          }
+        };
+      },
+      fetch: async () => ({ ok: true, async json() { return { sample_rate: 24000, params: 100, model_rev: 'r1' }; } }),
+    });
+    wEnv.self = wEnv;
+    vm.runInContext(source('sakhiya-worker.js'), wEnv, { filename: 'sakhiya-worker.js' });
+    wEnv.onmessage({
+      data: {
+        type: 'init', id: 10, base: 'https://example.org/', ort: 'https://ort.test/', v: '114',
+        modelUrl: 'https://huggingface.co/NikitHamal/sakhiya-studio-mini/resolve/main/',
+        expectedBytes: 13410921
+      }
+    });
+    await flush();
+    await flush();
+    assert.equal(receivedExpected, 13410921, 'Worker must pass expectedBytes into SakhiyaWeb.init');
+    const modelStatuses = wPosted.filter(m => m.type === 'status' && m.stage === 'model');
+    assert.ok(modelStatuses.some(m => m.phase === 'downloading' && m.part === 1 && m.parts === 3 && m.total === 13410921));
+    assert.ok(modelStatuses.some(m => m.phase === 'initializing' && m.part === 3 && m.parts === 3 && m.loaded === 13410921));
+  }
+
+  // Verify renderStorage() has 7 labeled rows and 0 "Other files"
+  await appEnv.renderStorage();
+  const storageRows = domElements.get('#storage').children;
+  assert.equal(storageRows.length, 7, 'Expected 7 labeled model rows in Device Storage');
+  assert.ok(storageRows.every(r => !r.innerHTML.includes('Other files')), 'Zero cached Nepali models should appear under Other files');
+
+  // Verify warm reload in getVoice() shows "loading from this device…" and "Loading model…"
+  statusHistory.length = 0;
+  await appEnv.getVoice();
+  assert.ok(statusHistory.some(s => s.mdl.includes('loading from this device')), 'Warm reload must show loading from this device');
+  assert.equal(domElements.get('#golbl').textContent, 'Loading model…', 'Warm reload must set #golbl to Loading model…');
+
+  // Verify onStatus handles multi-part downloading monotonically and switches to initializing once
+  statusHistory.length = 0;
+  domElements.get('#golbl').textContent = 'Downloading model…';
+  capturedOnStatus('model', { loaded: 2000000, total: 13410921, cached: false, part: 1, parts: 3, phase: 'downloading' });
+  assert.equal(mdlChild.textContent, 'Sakhiya Studio Mini · 2.0 MB / 13.4 MB');
+  assert.equal(domElements.get('#golbl').textContent, 'Downloading model…');
+  capturedOnStatus('model', { loaded: 8000000, total: 13410921, cached: false, part: 2, parts: 3, phase: 'downloading' });
+  assert.equal(mdlChild.textContent, 'Sakhiya Studio Mini · 8.0 MB / 13.4 MB');
+  assert.equal(domElements.get('#golbl').textContent, 'Downloading model…');
+  capturedOnStatus('model', { loaded: 13410921, total: 13410921, cached: false, part: 3, parts: 3, phase: 'downloading' });
+  assert.equal(mdlChild.textContent, 'Sakhiya Studio Mini · 13.4 MB / 13.4 MB');
+  assert.equal(domElements.get('#golbl').textContent, 'Downloading model…');
+  capturedOnStatus('model', { loaded: 13410921, total: 13410921, cached: false, part: 3, parts: 3, phase: 'initializing' });
+  assert.equal(mdlChild.textContent, 'Sakhiya Studio Mini · initializing…');
+  assert.equal(domElements.get('#golbl').textContent, 'Loading model…');
+  assert.equal(statusHistory.filter(s => s.mdl.includes('initializing')).length, 1, 'Expected exactly one initializing transition');
+
+  console.log('PASS: unified URL resolution, MC.cachedBytes matchers, multi-part progress aggregation, and Studio storage/status');
 }

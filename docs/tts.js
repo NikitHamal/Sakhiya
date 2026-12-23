@@ -128,7 +128,55 @@ class SakhiyaWeb {
     ort.env.wasm.wasmPaths = ORT_URL;
     ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
   }
-  async init(variant = "fp16", base = "models/", onProgress = null) {
+  async _loadParts(urls, onProgress, expectedTotal = 0) {
+    const parts = urls.length;
+    if (typeof onProgress !== "function") {
+      const out = [];
+      for (const u of urls) out.push(await modelBytes(u, null));
+      return out;
+    }
+    const partTotals = new Array(parts).fill(0);
+    let completedBytes = 0;
+    let maxLoaded = 0;
+    let allCached = true;
+    const emit = (payload) => {
+      try { onProgress(payload); } catch (_) {}
+    };
+    const out = [];
+    for (let i = 0; i < parts; i++) {
+      const url = urls[i];
+      let partSawCached = false;
+      const bytes = await modelBytes(url, p => {
+        if (!p) return;
+        const pLoaded = Math.max(0, Number(p.loaded) || 0);
+        const pTotal = Math.max(0, Number(p.total) || 0);
+        if (pTotal > partTotals[i]) partTotals[i] = pTotal;
+        if (pLoaded > partTotals[i]) partTotals[i] = pLoaded;
+        if (p.cached) {
+          partSawCached = true;
+          return;
+        }
+        allCached = false;
+        const loaded = Math.max(maxLoaded, completedBytes + pLoaded);
+        maxLoaded = loaded;
+        const knownSum = partTotals.reduce((a, b) => a + b, 0);
+        const allKnown = i === parts - 1 && pTotal > 0;
+        const total = expectedTotal > 0
+          ? Math.max(expectedTotal, knownSum, loaded)
+          : (allKnown ? Math.max(knownSum, loaded) : 0);
+        emit({ loaded, total, cached: false, part: i + 1, parts, phase: "downloading", url: p.url || url });
+      });
+      if (!partSawCached) allCached = false;
+      partTotals[i] = bytes.byteLength;
+      completedBytes += bytes.byteLength;
+      if (completedBytes > maxLoaded) maxLoaded = completedBytes;
+      out.push(bytes);
+    }
+    const finalTotal = Math.max(completedBytes, maxLoaded);
+    emit({ loaded: finalTotal, total: finalTotal, cached: allCached, part: parts, parts, phase: "initializing" });
+    return out;
+  }
+  async init(variant = "fp16", base = "models/", onProgress = null, expectedTotal = 0) {
     const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
     if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
@@ -146,8 +194,10 @@ class SakhiyaWeb {
           : resolveUrl(base, "../../data/en_lexicon.tsv");
         lexP = SK.loadEnLexicon(lexUrl);
       }
-      this.sess.c_enc = await createSessionWithFallback(await modelBytes(base + encF + cv, onProgress), base + encF + cv);
-      this.sess.c_dec = await createSessionWithFallback(await modelBytes(base + decF + cv, onProgress), base + decF + cv);
+      const encUrl = base + encF + cv, decUrl = base + decF + cv;
+      const [encBytes, decBytes] = await this._loadParts([encUrl, decUrl], onProgress, expectedTotal);
+      this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
+      this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
       if (lexP) await lexP;
       this.laya = true;
       this.studio = false;
@@ -162,9 +212,11 @@ class SakhiyaWeb {
       const cfmF = this.cfg.cfm_file || "mini_cfm_4step.fp16.onnx";
       const vocF = this.cfg.vocos_file || "mini_vocos.fp16.onnx";
       const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=101";
-      this.sess.s_bb = await createSessionWithFallback(await modelBytes(base + bbF + sv, onProgress), base + bbF + sv);
-      this.sess.s_cfm = await createSessionWithFallback(await modelBytes(base + cfmF + sv, onProgress), base + cfmF + sv);
-      this.sess.s_voc = await createSessionWithFallback(await modelBytes(base + vocF + sv, onProgress), base + vocF + sv);
+      const bbUrl = base + bbF + sv, cfmUrl = base + cfmF + sv, vocUrl = base + vocF + sv;
+      const [bbBytes, cfmBytes, vocBytes] = await this._loadParts([bbUrl, cfmUrl, vocUrl], onProgress, expectedTotal);
+      this.sess.s_bb = await createSessionWithFallback(bbBytes, bbUrl);
+      this.sess.s_cfm = await createSessionWithFallback(cfmBytes, cfmUrl);
+      this.sess.s_voc = await createSessionWithFallback(vocBytes, vocUrl);
       this.studio = true;
       this.variant = variant;
       this.loadMs = performance.now() - t0;

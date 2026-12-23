@@ -54,7 +54,8 @@ function installNormalizeWrapper() {
 }
 
 async function loadModel(cfg) {
-  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: 0, cached: false });
+  const expectedBytes = Number(cfg.expectedBytes) || 0;
+  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: expectedBytes, cached: false, phase: "downloading" });
   const engine = tts || new self.SakhiyaWeb();
   // Seed the shared engine with the same config used to version its cache keys.
   const config = await fetch(cfg.modelUrl + 'config.json', { cache: 'no-cache' });
@@ -69,11 +70,18 @@ async function loadModel(cfg) {
   let lastModelPost = 0;
   await engine.init('tiny', cfg.modelUrl, p => {
     const now = performance.now();
-    const done = p.cached || (p.total > 0 && p.loaded >= p.total);
+    const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
     if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
     lastModelPost = now;
-    post({ type: "status", id: cfg.id, stage: "model", loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached });
-  });
+    const msg = {
+      type: "status", id: cfg.id, stage: "model",
+      loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
+    };
+    if (p.phase) msg.phase = p.phase;
+    if (typeof p.part === "number") msg.part = p.part;
+    if (typeof p.parts === "number") msg.parts = p.parts;
+    post(msg);
+  }, expectedBytes);
   tts = engine;
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
   return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };

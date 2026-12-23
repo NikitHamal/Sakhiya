@@ -118,7 +118,14 @@
     return out;
   }
 
-  async function cachedBytes(prefix) { return (await list()).filter(f => f.url.includes(prefix)).reduce((n, f) => n + f.bytes, 0); }
+  async function cachedBytes(matcher) {
+    const match = typeof matcher === "function"
+      ? f => !!matcher(f.url, f)
+      : Array.isArray(matcher)
+        ? f => matcher.some(p => typeof p === "string" && p.length > 0 && f.url.includes(p))
+        : f => f.url.includes(matcher);
+    return (await list()).filter(match).reduce((n, f) => n + f.bytes, 0);
+  }
   async function remove(url) { if (supported) { const c = await open(); await c.delete(url); } }
   async function clear() { if (supported) await caches.delete(NAME); }
 

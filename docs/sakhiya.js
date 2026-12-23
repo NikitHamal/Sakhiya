@@ -38,6 +38,15 @@
   function defaultModelUrl(base, id) {
     return HF_MODEL_URLS[id] || (base + "models/" + modelFolder(id) + "/");
   }
+  function resolveModelUrl(model, base) {
+    var b = base || HOME;
+    if (!/\/$/.test(b)) b += "/";
+    try {
+      var href = (typeof location !== "undefined" && location.href) ? location.href : undefined;
+      b = href ? new URL(b, href).href : b;
+    } catch (_) {}
+    return defaultModelUrl(b, model);
+  }
 
   var MODELS = {
     "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13410921, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
@@ -192,9 +201,13 @@
   };
   Voice.prototype._init = function (opts) {
     var self = this;
+    var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
+      ? opts.expectedBytes
+      : (!opts.modelUrl && MODELS[opts.model] ? MODELS[opts.model].bytes : 0);
     return this._call({
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
-      modelUrl: opts.modelUrl || defaultModelUrl(opts.base, opts.model)
+      modelUrl: opts.modelUrl || defaultModelUrl(opts.base, opts.model),
+      expectedBytes: expectedBytes
     }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
 
@@ -466,12 +479,15 @@
     if (!opts.modelUrl && !MODELS[model]) return Promise.reject(new Error("Unknown model: " + model));
     var modelUrl = opts.modelUrl
       ? new URL(opts.modelUrl.replace(/\/?$/, "/"), location.href).href
-      : (this.base + "models/" + modelFolder(model) + "/");
+      : defaultModelUrl(this.base, model);
+    var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
+      ? opts.expectedBytes
+      : (!opts.modelUrl && MODELS[model] ? MODELS[model].bytes : 0);
     this.stop();
     if (this._group > 0) this._worker.postMessage({ type: "cancel", group: this._group });
     var self = this;
     if (typeof opts.onStatus === "function") this._onStatus = opts.onStatus;
-    return this._call({ type: "switchModel", modelUrl: modelUrl }, [], opts.onStatus).then(
+    return this._call({ type: "switchModel", modelUrl: modelUrl, expectedBytes: expectedBytes }, [], opts.onStatus).then(
       function (m) {
         self.model = model;
         self.info = m.info;
@@ -498,6 +514,7 @@
     version: "0.1.0-preview",
     models: MODELS,
     base: HOME,
+    resolveModelUrl: resolveModelUrl,
     chunkText: chunkText,
     wavBlob: wavBlob,
     wavFromParts: wavFromParts,

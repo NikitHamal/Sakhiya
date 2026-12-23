@@ -23,7 +23,20 @@ const sliderValues = () => { const v = {}; SLIDERS.forEach(([k]) => v[k] = +$("#
 const resetSliders = () => SLIDERS.forEach(([k, , , , , d, u]) => { const r = $("#r_" + k); r.value = d; $("#v_" + k).textContent = (+r.value).toFixed(2) + u; });
 
 /* ---- models kept on this device ---- */
-const tierForUrl = url => TIERS.find(x => url.includes("/" + x.dir.replace(/\/$/, "") + "/")) || null;
+const appBase = () => new URL("./", location.href).href;
+const tierUrlMatchers = t => {
+  const prefixes = [];
+  if (window.Sakhiya && typeof Sakhiya.resolveModelUrl === "function") {
+    const resolved = Sakhiya.resolveModelUrl(t.id, appBase());
+    if (resolved) prefixes.push(resolved);
+  }
+  if (t.dir) {
+    const local = "/" + t.dir.replace(/^\/+|\/+$/g, "") + "/";
+    if (!prefixes.includes(local)) prefixes.push(local);
+  }
+  return prefixes;
+};
+const tierForUrl = url => TIERS.find(x => tierUrlMatchers(x).some(p => url.includes(p))) || null;
 async function renderStorage() {
   const box = $("#storage"), tot = $("#storageTotal"); if (!box) return;
   if (!window.MC || !MC.supported) { box.innerHTML = '<p class="muted">This browser cannot keep models between visits.</p>'; tot.textContent = ""; return; }
@@ -88,21 +101,23 @@ async function getVoice() {
   if (voice && voiceTier === t.id) return voice;
   if (loading && loading.id === t.id) return loading.p;
   stopPlayback();
-  const cached = window.MC && MC.supported ? await MC.cachedBytes("/" + t.dir.replace(/\/$/, "") + "/") : 0;
+  const cached = window.MC && MC.supported ? await MC.cachedBytes(tierUrlMatchers(t)) : 0;
   status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
   const onStatus = (s, d) => {
     if (s === "runtime") {
       status("starting engine…");
     } else if (s === "model") {
-      if (d && d.cached) {
+      const initializing = d && (
+        d.phase === "initializing"
+        || (!d.phase && (d.cached || (d.total > 0 && d.loaded >= d.total)))
+        || (d.cached && (!d.parts || d.part >= d.parts))
+      );
+      if (initializing) {
         status(`${t.label} · initializing…`);
         $("#golbl").textContent = "Loading model…";
       } else if (d && d.loaded > 0) {
-        if (d.total > 0 && d.loaded >= d.total) {
-          status(`${t.label} · initializing…`);
-          $("#golbl").textContent = "Loading model…";
-        } else if (d.total > 0) {
+        if (d.total > 0) {
           status(`${t.label} · ${fmtSize(d.loaded)} / ${fmtSize(d.total)}`);
         } else {
           status(`${t.label} · downloading ${fmtSize(d.loaded)}…`);
@@ -130,8 +145,8 @@ async function getVoice() {
   const canSwitch = voice && !voice._disposed && typeof voice.switchModel === "function";
   if (canSwitch) voiceTier = null;
   const req = canSwitch
-    ? voice.switchModel({ model: t.id, onStatus })
-    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, onStatus });
+    ? voice.switchModel({ model: t.id, expectedBytes: t.int8_bytes, onStatus })
+    : Sakhiya.load({ model: t.id, base: appBase(), expectedBytes: t.int8_bytes, onStatus });
   const p = req
     .then(v => {
       voice = v;
