@@ -489,7 +489,7 @@
     [/\bProf\./gi,"Professor"],[/\bSt\./gi,"Saint"],[/\bJr\./gi,"Junior"],[/\bSr\./gi,"Senior"],
     [/\bvs\./gi,"versus"],[/\betc\./gi,"et cetera"],[/\be\.g\./gi,"for example"],[/\bi\.e\./gi,"that is"],
     [/\bInc\./gi,"Incorporated"],[/\bLtd\./gi,"Limited"],[/\bCorp\./gi,"Corporation"],
-    [/\bDept\./gi,"Department"],[/\bApprox\./gi,"Approximately"],[/\bMin\./gi,"minute"],[/\bMax\./gi,"maximum"],[/\bAvg\./gi,"Average"],[/\bNo\./gi,"Number"],
+    [/\bDept\./gi,"Department"],[/\bApprox\./gi,"Approximately"],[/\bMin\./gi,"minute"],[/\bMax\./gi,"maximum"],[/\bAvg\./gi,"Average"],[/\bNo\.(?=\s*\d)/gi,"Number "],
     [/\bJan\./gi,"January"],[/\bFeb\./gi,"February"],[/\bMar\./gi,"March"],[/\bApr\./gi,"April"],
     [/\bAug\./gi,"August"],[/\bSept?\./gi,"September"],[/\bOct\./gi,"October"],[/\bNov\./gi,"November"],[/\bDec\./gi,"December"],
     [/\bU\.S\.A\./gi,"U S A"],[/\bU\.S\./gi,"U S"],[/\bU\.K\./gi,"U K"],[/\bA\.I\./gi,"A I"],
@@ -567,7 +567,33 @@
     return spec.split(/\s+/).filter(Boolean).map(tok => tok.startsWith("ˈ") ? [tok.slice(1), 1] : (tok.startsWith("ˌ") ? [tok.slice(1), 2] : [tok, 0]));
   }
   for (const [k, spec] of Object.entries(RAW_EN76_LEX)) EN76_LEX[k] = parseEn76Spec(spec);
-  const lex76 = w => { const v = EN76_LEX[w]; return (typeof v === "string" ? parseEn76Spec(v) : v).map(x => [x[0], x[1]]); };
+  // The big dictionary in packed form (tools/pack_en_lexicon.py): lines in byte order, "word<tab>one byte per phoneme".
+  // It stays packed in memory and is searched by halving. The words written out above are always tried first.
+  let _enPack = null;
+  const PACK_HEAD = "SLX1\n";
+  function packedRow(w) {
+    const buf = _enPack;
+    let lo = PACK_HEAD.length, hi = buf ? buf.length : 0;
+    while (lo < hi) {
+      let at = (lo + hi) >>> 1;
+      while (at > lo && buf[at - 1] !== 10) at--;
+      let i = 0;
+      while (i < w.length && buf[at + i] === w.charCodeAt(i)) i++;
+      const c = buf[at + i];
+      if (i === w.length && c === 9) return at + i + 1;
+      // the tab after a shorter word sorts before every letter
+      if (i < w.length && (c === 9 || c < w.charCodeAt(i))) lo = buf.indexOf(10, at) + 1; else hi = at;
+    }
+    return 0;
+  }
+  const hasEn = w => w in EN76_LEX || packedRow(w) > 0;
+  const lex76 = w => {
+    const v = EN76_LEX[w];
+    if (v) return (typeof v === "string" ? parseEn76Spec(v) : v).map(x => [x[0], x[1]]);
+    const out = [];
+    for (let i = packedRow(w); _enPack[i] !== 10; i++) out.push([EN76_SYMS[17 + (_enPack[i] - 32) % 60], Math.floor((_enPack[i] - 32) / 60)]);
+    return out;
+  };
   let _enLexLoaded = false, _enLexPromise = null;
   function setEnLexicon(tsvText) {
     if (!tsvText) return 0;
@@ -588,19 +614,32 @@
     _enLexLoaded = true;
     return added;
   }
+  function setEnLexiconPacked(bytes) {
+    for (let i = 0; i < PACK_HEAD.length; i++) if (bytes[i] !== PACK_HEAD.charCodeAt(i)) throw new Error("not a packed dictionary");
+    if (bytes[bytes.length - 1] !== 10) throw new Error("packed dictionary cut short");
+    _enPack = bytes;
+    _enLexLoaded = true;
+  }
+  // en_lexicon.tsv has a smaller packed copy beside it. Where that cannot be fetched or unpacked, the .tsv is read.
   function loadEnLexicon(url) {
     if (_enLexLoaded) return Promise.resolve(true);
     if (_enLexPromise) return _enLexPromise;
     if (!url) return Promise.resolve(false);
     const useMc = typeof window !== "undefined" && window.MC && typeof window.MC.get === "function";
     if (!useMc && typeof fetch !== "function") return Promise.resolve(false);
-    const loadP = useMc
+    const bytes = u => useMc ? window.MC.get(u) : fetch(u).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); });
+    const text = () => useMc
       ? window.MC.get(url).then(buf => new TextDecoder().decode(buf))
       : fetch(url).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); });
-    _enLexPromise = loadP.then(txt => {
-      setEnLexicon(txt);
-      return true;
-    }).catch(() => {
+    const packed = String(url).replace(/en_lexicon\.tsv(?=$|[?#])/, "en_lexicon.bin.gz");
+    const canUnpack = packed !== String(url) && typeof DecompressionStream === "function" && typeof Response === "function";
+    const loadP = canUnpack
+      ? bytes(packed)
+        .then(buf => new Response(new Response(buf).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
+        .then(buf => setEnLexiconPacked(new Uint8Array(buf)))
+        .catch(() => text().then(setEnLexicon))
+      : text().then(setEnLexicon);
+    _enLexPromise = loadP.then(() => true).catch(() => {
       _enLexPromise = null;
       return false;
     });
@@ -711,9 +750,9 @@
     if (!w) return [];
     if (w.length === 1 && LETTERS76[w]) return parseEn76Spec(LETTERS76[w]);
     // capitals are said letter by letter (PDF, IT), unless they make a word (OPEN, NASA)
-    if (/^[A-Z]{2,5}$/.test(orig) && !CAPITAL_WORDS.has(orig) && (COMMON_CAPS.has(orig) || !/[AEIOUY]/.test(orig) || !(w in EN76_LEX))) return w in RAW_EN76_LEX ? lex76(w) : spell76(w);
-    if (w in EN76_LEX) return lex76(w);
-    if (raw !== w && raw in EN76_LEX) return lex76(raw);
+    if (/^[A-Z]{2,5}$/.test(orig) && !CAPITAL_WORDS.has(orig) && (COMMON_CAPS.has(orig) || !/[AEIOUY]/.test(orig) || !hasEn(w))) return w in RAW_EN76_LEX ? lex76(w) : spell76(w);
+    if (hasEn(w)) return lex76(w);
+    if (raw !== w && hasEn(raw)) return lex76(raw);
     if (w.includes("-")) {
       const parts = w.split("-").filter(Boolean);
       if (parts.length > 1) {
@@ -729,30 +768,30 @@
       if (["p","t","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
       return base.concat([["z",0]]);
     }
-    if (w.length > 4 && w.endsWith("ing") && (w.slice(0, -3) in EN76_LEX || (w.slice(0, -3) + "e") in EN76_LEX)) {
-      const stem = (w.slice(0, -3) in EN76_LEX) ? w.slice(0, -3) : (w.slice(0, -3) + "e");
+    if (w.length > 4 && w.endsWith("ing") && (hasEn(w.slice(0, -3)) || hasEn(w.slice(0, -3) + "e"))) {
+      const stem = hasEn(w.slice(0, -3)) ? w.slice(0, -3) : (w.slice(0, -3) + "e");
       return lex76(stem).concat([["ɪ",0],["ŋ",0]]);
     }
-    if (w.length > 4 && w.endsWith("ed") && (w.slice(0, -2) in EN76_LEX || w.slice(0, -1) in EN76_LEX)) {
-      const stem = (w.slice(0, -2) in EN76_LEX) ? w.slice(0, -2) : w.slice(0, -1);
+    if (w.length > 4 && w.endsWith("ed") && (hasEn(w.slice(0, -2)) || hasEn(w.slice(0, -1)))) {
+      const stem = hasEn(w.slice(0, -2)) ? w.slice(0, -2) : w.slice(0, -1);
       const base = lex76(stem);
       const lc = base.length ? base[base.length - 1][0] : "";
       if (lc === "t" || lc === "d") return base.concat([["ɪ",0],["d",0]]);
       if (["p","k","f","θ","s","ʃ","tʃ"].includes(lc)) return base.concat([["t",0]]);
       return base.concat([["d",0]]);
     }
-    if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && w.slice(0, -1) in EN76_LEX) {
+    if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && hasEn(w.slice(0, -1))) {
       const base = lex76(w.slice(0, -1));
       const lc = base.length ? base[base.length - 1][0] : "";
       if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
       if (["p","t","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
       return base.concat([["z",0]]);
     }
-    if (w.length > 4 && w.endsWith("ly") && w.slice(0, -2) in EN76_LEX) {
+    if (w.length > 4 && w.endsWith("ly") && hasEn(w.slice(0, -2))) {
       return lex76(w.slice(0, -2)).concat([["l",0],["i",0]]);
     }
     // the endings enLtsWord knows (-ing, -ness, -er ...) come first; the add-on does the same
-    if (looksNepali(w) && !/^[A-Z]{2,5}$/.test(orig) && !["ing", "ness", "ment", "ly", "er", "ed"].some(x => w.endsWith(x) && w.length > x.length + 2 && [w.slice(0, -x.length), w.slice(0, -x.length) + "e"].some(b => b in EN76_LEX))) return anglicise(nameByLetters(w), w);
+    if (looksNepali(w) && !/^[A-Z]{2,5}$/.test(orig) && !["ing", "ness", "ment", "ly", "er", "ed"].some(x => w.endsWith(x) && w.length > x.length + 2 && [w.slice(0, -x.length), w.slice(0, -x.length) + "e"].some(b => hasEn(b)))) return anglicise(nameByLetters(w), w);
     return biSeqToEn76(enLtsWord(orig));
   }
   function vocaSymbolsEn(text, vocabSymbols = null) {
@@ -869,14 +908,14 @@
   const LATIN = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
   const latinWords = t => String(t).match(LATIN) || [];
   function sureNepali(w) {
-    return SURE_NE.has(w) || /^x[aeiou]/.test(w) && !/^x(?:i[ao]|ender|eno)/.test(w) || /chh/.test(w) || /(?:haru|harulai|lagyo|yeko|eko|iyo|laai|unu|inchha|nxa|nxu|rxa|rxu)$/.test(w) && !(w in EN76_LEX);
+    return SURE_NE.has(w) || /^x[aeiou]/.test(w) && !/^x(?:i[ao]|ender|eno)/.test(w) || /chh/.test(w) || /(?:haru|harulai|lagyo|yeko|eko|iyo|laai|unu|inchha|nxa|nxu|rxa|rxu)$/.test(w) && !hasEn(w);
   }
   // how each English-lettered word of a sentence is to be read: "en", or "ne" for the transliterator
   function readLatin(text) {
     const words = latinWords(text), low = words.map(w => w.toLowerCase().replace(/’/g, "'"));
     const isName = w => !!(SK.nameDeva && SK.nameDeva(w));
-    const isEn = low.map((w, i) => w.length > 1 && (w in EN76_LEX || /['-]/.test(w) || (w.endsWith("s") && w.slice(0, -1) in EN76_LEX) || (/(?:ing|ed|ly)$/.test(w) && en76Known(w))));
-    const caps = words.map(w => /^[A-Z]{2,5}s?$/.test(w) && !(w.toLowerCase() in EN76_LEX && words.length > 2 && words.every(x => x === x.toUpperCase())));
+    const isEn = low.map((w, i) => w.length > 1 && (hasEn(w) || /['-]/.test(w) || (w.endsWith("s") && hasEn(w.slice(0, -1))) || (/(?:ing|ed|ly)$/.test(w) && en76Known(w))));
+    const caps = words.map(w => /^[A-Z]{2,5}s?$/.test(w) && !(hasEn(w.toLowerCase()) && words.length > 2 && words.every(x => x === x.toUpperCase())));
     const direct = (SK.F && SK.F.direct) || {};
     const long = low.map((w, i) => i).filter(i => low[i].length > 1 && !caps[i]);
     const sure = low.filter(sureNepali).length, weak = low.filter(w => WEAK_NE.has(w)).length;
@@ -892,7 +931,7 @@
       return isEn[i] ? (long.length < 3 && low[i] in direct ? "ne" : "en") : looksNepali(low[i]) ? "ne" : "en";
     });
   }
-  const en76Known = w => w in EN76_LEX || ["ing", "ed", "ly"].some(e => w.endsWith(e) && [w.slice(0, -e.length), w.slice(0, -e.length) + "e"].some(b => b in EN76_LEX));
+  const en76Known = w => hasEn(w) || ["ing", "ed", "ly"].some(e => w.endsWith(e) && [w.slice(0, -e.length), w.slice(0, -e.length) + "e"].some(b => hasEn(b)));
   // Text with its English words and letters written in Devanagari; Nepali in English letters is left as it is.
   function englishToDeva(text) {
     return String(text).split(/(\n+|[।॥?!]+|\.(?=\s|$))/).map(part => {

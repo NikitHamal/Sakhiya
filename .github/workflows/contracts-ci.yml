@@ -24,6 +24,8 @@ jobs:
         run: python3 tools/manifest_v1.py validate docs/tiers.json
       - name: Verify docs/tiers.json against docs/models/ files
         run: python3 tools/verify_tiers_manifest.py
+      - name: Check the packed English dictionary matches the .tsv
+        run: python3 tools/pack_en_lexicon.py --check
       - name: Run audio bridge and eval_clean contract tests
         run: node eval/test_audio_bridge.mjs
       - name: Run config-driven cache warming regression tests
