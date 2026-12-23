@@ -40,6 +40,13 @@ function resolveUrl(base, rel) {
   const p = new URL(rel, "http://local/" + base.replace(/^\/+/, "")).pathname;
   return base.startsWith("/") ? p : p.replace(/^\/+/, "");
 }
+function isBilingualConfig(c) {
+  if (!c) return false;
+  if (c.lang === "ne-en") return true;
+  if (c.vocab === "bi79" || c.vocab === "bi81") return true;
+  if (Array.isArray(c.symbols) && c.symbols.length >= 79 && c.symbols[1] === "|") return true;
+  return false;
+}
 const STYLES = {
   neutral: { style_id: 0, rate: 0.96, pitch_shift: 0.0, pitch_scale: 1.12, energy_scale: 1.0, pause_scale: 1.0 },
   news: { style_id: 0, rate: 0.96, pitch_shift: -0.03, pitch_scale: 1.12, energy_scale: 1.06, pause_scale: 1.0 },
@@ -180,7 +187,7 @@ class SakhiyaWeb {
     const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
     if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
-    this.bi = !!(this.cfg.symbols && this.cfg.symbols.length >= 79 && this.cfg.single_graph); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
+    this.bi = isBilingualConfig(this.cfg); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
     if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
     if (this.cfg && this.cfg.laya_sf) {
       await this._ensureOrt();
@@ -188,7 +195,14 @@ class SakhiyaWeb {
       const decF = this.cfg.dec_file || "laya_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
       let lexP = null;
-      if (this.cfg.lang === "en" && SK && typeof SK.loadEnLexicon === "function") {
+      let biLexP = null;
+      if (this.bi && SK && typeof SK.loadBiEnLexicon === "function") {
+        const biLexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
+          ? (self.SAKHIYA_BASE + "data/en_lexicon_bi79.tsv.gz")
+          : resolveUrl(base, "../../data/en_lexicon_bi79.tsv.gz");
+        biLexP = SK.loadBiEnLexicon(biLexUrl);
+        this._biLexPromise = biLexP;
+      } else if (this.cfg.lang === "en" && SK && typeof SK.loadEnLexicon === "function") {
         const lexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
           ? (self.SAKHIYA_BASE + "data/en_lexicon.tsv")
           : resolveUrl(base, "../../data/en_lexicon.tsv");
@@ -199,6 +213,14 @@ class SakhiyaWeb {
       this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
       this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
       if (lexP) await lexP;
+      if (biLexP) {
+        let timer = null;
+        await Promise.race([
+          biLexP,
+          new Promise(res => { timer = setTimeout(res, 250); }),
+        ]).catch(() => {});
+        if (timer !== null) clearTimeout(timer);
+      }
       this.laya = true;
       this.studio = false;
       this.variant = variant;
@@ -813,14 +835,18 @@ class SakhiyaWeb {
   async _sayLaya(text, opt = {}) {
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
     const evalClean = !!opt.eval_clean;
-    const isEn = c.lang === "en" || (Array.isArray(c.symbols) && c.symbols[1] === "<bos>");
-    const lang = isEn ? "en" : (opt.lang || "ne");
+    const isBi = isBilingualConfig(c);
+    const isEn = !isBi && (c.lang === "en" || (Array.isArray(c.symbols) && c.symbols[1] === "<bos>"));
+    const biLang = (opt.lang === "en" || opt.lang === "ne") ? opt.lang : "auto";
+    const lang = isEn ? "en" : (isBi ? biLang : (opt.lang || "ne"));
     const baseSpeed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
     const pauseScale = Number(opt.pause_scale ?? 1.0);
     const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? opt.pitch_scale ?? c.default_pitch_range ?? 1.0)));
     const norm = isEn
       ? (SK.normalizeEn ? SK.normalizeEn(String(text || "")) : String(text || "").trim())
-      : await SK.normalizeAsync(String(text || ""), lang);
+      : isBi
+        ? String(text || "").normalize("NFC").trim()
+        : await SK.normalizeAsync(String(text || ""), lang);
     const sentChunks = this._splitToPlan(norm, evalClean);
     const isLong = sentChunks.length > 1;
     const scope = isLong ? "long_form" : "chunk";
@@ -860,8 +886,9 @@ class SakhiyaWeb {
         }
       }
     } else {
+      const clauseRe = isBi ? /[A-Za-z\u0900-\u097F]/ : /[\u0900-\u097F]/;
       for (const sc of sentChunks) {
-        const parts = sc.text.split(/\s*,\s*/).filter(s => /[\u0900-\u097F]/.test(s));
+        const parts = sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));
         if (parts.length <= 1) {
           chunks.push(sc);
         } else {
@@ -888,7 +915,9 @@ class SakhiyaWeb {
     for (let ci = 0; ci < chunks.length; ci++) {
       const { text: chunk, gapMs, rateMult } = chunks[ci];
       const speed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
-      const vo = isEn ? SK.vocaSymbolsEn(chunk, c.symbols) : SK.vocaSymbols(chunk, lang);
+      const vo = isEn
+        ? SK.vocaSymbolsEn(chunk, c.symbols)
+        : (isBi ? SK.vocaSymbolsBi(chunk, biLang, c.symbols) : SK.vocaSymbols(chunk, lang));
       if (isEn) {
         if (!vo.words || vo.words.length === 0) continue;
         enWordCount += vo.words.length;

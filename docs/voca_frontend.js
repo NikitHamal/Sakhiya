@@ -23,12 +23,95 @@
   const EN_VOW = ["ɪ", "ʊ", "æ", "ɑ", "ɜ", "ə", "eɪ", "aɪ", "ɔɪ", "aʊ", "oʊ"];
   const VOWELS = new Set(BASEV.concat(BASEV.map(v => v + T)).concat(EN_VOW));
   const BI_SYMS = ["_","|","<s>","</s>",",",".","?","!",";","k","kʰ","g","gʱ","ŋ","ts","tsʰ","dz","dzʱ","ɲ","ʈ","ʈʰ","ɖ","ɖʱ","ɳ","t̪","t̪ʰ","d̪","d̪ʱ","n","p","pʰ","b","bʱ","m","j","r","l","w","ʃ","s","h","ɽ","ɽʱ","z","f","ʌ","a","i","u","e","o","ɛ","ɔ","ʌ̃","ã","ĩ","ũ","ẽ","õ","ɛ̃","ɔ̃","θ","ð","v","ʒ","tʃ","dʒ","ɹ","ɪ","ʊ","æ","ɑ","ɜ","ə","eɪ","aɪ","ɔɪ","aʊ","oʊ"];
+  const BI_SYM_SET = new Set(BI_SYMS);
   const RAW_EN_LEX = {"a":"ə","an":"ˈæ n","the":"ð ə","and":"ˈæ n d̪","or":"ˈɔ ɹ","but":"b ˈʌ t̪","in":"ˈɪ n","on":"ˈɑ n","at":"ˈæ t̪","to":"t̪ ˈu","for":"f ˈɔ ɹ","of":"ˈʌ v","with":"w ˈɪ ð","without":"w ɪ ð ˈaʊ t̪","from":"f ɹ ˈʌ m","by":"b ˈaɪ","as":"ˈæ z","into":"ˈɪ n t̪ u","through":"θ ɹ ˈu","before":"b ɪ f ˈɔ ɹ","after":"ˈæ f t̪ ə ɹ","about":"ə b ˈaʊ t̪","is":"ˈɪ z","are":"ˈɑ ɹ","am":"ˈæ m","was":"w ˈɑ z","were":"w ˈɜ ɹ","be":"b ˈi","been":"b ˈɪ n","being":"b ˈi ɪ ŋ","have":"h ˈæ v","has":"h ˈæ z","had":"h ˈæ d̪","do":"d̪ ˈu","does":"d̪ ˈʌ z","did":"d̪ ˈɪ d̪","will":"w ˈɪ l","would":"w ˈʊ d̪","can":"k ˈæ n","could":"k ˈʊ d̪","should":"ʃ ˈʊ d̪","may":"m ˈeɪ","might":"m ˈaɪ t̪","i":"ˈaɪ","you":"j ˈu","he":"h ˈi","she":"ʃ ˈi","it":"ˈɪ t̪","we":"w ˈi","they":"ð ˈeɪ","me":"m ˈi","him":"h ˈɪ m","her":"h ˈɜ ɹ","us":"ˈʌ s","them":"ð ˈɛ m","my":"m ˈaɪ","your":"j ˈɔ ɹ","our":"ˈaʊ ə ɹ","their":"ð ˈɛ ɹ","this":"ð ˈɪ s","that":"ð ˈæ t̪","these":"ð ˈi z","those":"ð ˈoʊ z","what":"w ˈʌ t̪","which":"w ˈɪ tʃ","who":"h ˈu","where":"w ˈɛ ɹ","when":"w ˈɛ n","why":"w ˈaɪ","how":"h ˈaʊ","not":"n ˈɑ t̪","no":"n ˈoʊ","yes":"j ˈɛ s","so":"s ˈoʊ","if":"ˈɪ f","then":"ð ˈɛ n","here":"h ˈɪ ɹ","there":"ð ˈɛ ɹ","all":"ˈɔ l","every":"ˈɛ v ɹ i","everyone":"ˈɛ v ɹ i w ˌʌ n","one":"w ˈʌ n","two":"t̪ ˈu","three":"θ ɹ ˈi","four":"f ˈɔ ɹ","five":"f ˈaɪ v","six":"s ˈɪ k s","seven":"s ˈɛ v ə n","eight":"ˈeɪ t̪","nine":"n ˈaɪ n","ten":"t̪ ˈɛ n","thirty":"θ ˈɜ ɹ t̪ i","zero":"z ˈɪ ɹ oʊ","first":"f ˈɜ ɹ s t̪","second":"s ˈɛ k ə n d̪","third":"θ ˈɜ ɹ d̪","hello":"h ə l ˈoʊ","hi":"h ˈaɪ","hey":"h ˈeɪ","welcome":"w ˈɛ l k ə m","morning":"m ˈɔ ɹ n ɪ ŋ","evening":"ˈi v n ɪ ŋ","night":"n ˈaɪ t̪","day":"d̪ ˈeɪ","days":"d̪ ˈeɪ z","week":"w ˈi k","weekend":"w ˈi k ˌɛ n d̪","month":"m ˈʌ n θ","year":"j ˈɪ ɹ","today":"t̪ ə d̪ ˈeɪ","today's":"t̪ ə d̪ ˈeɪ z","tomorrow":"t̪ ə m ˈɑ ɹ oʊ","yesterday":"j ˈɛ s t̪ ə ɹ d̪ eɪ","world":"w ˈɜ ɹ l d̪","nepal":"n ə p ˈɑ l","nepali":"n ə p ˈɑ l i","kathmandu":"k ɑ t̪ m ˈæ n d̪ u","sakhiya":"s ˈʌ kʰ i j a","english":"ˈɪ ŋ g l ɪ ʃ","language":"l ˈæ ŋ g w ɪ dʒ","voice":"v ˈɔɪ s","voices":"v ˈɔɪ s ɪ z","speech":"s p ˈi tʃ","audio":"ˈɔ d̪ i oʊ","sound":"s ˈaʊ n d̪","clean":"k l ˈi n","clear":"k l ˈɪ ɹ","clearly":"k l ˈɪ ɹ l i","fast":"f ˈæ s t̪","slow":"s l ˈoʊ","slowly":"s l ˈoʊ l i","careful":"k ˈɛ ɹ f ə l","carefully":"k ˈɛ ɹ f ə l i","speed":"s p ˈi d̪","quality":"k w ˈɑ l ɪ t̪ i","accurate":"ˈæ k j ə ɹ ə t̪","natural":"n ˈæ tʃ ə ɹ ə l","model":"m ˈɑ d̪ ə l","models":"m ˈɑ d̪ ə l z","ai":"ˌeɪ ˈaɪ","openai":"ˈoʊ p ə n ˌeɪ ˈaɪ","open":"ˈoʊ p ə n","opened":"ˈoʊ p ə n d̪","close":"k l ˈoʊ z","closing":"k l ˈoʊ z ɪ ŋ","window":"w ˈɪ n d̪ oʊ","google":"g ˈu g ə l","gemini":"dʒ ˈɛ m ɪ n aɪ","claude":"k l ˈɔ d̪","gpt":"dʒ i p i t̪ ˈi","tts":"t̪ i t̪ i ˈɛ s","qr":"k j ˈu ˈɑ ɹ","neon":"n ˈi ɑ n","point":"p ˈɔɪ n t̪","pro":"p ɹ ˈoʊ","ultra":"ˈʌ l t̪ ɹ ə","please":"p l ˈi z","send":"s ˈɛ n d̪","report":"ɹ ɪ p ˈɔ ɹ t̪","email":"ˈi m eɪ l","phone":"f ˈoʊ n","smartphone":"s m ˈɑ ɹ t̪ f oʊ n","mobile":"m ˈoʊ b ə l","android":"ˈæ n d̪ ɹ ɔɪ d̪","app":"ˈæ p","application":"ˌæ p l ɪ k ˈeɪ ʃ ə n","software":"s ˈɔ f t̪ w ɛ ɹ","hardware":"h ˈɑ ɹ d̪ w ɛ ɹ","web":"w ˈɛ b","website":"w ˈɛ b s aɪ t̪","browser":"b ɹ ˈaʊ z ə ɹ","offline":"ˈɔ f l aɪ n","online":"ˈɑ n l aɪ n","internet":"ˈɪ n t̪ ə ɹ n ɛ t̪","laptop":"l ˈæ p t̪ ɑ p","computer":"k ə m p j ˈu t̪ ə ɹ","computing":"k ə m p j ˈu t̪ ɪ ŋ","cloud":"k l ˈaʊ d̪","artificial":"ˌɑ ɹ t̪ ɪ f ˈɪ ʃ ə l","intelligence":"ɪ n t̪ ˈɛ l ɪ dʒ ə n s","technology":"t̪ ɛ k n ˈɑ l ə dʒ i","tech":"t̪ ˈɛ k","digital":"d̪ ˈɪ dʒ ɪ t̪ ə l","settings":"s ˈɛ t̪ ɪ ŋ z","setting":"s ˈɛ t̪ ɪ ŋ","turn":"t̪ ˈɜ ɹ n","assistance":"ə s ˈɪ s t̪ ə n s","assistant":"ə s ˈɪ s t̪ ə n t̪","weather":"w ˈɛ ð ə ɹ","stay":"s t̪ ˈeɪ","change":"tʃ ˈeɪ n dʒ","changing":"tʃ ˈeɪ n dʒ ɪ ŋ","learn":"l ˈɜ ɹ n","learning":"l ˈɜ ɹ n ɪ ŋ","bridge":"b ɹ ˈɪ dʒ","traffic":"t̪ ɹ ˈæ f ɪ k","team":"t̪ ˈi m","ship":"ʃ ˈɪ p","shipped":"ʃ ˈɪ p t̪","customer":"k ˈʌ s t̪ ə m ə ɹ","customers":"k ˈʌ s t̪ ə m ə ɹ z","meeting":"m ˈi t̪ ɪ ŋ","start":"s t̪ ˈɑ ɹ t̪","starts":"s t̪ ˈɑ ɹ t̪ s","water":"w ˈɔ t̪ ə ɹ","school":"s k ˈu l","schools":"s k ˈu l z","education":"ˌɛ dʒ ə k ˈeɪ ʃ ə n","foundation":"f aʊ n d̪ ˈeɪ ʃ ə n","healthy":"h ˈɛ l θ i","community":"k ə m j ˈu n ɪ t̪ i","battery":"b ˈæ t̪ ə ɹ i","last":"l ˈæ s t̪","lasts":"l ˈæ s t̪ s","single":"s ˈɪ ŋ g ə l","charge":"tʃ ˈɑ ɹ dʒ","scan":"s k ˈæ n","download":"d̪ ˈaʊ n l oʊ d̪","read":"ɹ ˈɛ d̪","reading":"ɹ ˈi d̪ ɪ ŋ","chapter":"tʃ ˈæ p t̪ ə ɹ","simple":"s ˈɪ m p ə l","available":"ə v ˈeɪ l ə b ə l","market":"m ˈɑ ɹ k ɪ t̪","high":"h ˈaɪ","higher":"h ˈaɪ ə ɹ","announcement":"ə n ˈaʊ n s m ə n t̪","announced":"ə n ˈaʊ n s t̪","call":"k ˈɔ l","calling":"k ˈɔ l ɪ ŋ","help":"h ˈɛ l p","release":"ɹ ɪ l ˈi s","source":"s ˈɔ ɹ s","leave":"l ˈi v","leaves":"l ˈi v z","platform":"p l ˈæ t̪ f ɔ ɹ m","patience":"p ˈeɪ ʃ ə n s","practice":"p ɹ ˈæ k t̪ ɪ s","run":"ɹ ˈʌ n","runs":"ɹ ˈʌ n z","running":"ɹ ˈʌ n ɪ ŋ","entirely":"ɪ n t̪ ˈaɪ ə ɹ l i","festival":"f ˈɛ s t̪ ɪ v ə l","begin":"b ɪ g ˈɪ n","begins":"b ɪ g ˈɪ n z","whole":"h ˈoʊ l","city":"s ˈɪ t̪ i","ready":"ɹ ˈɛ d̪ i","remember":"ɹ ɪ m ˈɛ m b ə ɹ","save":"s ˈeɪ v","still":"s t̪ ˈɪ l","doctor":"d̪ ˈɑ k t̪ ə ɹ","doctors":"d̪ ˈɑ k t̪ ə ɹ z","recommend":"ˌɹ ɛ k ə m ˈɛ n d̪","walk":"w ˈɔ k","walking":"w ˈɔ k ɪ ŋ","minute":"m ˈɪ n ɪ t̪","minutes":"m ˈɪ n ɪ t̪ s","company":"k ˈʌ m p ə n i","record":"ɹ ˈɛ k ə ɹ d̪","growth":"g ɹ ˈoʊ θ","quarter":"k w ˈɔ ɹ t̪ ə ɹ","speak":"s p ˈi k","speaking":"s p ˈi k ɪ ŋ","beep":"b ˈi p","password":"p ˈæ s w ɜ ɹ d̪","class":"k l ˈæ s","launch":"l ˈɔ n tʃ","design":"d̪ ɪ z ˈaɪ n","facebook":"f ˈeɪ s b ʊ k","photo":"f ˈoʊ t̪ oʊ","post":"p ˈoʊ s t̪","top":"t̪ ˈɑ p","headline":"h ˈɛ d̪ l aɪ n","headlines":"h ˈɛ d̪ l aɪ n z","budget":"b ˈʌ dʒ ɪ t̪","bank":"b ˈæ ŋ k","banking":"b ˈæ ŋ k ɪ ŋ","service":"s ˈɜ ɹ v ɪ s","free":"f ɹ ˈi","trial":"t̪ ɹ ˈaɪ ə l","project":"p ɹ ˈɑ dʒ ɛ k t̪","install":"ɪ n s t̪ ˈɔ l","restart":"ɹ i s t̪ ˈɑ ɹ t̪","interview":"ˈɪ n t̪ ə ɹ v j u","broadcast":"b ɹ ˈɔ d̪ k æ s t̪","synthesis":"s ˈɪ n θ ə s ɪ s","instant":"ˈɪ n s t̪ ə n t̪","going":"g ˈoʊ ɪ ŋ","go":"g ˈoʊ","come":"k ˈʌ m","make":"m ˈeɪ k","made":"m ˈeɪ d̪","good":"g ˈʊ d̪","great":"g ɹ ˈeɪ t̪","best":"b ˈɛ s t̪","better":"b ˈɛ t̪ ə ɹ","new":"n ˈu","next":"n ˈɛ k s t̪","time":"t̪ ˈaɪ m","text":"t̪ ˈɛ k s t̪","pm":"p i ˈɛ m","news":"n ˈu z","update":"ˈʌ p d̪ eɪ t̪","system":"s ˈɪ s t̪ ə m","test":"t̪ ˈɛ s t̪","testing":"t̪ ˈɛ s t̪ ɪ ŋ","check":"tʃ ˈɛ k","data":"d̪ ˈeɪ t̪ ə","train":"t̪ ɹ ˈeɪ n","training":"t̪ ɹ ˈeɪ n ɪ ŋ","server":"s ˈɜ ɹ v ə ɹ","code":"k ˈoʊ d̪","switch":"s w ˈɪ tʃ","switching":"s w ˈɪ tʃ ɪ ŋ","sentence":"s ˈɛ n t̪ ə n s","perfect":"p ˈɜ ɹ f ɪ k t̪","perfectly":"p ˈɜ ɹ f ɪ k t̪ l i","work":"w ˈɜ ɹ k","working":"w ˈɜ ɹ k ɪ ŋ","user":"j ˈu z ə ɹ","users":"j ˈu z ə ɹ z","people":"p ˈi p ə l","very":"v ˈɛ ɹ i","much":"m ˈʌ tʃ","more":"m ˈɔ ɹ","only":"ˈoʊ n l i","like":"l ˈaɪ k","want":"w ˈɑ n t̪","need":"n ˈi d̪","know":"n ˈoʊ","think":"θ ˈɪ ŋ k","thank":"θ ˈæ ŋ k","thanks":"θ ˈæ ŋ k s","sorry":"s ˈɑ ɹ i","live":"l ˈaɪ v","tiny":"t̪ ˈaɪ n i","small":"s m ˈɔ l","history":"h ˈɪ s t̪ ə ɹ i","device":"d̪ ɪ v ˈaɪ s","devices":"d̪ ɪ v ˈaɪ s ɪ z","memory":"m ˈɛ m ə ɹ i","pixel":"p ˈɪ k s ə l","exact":"ɪ g z ˈæ k t̪","real":"ɹ ˈi ə l","stream":"s t̪ ɹ ˈi m","streaming":"s t̪ ɹ ˈi m ɪ ŋ","video":"v ˈɪ d̪ i oʊ","youtube":"j ˈu t̪ u b","github":"g ˈɪ t̪ h ʌ b","cpu":"s i p i j ˈu","gpu":"dʒ i p i j ˈu","ram":"ɹ ˈæ m","kb":"k eɪ b ˈi","mb":"ɛ m b ˈi","gb":"dʒ i b ˈi","tb":"t̪ i b ˈi","wifi":"w ˈaɪ f aɪ","office":"ˈɔ f ɪ s","upload":"ʌ p l ˈoʊ d̪","bluetooth":"b l ˈu t̪ u θ","address":"ə d̪ ɹ ˈɛ s","rupees":"ɹ u p ˈi z"};
   const ROMAN_NE_HINTS = new Set(["aaja","ani","bata","bholi","bihana","cha","chaina","chan","chha","chhaina","chhan","chhu","chu","desh","dhanyabad","dherai","ekdam","garchhu","garchu","gareko","garne","garnu","garyo","gau","gaun","ghar","hain","haina","hajur","hamro","hijo","ho","hoina","hudaina","huncha","hunchha","hunxa","kaam","kahile","kasari","kasto","kata","kathmandu","kati","ke","kina","ko","kura","lai","le","ma","mero","mitho","namaste","naya","nepal","nepalma","pani","purano","ra","ramro","sakhiya","sanga","sanjh","sano","sathi","tapai","tapain","tar","tara","thau","thaun","thulo","timro"]);
   const EN_TO_NE63 = {"θ":["t̪ʰ"],"ð":["d̪"],"v":["w"],"ʒ":["dz"],"tʃ":["ts"],"dʒ":["dz"],"ɹ":["r"],"ɪ":["i"],"ʊ":["u"],"æ":["ɛ"],"ɑ":["a"],"ɜ":["ʌ"],"ə":["ʌ"],"eɪ":["e"],"aɪ":["a","i"],"ɔɪ":["ɔ","i"],"aʊ":["a","u"],"oʊ":["o"]};
   const EN_LEX = {};
+  function parseBiSpec(spec) {
+    const out = [];
+    const toks = String(spec || "").split(/\s+/).filter(Boolean);
+    for (let i = 0; i < toks.length; i++) {
+      const tok = toks[i];
+      const st = tok.startsWith("ˈ") ? 1 : (tok.startsWith("ˌ") ? 2 : 0);
+      const ph = st ? tok.slice(1) : tok;
+      if (BI_SYM_SET.has(ph)) out.push([ph, st]);
+    }
+    return out;
+  }
   for (const [k, spec] of Object.entries(RAW_EN_LEX)) {
-    EN_LEX[k] = spec.split(/\s+/).filter(Boolean).map(tok => tok.startsWith("ˈ") ? [tok.slice(1), 1] : (tok.startsWith("ˌ") ? [tok.slice(1), 2] : [tok, 0]));
+    EN_LEX[k] = parseBiSpec(spec);
+  }
+  let _biEnLexLoaded = false, _biEnLexPromise = null;
+  function setBiEnLexicon(tsvText) {
+    if (!tsvText) return 0;
+    let added = 0;
+    const lines = String(tsvText).split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line) continue;
+      const tab = line.indexOf("\t");
+      if (tab <= 0) continue;
+      const word = line.slice(0, tab).trim().toLowerCase();
+      if (!word || word in EN_LEX || ROMAN_NE_HINTS.has(word)) continue;
+      const seq = parseBiSpec(line.slice(tab + 1).trim());
+      if (!seq.length) continue;
+      EN_LEX[word] = seq;
+      added++;
+    }
+    _biEnLexLoaded = true;
+    return added;
+  }
+  async function _decodeLexBytes(buf) {
+    const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    if (bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      if (typeof DecompressionStream !== "function") throw new Error("DecompressionStream unavailable");
+      const ds = new DecompressionStream("gzip");
+      const stream = new Response(bytes).body.pipeThrough(ds);
+      return await new Response(stream).text();
+    }
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+  function loadBiEnLexicon(url, opts = {}) {
+    if (_biEnLexLoaded) return Promise.resolve(true);
+    if (_biEnLexPromise) return _biEnLexPromise;
+    if (!url) return Promise.resolve(false);
+    const timeoutMs = Number(opts.timeoutMs ?? 10000);
+    const fetchBytes = async () => {
+      if (typeof window !== "undefined" && window.MC && typeof window.MC.get === "function") {
+        return await window.MC.get(url, false);
+      }
+      if (typeof fetch !== "function") throw new Error("fetch unavailable");
+      const ctrl = (typeof AbortController === "function" && timeoutMs > 0) ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const r = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return typeof r.arrayBuffer === "function" ? await r.arrayBuffer() : new TextEncoder().encode(await r.text());
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    };
+    let timeoutId = null;
+    const work = fetchBytes().then(_decodeLexBytes).then(txt => {
+      setBiEnLexicon(txt);
+      return true;
+    });
+    const guarded = (timeoutMs > 0)
+      ? Promise.race([
+          work,
+          new Promise((_, rej) => { timeoutId = setTimeout(() => rej(new Error("lexicon timeout")), timeoutMs); }),
+        ])
+      : work;
+    _biEnLexPromise = guarded.then(ok => {
+      if (timeoutId !== null) clearTimeout(timeoutId);
+      return ok;
+    }).catch(() => {
+      if (timeoutId !== null) clearTimeout(timeoutId);
+      _biEnLexPromise = null;
+      return false;
+    });
+    return _biEnLexPromise;
   }
   let PREV_V = new Set(["ा", "ु", "ू", "े", "ो", "ौ", "ै", "अ", "आ", "इ", "ई", "उ", "ऊ", "ए", "ऐ", "ओ", "औ"]);
   function setLinguisticRules(rules) {
@@ -232,9 +315,9 @@
     let stressed = false;
     return phones.map(p => { if (enVows.has(p) && !stressed) { stressed = true; return [p, 1]; } return [p, 0]; });
   }
-  function enWordToIpa(word, targetVocab = "bi81") {
+  function enWordToIpa(word, targetVocab = "bi79") {
     const seq = enLtsWord(word);
-    if (targetVocab !== "ne63") return seq.filter(([p]) => BI_SYMS.includes(p));
+    if (targetVocab !== "ne63" && targetVocab !== "ne61") return seq.filter(([p]) => BI_SYM_SET.has(p));
     const neSet = new Set(SK.F.symbols), out = [];
     for (const [p, st] of seq) {
       if (p in EN_TO_NE63) EN_TO_NE63[p].forEach((mp, j) => { if (neSet.has(mp)) out.push([mp, j === 0 ? st : 0]); });
@@ -251,7 +334,7 @@
     const raw = SK.expandNumbers ? SK.expandNumbers(origRaw) : origRaw;
     const pre = raw.replace(/[।॥]/g, " . ").replace(/,/g, " , ").replace(/;/g, " ; ").replace(/\?/g, " ? ").replace(/!/g, " ! ").replace(/[—–]/g, " , ");
     const symList = vocabSymbols && vocabSymbols.length ? vocabSymbols : BI_SYMS;
-    const known = new Set(symList), targetVocab = symList.length >= 79 ? "bi81" : "ne63";
+    const known = new Set(symList), targetVocab = symList.length >= 79 ? "bi79" : "ne63";
     const sym = ["<s>"], st = [0], words = [];
     const pieces = pre.split(/\s+/).filter(Boolean), ctx = pieces.map(q => /[A-Za-z.,?!;]/.test(q) ? "" : q.replace(/[^\u0900-\u097F]/g, ""));
     for (let pi = 0; pi < pieces.length; pi++) {
@@ -571,6 +654,7 @@
     return { sym, stress: st, words, norm, hasSpeech: words.length > 0 };
   }
   SK.v4Word = v4; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
+  SK.setBiEnLexicon = setBiEnLexicon; SK.loadBiEnLexicon = loadBiEnLexicon; SK.hasBiEnLexicon = () => _biEnLexLoaded;
   SK.normalizeEn = normalizeEn; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
   SK.setEnLexicon = setEnLexicon; SK.loadEnLexicon = loadEnLexicon;
   SK.expandNepaliAbbreviations = expandNepaliAbbreviations; SK.TAG_ALIASES = TAG_ALIASES; SK.TAG_RE = TAG_RE;
