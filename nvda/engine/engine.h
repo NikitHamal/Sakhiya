@@ -52,6 +52,8 @@ typedef struct {
 	sk_rng r_jitter, r_noise, r_band;
 	float pitch, gain, gate_norm;
 	int raw;
+	float tone[2][5], tone_mem[2][2], tone_in, tone_out; /* clearer consonants */
+	int clear;
 	sk_fft fh, fn;
 	float *lift, *anti, *nlift, *rumble, *scratch;
 } sk_vocoder;

@@ -170,6 +170,7 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
           this.sess.c_enc = { async release() { releasedSessions.push('c_enc:' + modelUrl); } };
           this.sess.c_dec = { async release() { releasedSessions.push('c_dec:' + modelUrl); } };
         }
+        clearSpeech(wav) { return wav; }
         async say(s) {
           synthCalls++;
           timeline.push('speak:start:' + s);

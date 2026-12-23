@@ -174,6 +174,7 @@ async function render(text, opts) {
     r.norm = sentences.map(s => s.norm).join(' ');
     r.phones = sentences.map(s => s.phones).join(' | ');
   }
+  if (!opts.eval_clean && !(self.SK.isLetter && self.SK.isLetter(text))) tts.clearSpeech(r.wav, r.sr);
   // Apply output gain after peak normalization, with a soft knee above 90%.
   if (!opts.eval_clean && Number.isFinite(opts.energy) && opts.energy !== 1) {
     const gain = Math.max(0, Math.min(1.5, opts.energy));
