@@ -140,10 +140,11 @@ class SakhiyaWeb {
       const decF = this.cfg.dec_file || "laya_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
       let lexP = null;
-      if (this.cfg.lang === "en" && SK && typeof SK.loadEnLexicon === "function") {
+      if ((this.cfg.lang === "en" || this.cfg.lang === "ne-en") && SK && typeof SK.loadEnLexicon === "function") {
+        const lexRel = SK.EN_LEXICON_URL || "data/en_lexicon.v1.bin.gz";
         const lexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
-          ? (self.SAKHIYA_BASE + "data/en_lexicon.tsv")
-          : resolveUrl(base, "../../data/en_lexicon.tsv");
+          ? (self.SAKHIYA_BASE + lexRel)
+          : resolveUrl(base, "../../" + lexRel);
         lexP = SK.loadEnLexicon(lexUrl);
       }
       this.sess.c_enc = await createSessionWithFallback(await modelBytes(base + encF + cv, onProgress), base + encF + cv);

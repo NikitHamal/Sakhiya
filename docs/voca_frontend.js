@@ -23,7 +23,7 @@
   const EN_VOW = ["ɪ", "ʊ", "æ", "ɑ", "ɜ", "ə", "eɪ", "aɪ", "ɔɪ", "aʊ", "oʊ"];
   const VOWELS = new Set(BASEV.concat(BASEV.map(v => v + T)).concat(EN_VOW));
   const BI_SYMS = ["_","|","<s>","</s>",",",".","?","!",";","k","kʰ","g","gʱ","ŋ","ts","tsʰ","dz","dzʱ","ɲ","ʈ","ʈʰ","ɖ","ɖʱ","ɳ","t̪","t̪ʰ","d̪","d̪ʱ","n","p","pʰ","b","bʱ","m","j","r","l","w","ʃ","s","h","ɽ","ɽʱ","z","f","ʌ","a","i","u","e","o","ɛ","ɔ","ʌ̃","ã","ĩ","ũ","ẽ","õ","ɛ̃","ɔ̃","θ","ð","v","ʒ","tʃ","dʒ","ɹ","ɪ","ʊ","æ","ɑ","ɜ","ə","eɪ","aɪ","ɔɪ","aʊ","oʊ"];
-  const RAW_EN_LEX = {"a":"ə","an":"ˈæ n","the":"ð ə","and":"ˈæ n d̪","or":"ˈɔ ɹ","but":"b ˈʌ t̪","in":"ˈɪ n","on":"ˈɑ n","at":"ˈæ t̪","to":"t̪ ˈu","for":"f ˈɔ ɹ","of":"ˈʌ v","with":"w ˈɪ ð","without":"w ɪ ð ˈaʊ t̪","from":"f ɹ ˈʌ m","by":"b ˈaɪ","as":"ˈæ z","into":"ˈɪ n t̪ u","through":"θ ɹ ˈu","before":"b ɪ f ˈɔ ɹ","after":"ˈæ f t̪ ə ɹ","about":"ə b ˈaʊ t̪","is":"ˈɪ z","are":"ˈɑ ɹ","am":"ˈæ m","was":"w ˈɑ z","were":"w ˈɜ ɹ","be":"b ˈi","been":"b ˈɪ n","being":"b ˈi ɪ ŋ","have":"h ˈæ v","has":"h ˈæ z","had":"h ˈæ d̪","do":"d̪ ˈu","does":"d̪ ˈʌ z","did":"d̪ ˈɪ d̪","will":"w ˈɪ l","would":"w ˈʊ d̪","can":"k ˈæ n","could":"k ˈʊ d̪","should":"ʃ ˈʊ d̪","may":"m ˈeɪ","might":"m ˈaɪ t̪","i":"ˈaɪ","you":"j ˈu","he":"h ˈi","she":"ʃ ˈi","it":"ˈɪ t̪","we":"w ˈi","they":"ð ˈeɪ","me":"m ˈi","him":"h ˈɪ m","her":"h ˈɜ ɹ","us":"ˈʌ s","them":"ð ˈɛ m","my":"m ˈaɪ","your":"j ˈɔ ɹ","our":"ˈaʊ ə ɹ","their":"ð ˈɛ ɹ","this":"ð ˈɪ s","that":"ð ˈæ t̪","these":"ð ˈi z","those":"ð ˈoʊ z","what":"w ˈʌ t̪","which":"w ˈɪ tʃ","who":"h ˈu","where":"w ˈɛ ɹ","when":"w ˈɛ n","why":"w ˈaɪ","how":"h ˈaʊ","not":"n ˈɑ t̪","no":"n ˈoʊ","yes":"j ˈɛ s","so":"s ˈoʊ","if":"ˈɪ f","then":"ð ˈɛ n","here":"h ˈɪ ɹ","there":"ð ˈɛ ɹ","all":"ˈɔ l","every":"ˈɛ v ɹ i","everyone":"ˈɛ v ɹ i w ˌʌ n","one":"w ˈʌ n","two":"t̪ ˈu","three":"θ ɹ ˈi","four":"f ˈɔ ɹ","five":"f ˈaɪ v","six":"s ˈɪ k s","seven":"s ˈɛ v ə n","eight":"ˈeɪ t̪","nine":"n ˈaɪ n","ten":"t̪ ˈɛ n","thirty":"θ ˈɜ ɹ t̪ i","zero":"z ˈɪ ɹ oʊ","first":"f ˈɜ ɹ s t̪","second":"s ˈɛ k ə n d̪","third":"θ ˈɜ ɹ d̪","hello":"h ə l ˈoʊ","hi":"h ˈaɪ","hey":"h ˈeɪ","welcome":"w ˈɛ l k ə m","morning":"m ˈɔ ɹ n ɪ ŋ","evening":"ˈi v n ɪ ŋ","night":"n ˈaɪ t̪","day":"d̪ ˈeɪ","days":"d̪ ˈeɪ z","week":"w ˈi k","weekend":"w ˈi k ˌɛ n d̪","month":"m ˈʌ n θ","year":"j ˈɪ ɹ","today":"t̪ ə d̪ ˈeɪ","today's":"t̪ ə d̪ ˈeɪ z","tomorrow":"t̪ ə m ˈɑ ɹ oʊ","yesterday":"j ˈɛ s t̪ ə ɹ d̪ eɪ","world":"w ˈɜ ɹ l d̪","nepal":"n ə p ˈɑ l","nepali":"n ə p ˈɑ l i","kathmandu":"k ɑ t̪ m ˈæ n d̪ u","sakhiya":"s ˈʌ kʰ i j a","english":"ˈɪ ŋ g l ɪ ʃ","language":"l ˈæ ŋ g w ɪ dʒ","voice":"v ˈɔɪ s","voices":"v ˈɔɪ s ɪ z","speech":"s p ˈi tʃ","audio":"ˈɔ d̪ i oʊ","sound":"s ˈaʊ n d̪","clean":"k l ˈi n","clear":"k l ˈɪ ɹ","clearly":"k l ˈɪ ɹ l i","fast":"f ˈæ s t̪","slow":"s l ˈoʊ","slowly":"s l ˈoʊ l i","careful":"k ˈɛ ɹ f ə l","carefully":"k ˈɛ ɹ f ə l i","speed":"s p ˈi d̪","quality":"k w ˈɑ l ɪ t̪ i","accurate":"ˈæ k j ə ɹ ə t̪","natural":"n ˈæ tʃ ə ɹ ə l","model":"m ˈɑ d̪ ə l","models":"m ˈɑ d̪ ə l z","ai":"ˌeɪ ˈaɪ","openai":"ˈoʊ p ə n ˌeɪ ˈaɪ","open":"ˈoʊ p ə n","opened":"ˈoʊ p ə n d̪","close":"k l ˈoʊ z","closing":"k l ˈoʊ z ɪ ŋ","window":"w ˈɪ n d̪ oʊ","google":"g ˈu g ə l","gemini":"dʒ ˈɛ m ɪ n aɪ","claude":"k l ˈɔ d̪","gpt":"dʒ i p i t̪ ˈi","tts":"t̪ i t̪ i ˈɛ s","qr":"k j ˈu ˈɑ ɹ","neon":"n ˈi ɑ n","point":"p ˈɔɪ n t̪","pro":"p ɹ ˈoʊ","ultra":"ˈʌ l t̪ ɹ ə","please":"p l ˈi z","send":"s ˈɛ n d̪","report":"ɹ ɪ p ˈɔ ɹ t̪","email":"ˈi m eɪ l","phone":"f ˈoʊ n","smartphone":"s m ˈɑ ɹ t̪ f oʊ n","mobile":"m ˈoʊ b ə l","android":"ˈæ n d̪ ɹ ɔɪ d̪","app":"ˈæ p","application":"ˌæ p l ɪ k ˈeɪ ʃ ə n","software":"s ˈɔ f t̪ w ɛ ɹ","hardware":"h ˈɑ ɹ d̪ w ɛ ɹ","web":"w ˈɛ b","website":"w ˈɛ b s aɪ t̪","browser":"b ɹ ˈaʊ z ə ɹ","offline":"ˈɔ f l aɪ n","online":"ˈɑ n l aɪ n","internet":"ˈɪ n t̪ ə ɹ n ɛ t̪","laptop":"l ˈæ p t̪ ɑ p","computer":"k ə m p j ˈu t̪ ə ɹ","computing":"k ə m p j ˈu t̪ ɪ ŋ","cloud":"k l ˈaʊ d̪","artificial":"ˌɑ ɹ t̪ ɪ f ˈɪ ʃ ə l","intelligence":"ɪ n t̪ ˈɛ l ɪ dʒ ə n s","technology":"t̪ ɛ k n ˈɑ l ə dʒ i","tech":"t̪ ˈɛ k","digital":"d̪ ˈɪ dʒ ɪ t̪ ə l","settings":"s ˈɛ t̪ ɪ ŋ z","setting":"s ˈɛ t̪ ɪ ŋ","turn":"t̪ ˈɜ ɹ n","assistance":"ə s ˈɪ s t̪ ə n s","assistant":"ə s ˈɪ s t̪ ə n t̪","weather":"w ˈɛ ð ə ɹ","stay":"s t̪ ˈeɪ","change":"tʃ ˈeɪ n dʒ","changing":"tʃ ˈeɪ n dʒ ɪ ŋ","learn":"l ˈɜ ɹ n","learning":"l ˈɜ ɹ n ɪ ŋ","bridge":"b ɹ ˈɪ dʒ","traffic":"t̪ ɹ ˈæ f ɪ k","team":"t̪ ˈi m","ship":"ʃ ˈɪ p","shipped":"ʃ ˈɪ p t̪","customer":"k ˈʌ s t̪ ə m ə ɹ","customers":"k ˈʌ s t̪ ə m ə ɹ z","meeting":"m ˈi t̪ ɪ ŋ","start":"s t̪ ˈɑ ɹ t̪","starts":"s t̪ ˈɑ ɹ t̪ s","water":"w ˈɔ t̪ ə ɹ","school":"s k ˈu l","schools":"s k ˈu l z","education":"ˌɛ dʒ ə k ˈeɪ ʃ ə n","foundation":"f aʊ n d̪ ˈeɪ ʃ ə n","healthy":"h ˈɛ l θ i","community":"k ə m j ˈu n ɪ t̪ i","battery":"b ˈæ t̪ ə ɹ i","last":"l ˈæ s t̪","lasts":"l ˈæ s t̪ s","single":"s ˈɪ ŋ g ə l","charge":"tʃ ˈɑ ɹ dʒ","scan":"s k ˈæ n","download":"d̪ ˈaʊ n l oʊ d̪","read":"ɹ ˈɛ d̪","reading":"ɹ ˈi d̪ ɪ ŋ","chapter":"tʃ ˈæ p t̪ ə ɹ","simple":"s ˈɪ m p ə l","available":"ə v ˈeɪ l ə b ə l","market":"m ˈɑ ɹ k ɪ t̪","high":"h ˈaɪ","higher":"h ˈaɪ ə ɹ","announcement":"ə n ˈaʊ n s m ə n t̪","announced":"ə n ˈaʊ n s t̪","call":"k ˈɔ l","calling":"k ˈɔ l ɪ ŋ","help":"h ˈɛ l p","release":"ɹ ɪ l ˈi s","source":"s ˈɔ ɹ s","leave":"l ˈi v","leaves":"l ˈi v z","platform":"p l ˈæ t̪ f ɔ ɹ m","patience":"p ˈeɪ ʃ ə n s","practice":"p ɹ ˈæ k t̪ ɪ s","run":"ɹ ˈʌ n","runs":"ɹ ˈʌ n z","running":"ɹ ˈʌ n ɪ ŋ","entirely":"ɪ n t̪ ˈaɪ ə ɹ l i","festival":"f ˈɛ s t̪ ɪ v ə l","begin":"b ɪ g ˈɪ n","begins":"b ɪ g ˈɪ n z","whole":"h ˈoʊ l","city":"s ˈɪ t̪ i","ready":"ɹ ˈɛ d̪ i","remember":"ɹ ɪ m ˈɛ m b ə ɹ","save":"s ˈeɪ v","still":"s t̪ ˈɪ l","doctor":"d̪ ˈɑ k t̪ ə ɹ","doctors":"d̪ ˈɑ k t̪ ə ɹ z","recommend":"ˌɹ ɛ k ə m ˈɛ n d̪","walk":"w ˈɔ k","walking":"w ˈɔ k ɪ ŋ","minute":"m ˈɪ n ɪ t̪","minutes":"m ˈɪ n ɪ t̪ s","company":"k ˈʌ m p ə n i","record":"ɹ ˈɛ k ə ɹ d̪","growth":"g ɹ ˈoʊ θ","quarter":"k w ˈɔ ɹ t̪ ə ɹ","speak":"s p ˈi k","speaking":"s p ˈi k ɪ ŋ","beep":"b ˈi p","password":"p ˈæ s w ɜ ɹ d̪","class":"k l ˈæ s","launch":"l ˈɔ n tʃ","design":"d̪ ɪ z ˈaɪ n","facebook":"f ˈeɪ s b ʊ k","photo":"f ˈoʊ t̪ oʊ","post":"p ˈoʊ s t̪","top":"t̪ ˈɑ p","headline":"h ˈɛ d̪ l aɪ n","headlines":"h ˈɛ d̪ l aɪ n z","budget":"b ˈʌ dʒ ɪ t̪","bank":"b ˈæ ŋ k","banking":"b ˈæ ŋ k ɪ ŋ","service":"s ˈɜ ɹ v ɪ s","free":"f ɹ ˈi","trial":"t̪ ɹ ˈaɪ ə l","project":"p ɹ ˈɑ dʒ ɛ k t̪","install":"ɪ n s t̪ ˈɔ l","restart":"ɹ i s t̪ ˈɑ ɹ t̪","interview":"ˈɪ n t̪ ə ɹ v j u","broadcast":"b ɹ ˈɔ d̪ k æ s t̪","synthesis":"s ˈɪ n θ ə s ɪ s","instant":"ˈɪ n s t̪ ə n t̪","going":"g ˈoʊ ɪ ŋ","go":"g ˈoʊ","come":"k ˈʌ m","make":"m ˈeɪ k","made":"m ˈeɪ d̪","good":"g ˈʊ d̪","great":"g ɹ ˈeɪ t̪","best":"b ˈɛ s t̪","better":"b ˈɛ t̪ ə ɹ","new":"n ˈu","next":"n ˈɛ k s t̪","time":"t̪ ˈaɪ m","text":"t̪ ˈɛ k s t̪","pm":"p i ˈɛ m","news":"n ˈu z","update":"ˈʌ p d̪ eɪ t̪","system":"s ˈɪ s t̪ ə m","test":"t̪ ˈɛ s t̪","testing":"t̪ ˈɛ s t̪ ɪ ŋ","check":"tʃ ˈɛ k","data":"d̪ ˈeɪ t̪ ə","train":"t̪ ɹ ˈeɪ n","training":"t̪ ɹ ˈeɪ n ɪ ŋ","server":"s ˈɜ ɹ v ə ɹ","code":"k ˈoʊ d̪","switch":"s w ˈɪ tʃ","switching":"s w ˈɪ tʃ ɪ ŋ","sentence":"s ˈɛ n t̪ ə n s","perfect":"p ˈɜ ɹ f ɪ k t̪","perfectly":"p ˈɜ ɹ f ɪ k t̪ l i","work":"w ˈɜ ɹ k","working":"w ˈɜ ɹ k ɪ ŋ","user":"j ˈu z ə ɹ","users":"j ˈu z ə ɹ z","people":"p ˈi p ə l","very":"v ˈɛ ɹ i","much":"m ˈʌ tʃ","more":"m ˈɔ ɹ","only":"ˈoʊ n l i","like":"l ˈaɪ k","want":"w ˈɑ n t̪","need":"n ˈi d̪","know":"n ˈoʊ","think":"θ ˈɪ ŋ k","thank":"θ ˈæ ŋ k","thanks":"θ ˈæ ŋ k s","sorry":"s ˈɑ ɹ i","live":"l ˈaɪ v","tiny":"t̪ ˈaɪ n i","small":"s m ˈɔ l","history":"h ˈɪ s t̪ ə ɹ i","device":"d̪ ɪ v ˈaɪ s","devices":"d̪ ɪ v ˈaɪ s ɪ z","memory":"m ˈɛ m ə ɹ i","pixel":"p ˈɪ k s ə l","exact":"ɪ g z ˈæ k t̪","real":"ɹ ˈi ə l","stream":"s t̪ ɹ ˈi m","streaming":"s t̪ ɹ ˈi m ɪ ŋ","video":"v ˈɪ d̪ i oʊ","youtube":"j ˈu t̪ u b","github":"g ˈɪ t̪ h ʌ b","cpu":"s i p i j ˈu","gpu":"dʒ i p i j ˈu","ram":"ɹ ˈæ m","kb":"k eɪ b ˈi","mb":"ɛ m b ˈi","gb":"dʒ i b ˈi","tb":"t̪ i b ˈi","wifi":"w ˈaɪ f aɪ","office":"ˈɔ f ɪ s","upload":"ʌ p l ˈoʊ d̪","bluetooth":"b l ˈu t̪ u θ","address":"ə d̪ ɹ ˈɛ s","rupees":"ɹ u p ˈi z"};
+  const RAW_EN_LEX = {"a":"ə","an":"ˈæ n","the":"ð ə","and":"ˈæ n d̪","or":"ˈɔ ɹ","but":"b ˈʌ t̪","in":"ˈɪ n","on":"ˈɑ n","at":"ˈæ t̪","to":"t̪ ˈu","for":"f ˈɔ ɹ","of":"ˈʌ v","with":"w ˈɪ ð","without":"w ɪ ð ˈaʊ t̪","from":"f ɹ ˈʌ m","by":"b ˈaɪ","as":"ˈæ z","into":"ˈɪ n t̪ u","through":"θ ɹ ˈu","before":"b ɪ f ˈɔ ɹ","after":"ˈæ f t̪ ə ɹ","about":"ə b ˈaʊ t̪","is":"ˈɪ z","are":"ˈɑ ɹ","am":"ˈæ m","was":"w ˈɑ z","were":"w ˈɜ ɹ","be":"b ˈi","been":"b ˈɪ n","being":"b ˈi ɪ ŋ","have":"h ˈæ v","has":"h ˈæ z","had":"h ˈæ d̪","do":"d̪ ˈu","does":"d̪ ˈʌ z","did":"d̪ ˈɪ d̪","will":"w ˈɪ l","would":"w ˈʊ d̪","can":"k ˈæ n","could":"k ˈʊ d̪","should":"ʃ ˈʊ d̪","may":"m ˈeɪ","might":"m ˈaɪ t̪","i":"ˈaɪ","you":"j ˈu","he":"h ˈi","she":"ʃ ˈi","it":"ˈɪ t̪","we":"w ˈi","they":"ð ˈeɪ","me":"m ˈi","him":"h ˈɪ m","her":"h ˈɜ ɹ","us":"ˈʌ s","them":"ð ˈɛ m","my":"m ˈaɪ","your":"j ˈɔ ɹ","our":"ˈaʊ ə ɹ","their":"ð ˈɛ ɹ","this":"ð ˈɪ s","that":"ð ˈæ t̪","these":"ð ˈi z","those":"ð ˈoʊ z","what":"w ˈʌ t̪","which":"w ˈɪ tʃ","who":"h ˈu","where":"w ˈɛ ɹ","when":"w ˈɛ n","why":"w ˈaɪ","how":"h ˈaʊ","not":"n ˈɑ t̪","no":"n ˈoʊ","yes":"j ˈɛ s","so":"s ˈoʊ","if":"ˈɪ f","then":"ð ˈɛ n","here":"h ˈɪ ɹ","there":"ð ˈɛ ɹ","all":"ˈɔ l","every":"ˈɛ v ɹ i","everyone":"ˈɛ v ɹ i w ˌʌ n","one":"w ˈʌ n","two":"t̪ ˈu","three":"θ ɹ ˈi","four":"f ˈɔ ɹ","five":"f ˈaɪ v","six":"s ˈɪ k s","seven":"s ˈɛ v ə n","eight":"ˈeɪ t̪","nine":"n ˈaɪ n","ten":"t̪ ˈɛ n","thirty":"θ ˈɜ ɹ t̪ i","zero":"z ˈɪ ɹ oʊ","first":"f ˈɜ ɹ s t̪","second":"s ˈɛ k ə n d̪","third":"θ ˈɜ ɹ d̪","hello":"h ə l ˈoʊ","hi":"h ˈaɪ","hey":"h ˈeɪ","welcome":"w ˈɛ l k ə m","morning":"m ˈɔ ɹ n ɪ ŋ","evening":"ˈi v n ɪ ŋ","night":"n ˈaɪ t̪","day":"d̪ ˈeɪ","days":"d̪ ˈeɪ z","week":"w ˈi k","weekend":"w ˈi k ˌɛ n d̪","month":"m ˈʌ n θ","year":"j ˈɪ ɹ","today":"t̪ ə d̪ ˈeɪ","today's":"t̪ ə d̪ ˈeɪ z","tomorrow":"t̪ ə m ˈɑ ɹ oʊ","yesterday":"j ˈɛ s t̪ ə ɹ d̪ eɪ","world":"w ˈɜ ɹ l d̪","nepal":"n ə p ˈɑ l","nepali":"n ə p ˈɑ l i","kathmandu":"k ɑ t̪ m ˈæ n d̪ u","sakhiya":"s ˈʌ kʰ i j a","english":"ˈɪ ŋ g l ɪ ʃ","language":"l ˈæ ŋ g w ɪ dʒ","voice":"v ˈɔɪ s","voices":"v ˈɔɪ s ɪ z","speech":"s p ˈi tʃ","audio":"ˈɔ d̪ i oʊ","sound":"s ˈaʊ n d̪","clean":"k l ˈi n","clear":"k l ˈɪ ɹ","clearly":"k l ˈɪ ɹ l i","fast":"f ˈæ s t̪","slow":"s l ˈoʊ","slowly":"s l ˈoʊ l i","careful":"k ˈɛ ɹ f ə l","carefully":"k ˈɛ ɹ f ə l i","speed":"s p ˈi d̪","quality":"k w ˈɑ l ɪ t̪ i","accurate":"ˈæ k j ə ɹ ə t̪","natural":"n ˈæ tʃ ə ɹ ə l","model":"m ˈɑ d̪ ə l","models":"m ˈɑ d̪ ə l z","ai":"ˌeɪ ˈaɪ","openai":"ˈoʊ p ə n ˌeɪ ˈaɪ","open":"ˈoʊ p ə n","opened":"ˈoʊ p ə n d̪","close":"k l ˈoʊ z","closing":"k l ˈoʊ z ɪ ŋ","window":"w ˈɪ n d̪ oʊ","google":"g ˈu g ə l","gemini":"dʒ ˈɛ m ɪ n aɪ","claude":"k l ˈɔ d̪","gpt":"dʒ i p i t̪ ˈi","tts":"t̪ i t̪ i ˈɛ s","qr":"k j ˈu ˈɑ ɹ","neon":"n ˈi ɑ n","point":"p ˈɔɪ n t̪","pro":"p ɹ ˈoʊ","ultra":"ˈʌ l t̪ ɹ ə","please":"p l ˈi z","send":"s ˈɛ n d̪","report":"ɹ ɪ p ˈɔ ɹ t̪","email":"ˈi m eɪ l","phone":"f ˈoʊ n","smartphone":"s m ˈɑ ɹ t̪ f oʊ n","mobile":"m ˈoʊ b ə l","android":"ˈæ n d̪ ɹ ɔɪ d̪","app":"ˈæ p","application":"ˌæ p l ɪ k ˈeɪ ʃ ə n","software":"s ˈɔ f t̪ w ɛ ɹ","hardware":"h ˈɑ ɹ d̪ w ɛ ɹ","web":"w ˈɛ b","website":"w ˈɛ b s aɪ t̪","browser":"b ɹ ˈaʊ z ə ɹ","offline":"ˈɔ f l aɪ n","online":"ˈɑ n l aɪ n","internet":"ˈɪ n t̪ ə ɹ n ɛ t̪","laptop":"l ˈæ p t̪ ɑ p","computer":"k ə m p j ˈu t̪ ə ɹ","computing":"k ə m p j ˈu t̪ ɪ ŋ","cloud":"k l ˈaʊ d̪","artificial":"ˌɑ ɹ t̪ ɪ f ˈɪ ʃ ə l","intelligence":"ɪ n t̪ ˈɛ l ɪ dʒ ə n s","technology":"t̪ ɛ k n ˈɑ l ə dʒ i","tech":"t̪ ˈɛ k","digital":"d̪ ˈɪ dʒ ɪ t̪ ə l","settings":"s ˈɛ t̪ ɪ ŋ z","setting":"s ˈɛ t̪ ɪ ŋ","turn":"t̪ ˈɜ ɹ n","assistance":"ə s ˈɪ s t̪ ə n s","assistant":"ə s ˈɪ s t̪ ə n t̪","weather":"w ˈɛ ð ə ɹ","stay":"s t̪ ˈeɪ","change":"tʃ ˈeɪ n dʒ","changing":"tʃ ˈeɪ n dʒ ɪ ŋ","learn":"l ˈɜ ɹ n","learning":"l ˈɜ ɹ n ɪ ŋ","bridge":"b ɹ ˈɪ dʒ","traffic":"t̪ ɹ ˈæ f ɪ k","team":"t̪ ˈi m","ship":"ʃ ˈɪ p","shipped":"ʃ ˈɪ p t̪","customer":"k ˈʌ s t̪ ə m ə ɹ","customers":"k ˈʌ s t̪ ə m ə ɹ z","meeting":"m ˈi t̪ ɪ ŋ","start":"s t̪ ˈɑ ɹ t̪","starts":"s t̪ ˈɑ ɹ t̪ s","water":"w ˈɔ t̪ ə ɹ","school":"s k ˈu l","schools":"s k ˈu l z","education":"ˌɛ dʒ ə k ˈeɪ ʃ ə n","foundation":"f aʊ n d̪ ˈeɪ ʃ ə n","healthy":"h ˈɛ l θ i","community":"k ə m j ˈu n ɪ t̪ i","battery":"b ˈæ t̪ ə ɹ i","last":"l ˈæ s t̪","lasts":"l ˈæ s t̪ s","single":"s ˈɪ ŋ g ə l","charge":"tʃ ˈɑ ɹ dʒ","scan":"s k ˈæ n","download":"d̪ ˈaʊ n l oʊ d̪","read":"ɹ ˈɛ d̪","reading":"ɹ ˈi d̪ ɪ ŋ","chapter":"tʃ ˈæ p t̪ ə ɹ","simple":"s ˈɪ m p ə l","available":"ə v ˈeɪ l ə b ə l","market":"m ˈɑ ɹ k ɪ t̪","high":"h ˈaɪ","higher":"h ˈaɪ ə ɹ","announcement":"ə n ˈaʊ n s m ə n t̪","announced":"ə n ˈaʊ n s t̪","call":"k ˈɔ l","calling":"k ˈɔ l ɪ ŋ","help":"h ˈɛ l p","release":"ɹ ɪ l ˈi s","source":"s ˈɔ ɹ s","leave":"l ˈi v","leaves":"l ˈi v z","platform":"p l ˈæ t̪ f ɔ ɹ m","patience":"p ˈeɪ ʃ ə n s","practice":"p ɹ ˈæ k t̪ ɪ s","run":"ɹ ˈʌ n","runs":"ɹ ˈʌ n z","running":"ɹ ˈʌ n ɪ ŋ","entirely":"ɪ n t̪ ˈaɪ ə ɹ l i","festival":"f ˈɛ s t̪ ɪ v ə l","begin":"b ɪ g ˈɪ n","begins":"b ɪ g ˈɪ n z","whole":"h ˈoʊ l","city":"s ˈɪ t̪ i","ready":"ɹ ˈɛ d̪ i","remember":"ɹ ɪ m ˈɛ m b ə ɹ","save":"s ˈeɪ v","still":"s t̪ ˈɪ l","doctor":"d̪ ˈɑ k t̪ ə ɹ","doctors":"d̪ ˈɑ k t̪ ə ɹ z","recommend":"ˌɹ ɛ k ə m ˈɛ n d̪","walk":"w ˈɔ k","walking":"w ˈɔ k ɪ ŋ","minute":"m ˈɪ n ɪ t̪","minutes":"m ˈɪ n ɪ t̪ s","company":"k ˈʌ m p ə n i","record":"ɹ ˈɛ k ə ɹ d̪","growth":"g ɹ ˈoʊ θ","quarter":"k w ˈɔ ɹ t̪ ə ɹ","speak":"s p ˈi k","speaking":"s p ˈi k ɪ ŋ","beep":"b ˈi p","password":"p ˈæ s w ɜ ɹ d̪","class":"k l ˈæ s","launch":"l ˈɔ n tʃ","design":"d̪ ɪ z ˈaɪ n","facebook":"f ˈeɪ s b ʊ k","photo":"f ˈoʊ t̪ oʊ","post":"p ˈoʊ s t̪","top":"t̪ ˈɑ p","headline":"h ˈɛ d̪ l aɪ n","headlines":"h ˈɛ d̪ l aɪ n z","budget":"b ˈʌ dʒ ɪ t̪","bank":"b ˈæ ŋ k","banking":"b ˈæ ŋ k ɪ ŋ","service":"s ˈɜ ɹ v ɪ s","free":"f ɹ ˈi","trial":"t̪ ɹ ˈaɪ ə l","project":"p ɹ ˈɑ dʒ ɛ k t̪","install":"ɪ n s t̪ ˈɔ l","restart":"ɹ i s t̪ ˈɑ ɹ t̪","interview":"ˈɪ n t̪ ə ɹ v j u","broadcast":"b ɹ ˈɔ d̪ k æ s t̪","synthesis":"s ˈɪ n θ ə s ɪ s","instant":"ˈɪ n s t̪ ə n t̪","going":"g ˈoʊ ɪ ŋ","go":"g ˈoʊ","come":"k ˈʌ m","make":"m ˈeɪ k","made":"m ˈeɪ d̪","good":"g ˈʊ d̪","great":"g ɹ ˈeɪ t̪","best":"b ˈɛ s t̪","better":"b ˈɛ t̪ ə ɹ","new":"n ˈu","next":"n ˈɛ k s t̪","time":"t̪ ˈaɪ m","text":"t̪ ˈɛ k s t̪","pm":"p i ˈɛ m","news":"n ˈu z","update":"ˈʌ p d̪ eɪ t̪","system":"s ˈɪ s t̪ ə m","test":"t̪ ˈɛ s t̪","testing":"t̪ ˈɛ s t̪ ɪ ŋ","check":"tʃ ˈɛ k","data":"d̪ ˈeɪ t̪ ə","train":"t̪ ɹ ˈeɪ n","training":"t̪ ɹ ˈeɪ n ɪ ŋ","server":"s ˈɜ ɹ v ə ɹ","code":"k ˈoʊ d̪","switch":"s w ˈɪ tʃ","switching":"s w ˈɪ tʃ ɪ ŋ","sentence":"s ˈɛ n t̪ ə n s","perfect":"p ˈɜ ɹ f ɪ k t̪","perfectly":"p ˈɜ ɹ f ɪ k t̪ l i","work":"w ˈɜ ɹ k","working":"w ˈɜ ɹ k ɪ ŋ","user":"j ˈu z ə ɹ","users":"j ˈu z ə ɹ z","people":"p ˈi p ə l","very":"v ˈɛ ɹ i","much":"m ˈʌ tʃ","more":"m ˈɔ ɹ","only":"ˈoʊ n l i","like":"l ˈaɪ k","want":"w ˈɑ n t̪","need":"n ˈi d̪","know":"n ˈoʊ","think":"θ ˈɪ ŋ k","thank":"θ ˈæ ŋ k","thanks":"θ ˈæ ŋ k s","sorry":"s ˈɑ ɹ i","live":"l ˈaɪ v","tiny":"t̪ ˈaɪ n i","small":"s m ˈɔ l","history":"h ˈɪ s t̪ ə ɹ i","device":"d̪ ɪ v ˈaɪ s","devices":"d̪ ɪ v ˈaɪ s ɪ z","memory":"m ˈɛ m ə ɹ i","pixel":"p ˈɪ k s ə l","exact":"ɪ g z ˈæ k t̪","real":"ɹ ˈi ə l","stream":"s t̪ ɹ ˈi m","streaming":"s t̪ ɹ ˈi m ɪ ŋ","video":"v ˈɪ d̪ i oʊ","youtube":"j ˈu t̪ u b","github":"g ˈɪ t̪ h ʌ b","cpu":"s i p i j ˈu","gpu":"dʒ i p i j ˈu","ram":"ɹ ˈæ m","kb":"k eɪ b ˈi","mb":"ɛ m b ˈi"};
   const ROMAN_NE_HINTS = new Set(["aaja","ani","bata","bholi","bihana","cha","chaina","chan","chha","chhaina","chhan","chhu","chu","desh","dhanyabad","dherai","ekdam","garchhu","garchu","gareko","garne","garnu","garyo","gau","gaun","ghar","hain","haina","hajur","hamro","hijo","ho","hoina","hudaina","huncha","hunchha","hunxa","kaam","kahile","kasari","kasto","kata","kathmandu","kati","ke","kina","ko","kura","lai","le","ma","mero","mitho","namaste","naya","nepal","nepalma","pani","purano","ra","ramro","sakhiya","sanga","sanjh","sano","sathi","tapai","tapain","tar","tara","thau","thaun","thulo","timro"]);
   const EN_TO_NE63 = {"θ":["t̪ʰ"],"ð":["d̪"],"v":["w"],"ʒ":["dz"],"tʃ":["ts"],"dʒ":["dz"],"ɹ":["r"],"ɪ":["i"],"ʊ":["u"],"æ":["ɛ"],"ɑ":["a"],"ɜ":["ʌ"],"ə":["ʌ"],"eɪ":["e"],"aɪ":["a","i"],"ɔɪ":["ɔ","i"],"aʊ":["a","u"],"oʊ":["o"]};
   const EN_LEX = {};
@@ -146,6 +146,7 @@
     if (SK.FEATURE_FLAGS.sharedLinguisticRules && isEnglishKeep(word)) return true;
     if (ROMAN_NE_HINTS.has(w)) return !!(contextHasEn && !contextHasDeva && w in EN_LEX);
     if (w in EN_LEX) return true;
+    if (_enLexBin && lookupEnLexBin(w)) return true;
     if (/(chh|chha|chhu|haru|lai|bata|sanga|eko|inchha|hunch)$/.test(w) && !contextHasDeva) return false;
     if (word === word.toUpperCase() && word !== word.toLowerCase() && w.length >= 2 && w.length <= 5) return true;
     if (["tion","sion","ght","ough","qu","kn","wr","oo","ee","ck","dge","tch","x","v","z","f","w"].some(c => w.includes(c))) return true;
@@ -155,6 +156,10 @@
     const w = String(word || "").toLowerCase().replace(/^'+|'+$/g, "");
     if (!w) return [];
     if (w in EN_LEX) return EN_LEX[w].map(x => [x[0], x[1]]);
+    if (_enLexBin && !ROMAN_NE_HINTS.has(w)) {
+      const binHit = lookupEnLexBin(w);
+      if (binHit) return en76SeqToBi81(binHit);
+    }
     if (w.length <= 4 && !/[aeiouy]/.test(w)) {
       const letMap = {b:"b i",c:"s i",d:"d̪ i",f:"ɛ f",g:"dʒ i",h:"eɪ tʃ",j:"dʒ eɪ",k:"k eɪ",l:"ɛ l",m:"ɛ m",n:"ɛ n",p:"p i",q:"k j u",r:"ɑ ɹ",s:"ɛ s",t:"t̪ i",v:"v i",w:"d̪ ʌ b ə l j u",x:"ɛ k s",z:"z i"};
       const seq = []; for (const ch of w) seq.push(...(letMap[ch] || ch).split(" "));
@@ -295,8 +300,14 @@
     sym.push("</s>"); st.push(0);
     return { sym, stress: st, words: words.filter(w => w[1] < sym.length - 1 && w[2] > w[1]).map(w => [w[0], w[1], Math.min(w[2], sym.length - 1)]) };
   }
+  // ---- English 76-symbol G2P (generated from scripts/sakhiya_laya_en/en_g2p.py) ----
+  const EN_LEXICON_URL = "data/en_lexicon.v1.bin.gz";
   const EN76_SYMS = ["<pad>","<bos>","<eos>","<sp>","<unk>",",",".","?","!",";",":","\"","'","(",")","—","…","p","b","t","d","k","ɡ","f","v","θ","ð","s","z","ʃ","ʒ","h","m","n","ŋ","l","ɹ","j","w","tʃ","dʒ","ɾ","ʔ","ə","ɐ","ɚ","ᵻ","ɪ","i","iː","ɛ","æ","ʌ","ɑː","ɔ","ɔː","ʊ","uː","ɜː","eɪ","aɪ","ɔɪ","oʊ","aʊ","iə","oː","ɑːɹ","ɔːɹ","oːɹ","ɪɹ","ɛɹ","ʊɹ","aɪɚ","aɪə","əl","n̩"];
-  const EN76_PUNCT = new Set([",",".","?","!",";",":","\"","'","(",")","—","…"]);
+  const EN76_PAUSE = new Set(["!","\"","'","(",")",",",".",":",";","<bos>","<eos>","<pad>","<sp>","<unk>","?","—","…"]);
+  const EN_ABBREV_MAP = {"mr.":"mister","mrs.":"missus","ms.":"miz","dr.":"doctor","prof.":"professor","st.":"saint","vs.":"versus","etc.":"et cetera","e.g.":"for example","i.e.":"that is","jr.":"junior","sr.":"senior","inc.":"incorporated","ltd.":"limited","corp.":"corporation","dept.":"department","approx.":"approximately","min.":"minute","max.":"maximum","avg.":"average","no.":"number","jan.":"january","feb.":"february","mar.":"march","apr.":"april","aug.":"august","sep.":"september","sept.":"september","oct.":"october","nov.":"november","dec.":"december","u.s.":"u s","u.s.a.":"u s a","u.k.":"u k","p.m.":"p m","a.m.":"a m"};
+  const EN_ACRONYM_SPELL = new Set(["AI","API","APIs","ASR","BBC","BF16","CEO","CFO","CIA","CLI","CNN","COO","CPU","CSS","CSV","CTO","EU","FBI","FP16","FP32","GB","GDP","GHZ","GPU","GPUs","HDMI","HR","HTML","HTTP","HTTPS","INT8","JPG","JSON","KB","LCD","LED","LLM","LLMs","MB","MHZ","ML","MP3","NASA","NBA","NFL","ONNX","PDF","PNG","PR","QA","RAM","SDK","SQL","SSD","TB","TTS","UI","UK","UN","URL","URLs","US","USA","USB","UX","VP","VRAM","WASM","WAV"]);
+  const CMU_TO_BI81 = {"p":["p"],"b":["b"],"t":["t̪"],"d":["d̪"],"k":["k"],"ɡ":["g"],"g":["g"],"f":["f"],"v":["v"],"θ":["θ"],"ð":["ð"],"s":["s"],"z":["z"],"ʃ":["ʃ"],"ʒ":["ʒ"],"h":["h"],"m":["m"],"n":["n"],"ŋ":["ŋ"],"l":["l"],"ɹ":["ɹ"],"j":["j"],"w":["w"],"tʃ":["tʃ"],"dʒ":["dʒ"],"ɾ":["r"],"ʔ":["t̪"],"ə":["ə"],"ɐ":["ʌ"],"ɚ":["ə","ɹ"],"ᵻ":["ɪ"],"ɪ":["ɪ"],"i":["i"],"iː":["i"],"ɛ":["ɛ"],"æ":["æ"],"ʌ":["ʌ"],"ɑː":["ɑ"],"ɑ":["ɑ"],"ɔ":["ɔ"],"ɔː":["ɔ"],"ʊ":["ʊ"],"uː":["u"],"u":["u"],"ɜː":["ɜ"],"ɜ":["ɜ"],"eɪ":["eɪ"],"aɪ":["aɪ"],"ɔɪ":["ɔɪ"],"oʊ":["oʊ"],"aʊ":["aʊ"],"iə":["ɪ","ə"],"oː":["o"],"ɑːɹ":["ɑ","ɹ"],"ɔːɹ":["ɔ","ɹ"],"oːɹ":["o","ɹ"],"ɪɹ":["ɪ","ɹ"],"ɛɹ":["ɛ","ɹ"],"ʊɹ":["ʊ","ɹ"],"aɪɚ":["aɪ","ə","ɹ"],"aɪə":["aɪ","ə"],"əl":["ə","l"],"n̩":["ə","n"]};
+  const BI_SYM_SET = new Set(BI_SYMS);
   const EN_ONES = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"];
   const EN_TENS = ["","","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"];
   const EN_ORD_SPEC = {1:"first",2:"second",3:"third",4:"fourth",5:"fifth",6:"sixth",7:"seventh",8:"eighth",9:"ninth",10:"tenth",11:"eleventh",12:"twelfth",13:"thirteenth",14:"fourteenth",15:"fifteenth",16:"sixteenth",17:"seventeenth",18:"eighteenth",19:"nineteenth",20:"twentieth",30:"thirtieth",40:"fortieth",50:"fiftieth",60:"sixtieth",70:"seventieth",80:"eightieth",90:"ninetieth"};
@@ -314,20 +325,13 @@
   function enOrdinalWords(n) {
     n = Math.floor(Math.abs(Number(n) || 0));
     if (n in EN_ORD_SPEC) return EN_ORD_SPEC[n];
-    if (n < 100) { const t = Math.floor(n / 10) * 10, r = n % 10; return EN_TENS[t / 10] + " " + (EN_ORD_SPEC[r] || (EN_ONES[r] + "th")); }
+    if (n < 100) { const t = Math.floor(n / 10), r = n % 10; return EN_TENS[t] + " " + (EN_ORD_SPEC[r] || (EN_ONES[r] + "th")); }
     const w = enIntWords(n), parts = w.split(" "), last = parts[parts.length - 1];
     if (last === "hundred" || last === "thousand" || last === "million" || last === "billion") { parts[parts.length - 1] = last + "th"; return parts.join(" "); }
     const rem = n % 100;
     if (rem in EN_ORD_SPEC) return enIntWords(n - rem) + " " + EN_ORD_SPEC[rem];
-    if (rem > 20) return enIntWords(n - (rem % 10)) + " " + (EN_ORD_SPEC[rem % 10] || (EN_ONES[rem % 10] + "th"));
+    if (rem > 20) { const r = rem % 10; return enIntWords(n - r) + " " + (EN_ORD_SPEC[r] || (EN_ONES[r] + "th")); }
     return w + "th";
-  }
-  function enDecimalWords(s) {
-    const clean = String(s).replace(/,/g, "");
-    if (!clean.includes(".")) return enIntWords(clean);
-    const [a, b] = clean.split(".");
-    const frac = [...b].map(d => EN_ONES[+d] || d).join(" ");
-    return enIntWords(a || 0) + " point " + frac;
   }
   function enYearWords(y) {
     y = Number(y);
@@ -338,54 +342,55 @@
     if (lo < 10) return enIntWords(hi) + " oh " + EN_ONES[lo];
     return enIntWords(hi) + " " + enIntWords(lo);
   }
-  const EN_ABBREVS = [
-    [/\bDr\./gi,"Doctor"],[/\bMr\./gi,"Mister"],[/\bMrs\./gi,"Missus"],[/\bMs\./gi,"Miz"],
-    [/\bProf\./gi,"Professor"],[/\bSt\./gi,"Saint"],[/\bJr\./gi,"Junior"],[/\bSr\./gi,"Senior"],
-    [/\bvs\./gi,"versus"],[/\betc\./gi,"et cetera"],[/\be\.g\./gi,"for example"],[/\bi\.e\./gi,"that is"],
-    [/\bInc\./gi,"Incorporated"],[/\bLtd\./gi,"Limited"],[/\bCorp\./gi,"Corporation"],
-    [/\bDept\./gi,"Department"],[/\bApprox\./gi,"Approximately"],[/\bAvg\./gi,"Average"],[/\bNo\./gi,"Number"],
-    [/\bJan\./gi,"January"],[/\bFeb\./gi,"February"],[/\bMar\./gi,"March"],[/\bApr\./gi,"April"],
-    [/\bAug\./gi,"August"],[/\bSept?\./gi,"September"],[/\bOct\./gi,"October"],[/\bNov\./gi,"November"],[/\bDec\./gi,"December"],
-    [/\bU\.S\.A\./gi,"U S A"],[/\bU\.S\./gi,"U S"],[/\bU\.K\./gi,"U K"],
-    [/\bp\.m\./gi,"p m"],[/\ba\.m\./gi,"a m"]
-  ];
-  const EN_ACRONYMS = new Set([
-    "AI","API","APIs","CPU","GPU","GPUs","VRAM","RAM","SSD","URL","URLs",
-    "HTTP","HTTPS","JSON","HTML","CSS","SQL","SDK","CLI","UI","UX","ML",
-    "LLM","LLMs","TTS","ASR","PDF","CSV","PNG","JPG","MP3","WAV","USB",
-    "HDMI","LED","LCD","CEO","CTO","CFO","COO","VP","HR","PR","QA",
-    "UN","EU","US","USA","UK","GDP","FBI","CIA","NBA","NFL","BBC","CNN",
-    "NASA","ONNX","WASM","INT8","FP16","FP32","BF16","GHZ","MHZ","KB","MB","GB","TB"
-  ]);
+  function enDecimalWords(clean) {
+    const idx = clean.indexOf(".");
+    const a = clean.slice(0, idx), b = clean.slice(idx + 1);
+    const bTrim = b.replace(/0+$/, "") || "0";
+    const frac = Array.from(bTrim).map(d => (d >= "0" && d <= "9") ? EN_ONES[+d] : d).join(" ");
+    return enIntWords(a || "0") + " point " + frac;
+  }
+  function enNumToWords(numStr, ordinal = false) {
+    const clean = String(numStr).replace(/,/g, "");
+    try {
+      if (ordinal) return enOrdinalWords(parseInt(clean, 10));
+      if (clean.includes(".")) return enDecimalWords(clean);
+      const val = parseInt(clean, 10);
+      if (val >= 1100 && val <= 2099 && clean.length === 4 && (val % 100 !== 0 || val < 2000)) return enYearWords(val);
+      return enIntWords(val);
+    } catch (_) {
+      return String(numStr);
+    }
+  }
   function normalizeEn(text) {
-    let t = String(text || "").normalize("NFC");
-    t = t.replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, "\"").replace(/\u2013|--/g, "—").replace(/\.{3}/g, "…");
-    t = t.replace(/\s+([,.;:?!])/g, "$1").replace(/&/g, " and ").replace(/@/g, " at ");
-    const units = {khz:"kilohertz",mhz:"megahertz",ghz:"gigahertz",hz:"hertz",kb:"kilobytes",mb:"megabytes",gb:"gigabytes",tb:"terabytes",ms:"milliseconds",km:"kilometers",cm:"centimeters",mm:"millimeters",kg:"kilograms",mg:"milligrams",ml:"milliliters"};
-    t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s*(khz|mhz|ghz|hz|kb|mb|gb|tb|ms|km|cm|mm|kg|mg|ml)\b/gi, (_, n, u) => enDecimalWords(n) + " " + units[u.toLowerCase()]);
-    t = t.replace(/\$\s*(\d[\d,]*)(?:\.(\d{2}))?\b/g, (_, d, c) => {
-      const dw = enIntWords(d.replace(/,/g, "")) + (+d.replace(/,/g, "") === 1 ? " dollar" : " dollars");
-      return (c && +c > 0) ? (dw + " and " + enIntWords(c) + (+c === 1 ? " cent" : " cents")) : dw;
+    let t = String(text || "").normalize("NFC").trim();
+    t = t.replace(/\s+([,.;:?!])/g, "$1");
+    t = t.replace(/\s+('(?:s|t|re|ve|ll|d|m))\b/gi, "$1");
+    t = t.replace(/n\s+'t\b/gi, "n't");
+    t = t.replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'");
+    t = t.replace(/--/g, "—").replace(/\.\.\./g, "…");
+    t = t.replace(/&/g, " and ").replace(/@/g, " at ").replace(/%/g, " percent");
+    t = t.replace(/([$£€])(\d[\d,]*(?:\.\d+)?)/g, (_, sym, amt) => {
+      const unit = sym === "£" ? "pounds" : (sym === "€" ? "euros" : "dollars");
+      return enNumToWords(amt) + " " + unit;
     });
-    t = t.replace(/€\s*(\d[\d,]*(?:\.\d+)?)/g, (_, n) => enDecimalWords(n) + " euros");
-    t = t.replace(/£\s*(\d[\d,]*(?:\.\d+)?)/g, (_, n) => enDecimalWords(n) + " pounds");
-    t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s*%/g, (_, n) => enDecimalWords(n) + " percent");
-    t = t.replace(/\b(\d{1,2}):(\d{2})(\s*(?:a\.m\.|p\.m\.))?/gi, (_, h, m, ampm) => {
-      const hv = +h, mv = +m, suf = ampm || "";
-      if (mv === 0) return enIntWords(hv) + (suf ? suf : " o'clock");
-      if (mv < 10) return enIntWords(hv) + " oh " + EN_ONES[mv] + suf;
-      return enIntWords(hv) + " " + enIntWords(mv) + suf;
+    t = t.replace(/\b(\d+)(?:st|nd|rd|th)\b/gi, (_, n) => enNumToWords(n, true));
+    t = t.replace(/\b(\d{1,2}):(\d{2})\b/g, (_, h, mn) => {
+      const hv = parseInt(h, 10), mv = parseInt(mn, 10);
+      if (mv === 0) return enNumToWords(String(hv));
+      if (mv < 10) return enNumToWords(String(hv)) + " oh " + enNumToWords(String(mv));
+      return enNumToWords(String(hv)) + " " + enNumToWords(String(mv));
     });
-    for (const [re, repl] of EN_ABBREVS) t = t.replace(re, repl);
-    t = t.replace(/\b(\d+)(?:st|nd|rd|th)\b/gi, (_, n) => enOrdinalWords(n));
-    t = t.replace(/(^|[\s(=:])[-−]\s*(\d[\d,]*(?:\.\d+)?)/g, (_, p, n) => p + "minus " + enDecimalWords(n));
-    t = t.replace(/\b(19\d\d|20\d\d)\b/g, (_, y) => enYearWords(y));
-    t = t.replace(/\d[\d,]*\.\d+/g, m => enDecimalWords(m));
-    t = t.replace(/\d[\d,]*/g, m => enIntWords(m.replace(/,/g, "")));
+    t = t.replace(/\b\d[\d,]*(?:\.\d+)?\b/g, m => enNumToWords(m));
+    t = t.replace(/\b(?:[a-z]+\.){1,3}/gi, m => {
+      const w = m.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(EN_ABBREV_MAP, w) ? EN_ABBREV_MAP[w] : m;
+    });
     t = t.replace(/\b[A-Z]{2,5}s?\b/g, w => {
-      if (!EN_ACRONYMS.has(w)) return w;
-      if (w.endsWith("s") && EN_ACRONYMS.has(w.slice(0, -1))) return w.slice(0, -1).split("").join(" ") + "'s";
-      return w.split("").join(" ");
+      if (EN_ACRONYM_SPELL.has(w)) {
+        if (w.endsWith("s") && EN_ACRONYM_SPELL.has(w.slice(0, -1))) return w.slice(0, -1).split("").join(" ") + "s";
+        return w.split("").join(" ");
+      }
+      return w;
     });
     return t.replace(/\s+/g, " ").trim();
   }
@@ -418,18 +423,88 @@
     return spec.split(/\s+/).filter(Boolean).map(tok => tok.startsWith("ˈ") ? [tok.slice(1), 1] : (tok.startsWith("ˌ") ? [tok.slice(1), 2] : [tok, 0]));
   }
   for (const [k, spec] of Object.entries(RAW_EN76_LEX)) EN76_LEX[k] = parseEn76Spec(spec);
-  let _enLexLoaded = false, _enLexPromise = null;
-  function setEnLexicon(tsvText) {
-    if (!tsvText) return 0;
+  let _enLexBin = null, _enLexLoaded = false, _enLexPromise = null;
+  function isSlx1(u8) {
+    return u8 && u8.length >= 5 && u8[0] === 83 && u8[1] === 76 && u8[2] === 88 && u8[3] === 49 && u8[4] === 10;
+  }
+  function lookupEnLexBin(word) {
+    const buf = _enLexBin;
+    if (!buf || !word) return null;
+    const wLen = word.length;
+    let lo = 5, hi = buf.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      let start = mid;
+      while (start > 5 && buf[start - 1] !== 10) start--;
+      let tab = start;
+      while (tab < buf.length && buf[tab] !== 9) tab++;
+      if (tab >= buf.length) break;
+      const kLen = tab - start;
+      const minLen = kLen < wLen ? kLen : wLen;
+      let cmp = 0;
+      for (let i = 0; i < minLen; i++) {
+        const diff = buf[start + i] - word.charCodeAt(i);
+        if (diff !== 0) { cmp = diff; break; }
+      }
+      if (cmp === 0) cmp = kLen - wLen;
+      if (cmp === 0) {
+        let end = tab + 1;
+        while (end < buf.length && buf[end] !== 10) end++;
+        const out = new Array(end - tab - 1);
+        for (let i = tab + 1, j = 0; i < end; i++, j++) {
+          const code = buf[i] - 32;
+          const st = (code / 60) | 0;
+          const id = 17 + (code - st * 60);
+          out[j] = [EN76_SYMS[id], st];
+        }
+        return out;
+      }
+      if (cmp < 0) {
+        let end = tab + 1;
+        while (end < buf.length && buf[end] !== 10) end++;
+        lo = end + 1;
+      } else {
+        hi = start;
+      }
+    }
+    return null;
+  }
+  function en76SeqToBi81(seq) {
+    const out = [];
+    for (let i = 0; i < seq.length; i++) {
+      const [ph, st] = seq[i];
+      const mapped = CMU_TO_BI81[ph];
+      if (!mapped) continue;
+      for (let k = 0; k < mapped.length; k++) {
+        const m = mapped[k];
+        if (BI_SYM_SET.has(m)) out.push([m, k === 0 ? st : 0]);
+      }
+    }
+    return out;
+  }
+  function setEnLexicon(input) {
+    if (!input) return 0;
+    if (input instanceof ArrayBuffer || ArrayBuffer.isView(input)) {
+      const u8 = input instanceof Uint8Array ? input : new Uint8Array(input.buffer || input, input.byteOffset || 0, input.byteLength);
+      if (isSlx1(u8)) {
+        _enLexBin = u8;
+        _enLexLoaded = true;
+        return u8.byteLength;
+      }
+      if (typeof TextDecoder === "function") {
+        input = new TextDecoder("utf-8").decode(u8);
+      } else {
+        return 0;
+      }
+    }
     let added = 0;
-    const lines = String(tsvText).split(/\r?\n/);
+    const lines = String(input).split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (!line) continue;
       const tab = line.indexOf("\t");
       if (tab <= 0) continue;
       const word = line.slice(0, tab).toLowerCase();
-      if (word in EN76_LEX) continue;
       const pron = line.slice(tab + 1).trim();
       if (!pron) continue;
       EN76_LEX[word] = parseEn76Spec(pron);
@@ -438,21 +513,52 @@
     _enLexLoaded = true;
     return added;
   }
-  function loadEnLexicon(url) {
+  async function decompressGzip(buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b && typeof DecompressionStream === "function") {
+      const ds = new DecompressionStream("gzip");
+      const writer = ds.writable.getWriter();
+      writer.write(u8);
+      writer.close();
+      const ab = await new Response(ds.readable).arrayBuffer();
+      return new Uint8Array(ab);
+    }
+    return u8;
+  }
+  function loadEnLexicon(url = EN_LEXICON_URL) {
     if (_enLexLoaded) return Promise.resolve(true);
     if (_enLexPromise) return _enLexPromise;
-    if (typeof fetch !== "function" || !url) return Promise.resolve(false);
-    _enLexPromise = fetch(url).then(r => {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.text();
-    }).then(txt => {
-      setEnLexicon(txt);
-      return true;
+    if (!url) return Promise.resolve(false);
+    const fetchBuf = (window.MC && typeof window.MC.get === "function")
+      ? window.MC.get(url)
+      : (typeof fetch === "function"
+        ? fetch(url).then(r => {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return typeof r.arrayBuffer === "function" ? r.arrayBuffer() : r.text();
+          })
+        : Promise.reject(new Error("fetch unavailable")));
+    _enLexPromise = Promise.resolve(fetchBuf).then(data => {
+      if (typeof data === "string") {
+        setEnLexicon(data);
+        return true;
+      }
+      return decompressGzip(data).then(u8 => {
+        setEnLexicon(u8);
+        return _enLexLoaded;
+      });
     }).catch(() => {
       _enLexPromise = null;
       return false;
     });
     return _enLexPromise;
+  }
+  function lookupEn76(w) {
+    if (_enLexBin) {
+      const hit = lookupEnLexBin(w);
+      if (hit) return hit;
+    }
+    if (w in EN76_LEX) return EN76_LEX[w].map(x => [x[0], x[1]]);
+    return null;
   }
   function biSeqToEn76(seq) {
     const mapped = seq.map(([p, st]) => {
@@ -493,8 +599,8 @@
     const raw = String(word || "").toLowerCase();
     const w = raw.replace(/^'+|'+$/g, "");
     if (!w) return [];
-    if (w in EN76_LEX) return EN76_LEX[w].map(x => [x[0], x[1]]);
-    if (raw !== w && raw in EN76_LEX) return EN76_LEX[raw].map(x => [x[0], x[1]]);
+    const hit = lookupEn76(w) || (raw !== w ? lookupEn76(raw) : null);
+    if (hit) return hit;
     if (w.includes("-")) {
       const parts = w.split("-").filter(Boolean);
       if (parts.length > 1) {
@@ -504,33 +610,39 @@
       }
     }
     if (w.endsWith("'s") && w.length > 2) {
-      const base = en76Word(w.slice(0, -2));
-      const lc = base.length ? base[base.length - 1][0] : "";
-      if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
-      if (["p","t","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
-      return base.concat([["z",0]]);
+      const base = lookupEn76(w.slice(0, -2));
+      if (base) {
+        const lc = base.length ? base[base.length - 1][0] : "";
+        if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
+        if (["p","t","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
+        return base.concat([["z",0]]);
+      }
     }
-    if (w.length > 4 && w.endsWith("ing") && (w.slice(0, -3) in EN76_LEX || (w.slice(0, -3) + "e") in EN76_LEX)) {
-      const stem = (w.slice(0, -3) in EN76_LEX) ? w.slice(0, -3) : (w.slice(0, -3) + "e");
-      return EN76_LEX[stem].map(x => [x[0], x[1]]).concat([["ɪ",0],["ŋ",0]]);
+    if (w.length > 4 && w.endsWith("ing")) {
+      const base = lookupEn76(w.slice(0, -3)) || lookupEn76(w.slice(0, -3) + "e");
+      if (base) return base.concat([["ɪ",0],["ŋ",0]]);
     }
-    if (w.length > 4 && w.endsWith("ed") && (w.slice(0, -2) in EN76_LEX || w.slice(0, -1) in EN76_LEX)) {
-      const stem = (w.slice(0, -2) in EN76_LEX) ? w.slice(0, -2) : w.slice(0, -1);
-      const base = EN76_LEX[stem].map(x => [x[0], x[1]]);
-      const lc = base.length ? base[base.length - 1][0] : "";
-      if (lc === "t" || lc === "d") return base.concat([["ɪ",0],["d",0]]);
-      if (["p","k","f","θ","s","ʃ","tʃ"].includes(lc)) return base.concat([["t",0]]);
-      return base.concat([["d",0]]);
+    if (w.length > 4 && w.endsWith("ed")) {
+      const base = lookupEn76(w.slice(0, -2)) || lookupEn76(w.slice(0, -1));
+      if (base) {
+        const lc = base.length ? base[base.length - 1][0] : "";
+        if (lc === "t" || lc === "d") return base.concat([["ɪ",0],["d",0]]);
+        if (["p","k","f","θ","s","ʃ","tʃ"].includes(lc)) return base.concat([["t",0]]);
+        return base.concat([["d",0]]);
+      }
     }
-    if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && w.slice(0, -1) in EN76_LEX) {
-      const base = EN76_LEX[w.slice(0, -1)].map(x => [x[0], x[1]]);
-      const lc = base.length ? base[base.length - 1][0] : "";
-      if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
-      if (["p","t","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
-      return base.concat([["z",0]]);
+    if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) {
+      const base = lookupEn76(w.slice(0, -1));
+      if (base) {
+        const lc = base.length ? base[base.length - 1][0] : "";
+        if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
+        if (["p","t","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
+        return base.concat([["z",0]]);
+      }
     }
-    if (w.length > 4 && w.endsWith("ly") && w.slice(0, -2) in EN76_LEX) {
-      return EN76_LEX[w.slice(0, -2)].map(x => [x[0], x[1]]).concat([["l",0],["i",0]]);
+    if (w.length > 4 && w.endsWith("ly")) {
+      const base = lookupEn76(w.slice(0, -2));
+      if (base) return base.concat([["l",0],["i",0]]);
     }
     return biSeqToEn76(enLtsWord(w));
   }
@@ -539,14 +651,12 @@
     const known = new Set(symList);
     const norm = normalizeEn(text);
     const sym = ["<bos>"], st = [0], words = [];
-    const toks = norm.match(/[A-Za-z]+(?:['-][A-Za-z]+)*|[,.?!;:"'()—…]/g) || [];
+    const toks = norm.match(/[A-Za-z]+(?:['-][A-Za-z]+)*|[,.;:?!—…]/g) || [];
     let prevWasWord = false;
     for (const tok of toks) {
-      if (tok.length === 1 && EN76_PUNCT.has(tok)) {
-        if (known.has(tok)) {
-          sym.push(tok); st.push(0);
-          prevWasWord = false;
-        }
+      if (tok.length === 1 && EN76_PAUSE.has(tok) && known.has(tok)) {
+        sym.push(tok); st.push(0);
+        prevWasWord = false;
         continue;
       }
       const seq = en76Word(tok).filter(([p]) => known.has(p));
@@ -564,8 +674,9 @@
     return { sym, stress: st, words, norm };
   }
   SK.v4Word = v4; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
-  SK.normalizeEn = normalizeEn; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
-  SK.setEnLexicon = setEnLexicon; SK.loadEnLexicon = loadEnLexicon;
+  SK.normalizeEn = normalizeEn; SK.en76Word = en76Word; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
+  SK.EN_LEXICON_URL = EN_LEXICON_URL; SK.setEnLexicon = setEnLexicon; SK.loadEnLexicon = loadEnLexicon;
+  SK.isEnLexiconLoaded = () => _enLexLoaded;
   SK.expandNepaliAbbreviations = expandNepaliAbbreviations; SK.TAG_ALIASES = TAG_ALIASES; SK.TAG_RE = TAG_RE;
   SK.setLinguisticRules = setLinguisticRules; SK.loadLinguisticRules = loadLinguisticRules;
   SK.shouldMapVaToBa = shouldMapVaToBa; SK.isEnglishKeep = isEnglishKeep; SK.isEnglishWord = isEnglishWord;

@@ -66,6 +66,13 @@ async function loadModel(cfg) {
   engine.sess = {};
   engine._vocoderUrl = null;
   self.MC.registerModel(engine.base, engine.cfg.model_rev);
+  const needsEnLex = parsed.lang === "en" || parsed.lang === "ne-en";
+  let enLexP = null;
+  if (needsEnLex && self.SK && typeof self.SK.loadEnLexicon === "function") {
+    const lexRel = self.SK.EN_LEXICON_URL || "data/en_lexicon.v1.bin.gz";
+    const lexUrl = (self.SAKHIYA_BASE || cfg.base || "") + lexRel;
+    enLexP = self.SK.loadEnLexicon(lexUrl).catch(() => false);
+  }
   let lastModelPost = 0;
   await engine.init('tiny', cfg.modelUrl, p => {
     const now = performance.now();
@@ -74,6 +81,7 @@ async function loadModel(cfg) {
     lastModelPost = now;
     post({ type: "status", id: cfg.id, stage: "model", loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached });
   });
+  if (enLexP) await enLexP;
   tts = engine;
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
   return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };

@@ -467,3 +467,136 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   pVoice.dispose();
   console.log('PASS: streaming progress, Roman forwarding, norm payload, and inline playback controls');
 }
+
+// ---- Regression tests: English G2P normalization, punctuation spacing, irregular words, compressed lexicon, and worker lazy-load ----
+{
+  // 1. SK.normalizeEn parity with en_g2p.py
+  assert.equal(SK.normalizeEn('The GPU reached 98.5% utilization at 3:30 p.m. on Dec. 21st, 2026.'),
+    'The G P U reached ninety eight point five percent utilization at three thirty p m on december twenty first, twenty twenty six.');
+  assert.equal(SK.normalizeEn('Dr. Smith paid $42.50 for 3rd-class tickets to London.'),
+    'doctor Smith paid forty two point five dollars for third-class tickets to London.');
+  assert.equal(SK.normalizeEn('Prof. Lee checked APIs at 3:00 a.m. for €10 and £5.'),
+    'professor Lee checked A P Is at three a m for ten euros and five pounds.');
+  assert.equal(SK.normalizeEn('Wait -- is Mr. Adams ready... or not?'),
+    'Wait — is mister Adams ready… or not?');
+
+  // 2. Comma & punctuation <sp> suppression + inline fallback before async lexicon load
+  assert.equal(SK.isEnLexiconLoaded(), false, 'English lexicon must not be loaded before explicit loadEnLexicon');
+  const preLoad = SK.vocaSymbolsEn('Honestly, I think that sounds great.');
+  const commaIdx = preLoad.sym.indexOf(',');
+  assert.ok(commaIdx > 0, 'Expected comma token in vocaSymbolsEn output');
+  assert.notEqual(preLoad.sym[commaIdx + 1], '<sp>', 'Comma must NOT be followed by <sp>');
+  assert.equal(preLoad.sym[0], '<bos>');
+  assert.equal(preLoad.sym[preLoad.sym.length - 1], '<eos>');
+
+  // 3. Graceful fallback when lexicon fetch fails
+  const failEnv = vm.createContext({
+    URL, Map, Set, Uint8Array, ArrayBuffer, DecompressionStream, Response, TextDecoder, console,
+    fetch: async () => ({ ok: false, status: 503 })
+  });
+  failEnv.window = failEnv;
+  for (const file of ['g2p.js', 'voca_frontend.js']) vm.runInContext(source(file), failEnv, { filename: file });
+  const failLoaded = await failEnv.SK.loadEnLexicon('https://example.org/data/en_lexicon.v1.bin.gz');
+  assert.equal(failLoaded, false, 'Failed lexicon fetch must return false and retain inline fallback');
+  assert.equal(failEnv.SK.isEnLexiconLoaded(), false);
+  assert.ok(failEnv.SK.vocaSymbolsEn("Let's give it a try!").sym.length > 4, 'Inline fallback must still phonemize after fetch failure');
+
+  // 4. Compressed SLX1 lexicon loading via MC.get + irregular-word & Harvard sentence verification
+  const lexGz = readFileSync(new URL('../docs/data/en_lexicon.v1.bin.gz', import.meta.url));
+  assert.ok(lexGz.byteLength < 1_000_000, `Compressed lexicon must be < 1.0 MB, got ${lexGz.byteLength} B`);
+  let mcGetCalls = 0;
+  const lexEnv = vm.createContext({
+    URL, Map, Set, Uint8Array, ArrayBuffer, DecompressionStream, Response, TextDecoder, performance, console,
+    MC: {
+      async get(url) {
+        mcGetCalls++;
+        assert.match(String(url), /en_lexicon\.v1\.bin\.gz$/);
+        return lexGz.buffer.slice(lexGz.byteOffset, lexGz.byteOffset + lexGz.byteLength);
+      }
+    }
+  });
+  lexEnv.window = lexEnv;
+  for (const file of ['g2p.js', 'voca_frontend.js']) vm.runInContext(source(file), lexEnv, { filename: file });
+  const h0 = process.memoryUsage().heapUsed;
+  const t0 = performance.now();
+  const ok = await lexEnv.SK.loadEnLexicon('https://example.org/data/en_lexicon.v1.bin.gz');
+  const loadMs = performance.now() - t0;
+  const heapDeltaMB = (process.memoryUsage().heapUsed - h0) / (1024 * 1024);
+  assert.equal(ok, true);
+  assert.equal(mcGetCalls, 1, 'loadEnLexicon must fetch through MC.get');
+  assert.equal(lexEnv.SK.isEnLexiconLoaded(), true);
+  assert.ok(loadMs < 500, `Compressed lexicon load unexpectedly slow: ${loadMs.toFixed(1)} ms`);
+  assert.ok(heapDeltaMB < 20, `Compressed lexicon heap delta exceeded 20 MB: ${heapDeltaMB.toFixed(2)} MB`);
+
+  // Irregular English words must match CMUdict-IPA + lexical stress
+  const expectedIrregular = {
+    colonel: [['k', 0], ['ɜː', 1], ['n', 0], ['əl', 0]],
+    island: [['aɪ', 1], ['l', 0], ['ə', 0], ['n', 0], ['d', 0]],
+    psychology: [['s', 0], ['aɪ', 0], ['k', 0], ['ɑː', 1], ['l', 0], ['ə', 0], ['dʒ', 0], ['i', 0]],
+    castle: [['k', 0], ['æ', 1], ['s', 0], ['əl', 0]],
+    Wednesday: [['w', 0], ['ɛ', 1], ['n', 0], ['z', 0], ['d', 0], ['i', 0]],
+    machine: [['m', 0], ['ə', 0], ['ʃ', 0], ['iː', 1], ['n', 0]],
+    photography: [['f', 0], ['ə', 0], ['t', 0], ['ɑː', 1], ['ɡ', 0], ['ɹ', 0], ['ə', 0], ['f', 0], ['i', 0]],
+    listen: [['l', 0], ['ɪ', 1], ['s', 0], ['ə', 0], ['n', 0]],
+  };
+  for (const [w, exp] of Object.entries(expectedIrregular)) {
+    const got = Array.from(lexEnv.SK.en76Word(w), pair => Array.from(pair));
+    assert.deepEqual(got, exp, `Irregular word mismatch for ${w}`);
+  }
+
+  // 5. Worker lazy-loading: Nepali-only tiers must NOT load English lexicon; en & ne-en tiers MUST load it
+  const lexLoads = [];
+  const posted = [];
+  let configLang = 'ne';
+  const wEnv = vm.createContext({
+    console, URL, Promise, Map, Set, Float32Array, Uint8Array, performance,
+    postMessage(msg) { posted.push(msg); },
+    importScripts() {
+      wEnv.SK = {
+        EN_LEXICON_URL: 'data/en_lexicon.v1.bin.gz',
+        load() { return Promise.resolve(); },
+        loadEnLexicon(url) { lexLoads.push(url); return Promise.resolve(true); },
+        expand(t) { return t; },
+        async normalizeAsync(t) { return t; },
+      };
+      wEnv.STYLES = { neutral: { pause_scale: 1, pitch_scale: 1, pitch_shift: 0, energy_scale: 1 } };
+      wEnv.MC = { registerModel() {} };
+      wEnv.SakhiyaGGUF = { preload() { return Promise.resolve(); } };
+      wEnv.SakhiyaWeb = class {
+        constructor() { this.sess = {}; this.cfg = null; this.loadMs = 1; }
+        async init() { this.sess.single = { inputNames: [] }; }
+      };
+    },
+    fetch() {
+      return Promise.resolve({
+        ok: true,
+        async json() { return { sample_rate: 24000, params: 10, model_rev: 'r1', lang: configLang }; },
+      });
+    },
+  });
+  wEnv.self = wEnv;
+  vm.runInContext(source('sakhiya-worker.js'), wEnv, { filename: 'sakhiya-worker.js' });
+
+  // Nepali-only init -> zero English lexicon loads
+  configLang = 'ne';
+  wEnv.onmessage({ data: { type: 'init', id: 1, base: 'https://example.org/', ort: 'https://ort.test/', v: '1', modelUrl: 'https://example.org/models/sakhiya-laya/' } });
+  await flush(); await flush();
+  assert.ok(posted.some(m => m.type === 'ready' && m.id === 1));
+  assert.equal(lexLoads.length, 0, 'Nepali-only model must NOT fetch English lexicon during init');
+
+  // Switch to English model -> loads en_lexicon.v1.bin.gz
+  configLang = 'en';
+  wEnv.onmessage({ data: { type: 'switchModel', id: 2, modelUrl: 'https://example.org/models/sakhiya-laya-en/' } });
+  await flush(); await flush();
+  assert.ok(posted.some(m => m.type === 'ready' && m.id === 2));
+  assert.deepEqual(lexLoads, ['https://example.org/data/en_lexicon.v1.bin.gz'], 'English model must lazy-load compressed lexicon');
+
+  // Switch to bilingual model -> also triggers loadEnLexicon
+  configLang = 'ne-en';
+  wEnv.onmessage({ data: { type: 'switchModel', id: 3, modelUrl: 'https://example.org/models/sakhiya-laya-bi/' } });
+  await flush(); await flush();
+  assert.ok(posted.some(m => m.type === 'ready' && m.id === 3));
+  assert.equal(lexLoads.length, 2, 'Bilingual ne-en model must trigger loadEnLexicon');
+
+  console.log(`PASS: English G2P normalization, comma spacing, irregular words, compressed lexicon (${(lexGz.byteLength / 1024).toFixed(0)} KB, ${loadMs.toFixed(1)} ms, +${heapDeltaMB.toFixed(2)} MB), and worker lazy-load`);
+}
