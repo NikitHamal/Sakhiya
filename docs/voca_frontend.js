@@ -152,13 +152,15 @@
     return !!(contextHasDeva || contextHasEn);
   }
   function enLtsWord(word) {
-    const w = String(word || "").toLowerCase().replace(/^'+|'+$/g, "");
+    const orig = String(word || "").replace(/^'+|'+$/g, "");
+    const w = orig.toLowerCase();
     if (!w) return [];
     if (w in EN_LEX) return EN_LEX[w].map(x => [x[0], x[1]]);
-    if (w.length <= 4 && !/[aeiouy]/.test(w)) {
-      const letMap = {b:"b i",c:"s i",d:"d̪ i",f:"ɛ f",g:"dʒ i",h:"eɪ tʃ",j:"dʒ eɪ",k:"k eɪ",l:"ɛ l",m:"ɛ m",n:"ɛ n",p:"p i",q:"k j u",r:"ɑ ɹ",s:"ɛ s",t:"t̪ i",v:"v i",w:"d̪ ʌ b ə l j u",x:"ɛ k s",z:"z i"};
+    const isAllCaps = orig.length >= 2 && orig.length <= 5 && /^[A-Z]+$/.test(orig);
+    if (isAllCaps || (w.length <= 4 && !/[aeiouy]/.test(w))) {
+      const letMap = {a:"eɪ",b:"b i",c:"s i",d:"d̪ i",e:"i",f:"ɛ f",g:"dʒ i",h:"eɪ tʃ",i:"aɪ",j:"dʒ eɪ",k:"k eɪ",l:"ɛ l",m:"ɛ m",n:"ɛ n",o:"oʊ",p:"p i",q:"k j u",r:"ɑ ɹ",s:"ɛ s",t:"t̪ i",u:"j u",v:"v i",w:"d̪ ʌ b ə l j u",x:"ɛ k s",y:"w aɪ",z:"z i"};
       const seq = []; for (const ch of w) seq.push(...(letMap[ch] || ch).split(" "));
-      const vset = new Set(["i","u","eɪ","ɑ","ɛ","ʌ","ə"]); let lastV = -1;
+      const vset = new Set(["i","u","eɪ","aɪ","oʊ","ɑ","ɛ","ʌ","ə"]); let lastV = -1;
       for (let i = 0; i < seq.length; i++) if (vset.has(seq[i])) lastV = i;
       return seq.map((p, i) => [p, i === lastV ? 1 : 0]);
     }
@@ -343,7 +345,7 @@
     [/\bProf\./gi,"Professor"],[/\bSt\./gi,"Saint"],[/\bJr\./gi,"Junior"],[/\bSr\./gi,"Senior"],
     [/\bvs\./gi,"versus"],[/\betc\./gi,"et cetera"],[/\be\.g\./gi,"for example"],[/\bi\.e\./gi,"that is"],
     [/\bInc\./gi,"Incorporated"],[/\bLtd\./gi,"Limited"],[/\bCorp\./gi,"Corporation"],
-    [/\bDept\./gi,"Department"],[/\bApprox\./gi,"Approximately"],[/\bAvg\./gi,"Average"],[/\bNo\./gi,"Number"],
+    [/\bDept\./gi,"Department"],[/\bApprox\./gi,"Approximately"],[/\bMin\./gi,"minute"],[/\bMax\./gi,"maximum"],[/\bAvg\./gi,"Average"],[/\bNo\./gi,"Number"],
     [/\bJan\./gi,"January"],[/\bFeb\./gi,"February"],[/\bMar\./gi,"March"],[/\bApr\./gi,"April"],
     [/\bAug\./gi,"August"],[/\bSept?\./gi,"September"],[/\bOct\./gi,"October"],[/\bNov\./gi,"November"],[/\bDec\./gi,"December"],
     [/\bU\.S\.A\./gi,"U S A"],[/\bU\.S\./gi,"U S"],[/\bU\.K\./gi,"U K"],
@@ -377,16 +379,18 @@
       return enIntWords(hv) + " " + enIntWords(mv) + suf;
     });
     for (const [re, repl] of EN_ABBREVS) t = t.replace(re, repl);
+    t = t.replace(/\b[A-Z][A-Z0-9]{1,4}s?\b/g, w => {
+      if (!EN_ACRONYMS.has(w)) return w;
+      if (w.endsWith("s") && EN_ACRONYMS.has(w.slice(0, -1))) return w.slice(0, -1).split("").join(" ") + "'s";
+      const m = w.match(/^([A-Z]+)(\d+)$/);
+      if (m) return m[1].split("").join(" ") + " " + m[2];
+      return w.split("").join(" ");
+    });
     t = t.replace(/\b(\d+)(?:st|nd|rd|th)\b/gi, (_, n) => enOrdinalWords(n));
     t = t.replace(/(^|[\s(=:])[-−]\s*(\d[\d,]*(?:\.\d+)?)/g, (_, p, n) => p + "minus " + enDecimalWords(n));
     t = t.replace(/\b(19\d\d|20\d\d)\b/g, (_, y) => enYearWords(y));
     t = t.replace(/\d[\d,]*\.\d+/g, m => enDecimalWords(m));
     t = t.replace(/\d[\d,]*/g, m => enIntWords(m.replace(/,/g, "")));
-    t = t.replace(/\b[A-Z]{2,5}s?\b/g, w => {
-      if (!EN_ACRONYMS.has(w)) return w;
-      if (w.endsWith("s") && EN_ACRONYMS.has(w.slice(0, -1))) return w.slice(0, -1).split("").join(" ") + "'s";
-      return w.split("").join(" ");
-    });
     return t.replace(/\s+/g, " ").trim();
   }
   const RAW_EN76_LEX = {
@@ -441,11 +445,13 @@
   function loadEnLexicon(url) {
     if (_enLexLoaded) return Promise.resolve(true);
     if (_enLexPromise) return _enLexPromise;
-    if (typeof fetch !== "function" || !url) return Promise.resolve(false);
-    _enLexPromise = fetch(url).then(r => {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.text();
-    }).then(txt => {
+    if (!url) return Promise.resolve(false);
+    const useMc = typeof window !== "undefined" && window.MC && typeof window.MC.get === "function";
+    if (!useMc && typeof fetch !== "function") return Promise.resolve(false);
+    const loadP = useMc
+      ? window.MC.get(url).then(buf => new TextDecoder().decode(buf))
+      : fetch(url).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); });
+    _enLexPromise = loadP.then(txt => {
       setEnLexicon(txt);
       return true;
     }).catch(() => {
@@ -490,8 +496,9 @@
     return out;
   }
   function en76Word(word) {
+    const orig = String(word || "").replace(/^'+|'+$/g, "");
     const raw = String(word || "").toLowerCase();
-    const w = raw.replace(/^'+|'+$/g, "");
+    const w = orig.toLowerCase();
     if (!w) return [];
     if (w in EN76_LEX) return EN76_LEX[w].map(x => [x[0], x[1]]);
     if (raw !== w && raw in EN76_LEX) return EN76_LEX[raw].map(x => [x[0], x[1]]);
@@ -532,7 +539,7 @@
     if (w.length > 4 && w.endsWith("ly") && w.slice(0, -2) in EN76_LEX) {
       return EN76_LEX[w.slice(0, -2)].map(x => [x[0], x[1]]).concat([["l",0],["i",0]]);
     }
-    return biSeqToEn76(enLtsWord(w));
+    return biSeqToEn76(enLtsWord(orig));
   }
   function vocaSymbolsEn(text, vocabSymbols = null) {
     const symList = vocabSymbols && vocabSymbols.length ? vocabSymbols : EN76_SYMS;
@@ -561,7 +568,7 @@
       prevWasWord = true;
     }
     sym.push("<eos>"); st.push(0);
-    return { sym, stress: st, words, norm };
+    return { sym, stress: st, words, norm, hasSpeech: words.length > 0 };
   }
   SK.v4Word = v4; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
   SK.normalizeEn = normalizeEn; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
