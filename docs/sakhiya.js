@@ -211,10 +211,14 @@
   Voice.prototype._init = function (opts) {
     var self = this;
     var urls = opts.modelUrl ? [opts.modelUrl] : resolveModelUrls(opts.base, opts.model);
+    var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
+      ? opts.expectedBytes
+      : (!opts.modelUrl && MODELS[opts.model] ? MODELS[opts.model].bytes : 0);
     return this._call({
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
       modelUrl: urls[0],
-      fallbackModelUrl: urls[1] || null
+      fallbackModelUrl: urls[1] || null,
+      expectedBytes: expectedBytes
     }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
 
@@ -489,11 +493,14 @@
       : resolveModelUrls(this.base, model);
     var modelUrl = urls[0];
     var fallbackModelUrl = urls[1] || null;
+    var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
+      ? opts.expectedBytes
+      : (!opts.modelUrl && MODELS[model] ? MODELS[model].bytes : 0);
     this.stop();
     if (this._group > 0) this._worker.postMessage({ type: "cancel", group: this._group });
     var self = this;
     if (typeof opts.onStatus === "function") this._onStatus = opts.onStatus;
-    return this._call({ type: "switchModel", modelUrl: modelUrl, fallbackModelUrl: fallbackModelUrl }, [], opts.onStatus).then(
+    return this._call({ type: "switchModel", modelUrl: modelUrl, fallbackModelUrl: fallbackModelUrl, expectedBytes: expectedBytes }, [], opts.onStatus).then(
       function (m) {
         self.model = model;
         self.info = m.info;
