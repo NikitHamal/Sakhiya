@@ -1,0 +1,280 @@
+"""Turns what NVDA wants said into short pieces of phonemes, each for the Nepali or the English voice."""
+import re
+import unicodedata
+
+from . import english, roman
+from .nepali import NASV, VOW, context_phones, g2p_v4_word
+from .numbers import expand_numbers
+
+_VOWELS = frozenset(VOW) | frozenset(NASV)
+MAX_WORDS = 24
+SENTENCE, CLAUSE, NONE = 2, 1, 0  # what follows a piece, for the pause after it
+
+
+class Piece(object):
+    """phones and stress for one voice; marks are (index, number of phones said before it)."""
+
+    __slots__ = ("lang", "phones", "stress", "marks", "end")
+
+    def __init__(self, lang, end):
+        self.lang, self.end = lang, end
+        self.phones, self.stress, self.marks = [], [], []
+
+    def __repr__(self):
+        return "<%s %s %s %s>" % (self.lang, " ".join(self.phones), self.marks, self.end)
+
+
+# ---- single characters, as when typing or moving letter by letter ----
+
+_SIGNS = {
+    "ा": "आकार", "ि": "ह्रस्व इकार", "ी": "दीर्घ ईकार", "ु": "ह्रस्व उकार", "ू": "दीर्घ ऊकार", "ृ": "ऋकार", "े": "एकार", "ै": "ऐकार", "ो": "ओकार", "ौ": "औकार",
+    "ॉ": "अकार चन्द्र", "ं": "शिरबिन्दु", "ँ": "चन्द्रबिन्दु", "ः": "विसर्ग", "्": "हलन्त", "़": "नुक्ता", "ऽ": "अवग्रह", "।": "पूर्णविराम", "॥": "दोहोरो पूर्णविराम", "ॐ": "ओम्",
+    "ई": "दीर्घ ई", "इ": "ह्रस्व इ", "ऊ": "दीर्घ ऊ", "उ": "ह्रस्व उ", "ऋ": "ऋ", "श": "तालव्य श", "ष": "मूर्धन्य ष", "\u200d": "जोइनर", "\u200c": "नन जोइनर", "॰": "लाघव चिन्ह",
+}
+_ALONE = {"व": ["w", "ʌ"], "ङ": ["ŋ", "ʌ"], "ञ": ["ɲ", "ʌ"], "ण": ["ɳ", "ʌ"], "ऐ": ["ʌ", "i"], "औ": ["ʌ", "u"]}
+
+
+# ---- words ----
+
+_LATIN = re.compile(r"[A-Za-z]")
+_DEVA = re.compile(r"[\u0900-\u0963\u0970-\u097F]")
+_DEVA_DIGIT = re.compile("[०-९]")
+_ITEM = re.compile(r"[A-Za-z]+(?:['\-][A-Za-z]+)*|[\u0900-\u0963\u0970-\u097F]+")
+_JOIN = re.compile(r"(?<=[\u0900-\u097F])[-\u2010\u2011/](?=[\u0900-\u097F])")
+_ABBREVIATIONS = tuple((re.compile(r"(?<![\u0900-\u097F])" + a), b) for a, b in (
+    (r"प्रा\.", "प्राध्यापक"), (r"प्रो\.", "प्रोफेसर"), (r"रु\.", "रुपैयाँ"), (r"स्व\.", "स्वर्गीय"), (r"पं\.", "पण्डित"), (r"ई\.", "इन्जिनियर"), (r"कि\.\s*मि\.", "किलोमिटर"),
+))
+
+_said = {}
+
+
+def _nepali_word(w):
+    hit = _said.get(w)
+    if hit is None:
+        if len(_said) > 5000:
+            _said.clear()
+        hit = _said[w] = tuple(_ALONE[w] if w in _ALONE else g2p_v4_word(w))
+    return hit
+
+
+def _stressed(phones):
+    out, seen = [], False
+    for i, p in enumerate(phones):
+        s = 0
+        if p in _VOWELS:
+            if "\u0303" in p:
+                s = 2
+            elif not seen:
+                s, seen = 1, True
+        elif phones[i + 1:i + 2] == [p]:
+            s = 2
+        out.append((p, s))
+    return out
+
+
+def nepali_text(text):
+    """Digits, signs and abbreviations written out."""
+    t = text.replace("\u200d", "").replace("\u200c", "").replace("\u2212", "-")
+    t = expand_numbers(t)
+    if "." in t:
+        for rx, by in _ABBREVIATIONS:
+            t = rx.sub(by, t)
+    return _JOIN.sub(" ", t).replace("%", " प्रतिशत ").replace("&", " र ").replace("+", " प्लस ").replace("=", " बराबर ")
+
+
+def _nepali_phones(text, latin_is_nepali=False):
+    """[(phone, stress)] of a clause in the Nepali voice, words joined with |."""
+    text = nepali_text(text)
+    items = [(m.group(0), m.start(), m.end()) for m in _ITEM.finditer(text)]
+    words = ["" if _LATIN.match(w) else w for w, _, _ in items]
+    out = []
+    for i, (w, start, _) in enumerate(items):
+        glued = i and items[i - 1][2] == start  # Facebookमा
+        if words[i]:
+            near = [words[j] if 0 <= j < len(words) else "" for j in (i - 1, i + 1, i - 2, i + 2)]
+            seq = _stressed(context_phones(w, list(_nepali_word(w)), *near))
+        elif latin_is_nepali:
+            seq = _stressed(list(_nepali_word(roman.to_devanagari(w))))
+        else:
+            seq = english.nepali_word(w)
+        if not seq:
+            continue
+        if out and not glued:
+            out.append(("|", 0))
+        out += seq
+    return out
+
+
+# ---- cutting text into pieces ----
+
+# (end of a sentence) or (end of a clause); a dot counts only before a space or the end
+_CUT = re.compile(r"([।॥?!…]+|\.{2,}|(?<![A-Za-z]\.[A-Za-z])\.(?=[\s\"')\]]|$)|\n+)|([,;:](?=\s|$)|[—–](?=\s)|[()\[\]{}|•·\"“”«»])")
+_ABBREVIATED = re.compile(r"(?:^|[\s(])(?:[A-Za-z]|Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr|vs|etc|No|Rs|Inc|Ltd|Fig|डा|प्रा|प्रो|श्री|रु|रू|नं|वि|सं|ई|कि|मि|से|ग्रा|लि|जि|प्र|का|म|स्व|पं|ने|इ|बि)$")
+_RUN = re.compile(r"[^\u0900-\u097F]*[A-Za-z][^\u0900-\u097F]*")
+_LONG_RUN = 5  # this many English words in a row inside Nepali go to the English voice
+
+
+def _clauses(text, seams=()):
+    """-> [(start, end, punctuation, kind)]"""
+    out, start = [], 0
+    for m in _CUT.finditer(text):
+        if m.group(0) == "." and _ABBREVIATED.search(text, start, m.start()) and text[m.end():].strip():
+            continue
+        c = m.group(0)[0]
+        if m.group(1):
+            tone, kind = {"?": "?", "!": "!"}.get(c, "."), SENTENCE
+        else:
+            tone, kind = ",", CLAUSE
+        out.append((start, m.start(), tone, kind))
+        start = m.end()
+    out.append((start, len(text), "", NONE))
+    for at in seams:
+        for i, (a, b, tone, kind) in enumerate(out):
+            if a < at < b:
+                out[i:i + 1] = [(a, at, "", NONE), (at, b, tone, kind)]
+                break
+    return out
+
+
+def _split_scripts(text, start, end):
+    """Long English runs inside Nepali text become their own clause."""
+    cuts = [start]
+    for m in _RUN.finditer(text, start, end):
+        if len(re.findall(r"[A-Za-z]+", m.group(0))) >= _LONG_RUN:
+            cuts += [m.start(), m.end()]
+    cuts.append(end)
+    return [(a, b) for a, b in zip(cuts, cuts[1:]) if b > a]
+
+
+def _cut_long(text, start, end):
+    words = [m.end() for m in re.finditer(r"\S+", text[start:end])]
+    if len(words) <= MAX_WORDS + 6:
+        return [(start, end)]
+    cuts = [start] + [start + words[i - 1] for i in range(MAX_WORDS, len(words) - 5, MAX_WORDS)] + [end]
+    return list(zip(cuts, cuts[1:]))
+
+
+def _language(text, english_voice):
+    """'ne', 'en', 'roman' or None when there is no letter to tell."""
+    if _DEVA.search(text) or _DEVA_DIGIT.search(text):
+        return "ne"
+    words = re.findall(r"[A-Za-z]+", text)
+    if not words:
+        return None
+    if roman.is_nepali([w.lower() for w in words]):
+        return "roman"
+    return "en" if english_voice else "ne"
+
+
+def pieces(parts, english_voice=True, fallback="ne"):
+    """parts: text and index marks (ints) in order. fallback: the language of text that is only digits.
+
+    English commas stay inside a piece, since the English voice phrases them itself; the Nepali voice was made to be fed clause by clause.
+    """
+    text, marks, seams, script = "", [], [], None
+    for p in parts:
+        if isinstance(p, int):
+            marks.append((p, len(text)))
+        else:
+            p = unicodedata.normalize("NFC", p)
+            text += " " if text and not text[-1].isspace() else ""
+            now = "ne" if _DEVA.search(p) else "en" if _LATIN.search(p) else None
+            if now and script and now != script:
+                seams.append(len(text))  # "नमस्ते", "link": two things, not one clause
+            script = now or script
+            text += p
+    spans = []
+    for start, end, tone, kind in _clauses(text, seams):
+        scripts = _split_scripts(text, start, end) if _DEVA.search(text, start, end) else [(start, end)]
+        cut = [c for a, b in scripts for c in _cut_long(text, a, b)]
+        for a, b in cut:
+            last = b == end
+            spans.append([a, b, _language(text[a:b], english_voice), tone if last else "", kind if last else NONE])
+    # digits on their own take the language around them
+    known = [s[2] for s in spans if s[2]]
+    before = known[0] if known else fallback if english_voice or fallback == "ne" else "ne"
+    for s in spans:
+        if s[2] is None:
+            s[2] = "ne" if before == "roman" else before
+        before = s[2]
+    # English clauses of one sentence belong together
+    joined = []
+    for s in spans:
+        p = joined[-1] if joined else None
+        if p and s[2] == p[2] == "en" and p[4] == CLAUSE and len(text[p[0]:s[1]].split()) <= MAX_WORDS and len(text[p[0]:p[1]].split()) < 12:
+            p[1], p[3], p[4] = s[1], s[3], s[4]
+        else:
+            joined.append(s)
+    out, waiting, k = [], [], 0
+    for n, (a, b, lang, tone, kind) in enumerate(joined):
+        piece = Piece("en" if lang == "en" else "ne", kind)
+        gap = "<sp>" if lang == "en" else "|"
+        inside = []
+        while k < len(marks) and (marks[k][1] < b or n == len(joined) - 1):
+            inside.append(marks[k])
+            k += 1
+        at = a
+        seqs = []
+        for index, pos in inside + [(None, b)]:
+            pos = min(max(pos, at), b)
+            seqs.append((_phones(text[at:pos], lang), index))
+            at = pos
+        body = []
+        for seq, index in seqs:
+            if seq:
+                if body and body[-1][0] not in english.PUNCTUATION:
+                    body.append((gap, 0))
+                body += seq
+            if index is not None:
+                piece.marks.append((index, len(body)))
+        if not any(p not in english.PUNCTUATION for p, _ in body):
+            waiting += [i for i, _ in piece.marks]
+            if out and kind > out[-1].end:
+                out[-1].end = kind
+            continue
+        if tone and (tone != "," or lang == "en") and body[-1][0] not in english.PUNCTUATION:
+            body.append((tone, 0))
+        piece.phones = [p for p, _ in body]
+        piece.stress = [s for _, s in body]
+        piece.marks = [(i, 0) for i in waiting] + piece.marks
+        waiting = []
+        out.append(piece)
+    return out, waiting
+
+
+def _phones(text, lang):
+    if not text.strip():
+        return []
+    if lang == "en":
+        return english.phonemize(text)
+    return _nepali_phones(text, lang == "roman")
+
+
+def characters(text, english_voice=True, fallback="ne"):
+    """A character on its own, by name. Anything longer is spelled."""
+    out = []
+    for c in unicodedata.normalize("NFC", text):
+        if c.isspace():
+            continue
+        if c in _SIGNS:
+            body = _nepali_phones(_SIGNS[c])
+        elif "\u0904" <= c <= "\u0939" or "\u0958" <= c <= "\u0961":
+            body = _stressed(list(_nepali_word(c)))
+        elif c in "०१२३४५६७८९" or c in "0123456789" and not (english_voice and fallback == "en"):
+            body = _nepali_phones(c)
+        elif c in "0123456789":
+            out += pieces([c], fallback="en")[0]
+            continue
+        elif c.lower() in english.LETTERS:
+            piece = Piece("en" if english_voice else "ne", NONE)
+            seq = english.LETTERS[c.lower()] if english_voice else english.nepali_word(c)
+            piece.phones, piece.stress = [p for p, _ in seq], [s for _, s in seq]
+            out.append(piece)
+            continue
+        else:
+            continue
+        if body:
+            piece = Piece("ne", NONE)
+            piece.phones, piece.stress = [p for p, _ in body], [s for _, s in body]
+            out.append(piece)
+    return out

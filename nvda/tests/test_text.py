@@ -1,0 +1,127 @@
+"""The text front end: the 70-word pronunciation benchmark, agreement with the website, and what a screen reader throws at it.
+
+    python3 tests/test_text.py [TTS_REPO]
+"""
+import json
+import random
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "addon/synthDrivers/sakhiya"))
+import text as T  # noqa: E402
+from text import english, nepali  # noqa: E402
+
+DOCS = HERE.parent.parent / "docs"
+bad = 0
+
+
+def check(name, ok, note=""):
+    global bad
+    bad += not ok
+    print("ok  " if ok else "FAIL", name, note)
+
+
+def said(x, **kw):
+    return " / ".join(p.lang + ":" + "".join(p.phones) for p in T.pieces([x] if isinstance(x, str) else x, **kw)[0])
+
+
+def gold():
+    src = (Path(sys.argv[1]) / "sakhiya/voca/frontend.py").read_text(encoding="utf-8")
+    ns = {}
+    exec("GOLD" + src[src.index("_BENCHMARK_70 = ["):].split("\n]\n")[0].replace("_BENCHMARK_70", "") + "\n]", ns)
+    wrong = [w for _, w, want in ns["GOLD"] if list(nepali.g2p_v4_word(w)) != want]
+    check("70-word benchmark", not wrong, "%d words %s" % (len(ns["GOLD"]), wrong))
+
+
+def website():
+    words = sorted(set(json.loads((DOCS / "data/frontend.json").read_text(encoding="utf-8"))["ne"].values()))
+    en = [w.split("\t")[0] for w in (DOCS / "data/en_lexicon.tsv").read_text(encoding="utf-8").splitlines()]
+    random.Random(1).shuffle(en)
+    en = en[:4000]
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "in.json").write_text(json.dumps([words, en]))
+        subprocess.run(["node", str(HERE / "site_text.cjs"), d + "/in.json", d + "/out.json"], check=True)
+        ne_site, en_site = json.loads((Path(d) / "out.json").read_text())
+    diff = [(w, s) for w, s in zip(words, ne_site) if " ".join(p for p, _ in T._nepali_phones(w)) != s]
+    check("Nepali words say what the website says", len(diff) <= 6, "%d words, different: %s" % (len(words), diff[:5]))
+    diff = [(w, s) for w, s in zip(en, en_site) if w not in english.EXTRA and len(w) > 1 and " ".join(p for p, _ in english.word(w)) != s.rstrip(" '")]
+    check("English words say what the website says", not diff, "%d words, different: %s" % (len(en), diff[:5]))
+
+
+SAYS = [
+    ("नमस्ते", "ne:nʌmʌst̪e"),
+    ("I am here", "en:aɪ<sp>æm<sp>hiːɹ"),
+    (["नमस्ते", "link"], "ne:nʌmʌst̪e / en:lɪŋk"),
+    ("Facebookमा", "ne:pʰesbukma"),
+    ("25%", "ne:pʌtstsis|prʌt̪iʃʌt̪"),
+    ("5:30 PM", "en:faɪv<sp>θɜːdiː<sp>piːɛm"),
+    ("NVDA", "en:ɛnviːdiːeɪ"),
+    ("checkbox", "en:tʃɛkbɑːks"),
+    ("तापक्रम -५", "ne:t̪apkrʌm|mainʌs|pãts"),
+    ("timi kasto chau", "ne:t̪imi|kʌst̪o|tsʰʌu"),
+    ("Volume 50", "en:vɑːljuːm<sp>fɪfti"),
+    ("cap A", "en:kæp<sp>eɪ"), ("a file", "en:ə<sp>faɪl"), ("१२", "ne:baɾʌ".replace("ɾ", "r")),
+    ("", ""), ("   ", ""), ("...", ""), ("😀", ""), ("،؛", ""), ("\u200d", ""), ("(", ""),
+]
+
+
+def behaviour():
+    for x, want in SAYS:
+        got, want = unicodedata.normalize("NFC", said(x)), unicodedata.normalize("NFC", want)
+        check(repr(x), got == want, "" if got == want else "said %s, not %s" % (got, want))
+    check("English in the Nepali voice", said("Save file", english_voice=False).startswith("ne:"), said("Save file", english_voice=False))
+    for c in "अआइईउऊऋएऐओऔकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहािीुूृेैोौंँः्।०१२३४५६७८९abcdefghijklmnopqrstuvwxyzABCXYZ0123456789":
+        if not T.characters(c) or not T.characters(c, False):
+            check("character " + c, False)
+    names = {"".join(T.characters(c)[0].phones) for c in "इईउऊशषसकखगघ"}
+    check("letters that sound alike have their own names", len(names) == 11)
+
+
+def marks_and_noise():
+    """Index marks must all come back, once and in order, whatever the text is; and nothing may raise or use an unknown phone."""
+    rnd = random.Random(3)
+    sym = {v: set(json.loads((DOCS / "models" / m / "config.json").read_text(encoding="utf-8"))["symbols"]) for v, m in (("ne", "sakhiya-laya"), ("en", "sakhiya-laya-en"))}
+    bits = ["नमस्ते", "घर", "जान्छु।", "Chrome", "is", "open.", "५", "12", "3.5", ",", "?", "...", "(", ")", "-", "रु.", "Dr.", "😀", "\n", "क्", "ा", "http://a.b/c?d=1", "ma", "ho",
+            "don't", "WI-FI", "x", "\u200d", "०.", "1,234,567", "99999999999999999", "£5", "5th", "²", "ß", "é", "中", "A.B.", "'", "--", "एन", "#", "1.2.3.4", "00:00", "$", "%", "5 km/h"]
+    for n in range(6000):
+        parts, want = [], []
+        for _ in range(rnd.randint(1, 8)):
+            if rnd.random() < 0.35:
+                want.append(len(want) + 1)
+                parts.append(want[-1])
+            parts.append("".join(rnd.choice(bits) + rnd.choice(["", " ", " "]) for _ in range(rnd.randint(0, 9))))
+        for english_voice in (True, False):
+            got, left = T.pieces(parts, english_voice)
+            back = [i for p in got for i, _ in p.marks] + left
+            fine = back == want and all(set(p.phones) <= sym[p.lang] and len(p.phones) == len(p.stress) and all(0 <= at <= len(p.phones) for _, at in p.marks) for p in got)
+            if not fine:
+                return check("marks and random text", False, repr(parts) + repr(got) + repr(left))
+    check("marks and random text", True, "12000 sequences")
+
+
+def speed():
+    texts = ["नेपालको राजधानी काठमाडौँ हिमालको काखमा रहेको एउटा ऐतिहासिक सहर हो।", "Desktop list Recycle Bin 1 of 25", "Settings button", "आज २०८३ साल पुष ८ गते, बिहान ८:३० बजे।"]
+    t = time.perf_counter()
+    for x in texts:
+        T.pieces([x])
+    cold = time.perf_counter() - t
+    t = time.perf_counter()
+    for _ in range(100):
+        for x in texts:
+            T.pieces([x])
+    warm = (time.perf_counter() - t) / 400
+    check("fast enough", warm < 0.002, "%.2f ms a phrase, %.1f ms the first time" % (warm * 1e3, cold * 1e3 / 4))
+
+
+speed()
+if len(sys.argv) > 1:
+    gold()
+website()
+behaviour()
+marks_and_noise()
+sys.exit(1 if bad else 0)
