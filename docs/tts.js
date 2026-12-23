@@ -220,12 +220,30 @@ class SakhiyaWeb {
     emitProgress(null, "initializing");
     return out;
   }
+  async disposeSessions() {
+    const sess = this.sess;
+    this.sess = {};
+    this._vocoderUrl = null;
+    if (!sess) return;
+    const keys = ["s_bb", "s_cfm", "s_voc", "c_enc", "c_dec", "single", "encoder", "decoder", "vocoder", "sanskrit"];
+    for (const k of keys) {
+      const h = sess[k];
+      if (!h) continue;
+      try {
+        if (h._isGGUF && typeof h.dispose === "function") await h.dispose();
+        else if (typeof h.release === "function") await h.release();
+        else if (typeof h.dispose === "function") await h.dispose();
+      } catch (_) {}
+    }
+  }
   async init(variant = "fp16", base = "models/", onProgress = null, expectedTotal = 0) {
-    const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
-    if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
+    if (this.base !== base) { await this.disposeSessions(); this.base = base; this.cfg = null; this.variant = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
     this.bi = isBilingualConfig(this.cfg); this.tag = !!(this.cfg.symbols && this.cfg.single_graph && this.cfg.symbols.includes("<laugh>")); this.symIdx = (this.bi || this.tag) ? new Map(this.cfg.symbols.map((p, i) => [p, i])) : null;
-    if (this.variant === variant) return; const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
+    if (this.variant === variant) return;
+    await this.disposeSessions();
+    const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
+    const suf = variant === "tiny" ? ".int8.onnx" : (variant === "fp16" ? ".fp16.onnx" : ".onnx"), t0 = performance.now();
     if (this.cfg && this.cfg.laya_sf) {
       const encF = this.cfg.enc_file || "laya_enc.int8.onnx";
       const decF = this.cfg.dec_file || "laya_dec.int8.onnx";
@@ -839,16 +857,18 @@ class SakhiyaWeb {
       }
       const vocOut = await this.sess.s_voc.run({ mel: new ort.Tensor("float32", x, [1, nMels, T]) });
       let w = this._istftCenter(vocOut.real.data, vocOut.imag.data, T);
-      w = this._trimEdges(w, sr);
-      if (!evalClean && isLong && w.length > 0) {
-        let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
-        const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9;
-        const g = Math.min(1.6, Math.max(0.6, 0.085 / rms));
-        gPrev = gPrev === null ? g : 0.45 * gPrev + 0.55 * g;
-        for (let i = 0; i < w.length; i++) w[i] *= gPrev;
+      if (!evalClean) {
+        w = this._trimEdges(w, sr);
+        if (isLong && w.length > 0) {
+          let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
+          const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9;
+          const g = Math.min(1.6, Math.max(0.6, 0.085 / rms));
+          gPrev = gPrev === null ? g : 0.45 * gPrev + 0.55 * g;
+          for (let i = 0; i < w.length; i++) w[i] *= gPrev;
+        }
+        const fn = Math.min(Math.floor(0.01 * sr), Math.floor(w.length / 4));
+        for (let i = 0; i < fn; i++) { const g = i / fn; w[i] *= g; w[w.length - 1 - i] *= g; }
       }
-      const fn = Math.min(Math.floor(0.01 * sr), Math.floor(w.length / 4));
-      for (let i = 0; i < fn; i++) { const g = i / fn; w[i] *= g; w[w.length - 1 - i] *= g; }
       pieces.push(w);
       const effGap = Math.round(gapMs * pauseScale * sr / 1000);
       if (effGap > 0) pieces.push(new Float32Array(effGap));

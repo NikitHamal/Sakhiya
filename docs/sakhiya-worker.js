@@ -7,7 +7,7 @@ self.window = self;
 const WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
 let tts = null, ready = null, queue = Promise.resolve();
 let cancelledThrough = 0;
-let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false;
+let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false;
 const post = (m, t) => self.postMessage(m, t || []);
 
 function load(cfg) {
@@ -76,26 +76,39 @@ async function loadModelFromUrl(cfg, modelUrl) {
   engine.sess = {};
   engine._vocoderUrl = null;
   self.MC.registerModel(engine.base, engine.cfg.model_rev);
+  let wasmP = Promise.resolve();
+  if (!ggufPreloaded && parsed && parsed.single_graph && !parsed.studio_flow && !parsed.laya_sf && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function") {
+    ggufPreloaded = true;
+    const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
+    wasmP = self.SakhiyaGGUF.preload(wasmBase).catch(() => { ggufPreloaded = false; return null; });
+  }
   let lastModelPost = 0;
   try {
     const expectedBytes = Number(cfg.expectedBytes) || 0;
-    await engine.init('tiny', modelUrl, p => {
-      const now = performance.now();
-      const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
-      if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
-      lastModelPost = now;
-      const msg = {
-        type: "status", id: cfg.id, stage: "model",
-        loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
-      };
-      if (p.phase) msg.phase = p.phase;
-      if (typeof p.part === "number") msg.part = p.part;
-      if (typeof p.parts === "number") msg.parts = p.parts;
-      post(msg);
-    }, expectedBytes);
+    await Promise.all([
+      wasmP,
+      engine.init('tiny', modelUrl, p => {
+        const now = performance.now();
+        const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
+        if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
+        lastModelPost = now;
+        const msg = {
+          type: "status", id: cfg.id, stage: "model",
+          loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
+        };
+        if (p.phase) msg.phase = p.phase;
+        if (typeof p.part === "number") msg.part = p.part;
+        if (typeof p.parts === "number") msg.parts = p.parts;
+        post(msg);
+      }, expectedBytes),
+    ]);
   } catch (err) {
-    await releaseSessions(engine.sess);
-    engine.sess = {};
+    if (typeof engine.disposeSessions === "function") {
+      try { await engine.disposeSessions(); } catch (_) {}
+    } else {
+      await releaseSessions(engine.sess);
+      engine.sess = {};
+    }
     throw err;
   }
   tts = engine;
@@ -124,11 +137,7 @@ async function init(cfg) {
       throw err;
     });
   }
-  const modelP = loadModel(cfg);
-  const wasmP = (self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function")
-    ? self.SakhiyaGGUF.preload(cfg.base + "wasm/").catch(() => null)
-    : Promise.resolve();
-  const [, , info] = await Promise.all([frontendReady, wasmP, modelP]);
+  const [, info] = await Promise.all([frontendReady, loadModel(cfg)]);
   installNormalizeWrapper();
   return info;
 }
@@ -187,7 +196,9 @@ self.onmessage = e => {
   } else if (m.type === "switchModel") {
     queue = queue.then(async () => {
       if (ready) { try { await ready; } catch (_) {} }
-      if (tts && tts.sess) {
+      if (tts && typeof tts.disposeSessions === "function") {
+        try { await tts.disposeSessions(); } catch (_) {}
+      } else if (tts && tts.sess) {
         for (const s of Object.values(tts.sess)) {
           if (!s) continue;
           try {

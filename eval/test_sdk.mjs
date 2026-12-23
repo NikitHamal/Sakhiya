@@ -190,20 +190,20 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
         return new Promise(r => {
           resolveConfig = () => r({
             ok: true,
-            async json() { return { sample_rate: 24000, params: 42, model_rev: 'r1' }; },
+            async json() { return { sample_rate: 24000, params: 42, model_rev: 'r1', single_graph: true }; },
           });
         });
       }
       return Promise.resolve({
         ok: true,
-        async json() { return { sample_rate: 24000, params: 42, model_rev: 'r1' }; },
+        async json() { return { sample_rate: 24000, params: 42, model_rev: 'r1', single_graph: true }; },
       });
     },
   });
   workerEnv.self = workerEnv;
   vm.runInContext(source('sakhiya-worker.js'), workerEnv, { filename: 'sakhiya-worker.js' });
 
-  // 1. Cold init: 1 variadic importScripts call with 9 scripts, and concurrent frontend/config/preload start.
+  // 1. Cold init: 1 variadic importScripts call with 9 scripts, and concurrent frontend/config start with config-gated GGUF preload.
   resolveConfig = 'wait';
   workerEnv.onmessage({ data: { type: 'init', id: 1, base: 'https://example.org/', ort: 'https://ort.test/', v: '107', modelUrl: 'https://example.org/models/v2b/' } });
   await flush();
@@ -211,13 +211,14 @@ await assert.rejects(voice.switchModel({ model: 'v2b' }), /disposed/);
   assert.equal(importCalls[0].length, 9, 'Expected all 9 worker scripts in one importScripts call');
   assert.ok(timeline.includes('frontend:https://example.org/data/frontend.json'), 'Expected frontend.json load to start before config resolves');
   assert.ok(timeline.includes('fetch:https://example.org/models/v2b/config.json'), 'Expected config.json fetch to start concurrently with frontend.json');
-  assert.ok(timeline.includes('preload:https://example.org/wasm/'), 'Expected WASM preload to start concurrently with frontend.json and config.json');
+  assert.ok(!timeline.includes('preload:https://example.org/wasm/'), 'Expected WASM preload to wait for config.json gating');
   assert.ok(!posted.some(m => m.type === 'ready'), 'Worker must not post ready until all three concurrent tasks finish');
 
   resolveFrontend();
   resolveConfig();
   await flush();
   await flush();
+  assert.ok(timeline.includes('preload:https://example.org/wasm/'), 'Expected WASM preload to run for GGUF single_graph tier after config.json resolves');
   assert.ok(posted.some(m => m.type === 'ready' && m.id === 1), 'Worker must post ready once frontend, preload, and model init finish');
   const wrappedNormalize = workerEnv.SK.normalizeAsync;
 
