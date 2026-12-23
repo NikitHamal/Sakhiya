@@ -30,6 +30,28 @@
       "ggml_min_cosine_exact": 1.0
     },
     {
+      "id": "sakhiya-laya-v2",
+      "label": "Sakhiya Laya v2",
+      "dir": "models/sakhiya-laya-v2/",
+      "variant": "tiny",
+      "ready": true,
+      "params": 4537099,
+      "int8_bytes": 5191047,
+      "fp16_bytes": 5191047,
+      "mb": 5.191,
+      "onnx_mb": 5.191,
+      "rtf": 0.1101,
+      "rtf_onnx": 0.1101,
+      "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (5.2 MB).",
+      "precision": "int8",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ]
+    },
+    {
       "id": "sakhiya-laya-en",
       "label": "Sakhiya Laya EN",
       "dir": "models/sakhiya-laya-en/",
@@ -221,6 +243,63 @@
           "variant": "tiny",
           "params": 4534987,
           "gguf_file": "model.q8_0.gguf",
+          "parts": [
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
+          ]
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.90",
+          "eval_clean_supported": true
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ]
+      },
+      {
+        "id": "sakhiya-laya-v2",
+        "label": "Sakhiya Laya v2",
+        "modality": "tts",
+        "dir": "models/sakhiya-laya-v2/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (5.2 MB).",
+        "size": {
+          "bytes": 5191047,
+          "int8_bytes": 5191047,
+          "fp16_bytes": 5191047,
+          "mb": 5.191,
+          "onnx_mb": 5.191
+        },
+        "latency": {
+          "rtf": 0.1101,
+          "rtf_onnx": 0.1101
+        },
+        "metrics": {
+          "closed_loop_wer": null,
+          "closed_loop_cer": null
+        },
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 4537099,
           "parts": [
             "laya_enc.int8.onnx",
             "laya_dec.int8.onnx"

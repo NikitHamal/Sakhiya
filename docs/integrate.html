@@ -82,6 +82,15 @@
 <td>Default. Clean, natural and expressive.</td>
 </tr>
 <tr>
+<td><code>sakhiya-laya-v2</code></td>
+<td>Sakhiya Laya v2</td>
+<td>5.2 MB</td>
+<td>ONNX (2 parts)</td>
+<td>4.5 M</td>
+<td>—</td>
+<td>Updated Nepali source-filter voice with smoother phrasing and cleaner pronunciation.</td>
+</tr>
+<tr>
 <td><code>sakhiya-laya-en</code></td>
 <td>Sakhiya Laya EN</td>
 <td>5.2 MB</td>
@@ -127,7 +136,7 @@
 <td>The smallest Nepali voice we ship.</td>
 </tr>
 </tbody></table></div>
-<p>All six run at 24 kHz on CPU (five Nepali voices and one English voice, <code>sakhiya-laya-en</code>). Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-laya</code> (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
+<p>All seven run at 24 kHz on CPU (six Nepali voices and one English voice, <code>sakhiya-laya-en</code>). Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-laya</code> (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
 <h2 id="javascript-sdk-reference">JavaScript SDK reference</h2>
 <h3 id="sakhiyaloadoptions-promise"><code>Sakhiya.load(options) → Promise&lt;Voice&gt;</code></h3>
 <div class="tbl"><table>
@@ -263,6 +272,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
   wasm/sakhiya_laya_wasm_relaxed.js    (optional, faster in newer browsers)
   wasm/sakhiya_laya_wasm_relaxed.wasm
   models/sakhiya-laya/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/sakhiya-laya-v2/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-laya-en/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   models/micro-am2/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}

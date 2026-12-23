@@ -6,6 +6,8 @@
 
   const CLIP_KEY_BY_TIER = {
     "sakhiya-laya": "sakhiya-laya",
+    "sakhiya-laya-v2": "sakhiya-laya-v2",
+    "sakhiya-laya-en": "sakhiya-laya-en",
     "sakhiya-2": "v2b",
     "sakhiya-2-lite": "micro-am2",
     "sakhiya-2-nano": "nano",
@@ -15,11 +17,13 @@
   const fmtParams = n => n >= 995e3 ? (n / 1e6).toFixed(1) + "M" : Math.round(n / 1e3) + "K";
 
   let MODELS = [
-    { id: "sakhiya-laya", tierId: "sakhiya-laya", label: "Sakhiya Laya", badge: "Default", badgeCls: "top", size: "5.1 MB", params: "4.5M", featured: true, note: "Default. Clean, natural and expressive 4.5M source-filter voice (5.1 MB)." },
-    { id: "micro-am2", tierId: "sakhiya-2-lite", label: "Sakhiya 2 Lite", badge: "1.1 MB", badgeCls: "", size: "1.1 MB", params: "991K", note: "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB)." },
-    { id: "v2b", tierId: "sakhiya-2", label: "Sakhiya 2", badge: "10.5 MB", badgeCls: "", size: "10.5 MB", params: "9.7M", note: "Larger 9.7M voice from the earlier generation (10.5 MB)." },
-    { id: "nano", tierId: "sakhiya-2-nano", label: "Sakhiya 2 Nano", badge: "237 KB", badgeCls: "", size: "237 KB", params: "178K", note: "Compact 178K source-filter voice for slow connections (237 KB)." },
-    { id: "femto", tierId: "sakhiya-2-femto", label: "Sakhiya 2 Femto", badge: "57 KB", badgeCls: "", size: "57 KB", params: "36K", note: "The smallest Nepali voice we ship (57 KB)." },
+    { id: "sakhiya-laya", tierId: "sakhiya-laya", lang: "ne", label: "Sakhiya Laya", badge: "Default", badgeCls: "top", size: "4.7 MB", params: "4.5M", featured: true, note: "Default. Clean, natural and expressive 4.5M source-filter voice (4.7 MB)." },
+    { id: "sakhiya-laya-v2", tierId: "sakhiya-laya-v2", lang: "ne", label: "Sakhiya Laya v2", badge: "5.2 MB", badgeCls: "", size: "5.2 MB", params: "4.5M", note: "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (5.2 MB)." },
+    { id: "sakhiya-laya-en", tierId: "sakhiya-laya-en", lang: "en", label: "Sakhiya Laya EN", badge: "4.8 MB", badgeCls: "", size: "4.8 MB", params: "4.5M", note: "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.8 MB)." },
+    { id: "micro-am2", tierId: "sakhiya-2-lite", lang: "ne", label: "Sakhiya 2 Lite", badge: "1.1 MB", badgeCls: "", size: "1.1 MB", params: "991K", note: "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB)." },
+    { id: "v2b", tierId: "sakhiya-2", lang: "ne", label: "Sakhiya 2", badge: "10.5 MB", badgeCls: "", size: "10.5 MB", params: "9.7M", note: "Larger 9.7M voice from the earlier generation (10.5 MB)." },
+    { id: "nano", tierId: "sakhiya-2-nano", lang: "ne", label: "Sakhiya 2 Nano", badge: "211 KB", badgeCls: "", size: "211 KB", params: "178K", note: "Compact 178K source-filter voice for slow connections (211 KB)." },
+    { id: "femto", tierId: "sakhiya-2-femto", lang: "ne", label: "Sakhiya 2 Femto", badge: "55 KB", badgeCls: "", size: "55 KB", params: "36K", note: "The smallest Nepali voice we ship (55 KB)." },
   ];
 
   function modelsFromTiers(doc, manifest) {
@@ -38,9 +42,11 @@
       const params = paramsNum ? fmtParams(paramsNum) : "";
       const isDefault = m.id === defaultId;
       const badge = isDefault ? "Default" : size;
+      const lang = m.lang || (Array.isArray(m.voices) && m.voices[0] && m.voices[0].language) || "ne";
       return {
         id: clipId,
         tierId: m.id,
+        lang,
         label: m.label || m.id,
         badge,
         badgeCls: isDefault ? "top" : "",
@@ -54,17 +60,29 @@
 
   let MANIFEST = null;
   const st = {
+    lang: "ne",
     mode: "all",
     sentIdx: 0,
     loop: false,
     seqPlaying: false,
     activeKey: null,
     sideA: "sakhiya-laya",
-    sideB: "micro-am2",
+    sideB: "sakhiya-laya-v2",
     blind: false,
     swapped: false,
     votes: {},
   };
+
+  function modelsForLang(lang) {
+    const list = MODELS.filter(m => (m.lang || "ne") === lang);
+    return list.length ? list : MODELS;
+  }
+
+  function sentencesForLang(lang) {
+    if (!MANIFEST || !Array.isArray(MANIFEST.sentences)) return [];
+    const list = MANIFEST.sentences.filter(s => (s.lang || "ne") === lang);
+    return list.length ? list : MANIFEST.sentences;
+  }
 
   const audio = new Audio();
   audio.preload = "auto";
@@ -100,11 +118,11 @@
     return (m[v] && m[v][sentId]) ? m[v][sentId] : null;
   }
 
-  const AUDIO_V = "91";
+  const AUDIO_V = "93";
   const audioUrl = c => "compare/" + c.file + "?v=" + AUDIO_V;
 
   function preloadSentence(sentId) {
-    MODELS.forEach(m => {
+    modelsForLang(st.lang).forEach(m => {
       const c = clipFor(m.id, sentId);
       if (c && !cache.has(c.file)) {
         const a = new Audio(); a.preload = "auto"; a.src = audioUrl(c);
@@ -226,16 +244,18 @@
   }
 
   function renderCats() {
+    const sents = sentencesForLang(st.lang);
+    if (st.sentIdx >= sents.length) st.sentIdx = 0;
     const box = $("#cats"); box.innerHTML = "";
-    MANIFEST.sentences.forEach((s, i) => {
+    sents.forEach((s, i) => {
       const b = el("button", "cat-chip" + (i === st.sentIdx ? " on" : ""), s.cat);
       b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(i === st.sentIdx));
       b.onclick = () => { st.sentIdx = i; rollBlindSwap(); stopAudio(); renderAll(); };
       box.appendChild(b);
     });
     const active = box.querySelector('.on');
-    box.scrollLeft = active.offsetLeft - box.offsetLeft - (box.clientWidth - active.clientWidth) / 2;
-    $("#sentCounter").textContent = `Sentence ${st.sentIdx + 1} of ${MANIFEST.sentences.length}`;
+    if (active) box.scrollLeft = active.offsetLeft - box.offsetLeft - (box.clientWidth - active.clientWidth) / 2;
+    $("#sentCounter").textContent = `Sentence ${st.sentIdx + 1} of ${sents.length}`;
   }
 
   // Precomputed from each MP3. A plain seek bar still works if peaks are unavailable.
@@ -284,10 +304,15 @@
   }
 
   function renderGrid() {
-    const sent = MANIFEST.sentences[st.sentIdx];
-    $("#sentText").textContent = sent.text;
+    const sents = sentencesForLang(st.lang);
+    const sent = sents[st.sentIdx] || sents[0];
+    if (!sent) return;
+    const sentEl = $("#sentText");
+    sentEl.lang = sent.lang || st.lang || "ne";
+    sentEl.textContent = sent.text;
+    const models = modelsForLang(st.lang);
     const grid = $("#grid"); grid.innerHTML = "";
-    MODELS.forEach((m, idx) => {
+    models.forEach((m, idx) => {
       const c = clipFor(m.id, sent.id);
       const url = c ? audioUrl(c) : "";
       const key = `${m.id}:${sent.id}`;
@@ -330,9 +355,16 @@
   }
 
   function populatePickers() {
+    const models = modelsForLang(st.lang);
+    if (models.length >= 2) {
+      if (!models.some(m => m.id === st.sideA)) st.sideA = models[0].id;
+      if (!models.some(m => m.id === st.sideB) || st.sideB === st.sideA) {
+        st.sideB = (models.find(m => m.id !== st.sideA) || models[1]).id;
+      }
+    }
     ["pickA", "pickB"].forEach((id, i) => {
       const sel = $("#" + id); sel.innerHTML = "";
-      MODELS.forEach(m => {
+      models.forEach(m => {
         const op = document.createElement("option");
         op.value = m.id; op.textContent = m.label;
         if ((i === 0 && m.id === st.sideA) || (i === 1 && m.id === st.sideB)) op.selected = true;
@@ -342,8 +374,12 @@
   }
 
   function renderDuel() {
-    const sent = MANIFEST.sentences[st.sentIdx];
-    $("#sentText").textContent = sent.text;
+    const sents = sentencesForLang(st.lang);
+    const sent = sents[st.sentIdx] || sents[0];
+    if (!sent) return;
+    const sentEl = $("#sentText");
+    sentEl.lang = sent.lang || st.lang || "ne";
+    sentEl.textContent = sent.text;
     const leftId = st.swapped ? st.sideB : st.sideA;
     const rightId = st.swapped ? st.sideA : st.sideB;
     $('#pickA').value = leftId;
@@ -385,7 +421,9 @@
   }
 
   function vote(slot) {
-    const sent = MANIFEST.sentences[st.sentIdx];
+    const sents = sentencesForLang(st.lang);
+    const sent = sents[st.sentIdx];
+    if (!sent) return;
     const leftId = st.swapped ? st.sideB : st.sideA;
     const rightId = st.swapped ? st.sideA : st.sideB;
     const winner = slot === "A" ? leftId : (slot === "B" ? rightId : "tie");
@@ -425,8 +463,29 @@
   }
 
   function renderAll() {
-    $('#modeAll').setAttribute('aria-selected', String(st.mode === 'all'));
-    $('#modeDuel').setAttribute('aria-selected', String(st.mode === 'duel'));
+    const models = modelsForLang(st.lang);
+    const canDuel = models.length >= 2;
+    if (!canDuel && st.mode === "duel") st.mode = "all";
+    const modeDuelBtn = $("#modeDuel");
+    if (modeDuelBtn) {
+      modeDuelBtn.hidden = !canDuel;
+      modeDuelBtn.disabled = !canDuel;
+    }
+    $("#modeAll").classList.toggle("on", st.mode === "all");
+    $("#modeAll").setAttribute("aria-selected", String(st.mode === "all"));
+    if (modeDuelBtn) {
+      modeDuelBtn.classList.toggle("on", st.mode === "duel");
+      modeDuelBtn.setAttribute("aria-selected", String(st.mode === "duel"));
+    }
+    const langNeBtn = $("#langNe"), langEnBtn = $("#langEn");
+    if (langNeBtn) {
+      langNeBtn.classList.toggle("on", st.lang === "ne");
+      langNeBtn.setAttribute("aria-selected", String(st.lang === "ne"));
+    }
+    if (langEnBtn) {
+      langEnBtn.classList.toggle("on", st.lang === "en");
+      langEnBtn.setAttribute("aria-selected", String(st.lang === "en"));
+    }
     renderCats();
     $("#viewAll").hidden = st.mode !== "all";
     $("#viewDuel").hidden = st.mode !== "duel";
@@ -434,27 +493,47 @@
     if (kbdPlay) {
       kbdPlay.innerHTML = st.mode === "duel"
         ? "<code>A</code> / <code>B</code> Play candidate"
-        : `<code>1</code>–<code>${MODELS.length}</code> Play model`;
+        : (models.length === 1 ? "<code>1</code> Play model" : `<code>1</code>–<code>${models.length}</code> Play model`);
     }
     updateSeqBtn();
     if (st.mode === "all") renderGrid(); else renderDuel();
   }
 
+  function setLang(lang) {
+    if (st.lang === lang) return;
+    st.lang = lang;
+    st.sentIdx = 0;
+    st.votes = {};
+    st.swapped = false;
+    if (modelsForLang(lang).length < 2) st.mode = "all";
+    populatePickers();
+    stopAudio();
+    renderAll();
+  }
+
   function wire() {
+    const langNeBtn = $("#langNe"), langEnBtn = $("#langEn");
+    if (langNeBtn) langNeBtn.onclick = () => setLang("ne");
+    if (langEnBtn) langEnBtn.onclick = () => setLang("en");
     $("#modeAll").onclick = () => {
       st.mode = "all";
-      $("#modeAll").classList.add("on"); $("#modeAll").setAttribute("aria-selected", "true");
-      $("#modeDuel").classList.remove("on"); $("#modeDuel").setAttribute("aria-selected", "false");
       stopAudio(); renderAll();
     };
     $("#modeDuel").onclick = () => {
+      if (modelsForLang(st.lang).length < 2) return;
       st.mode = "duel";
-      $("#modeDuel").classList.add("on"); $("#modeDuel").setAttribute("aria-selected", "true");
-      $("#modeAll").classList.remove("on"); $("#modeAll").setAttribute("aria-selected", "false");
       stopAudio(); renderAll();
     };
-    $("#prevSent").onclick = () => { st.sentIdx = (st.sentIdx - 1 + MANIFEST.sentences.length) % MANIFEST.sentences.length; rollBlindSwap(); stopAudio(); renderAll(); };
-    $("#nextSent").onclick = () => { st.sentIdx = (st.sentIdx + 1) % MANIFEST.sentences.length; rollBlindSwap(); stopAudio(); renderAll(); };
+    $("#prevSent").onclick = () => {
+      const n = Math.max(1, sentencesForLang(st.lang).length);
+      st.sentIdx = (st.sentIdx - 1 + n) % n;
+      rollBlindSwap(); stopAudio(); renderAll();
+    };
+    $("#nextSent").onclick = () => {
+      const n = Math.max(1, sentencesForLang(st.lang).length);
+      st.sentIdx = (st.sentIdx + 1) % n;
+      rollBlindSwap(); stopAudio(); renderAll();
+    };
     $("#loopBtn").onclick = () => {
       st.loop = !st.loop;
       audio.loop = st.loop && !st.seqPlaying;
@@ -505,7 +584,7 @@
         $("#nextSent").click();
       } else if (e.key === "ArrowLeft") {
         $("#prevSent").click();
-      } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= MODELS.length && st.mode === "all") {
+      } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= modelsForLang(st.lang).length && st.mode === "all") {
         const cards = document.querySelectorAll("#grid .mcard[data-key]");
         const c = cards[Number(e.key) - 1];
         if (c) { st.seqPlaying = false; updateSeqBtn(); playKey(c.dataset.key, c.dataset.url); }
