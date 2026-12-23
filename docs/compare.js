@@ -118,7 +118,7 @@
     return (m[v] && m[v][sentId]) ? m[v][sentId] : null;
   }
 
-  const AUDIO_V = "93";
+  const AUDIO_V = "94";
   const audioUrl = c => "compare/" + c.file + "?v=" + AUDIO_V;
 
   function preloadSentence(sentId) {

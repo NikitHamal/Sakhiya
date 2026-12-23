@@ -36,10 +36,10 @@
       "variant": "tiny",
       "ready": true,
       "params": 4537099,
-      "int8_bytes": 5191047,
-      "fp16_bytes": 5191047,
-      "mb": 4.841,
-      "onnx_mb": 5.191,
+      "int8_bytes": 5188276,
+      "fp16_bytes": 5188276,
+      "mb": 4.84,
+      "onnx_mb": 5.188,
       "rtf": 0.1101,
       "rtf_onnx": 0.1101,
       "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (4.8 MB).",
@@ -51,9 +51,9 @@
         "energy"
       ],
       "gguf_file": "model.q8_0.gguf",
-      "gguf_bytes": 4840608,
-      "gguf_exact_mb": 4.841,
-      "rtf_ggml_mt": 0.0067,
+      "gguf_bytes": 4840416,
+      "gguf_exact_mb": 4.84,
+      "rtf_ggml_mt": 0.0105,
       "ggml_min_cosine_exact": 1
     },
     {
@@ -280,17 +280,17 @@
         "ready": true,
         "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (4.8 MB).",
         "size": {
-          "bytes": 4840608,
-          "int8_bytes": 5191047,
-          "fp16_bytes": 5191047,
-          "mb": 4.841,
-          "onnx_mb": 5.191,
-          "gguf_exact_mb": 4.841
+          "bytes": 4840416,
+          "int8_bytes": 5188276,
+          "fp16_bytes": 5188276,
+          "mb": 4.84,
+          "onnx_mb": 5.188,
+          "gguf_exact_mb": 4.84
         },
         "latency": {
           "rtf": 0.1101,
           "rtf_onnx": 0.1101,
-          "rtf_ggml_mt": 0.0067
+          "rtf_ggml_mt": 0.0105
         },
         "metrics": {
           "closed_loop_wer": null,
