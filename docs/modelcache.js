@@ -118,7 +118,10 @@
     return out;
   }
 
-  async function cachedBytes(prefix) { return (await list()).filter(f => f.url.includes(prefix)).reduce((n, f) => n + f.bytes, 0); }
+  async function cachedBytes(prefix) {
+    const prefixes = Array.isArray(prefix) ? prefix.filter(Boolean) : [prefix];
+    return (await list()).filter(f => prefixes.some(p => f.url.includes(p))).reduce((n, f) => n + f.bytes, 0);
+  }
   async function remove(url) { if (supported) { const c = await open(); await c.delete(url); } }
   async function clear() { if (supported) await caches.delete(NAME); }
 
