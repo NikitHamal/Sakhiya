@@ -535,6 +535,20 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   assert.ok(oauthSyms.includes('oʊ') && oauthSyms.includes('eɪ') && oauthSyms.includes('j') && oauthSyms.includes('uː'),
     `Expected OAUTH to be spelled out, got: ${oauthSyms.join(' ')}`);
 
+  // AI variants and letter-A acronyms must pronounce 'A' as /eɪ/, while article 'a'/'A' stays /ə/
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("AI").sym), ['<bos>', 'eɪ', '<sp>', 'aɪ', '<eos>']);
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("A.I.").sym), ['<bos>', 'eɪ', '<sp>', 'aɪ', '<eos>']);
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("AI's").sym), ['<bos>', 'eɪ', '<sp>', 'aɪ', 'z', '<eos>']);
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("AIs").sym), ['<bos>', 'eɪ', '<sp>', 'aɪ', 'z', '<eos>']);
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("ai").sym), ['<bos>', 'eɪ', 'aɪ', '<eos>']);
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("OpenAI").sym), ['<bos>', 'oʊ', 'p', 'ə', 'n', 'eɪ', 'aɪ', '<eos>']);
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("GenAI").sym), ['<bos>', 'dʒ', 'ɛ', 'n', 'eɪ', 'aɪ', '<eos>']);
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("API").sym), ['<bos>', 'eɪ', '<sp>', 'p', 'iː', '<sp>', 'aɪ', '<eos>']);
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("USA").sym), ['<bos>', 'j', 'uː', '<sp>', 'ɛ', 's', '<sp>', 'eɪ', '<eos>']);
+  assert.equal(Array.from(SK.vocaSymbolsEn("3:30 a.m.").sym).slice(-5).join(' '), 'eɪ <sp> ɛ m <eos>');
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("a cat").sym), ['<bos>', 'ə', '<sp>', 'k', 'æ', 't', '<eos>']);
+  assert.deepEqual(Array.from(SK.vocaSymbolsEn("A cat").sym), ['<bos>', 'ə', '<sp>', 'k', 'æ', 't', '<eos>']);
+
   // 3. sakhiya-laya-en config model_rev, HF CDN routing, and decimal MB sizing
   const enCfg = JSON.parse(source('models/sakhiya-laya-en/config.json'));
   assert.ok(typeof enCfg.model_rev === 'string' && enCfg.model_rev.length >= 8, 'sakhiya-laya-en config.json must define opaque model_rev');

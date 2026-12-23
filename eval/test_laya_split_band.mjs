@@ -105,7 +105,7 @@ function rms(arr, start, end) {
   }
   assert.equal(maxDiff, 0, `Expected zero harmonic pulse leakage on voiceless frames, got maxDiff=${maxDiff}`);
   assert.ok(rms(wavA, 1024, wavA.length - 1024) > 1e-4, "Voiceless frames should still produce filtered broadband noise");
-  console.log("PASS [1/5]: Zero harmonic pulse leakage on voiceless & pause frames (maxDiff=0)");
+  console.log("PASS [1/6]: Zero harmonic pulse leakage on voiceless & pause frames (maxDiff=0)");
 }
 
 // 2. Mixed utterance: pause -> vowel -> voiceless fricative -> voiced stop -> pause
@@ -145,7 +145,7 @@ function rms(arr, start, end) {
     if (d > fricMaxDiff) fricMaxDiff = d;
   }
   assert.equal(fricMaxDiff, 0, `Expected zero harmonic leakage in voiceless interior, got ${fricMaxDiff}`);
-  console.log("PASS [2/5]: Mixed pause/vowel/voiceless/voiced-consonant split-band gating");
+  console.log("PASS [2/6]: Mixed pause/vowel/voiceless/voiced-consonant split-band gating");
 }
 
 // 3. Legacy fallback mode (no mvfHz, no split_band, dual-limit path)
@@ -160,7 +160,7 @@ function rms(arr, start, end) {
   assert.equal(wav.length, frames * 256);
   for (let i = 0; i < wav.length; i++) assert.ok(Number.isFinite(wav[i]), "Non-finite sample in legacy mode");
   assert.ok(rms(wav, 10 * 256, 30 * 256) > 1e-3, "Legacy mode should produce audible output");
-  console.log("PASS [3/5]: Legacy fallback without mvfHz / sound_kind");
+  console.log("PASS [3/6]: Legacy fallback without mvfHz / sound_kind");
 }
 
 // 4. Real-time CPU latency check for 2 seconds of audio (188 frames @ 24 kHz)
@@ -184,7 +184,7 @@ function rms(arr, start, end) {
   const durSec = wav.length / 24000;
   const rtf = (ms / 1000) / durSec;
   assert.ok(rtf < 0.25, `Split-band synthesis RTF too slow: ${rtf.toFixed(4)} (${ms.toFixed(1)} ms for ${durSec.toFixed(2)}s)`);
-  console.log(`PASS [4/5]: Split-band CPU latency RTF=${rtf.toFixed(4)} (${ms.toFixed(1)} ms for ${durSec.toFixed(2)}s audio)`);
+  console.log(`PASS [4/6]: Split-band CPU latency RTF=${rtf.toFixed(4)} (${ms.toFixed(1)} ms for ${durSec.toFixed(2)}s audio)`);
 }
 
 // 5. Verify docs/tts.js supports sound_kind, sound_kinds, and voiced_f gating
@@ -193,5 +193,24 @@ function rms(arr, start, end) {
   assert.ok(ttsSrc.includes("Array.isArray(c.sound_kind)"), "docs/tts.js must read c.sound_kind");
   assert.ok(ttsSrc.includes("Array.isArray(c.sound_kinds)"), "docs/tts.js must keep backward compat with c.sound_kinds");
   assert.ok(ttsSrc.includes("decOut.voiced_f"), "docs/tts.js must read optional decOut.voiced_f");
-  console.log("PASS [5/5]: docs/tts.js wires sound_kind, sound_kinds, and optional decOut.voiced_f");
+  console.log("PASS [5/6]: docs/tts.js wires sound_kind, sound_kinds, and optional decOut.voiced_f");
+}
+
+// 6. Hisses (s, sh, ch) carry no voice and are not turned up against the vowel beside them (छ, छु)
+{
+  const frames = 40, { h, n } = makeCoeffs(frames, -2.5, -10.0), hiss = new Uint8Array(frames).fill(1, 5, 20);
+  const say = (hz, mask) => LayaSF.synthesize(h, n, new Float32Array(frames).fill(hz), frames, 0, 0, makeBaseCfg({ f0_max: 1100 }), 42, new Float32Array(frames), null, mask);
+  const same = (a, b) => { for (let i = 9 * 256; i < 16 * 256; i++) if (Math.abs(a[i] - b[i]) > 1e-6) return false; return true; };
+  assert.ok(same(say(150, hiss), say(260, hiss)), "The pitch must not be heard inside a hiss");
+  assert.ok(!same(say(150), say(260)), "Without the mask the pitch is there");
+
+  const src = fs.readFileSync(path.join(repoRoot, "docs", "tts.js"), "utf8");
+  const from = src.indexOf("  _levelSpeech("), body = src.slice(from, src.indexOf("\n  }\n", from) + 4);
+  const level = vm.runInNewContext(`({${body}})`, { Math, Float32Array, Float64Array, Uint8Array, Uint32Array, Infinity });
+  const make = () => Float32Array.from({ length: 14400 }, (_, i) => (i < 3600 ? 0.05 : 0.6) * Math.sin(i * (i < 3600 ? 1.9 : 0.06)));
+  const up = hisses => { const x = make(); level._levelSpeech(x, 24000, hisses); return 20 * Math.log10((rms(x, 600, 3000) / rms(x, 6000, 12000)) / (rms(make(), 600, 3000) / rms(make(), 6000, 12000))); };
+  assert.ok(up([]) > 3, "A quiet hiss is turned up when it is not marked");
+  assert.ok(Math.abs(up([[0, 3600]])) < 1, "A marked hiss keeps its balance with the vowel");
+  assert.ok(src.includes("this._levelSpeech(wav, sr, hisses)") && src.includes("vm, mvf, hiss"), "docs/tts.js must mark the hisses");
+  console.log("PASS [6/6]: hisses have no pitch and keep their level");
 }
