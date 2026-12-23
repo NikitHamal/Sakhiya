@@ -71,7 +71,19 @@ const resetSliders = () => {
 };
 
 /* ---- models kept on this device ---- */
-const tierForUrl = url => TIERS.find(x => url.includes("/" + x.dir.replace(/\/$/, "") + "/")) || null;
+const tierPrefixes = t => {
+  const out = [];
+  if (window.Sakhiya && typeof Sakhiya.resolveModelUrls === "function") {
+    const base = typeof location !== "undefined" && location.href ? new URL("./", location.href).href : Sakhiya.base;
+    for (const u of Sakhiya.resolveModelUrls(base, t.id)) {
+      if (u && !out.includes(u)) out.push(u);
+    }
+  }
+  const local = "/" + t.dir.replace(/\/$/, "") + "/";
+  if (!out.includes(local)) out.push(local);
+  return out;
+};
+const tierForUrl = url => TIERS.find(x => tierPrefixes(x).some(p => url.includes(p))) || null;
 async function renderStorage() {
   const box = $("#storage"), tot = $("#storageTotal"); if (!box) return;
   if (!window.MC || !MC.supported) { box.innerHTML = '<p class="muted">This browser cannot keep models between visits.</p>'; tot.textContent = ""; return; }
@@ -137,7 +149,7 @@ async function getVoice() {
   if (voice && voiceTier === t.id) return voice;
   if (loading && loading.id === t.id) return loading.p;
   stopPlayback();
-  const cached = window.MC && MC.supported ? await MC.cachedBytes("/" + t.dir.replace(/\/$/, "") + "/") : 0;
+  const cached = window.MC && MC.supported ? await MC.cachedBytes(tierPrefixes(t)) : 0;
   status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
   const onStatus = (s, d) => {
