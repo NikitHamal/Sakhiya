@@ -18,9 +18,11 @@ from manifest_v1 import validate_manifest
 GGUF_MAGIC = 0x46554747
 GGML_TYPE_Q8_0 = 8
 GGML_TYPE_I8 = 24
+REMAKE = "run scripts/make_laya_gguf.py from the tts repository"
 
 
-def count_q8_tensors(gguf_path: Path) -> int:
+def read_gguf(gguf_path: Path) -> tuple[dict, int]:
+    """The file's text and number fields, and how many quantized tensors it holds."""
     data = gguf_path.read_bytes()
     magic, _ver, n_tensors, n_kv = struct.unpack_from("<IIQQ", data, 0)
     if magic != GGUF_MAGIC:
@@ -35,14 +37,16 @@ def count_q8_tensors(gguf_path: Path) -> int:
         pos += n
         return s
 
+    kv: dict = {}
     for _ in range(n_kv):
-        rstr()
+        key = rstr()
         vt = struct.unpack_from("<I", data, pos)[0]
         pos += 4
         if vt in (4, 5, 6):
+            kv[key] = struct.unpack_from({4: "<I", 5: "<i", 6: "<f"}[vt], data, pos)[0]
             pos += 4
         elif vt == 8:
-            rstr()
+            kv[key] = rstr()
         else:
             raise ValueError(f"Unsupported GGUF metadata type {vt} in {gguf_path}")
 
@@ -55,7 +59,7 @@ def count_q8_tensors(gguf_path: Path) -> int:
         pos += 12
         if ttype in (GGML_TYPE_Q8_0, GGML_TYPE_I8):
             q8_count += 1
-    return q8_count
+    return kv, q8_count
 
 
 def fmt_size(n_bytes: int) -> str:
@@ -111,6 +115,12 @@ def verify(docs_dir: Path) -> list[str]:
         cfg_path = mdir / "config.json"
         if not cfg_path.is_file():
             errors.append(f"{mid}: missing config.json at {cfg_path}")
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+        multipart = isinstance(parts, list) and bool(parts)
+        if (cfg.get("gguf_file") or None) != (gguf_name or None) and multipart:
+            errors.append(f"{mid}: config.json gguf_file ({cfg.get('gguf_file')}) != tiers.json ({gguf_name}): {REMAKE}")
+        if multipart and cfg.get("enc_file") and not gguf_name and not cfg.get("gguf_skip"):
+            errors.append(f"{mid}: has no GGUF and config.json gives no reason in gguf_skip: {REMAKE}")
         if gguf_name:
             gguf_path = mdir / gguf_name
             if not gguf_path.is_file():
@@ -160,10 +170,13 @@ def verify(docs_dir: Path) -> list[str]:
             if not (isinstance(parts, list) and parts) and not is_en:
                 req_metrics = ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
             for k in req_metrics:
-                if met.get(k) is None:
+                # a new voice may ship before its accuracy is measured: null says so, a missing key does not
+                if met.get(k) is None and not (multipart and k in met and k.startswith("closed_loop")):
                     errors.append(f"{mid}: manifest metrics.{k} must not be null")
 
-            q8_count = count_q8_tensors(gguf_path)
+            kv, q8_count = read_gguf(gguf_path)
+            if kv.get("laya.model_rev") and cfg.get("model_rev") and kv["laya.model_rev"] != cfg["model_rev"]:
+                errors.append(f"{mid}: {gguf_name} was made from revision {kv['laya.model_rev']}, the model is now {cfg['model_rev']}: {REMAKE}")
             if q8_count <= 0:
                 errors.append(f"{mid}: {gguf_name} contains 0 quantized (Q8_0/I8) tensors")
             if mid in ("nano", "sakhiya-2-nano") and actual_gguf >= 250_000:

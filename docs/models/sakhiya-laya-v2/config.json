@@ -257,5 +257,6 @@
   "jitter": 0.0,
   "shimmer": 0.0,
   "breath_depth": 0.0,
-  "min_phase_folded": true
+  "min_phase_folded": true,
+  "gguf_file": "model.q8_0.gguf"
 }

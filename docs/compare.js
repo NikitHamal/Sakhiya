@@ -18,7 +18,7 @@
 
   let MODELS = [
     { id: "sakhiya-laya", tierId: "sakhiya-laya", lang: "ne", label: "Sakhiya Laya", badge: "Default", badgeCls: "top", size: "4.7 MB", params: "4.5M", featured: true, note: "Default. Clean, natural and expressive 4.5M source-filter voice (4.7 MB)." },
-    { id: "sakhiya-laya-v2", tierId: "sakhiya-laya-v2", lang: "ne", label: "Sakhiya Laya v2", badge: "5.2 MB", badgeCls: "", size: "5.2 MB", params: "4.5M", note: "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (5.2 MB)." },
+    { id: "sakhiya-laya-v2", tierId: "sakhiya-laya-v2", lang: "ne", label: "Sakhiya Laya v2", badge: "4.8 MB", badgeCls: "", size: "4.8 MB", params: "4.5M", note: "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (4.8 MB)." },
     { id: "sakhiya-laya-en", tierId: "sakhiya-laya-en", lang: "en", label: "Sakhiya Laya EN", badge: "4.8 MB", badgeCls: "", size: "4.8 MB", params: "4.5M", note: "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.8 MB)." },
     { id: "micro-am2", tierId: "sakhiya-2-lite", lang: "ne", label: "Sakhiya 2 Lite", badge: "1.1 MB", badgeCls: "", size: "1.1 MB", params: "991K", note: "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB)." },
     { id: "v2b", tierId: "sakhiya-2", lang: "ne", label: "Sakhiya 2", badge: "10.5 MB", badgeCls: "", size: "10.5 MB", params: "9.7M", note: "Larger 9.7M voice from the earlier generation (10.5 MB)." },

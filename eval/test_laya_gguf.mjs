@@ -2,7 +2,7 @@
 /**
  * Comprehensive regression tests for Sakhiya Laya GGUF v3 WASM SIMD128 runtime,
  * docs/gguf_session.js Laya adapter, and docs/tts.js GGUF-first + ONNX-fallback wiring:
- *   1. All 5 Laya models (sakhiya-laya, sakhiya-laya-en, micro-am2, nano, femto) load & synthesize cleanly.
+ *   1. Every Laya model with a GGUF (found by its config.json) loads & synthesizes cleanly.
  *   2. Concurrent multi-session isolation: sakhiya-laya + sakhiya-laya-en + nano in a single WASM instance
  *      produce bit-identical audio to isolated single-session runs.
  *   3. dispose() frees the handle and rejects subsequent synthesizeChunk()/encode()/decode() calls.
@@ -28,9 +28,16 @@ const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
 const WASM_JS_SRC = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm.js"), "utf-8");
 const WASM_BIN = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm.wasm"));
 
-const TIERS = ["sakhiya-laya", "sakhiya-laya-en", "micro-am2", "nano", "femto"];
+const CONFIGS = Object.fromEntries(
+  fs.readdirSync(path.join(DOCS, "models"))
+    .map(t => [t, path.join(DOCS, "models", t, "config.json")])
+    .filter(([, p]) => fs.existsSync(p))
+    .map(([t, p]) => [t, JSON.parse(fs.readFileSync(p, "utf-8"))])
+    .filter(([, c]) => c.enc_file && c.dec_file && c.gguf_file)
+);
+const TIERS = Object.keys(CONFIGS);
 const GGUF_BYTES = Object.fromEntries(
-  TIERS.map(t => [t, fs.readFileSync(path.join(DOCS, "models", t, "model.q8_0.gguf"))])
+  TIERS.map(t => [t, fs.readFileSync(path.join(DOCS, "models", t, CONFIGS[t].gguf_file))])
 );
 const NE_TOKENS = Int32Array.from([2, 28, 45, 33, 45, 39, 24, 49, 1, 4, 1, 40, 50, 3]);
 const EN_TOKENS = Int32Array.from([1, 62, 43, 66, 93, 5, 3, 69, 89, 66, 51, 6, 2]);
@@ -88,7 +95,7 @@ function assertArraysEqual(a, b, label) {
   }
 }
 
-async function testAllFiveTiersAndIsolation() {
+async function testAllTiersAndIsolation() {
   const factory = createWasmFactory();
   const sb = makeSandbox({ SakhiyaLayaWasm: () => factory({ wasmBinary: WASM_BIN }) });
 
@@ -98,7 +105,7 @@ async function testAllFiveTiersAndIsolation() {
     const f = createWasmFactory();
     const s = makeSandbox({ SakhiyaLayaWasm: () => f({ wasmBinary: WASM_BIN }) });
     const sess = await s.SakhiyaGGUF.createLayaSession(GGUF_BYTES[tier]);
-    const toks = tier === "sakhiya-laya-en" ? EN_TOKENS : NE_TOKENS;
+    const toks = CONFIGS[tier].lang === "en" ? EN_TOKENS : NE_TOKENS;
     const out = sess.synthesizeChunk({ tokens: toks, seed: 42 });
     assert.ok(out.wav.length > 0, `${tier}: expected non-empty audio`);
     assert.equal(out.durations.length, toks.length, `${tier}: durations length mismatch`);
@@ -248,7 +255,7 @@ async function testRelaxedBuildMatchesPlain() {
     require, path.join(DOCS, "wasm"), path.join(DOCS, "wasm", "sakhiya_laya_wasm_relaxed.js"));
   const plain = createWasmFactory();
   for (const tier of TIERS) {
-    const toks = tier === "sakhiya-laya-en" ? EN_TOKENS : NE_TOKENS;
+    const toks = CONFIGS[tier].lang === "en" ? EN_TOKENS : NE_TOKENS;
     const outs = [];
     for (const make of [() => plain({ wasmBinary: WASM_BIN }), () => relaxed({ wasmBinary: bin })]) {
       const sess = await makeSandbox({ SakhiyaLayaWasm: make }).SakhiyaGGUF.createLayaSession(GGUF_BYTES[tier]);
@@ -331,9 +338,9 @@ async function testTtsJsGgufFirstAndOnnxFallback() {
   await eng2.disposeSessions();
 }
 
-await testAllFiveTiersAndIsolation();
+await testAllTiersAndIsolation();
 await testValidationOomAndVersioning();
 await testEngineSelection();
 await testRelaxedBuildMatchesPlain();
 await testTtsJsGgufFirstAndOnnxFallback();
-console.log("PASS: All 5 Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, and tts.js GGUF-first/ONNX-fallback tests succeeded.");
+console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, and tts.js GGUF-first/ONNX-fallback tests succeeded.`);
