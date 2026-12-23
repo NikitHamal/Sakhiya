@@ -223,7 +223,7 @@
     return p * POW2_TAB[k + 21];
   }
 
-  function pulseTrain(f0, sr, hop, limit, cfg, vowelMask, rng) {
+  function pulseTrain(f0, sr, hop, limit, cfg, vowelMask, rng, thetaOut) {
     var frames = f0.length;
     var samples = frames * hop;
     var out = new Float32Array(samples);
@@ -231,7 +231,7 @@
     var invSr = 1.0 / sr;
     var invHop = 1.0 / hop;
     var maxLimitSr = limit * sr;
-    var hasDualLimit = !!(cfg && vowelMask && typeof cfg.open_limit === "number" && typeof cfg.consonant_limit === "number");
+    var hasDualLimit = !!(cfg && !cfg.split_band && vowelMask && typeof cfg.open_limit === "number" && typeof cfg.consonant_limit === "number");
     var openLim = hasDualLimit ? Math.min(maxLimitSr, cfg.open_limit) : maxLimitSr;
     var consLim = hasDualLimit ? Math.min(maxLimitSr, cfg.consonant_limit) : maxLimitSr;
     var f0Min = (cfg && typeof cfg.f0_min === "number") ? cfg.f0_min : 1.0;
@@ -263,6 +263,7 @@
         within += freq * invSr;
         var cyc = within + startFrac;
         var fracCyc = cyc - (cyc | 0);
+        if (thetaOut) thetaOut[base + s] = 2.0 * Math.PI * fracCyc;
         var harm = lim / freq;
         if (harm < 1.0) harm = 1.0;
         var whole = harm | 0;
@@ -545,7 +546,91 @@
     }
   }
 
-  function synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask) {
+  function mixSplitBand(pulses, bNoise, mvfHz, fftSize, hopSize, sr) {
+    var samples = pulses.length;
+    var rfft = getRFFT(fftSize);
+    var window = getHann(fftSize);
+    var half = fftSize >> 1;
+    var bins = half + 1;
+    var pad = half;
+    var tSpec = Math.floor(samples / hopSize) + 1;
+    var mvfLen = mvfHz.length;
+
+    var freqs = new Float32Array(bins);
+    var rumble = new Float32Array(bins);
+    var freqStep = sr / fftSize;
+    for (var b = 0; b < bins; b++) {
+      var f = b * freqStep;
+      freqs[b] = f;
+      rumble[b] = 1.0 / (1.0 + Math.exp(-(f - 90.0) / 12.0));
+    }
+
+    var xBuf = new Float32Array(fftSize);
+    var pRe = new Float32Array(bins), pIm = new Float32Array(bins);
+    var bRe = new Float32Array(bins), bIm = new Float32Array(bins);
+    var out = new Float32Array(samples);
+    var wSum = new Float32Array(samples);
+
+    for (var sf = 0; sf < tSpec; sf++) {
+      var mvfIdx = Math.floor(sf * mvfLen / tSpec);
+      if (mvfIdx >= mvfLen) mvfIdx = mvfLen - 1;
+      var lim = mvfHz[mvfIdx];
+      var center = sf * hopSize - pad;
+
+      for (var t = 0; t < fftSize; t++) {
+        var si = center + t;
+        xBuf[t] = (si >= 0 && si < samples) ? pulses[si] * window[t] : 0.0;
+      }
+      rfft.forwardReal(xBuf, pRe, pIm);
+
+      for (var t2 = 0; t2 < fftSize; t2++) {
+        var si2 = center + t2;
+        xBuf[t2] = (si2 >= 0 && si2 < samples) ? bNoise[si2] * window[t2] : 0.0;
+      }
+      rfft.forwardReal(xBuf, bRe, bIm);
+
+      if (lim <= 10.0) {
+        for (var k0 = 0; k0 < bins; k0++) {
+          var r0 = rumble[k0];
+          pRe[k0] = bRe[k0] * r0;
+          pIm[k0] = bIm[k0] * r0;
+        }
+      } else {
+        var width = lim > 2000.0 ? 1600.0 : 400.0;
+        var edgeLo = lim - 0.5 * width;
+        var invW = 1.0 / width;
+        for (var k = 0; k < bins; k++) {
+          var u = (freqs[k] - edgeLo) * invW;
+          var keep;
+          if (u <= 0.0) keep = 1.0;
+          else if (u >= 1.0) keep = 0.0;
+          else keep = 0.5 * (1.0 + Math.cos(Math.PI * u));
+          var otherSq = 1.0 - keep * keep;
+          var other = (otherSq > 0.0 ? Math.sqrt(otherSq) : 0.0) * rumble[k];
+          pRe[k] = pRe[k] * keep + bRe[k] * other;
+          pIm[k] = pIm[k] * keep + bIm[k] * other;
+        }
+      }
+      pIm[0] = 0.0;
+      pIm[half] = 0.0;
+      rfft.inverseReal(pRe, pIm, xBuf);
+
+      for (var o = 0; o < fftSize; o++) {
+        var di = center + o;
+        if (di >= 0 && di < samples) {
+          var w = window[o];
+          out[di] += xBuf[o] * w;
+          wSum[di] += w * w;
+        }
+      }
+    }
+    for (var idx = 0; idx < samples; idx++) {
+      out[idx] = wSum[idx] > 1e-8 ? out[idx] / wSum[idx] : 0.0;
+    }
+    return out;
+  }
+
+  function synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask, mvfHz) {
     var sr = cfg.sample_rate || 24000;
     var hop = cfg.hop || 256;
     var synthFft = cfg.synth_fft || 512;
@@ -556,23 +641,53 @@
     var pnDepth = (typeof cfg.phase_noise === "number") ? cfg.phase_noise : 0.0;
     var samples = frames * hop;
 
+    var breathDepth = (typeof cfg.breath_depth === "number" && cfg.breath_depth > 0.0) ? cfg.breath_depth : 0.0;
+    var breathKappa = (typeof cfg.breath_kappa === "number" && cfg.breath_kappa > 0.0) ? cfg.breath_kappa : 0.0;
+    var thetaOut = (breathDepth > 0.0 && breathKappa > 0.0) ? new Float32Array(samples) : null;
+
     var jsRng = ((typeof cfg.jitter === "number" && cfg.jitter > 0) || (typeof cfg.shimmer === "number" && cfg.shimmer > 0)) ? makeRng((seed | 0) + 7919) : null;
-    var pulses = pulseTrain(f0Hz, sr, hop, limit, cfg, vowelMask, jsRng);
+    var pulses = pulseTrain(f0Hz, sr, hop, limit, cfg, vowelMask, jsRng, thetaOut);
     var nzRng = makeRng((seed | 0) + 17);
     var nz = new Float32Array(samples);
     for (var i = 0; i < samples; i++) nz[i] = nzRng();
-    var breathDepth = (typeof cfg.breath_depth === "number" && cfg.breath_depth > 0.0) ? cfg.breath_depth : 0.0;
     if (breathDepth > 0.0) {
-      var bMod = 1.0 - 0.5 * breathDepth;
-      for (var bi = 0; bi < samples; bi++) {
-        nz[bi] *= bMod + 0.5 * breathDepth * (1.0 + Math.tanh(pulses[bi]));
+      if (thetaOut) {
+        var gate = new Float32Array(samples);
+        var gSq = 0.0;
+        for (var gi = 0; gi < samples; gi++) {
+          var gv = Math.exp(breathKappa * (Math.cos(thetaOut[gi] + 0.5 * Math.PI) - 1.0));
+          gate[gi] = gv;
+          gSq += gv * gv;
+        }
+        var gRms = Math.sqrt(gSq / Math.max(1, samples));
+        if (gRms < 1e-6) gRms = 1e-6;
+        var invG = 1.0 / gRms;
+        var bKeep = 1.0 - breathDepth;
+        for (var bi = 0; bi < samples; bi++) {
+          nz[bi] *= bKeep + breathDepth * (gate[bi] * invG);
+        }
+      } else {
+        var bMod = 1.0 - 0.5 * breathDepth;
+        for (var bi2 = 0; bi2 < samples; bi2++) {
+          nz[bi2] *= bMod + 0.5 * breathDepth * (1.0 + Math.tanh(pulses[bi2]));
+        }
       }
     }
+
+    var mixedSource = pulses;
+    if (cfg.split_band && mvfHz && mvfHz.length > 0 && samples > 0) {
+      var bRng = makeRng((seed | 0) + 31337);
+      var bScale = Math.sqrt(0.5 / limit);
+      var bNoise = new Float32Array(samples);
+      for (var bn = 0; bn < samples; bn++) bNoise[bn] = bRng() * bScale;
+      mixedSource = mixSplitBand(pulses, bNoise, mvfHz, synthFft, synthHop, sr);
+    }
+
     var pRng = pnDepth > 0 ? makeRng((seed | 0) + 104729) : null;
 
     var hSteps = Math.floor(hop / synthHop);
     var nSteps = Math.floor(hop / noiseHop);
-    var hOut = filterBranch(pulses, frames, hSteps * frames + 3, synthFft, synthHop, getHann(synthFft), true, hCoeffs, f0Hz, cfg, pnDepth, pRng);
+    var hOut = filterBranch(mixedSource, frames, hSteps * frames + 3, synthFft, synthHop, getHann(synthFft), true, hCoeffs, f0Hz, cfg, pnDepth, pRng);
     var nOut = filterBranch(nz, frames, nSteps * frames + 3, noiseFft, noiseHop, getHann(noiseFft), false, nCoeffs, f0Hz, cfg, 0.0, null);
 
     var nScale = (typeof cfg.noise_scale === "number") ? cfg.noise_scale : 1.0;

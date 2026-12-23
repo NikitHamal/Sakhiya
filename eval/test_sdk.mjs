@@ -108,7 +108,7 @@ assert.equal(terminates, 0, 'switchModel must not terminate the worker');
 assert.equal(voice.model, 'micro-am2');
 assert.equal(active.playing, false);
 assert.ok(workerLog.some(m => m.type === 'cancel'), 'switchModel should cancel active playback group');
-assert.ok(workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://example.org/models/micro-am2/'));
+assert.ok(workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/' && m.fallbackModelUrl === 'https://example.org/models/micro-am2/'));
 
 switchBehavior = 'error';
 await assert.rejects(voice.switchModel({ model: 'nano' }), /switch failed/);
