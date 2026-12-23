@@ -57,16 +57,16 @@
   }
 
   var MODELS = {
-    "sakhiya-laya": { label: "Sakhiya Laya", bytes: 5096502, note: "Default. Clean, natural and expressive 4.5M source-filter voice." },
-    "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 5183685, lang: "en", note: "Compact English 4.54M source-filter voice (5.2 MB)." },
-    "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1100076, note: "1M parameters. Clean Laya source-filter voice, small download." },
+    "sakhiya-laya": { label: "Sakhiya Laya", bytes: 4715712, note: "Default. Clean, natural and expressive 4.5M source-filter voice." },
+    "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 4843520, lang: "en", note: "Compact English 4.54M source-filter voice (4.8 MB)." },
+    "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1063360, note: "1M parameters. Clean Laya source-filter voice, small download." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Larger voice from the earlier generation." },
-    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 236856, note: "Compact source-filter model for slow connections." },
-    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 56647, note: "Smallest download (57 KB)." },
+    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 210624, note: "Compact source-filter model for slow connections." },
+    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 55200, note: "Smallest download (55 KB)." },
     v2b: { label: "Sakhiya 2", bytes: 10517568, note: "Alias for sakhiya-2." },
-    "micro-am2": { label: "Sakhiya 2 Lite", bytes: 1100076, note: "Alias for sakhiya-2-lite." },
-    nano: { label: "Sakhiya Nano", bytes: 236856, note: "237 KB." },
-    femto: { label: "Sakhiya Femto", bytes: 56647, note: "57 KB." }
+    "micro-am2": { label: "Sakhiya 2 Lite", bytes: 1063360, note: "Alias for sakhiya-2-lite." },
+    nano: { label: "Sakhiya Nano", bytes: 210624, note: "211 KB." },
+    femto: { label: "Sakhiya Femto", bytes: 55200, note: "55 KB." }
   };
   // Studio Mini was withdrawn; pages that still ask for it get the default voice.
   function currentModel(id) { return id === "sakhiya-studio-mini" ? "sakhiya-laya" : id; }
@@ -593,6 +593,8 @@
           base + "sakhiya-worker.js" + q,
           base + "wasm/sakhiya_voca_wasm.js",
           base + "wasm/sakhiya_voca_wasm.wasm",
+          base + "wasm/sakhiya_laya_wasm.js",
+          base + "wasm/sakhiya_laya_wasm.wasm",
           base + "data/frontend.json"
         ].concat(WORKER_SCRIPTS.map(function (f) { return base + f + q; }));
         staticUrls.forEach(lowFetch);
@@ -606,10 +608,14 @@
             var weights;
             if (cfg.laya_sf) {
               var crev = cfg.model_rev ? ("?rev=" + encodeURIComponent(cfg.model_rev)) : "";
-              weights = [
-                modelBase + (cfg.enc_file || "laya_enc.int8.onnx") + crev,
-                modelBase + (cfg.dec_file || "laya_dec.int8.onnx") + crev
-              ];
+              if (cfg.gguf_file) {
+                weights = [modelBase + cfg.gguf_file + crev];
+              } else {
+                weights = [
+                  modelBase + (cfg.enc_file || "laya_enc.int8.onnx") + crev,
+                  modelBase + (cfg.dec_file || "laya_dec.int8.onnx") + crev
+                ];
+              }
             } else if (cfg.studio_flow) {
               var srev = cfg.model_rev ? ("?rev=" + encodeURIComponent(cfg.model_rev)) : "";
               weights = [

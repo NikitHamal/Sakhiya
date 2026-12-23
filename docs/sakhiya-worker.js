@@ -7,7 +7,7 @@ self.window = self;
 const WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
 let tts = null, ready = null, queue = Promise.resolve();
 let cancelledThrough = 0;
-let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false;
+let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false, layaGgufPreloaded = false;
 const post = (m, t) => self.postMessage(m, t || []);
 
 function load(cfg) {
@@ -81,6 +81,10 @@ async function loadModelFromUrl(cfg, modelUrl) {
     ggufPreloaded = true;
     const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
     wasmP = self.SakhiyaGGUF.preload(wasmBase).catch(() => { ggufPreloaded = false; return null; });
+  } else if (!layaGgufPreloaded && parsed && parsed.laya_sf && parsed.gguf_file && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preloadLaya === "function") {
+    layaGgufPreloaded = true;
+    const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
+    wasmP = self.SakhiyaGGUF.preloadLaya(wasmBase).catch(() => { layaGgufPreloaded = false; return null; });
   }
   let lastModelPost = 0;
   try {

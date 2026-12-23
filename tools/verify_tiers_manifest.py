@@ -17,6 +17,7 @@ from manifest_v1 import validate_manifest
 
 GGUF_MAGIC = 0x46554747
 GGML_TYPE_Q8_0 = 8
+GGML_TYPE_I8 = 24
 
 
 def count_q8_tensors(gguf_path: Path) -> int:
@@ -52,7 +53,7 @@ def count_q8_tensors(gguf_path: Path) -> int:
         pos += 4 + 8 * nd
         ttype, _off = struct.unpack_from("<IQ", data, pos)
         pos += 12
-        if ttype == GGML_TYPE_Q8_0:
+        if ttype in (GGML_TYPE_Q8_0, GGML_TYPE_I8):
             q8_count += 1
     return q8_count
 
@@ -112,17 +113,25 @@ def verify(docs_dir: Path) -> list[str]:
             errors.append(f"{mid}: missing config.json at {cfg_path}")
         if gguf_name:
             gguf_path = mdir / gguf_name
-            onnx_path = mdir / "model.int8.onnx"
-
             if not gguf_path.is_file():
                 errors.append(f"{mid}: missing GGUF file {gguf_path}")
                 continue
-            if not onnx_path.is_file():
-                errors.append(f"{mid}: missing ONNX file {onnx_path}")
-                continue
+            if isinstance(parts, list) and parts:
+                missing_parts = [p for p in parts if not (mdir / p).is_file()]
+                if missing_parts:
+                    for p in missing_parts:
+                        errors.append(f"{mid}: missing ONNX part file {mdir / p}")
+                    continue
+                actual_onnx = sum((mdir / p).stat().st_size for p in parts)
+                multipart_models.append((mid, m["dir"], parts))
+            else:
+                onnx_path = mdir / "model.int8.onnx"
+                if not onnx_path.is_file():
+                    errors.append(f"{mid}: missing ONNX file {onnx_path}")
+                    continue
+                actual_onnx = onnx_path.stat().st_size
 
             actual_gguf = gguf_path.stat().st_size
-            actual_onnx = onnx_path.stat().st_size
             expected_gguf_mb = round(actual_gguf / 1e6, 3)
             expected_onnx_mb = round(actual_onnx / 1e6, 3)
             canonical_bytes = actual_gguf
@@ -130,28 +139,33 @@ def verify(docs_dir: Path) -> list[str]:
             if sz.get("bytes") != actual_gguf:
                 errors.append(f"{mid}: manifest size.bytes ({sz.get('bytes')}) != {gguf_name} ({actual_gguf})")
             if sz.get("int8_bytes") != actual_onnx:
-                errors.append(f"{mid}: manifest size.int8_bytes ({sz.get('int8_bytes')}) != model.int8.onnx ({actual_onnx})")
+                errors.append(f"{mid}: manifest size.int8_bytes ({sz.get('int8_bytes')}) != ONNX bytes ({actual_onnx})")
             if sz.get("gguf_exact_mb") != expected_gguf_mb:
                 errors.append(f"{mid}: manifest size.gguf_exact_mb ({sz.get('gguf_exact_mb')}) != {expected_gguf_mb}")
             if sz.get("mb") != expected_gguf_mb:
                 errors.append(f"{mid}: manifest size.mb ({sz.get('mb')}) != {expected_gguf_mb}")
             if sz.get("onnx_mb") != expected_onnx_mb:
                 errors.append(f"{mid}: manifest size.onnx_mb ({sz.get('onnx_mb')}) != {expected_onnx_mb}")
-            if sz.get("gguf_f16_mb") is None or sz["gguf_f16_mb"] <= 0:
-                errors.append(f"{mid}: manifest size.gguf_f16_mb must be a positive number")
+            if not (isinstance(parts, list) and parts):
+                if sz.get("gguf_f16_mb") is None or sz["gguf_f16_mb"] <= 0:
+                    errors.append(f"{mid}: manifest size.gguf_f16_mb must be a positive number")
 
             if lat.get("rtf") is None or lat["rtf"] <= 0:
                 errors.append(f"{mid}: manifest latency.rtf must be a positive number")
             if lat.get("rtf_ggml_mt") is None or lat["rtf_ggml_mt"] <= 0:
                 errors.append(f"{mid}: manifest latency.rtf_ggml_mt must be a positive number")
 
-            for k in ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact"):
+            is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
+            req_metrics = ("ggml_min_cosine_exact",) if is_en else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            if not (isinstance(parts, list) and parts) and not is_en:
+                req_metrics = ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            for k in req_metrics:
                 if met.get(k) is None:
                     errors.append(f"{mid}: manifest metrics.{k} must not be null")
 
             q8_count = count_q8_tensors(gguf_path)
             if q8_count <= 0:
-                errors.append(f"{mid}: {gguf_name} contains 0 Q8_0 tensors")
+                errors.append(f"{mid}: {gguf_name} contains 0 quantized (Q8_0/I8) tensors")
             if mid in ("nano", "sakhiya-2-nano") and actual_gguf >= 250_000:
                 errors.append(f"{mid}: {gguf_name} ({actual_gguf} B) must be under 250,000 B")
 

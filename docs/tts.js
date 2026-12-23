@@ -263,6 +263,37 @@ class SakhiyaWeb {
           : resolveUrl(base, "../../data/en_lexicon.tsv");
         lexP = SK.loadEnLexicon(lexUrl);
       }
+      if (this.cfg.gguf_file && window.SakhiyaGGUF && typeof window.SakhiyaGGUF.createLayaSession === "function") {
+        const ggufUrl = base + this.cfg.gguf_file + cv;
+        try {
+          const bytesP = modelBytes(ggufUrl, onProgress, expectedTotal);
+          const preloadP = typeof window.SakhiyaGGUF.preloadLaya === "function" ? window.SakhiyaGGUF.preloadLaya() : null;
+          if (preloadP && typeof preloadP.catch === "function") preloadP.catch(() => {});
+          const bytes = await bytesP;
+          if (preloadP) await preloadP;
+          this.sess.laya_gguf = await window.SakhiyaGGUF.createLayaSession(bytes);
+          if (lexP) await lexP;
+          if (biLexP) {
+            let timer = null;
+            await Promise.race([
+              biLexP,
+              new Promise(res => { timer = setTimeout(res, 250); }),
+            ]).catch(() => {});
+            if (timer !== null) clearTimeout(timer);
+          }
+          this.laya = true;
+          this.studio = false;
+          this.variant = variant;
+          this.loadMs = performance.now() - t0;
+          return;
+        } catch (err) {
+          console.warn(`Laya GGUF load failed for ${ggufUrl}, falling back to ONNX:`, err && err.message ? err.message : err);
+          if (this.sess.laya_gguf) {
+            try { await this.sess.laya_gguf.dispose(); } catch (_) {}
+            delete this.sess.laya_gguf;
+          }
+        }
+      }
       const [, [encBytes, decBytes]] = await Promise.all([
         this._ensureOrt(),
         this._loadParts([encUrl, decUrl], onProgress, expectedTotal),
@@ -1016,7 +1047,8 @@ class SakhiyaWeb {
     const vowelSet = new Set(c.vowel_ids || []);
     const commaId = Number.isInteger(c.comma_id) ? c.comma_id : -1;
     const commaMin = Math.max(1, Math.round(Number(c.comma_min_frames || 12) * pauseScale));
-    const encHasStress = !!(this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
+    const encHasStress = !!(this.sess.c_enc && this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
+    const useLayaGGUF = !!(this.sess.laya_gguf && typeof this.sess.laya_gguf.synthesizeChunk === "function");
     const maxLog = Math.log1p(400);
     const hissSet = new Set(["s", "ʃ", "ts", "tsʰ", "tʃ"].map(s => symMap.get(s)).filter(i => i !== undefined));
     const hisses = [];
@@ -1046,92 +1078,114 @@ class SakhiyaWeb {
       }
       const ids = sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = stress || new Array(ids.length).fill(0);
-      const encFeeds = {
-        tokens: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
-      };
-      if (encHasStress) {
-        encFeeds.stress = new ort.Tensor("int64", BigInt64Array.from(st.map(BigInt)), [1, st.length]);
-      }
-      const encOut = await this.sess.c_enc.run(encFeeds);
-      const hidden = encOut.hidden.data, C = encOut.hidden.dims[2];
-      const durLog = encOut.dur_log.data, pauseLogit = encOut.pause_logit.data;
-      const durs = new Array(ids.length);
-      let T = 0;
-      for (let i = 0; i < ids.length; i++) {
-        const clamped = Math.max(0, Math.min(maxLog, durLog[i]));
-        let fr = Math.max(1, Math.round(Math.expm1(clamped) / speed));
-        const present = phoneSet.has(ids[i]) || edgeSet.has(ids[i]) || (pauseLogit[i] > 0);
-        if (!present) fr = 0;
-        if (commaId >= 0 && ids[i] === commaId && i > 0 && i < ids.length - 2) fr = Math.max(fr, commaMin);
-        durs[i] = fr;
-        T += fr;
-      }
-      if (hid && hid.least) {   // hold the vowels of a letter until it is long enough to be heard
-        const least = Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed)));
-        const isV = i => vowelSet.has(ids[i]);
-        let all = 0, vowels = 0;
-        for (let i = from; i < to; i++) { all += durs[i]; if (isV(i)) vowels += durs[i]; }
-        const by = vowels ? Math.min(3, (vowels + Math.max(0, least - all)) / vowels) : 1;
-        for (let i = from; i < to; i++) if (isV(i)) { const d = Math.round(durs[i] * by); T += d - durs[i]; durs[i] = d; }
-      }
-      if (T < 1) continue;
-      const soundKinds = Array.isArray(c.sound_kind) ? c.sound_kind
-        : (Array.isArray(c.sound_kinds) ? c.sound_kinds : null);
-      const useSplit = !!(soundKinds && soundKinds.length > 0 && c.split_band !== false);
-      const openLim = Number(typeof c.open_limit === "number" ? c.open_limit : 7800.0);
-      const consLim = Number(typeof c.consonant_limit === "number" ? c.consonant_limit : 2600.0);
-      const expH = new Float32Array(T * C);
-      const ff = new Float32Array(T * 3);
-      const vm = new Float32Array(T), hiss = new Uint8Array(T);
-      const frameKind = useSplit ? new Uint8Array(T) : null;
-      let pos = 0;
-      for (let i = 0; i < ids.length; i++) {
-        const d = durs[i]; if (d <= 0) continue;
-        const logd = Math.log1p(d) / 4.0;
-        const isV = vowelSet.has(ids[i]) ? 1.0 : 0.0;
-        const kind = useSplit ? (soundKinds[ids[i]] || 0) : 0;
-        const hOff = i * C;
-        for (let o = 0; o < d; o++) {
-          const rel = (o + 0.5) / d;
-          const dOff = pos * C;
-          for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
-          ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
-          vm[pos] = isV;
-          hiss[pos] = hissSet.has(ids[i]) ? 1 : 0;
-          if (frameKind) frameKind[pos] = kind;
-          pos++;
+      let durs, T, hiss, w;
+      if (useLayaGGUF) {
+        const hidLeast = (hid && hid.least) ? Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed))) : 0;
+        const outG = this.sess.laya_gguf.synthesizeChunk({
+          tokens: ids,
+          stress: st,
+          speed,
+          pauseScale,
+          pitchRange,
+          seed: 42 + ci * 7919,
+          hidFrom: hid ? from : -1,
+          hidTo: hid ? to : -1,
+          hidLeast,
+        });
+        durs = Array.from(outG.durations);
+        hiss = outG.hiss;
+        T = hiss.length;
+        if (T < 1) continue;
+        w = outG.wav;
+      } else {
+        const encFeeds = {
+          tokens: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
+        };
+        if (encHasStress) {
+          encFeeds.stress = new ort.Tensor("int64", BigInt64Array.from(st.map(BigInt)), [1, st.length]);
         }
-      }
-      const decOut = await this.sess.c_dec.run({
-        expanded_hidden: new ort.Tensor("float32", expH, [1, T, C]),
-        frame_feat: new ort.Tensor("float32", ff, [1, T, 3]),
-        vowel_mask: new ort.Tensor("float32", vm, [1, T]),
-        pitch_range: new ort.Tensor("float32", Float32Array.of(pitchRange), []),
-      });
-      let mvf = null;
-      if (useSplit) {
-        const voicedF = decOut.voiced_f ? decOut.voiced_f.data : null;
-        mvf = new Float32Array(T);
-        for (let t = 0; t < T; t++) {
-          const kind = frameKind[t];
-          if (kind === 0 || kind === 3) {
-            mvf[t] = 0.0;
-          } else if (kind === 1) {
-            mvf[t] = openLim;
-          } else if (kind === 2 || kind === 4) {
-            const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
-            mvf[t] = isVoiced ? consLim : 0.0;
-          } else {
-            mvf[t] = 12000.0;
+        const encOut = await this.sess.c_enc.run(encFeeds);
+        const hidden = encOut.hidden.data, C = encOut.hidden.dims[2];
+        const durLog = encOut.dur_log.data, pauseLogit = encOut.pause_logit.data;
+        durs = new Array(ids.length);
+        T = 0;
+        for (let i = 0; i < ids.length; i++) {
+          const clamped = Math.max(0, Math.min(maxLog, durLog[i]));
+          let fr = Math.max(1, Math.round(Math.expm1(clamped) / speed));
+          const present = phoneSet.has(ids[i]) || edgeSet.has(ids[i]) || (pauseLogit[i] > 0);
+          if (!present) fr = 0;
+          if (commaId >= 0 && ids[i] === commaId && i > 0 && i < ids.length - 2) fr = Math.max(fr, commaMin);
+          durs[i] = fr;
+          T += fr;
+        }
+        if (hid && hid.least) {   // hold the vowels of a letter until it is long enough to be heard
+          const least = Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed)));
+          const isV = i => vowelSet.has(ids[i]);
+          let all = 0, vowels = 0;
+          for (let i = from; i < to; i++) { all += durs[i]; if (isV(i)) vowels += durs[i]; }
+          const by = vowels ? Math.min(3, (vowels + Math.max(0, least - all)) / vowels) : 1;
+          for (let i = from; i < to; i++) if (isV(i)) { const d = Math.round(durs[i] * by); T += d - durs[i]; durs[i] = d; }
+        }
+        if (T < 1) continue;
+        const soundKinds = Array.isArray(c.sound_kind) ? c.sound_kind
+          : (Array.isArray(c.sound_kinds) ? c.sound_kinds : null);
+        const useSplit = !!(soundKinds && soundKinds.length > 0 && c.split_band !== false);
+        const openLim = Number(typeof c.open_limit === "number" ? c.open_limit : 7800.0);
+        const consLim = Number(typeof c.consonant_limit === "number" ? c.consonant_limit : 2600.0);
+        const expH = new Float32Array(T * C);
+        const ff = new Float32Array(T * 3);
+        const vm = new Float32Array(T);
+        hiss = new Uint8Array(T);
+        const frameKind = useSplit ? new Uint8Array(T) : null;
+        let pos = 0;
+        for (let i = 0; i < ids.length; i++) {
+          const d = durs[i]; if (d <= 0) continue;
+          const logd = Math.log1p(d) / 4.0;
+          const isV = vowelSet.has(ids[i]) ? 1.0 : 0.0;
+          const kind = useSplit ? (soundKinds[ids[i]] || 0) : 0;
+          const hOff = i * C;
+          for (let o = 0; o < d; o++) {
+            const rel = (o + 0.5) / d;
+            const dOff = pos * C;
+            for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
+            ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
+            vm[pos] = isV;
+            hiss[pos] = hissSet.has(ids[i]) ? 1 : 0;
+            if (frameKind) frameKind[pos] = kind;
+            pos++;
           }
         }
+        const decOut = await this.sess.c_dec.run({
+          expanded_hidden: new ort.Tensor("float32", expH, [1, T, C]),
+          frame_feat: new ort.Tensor("float32", ff, [1, T, 3]),
+          vowel_mask: new ort.Tensor("float32", vm, [1, T]),
+          pitch_range: new ort.Tensor("float32", Float32Array.of(pitchRange), []),
+        });
+        let mvf = null;
+        if (useSplit) {
+          const voicedF = decOut.voiced_f ? decOut.voiced_f.data : null;
+          mvf = new Float32Array(T);
+          for (let t = 0; t < T; t++) {
+            const kind = frameKind[t];
+            if (kind === 0 || kind === 3) {
+              mvf[t] = 0.0;
+            } else if (kind === 1) {
+              mvf[t] = openLim;
+            } else if (kind === 2 || kind === 4) {
+              const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
+              mvf[t] = isVoiced ? consLim : 0.0;
+            } else {
+              mvf[t] = 12000.0;
+            }
+          }
+        }
+        const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
+        const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
+        w = self.LayaSF.synthesize(
+          decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
+          T, lead, trail, c, 42 + ci * 7919, vm, mvf, hiss
+        );
       }
-      const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
-      const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
-      let w = self.LayaSF.synthesize(
-        decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
-        T, lead, trail, c, 42 + ci * 7919, vm, mvf, hiss
-      );
       const hopLen = w.length / T;
       if (hid) {
         let a = 0, b = 0;
