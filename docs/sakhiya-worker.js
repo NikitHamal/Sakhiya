@@ -78,13 +78,21 @@ async function loadModelFromUrl(cfg, modelUrl) {
   self.MC.registerModel(engine.base, engine.cfg.model_rev);
   let lastModelPost = 0;
   try {
+    const expectedBytes = Number(cfg.expectedBytes) || 0;
     await engine.init('tiny', modelUrl, p => {
       const now = performance.now();
-      const done = p.cached || (p.total > 0 && p.loaded >= p.total);
+      const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
       if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
       lastModelPost = now;
-      post({ type: "status", id: cfg.id, stage: "model", loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached });
-    });
+      const msg = {
+        type: "status", id: cfg.id, stage: "model",
+        loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
+      };
+      if (p.phase) msg.phase = p.phase;
+      if (typeof p.part === "number") msg.part = p.part;
+      if (typeof p.parts === "number") msg.parts = p.parts;
+      post(msg);
+    }, expectedBytes);
   } catch (err) {
     await releaseSessions(engine.sess);
     engine.sess = {};
@@ -96,7 +104,8 @@ async function loadModelFromUrl(cfg, modelUrl) {
 }
 
 async function loadModel(cfg) {
-  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: 0, cached: false });
+  const expectedBytes = Number(cfg.expectedBytes) || 0;
+  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: expectedBytes, cached: false, phase: "downloading" });
   try {
     return await loadModelFromUrl(cfg, cfg.modelUrl);
   } catch (err) {

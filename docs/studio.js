@@ -10,6 +10,7 @@
 
   const go = $('#go'), dl = $('#dl');
   const preview = $('#devaPreview'), previewText = $('#devaPreviewText');
+  const previewLabel = $('#devaPreviewLabel') || (preview && preview.querySelector('.deva-preview-lbl'));
   const player = $('#player'), toggleBtn = $('#playerToggle'), replayBtn = $('#playerReplay');
   const scrub = $('#playerScrub'), timeEl = $('#playerTime'), metaEl = $('#playerMeta');
   let url, activePb = null, rafId = 0, scrubbing = false, wavReady = false;
@@ -92,6 +93,10 @@
     dl.removeAttribute('href');
     if (preview) { preview.hidden = true; previewText.textContent = ''; previewText.removeAttribute('title'); }
     if (player) player.hidden = true;
+    const activeLang = (tier() && tier().lang) || 'ne';
+    const rawInput = ($('#text')?.value || '').trim().replace(/\s+/g, ' ');
+    if (previewLabel) previewLabel.textContent = activeLang === 'en' ? 'Normalized text' : 'Devanagari preview';
+    if (previewText) previewText.lang = activeLang;
     await speak();
     const pb = playback;
     if (!pb) return;
@@ -110,10 +115,14 @@
       if (norm && preview && previewText) {
         norms[index] = String(norm).trim();
         const joined = norms.filter(Boolean).join(' ');
-        if (joined) {
+        const normalizedJoined = joined.replace(/\s+/g, ' ').trim();
+        const hideUnchangedEn = activeLang === 'en' && normalizedJoined === rawInput;
+        if (joined && !hideUnchangedEn) {
           previewText.textContent = joined;
           previewText.title = joined;
           preview.hidden = false;
+        } else if (hideUnchangedEn) {
+          preview.hidden = true;
         }
       }
       const pcm = buffer.getChannelData(0);

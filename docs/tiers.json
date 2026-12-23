@@ -48,8 +48,8 @@
       "fp16_bytes": 5183685,
       "mb": 5.18,
       "onnx_mb": 5.18,
-      "rtf": 0.025,
-      "rtf_onnx": 0.025,
+      "rtf": 0.052,
+      "rtf_onnx": 0.052,
       "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (5.2 MB).",
       "precision": "int8"
     },
@@ -260,10 +260,13 @@
           "onnx_mb": 5.18
         },
         "latency": {
-          "rtf": 0.025,
-          "rtf_onnx": 0.025
+          "rtf": 0.052,
+          "rtf_onnx": 0.052
         },
-        "metrics": {},
+        "metrics": {
+          "closed_loop_wer": null,
+          "closed_loop_cer": null
+        },
         "voices": [
           {
             "id": "sakhiya",

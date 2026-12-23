@@ -1,6 +1,6 @@
 # Sakhiya Preview Model License
 
-Version 1.0, 2026. Applies to the Sakhiya model weights: **Sakhiya v2b**, **Sakhiya Micro AM2**, **Sakhiya Nano** and **Sakhiya Femto**, in every format they are published in (the `model.*.onnx` files, their `config.json`, and the release archives).
+Version 1.0, 2026. Applies to the Sakhiya model weights: **Sakhiya Laya**, **Sakhiya Laya EN**, **Sakhiya v2b**, **Sakhiya Micro AM2** (Sakhiya 2 Lite), **Sakhiya Nano** and **Sakhiya Femto**, in every format they are published in (the `.onnx` files, their `config.json`, the `.skv` voices in the NVDA add-on, and the release archives).
 
 The Sakhiya source code is licensed separately under the MIT License (see `LICENSE`).
 

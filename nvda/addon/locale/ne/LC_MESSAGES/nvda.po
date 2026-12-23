@@ -1,0 +1,22 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: sakhiya\n"
+"Language: ne\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Sakhiya (natural Nepali)"
+msgstr "सखिया (स्वाभाविक नेपाली)"
+
+msgid "Read &English with the English voice"
+msgstr "अङ्ग्रेजी पाठ अङ्ग्रेजी आवाजमा पढ्ने (&E)"
+
+msgid "English voice"
+msgstr "अङ्ग्रेजी आवाज"
+
+msgid "Sakhiya Laya (most natural)"
+msgstr "सखिया लय (सबैभन्दा स्वाभाविक)"
+
+msgid "Sakhiya 2 Lite (lightest)"
+msgstr "सखिया २ लाइट (सबैभन्दा हलुका)"
