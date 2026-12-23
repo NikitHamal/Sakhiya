@@ -20,7 +20,7 @@ Sakhiya runs in the visitor's browser. There is no API key, no server and no per
 <script>
   let voice;
   document.getElementById("listen").onclick = async () => {
-    voice ||= await Sakhiya.load({ model: "sakhiya-2" });   // downloads once, then cached on the device
+    voice ||= await Sakhiya.load({ model: "sakhiya-laya" });   // downloads once, then cached on the device
     voice.play("नमस्ते, म सखिया हुँ।");                  // call from a click or tap
   };
 </script>
@@ -34,14 +34,13 @@ Playing audio needs a user gesture (a click or tap) in every browser, so call `p
 
 | `model` | Name | Size | Parameters | Closed-loop WER / CER | Use it for |
 |---|---|---|---|---|---|
-| `sakhiya-studio-mini` | Sakhiya Studio Mini | 13.4 MB | 7.9 M | 13.78% / 2.88% | Default. Near-Studio quality with 4-step Flow Matching. |
-| `sakhiya-laya` | Sakhiya Laya | 5.1 MB | 4.5 M | 9.78% / 2.44% | Compact & expressive source-filter voice with sub-10% WER. |
-| `sakhiya-2` | Sakhiya 2 | 10.5 MB | 9.7 M | 12.89% / 2.73% | Clear, natural Nepali speech for news and long text. |
+| `sakhiya-laya` | Sakhiya Laya | 5.1 MB | 4.5 M | 9.78% / 2.44% | Default. Clean, natural and expressive. |
 | `sakhiya-2-lite` | Sakhiya 2 Lite | 1.10 MB | 991 K | 9.33% / 2.29% | Clean Laya source-filter voice with sub-10% WER. |
+| `sakhiya-2` | Sakhiya 2 | 10.5 MB | 9.7 M | 12.89% / 2.73% | Larger voice from the earlier generation. |
 | `sakhiya-2-nano` | Sakhiya 2 Nano | 237 KB | 178 K | 10.67% / 2.66% | Compact source-filter voice for slow connections. |
 | `sakhiya-2-femto` | Sakhiya 2 Femto | 57 KB | 36 K | 18.67% / 5.02% | The smallest option. |
 
-All six speak Nepali with one voice (Sakhiya) at 24 kHz on CPU. Smaller models are less natural and make more pronunciation mistakes. Pick `sakhiya-studio-mini` or `sakhiya-laya` for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.
+All five speak Nepali with one voice (Sakhiya) at 24 kHz on CPU. Smaller models are less natural and make more pronunciation mistakes. Pick `sakhiya-laya` (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.
 
 ## JavaScript SDK reference
 
@@ -49,7 +48,7 @@ All six speak Nepali with one voice (Sakhiya) at 24 kHz on CPU. Smaller models a
 
 | Option | Default | Meaning |
 |---|---|---|
-| `model` | `"sakhiya-studio-mini"` | One of the model ids above. |
+| `model` | `"sakhiya-laya"` | One of the model ids above. |
 | `base` | folder of `sakhiya.js` | URL of the folder that contains the runtime files and `models/`. Set this when you self-host. |
 | `modelUrl` | `base + "models/<model>/"` | Override the model folder. |
 | `onStatus(stage)` | none | Called with `"runtime"` and then `"model"` while loading. |
@@ -111,13 +110,13 @@ Text can be Devanagari, romanised Nepali ("ma ghar jadai chu"), or a mix. Number
 <script>
   const btn = document.getElementById("listen");
   let voice, playing;
-  Sakhiya.warm("sakhiya-2");                                   // prefetch while the reader scrolls
+  Sakhiya.warm("sakhiya-laya");                                   // prefetch while the reader scrolls
 
   btn.onclick = async () => {
     if (playing && playing.playing) { playing.stop(); return; }
     btn.disabled = true; btn.textContent = "Loading…";
     try {
-      voice ||= await Sakhiya.load({ model: "sakhiya-2" });
+      voice ||= await Sakhiya.load({ model: "sakhiya-laya" });
       const article = document.querySelector("article").innerText;
       playing = voice.play(article);
       playing.on("start", () => { btn.disabled = false; btn.textContent = "■ रोक्नुहोस्"; });
@@ -135,18 +134,19 @@ Copy the runtime and each required model from the same revision of `docs/`.
 
 ```
 /sakhiya/
-  sakhiya.js  sakhiya-worker.js  gguf_session.js  g2p.js  voca_frontend.js
+  sakhiya.js  sakhiya-worker.js  gguf_session.js  laya_sf.js  g2p.js  voca_frontend.js
   prosody.js  mixed.js  roman.js  modelcache.js  tts.js
   data/frontend.json
   wasm/sakhiya_voca_wasm.js
   wasm/sakhiya_voca_wasm.wasm
+  models/sakhiya-laya/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   translit/  (complete directory for Roman input)
 ```
 
 ```html
 <script src="/sakhiya/sakhiya.js"></script>
-<script>Sakhiya.load({ model: "sakhiya-2" }).then(v => v.play("..."));</script>
+<script>Sakhiya.load({ model: "sakhiya-laya" }).then(v => v.play("..."));</script>
 ```
 
 - `sakhiya.js` derives `base` from its own URL, so no further configuration is needed when the files sit together. If you serve the files from a different origin than your page (a CDN), enable CORS (`Access-Control-Allow-Origin: *`) on them. GitHub Pages already does.
@@ -159,7 +159,7 @@ Copy the runtime and each required model from the same revision of `docs/`.
 
 - **Nothing blocks the page.** Text processing, inference and waveform synthesis all run in a worker.
 - **First audio in about a second** once the model is cached, because `play` starts with a single sentence.
-- **One download.** The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start offline-fast. GGUF weights range from 58 KB to 10.5 MB, plus the shared WASM runtime.
+- **One download.** The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start offline-fast. Model weights range from 57 KB to 10.5 MB.5 MB, plus the shared WASM runtime.
 - **Warm early.** `Sakhiya.warm()` uses idle time and low priority, so it does not compete with your page.
 - **Low-end devices.** Prefer `sakhiya-2-lite` where memory is tight. Load a voice only when the user asks for audio, and `dispose()` it when the player closes.
 - **Threads.** The synthesis worker runs on one thread.

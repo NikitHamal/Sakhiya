@@ -1,7 +1,7 @@
 /* Sakhiya Studio. UI only: synthesis runs in a Web Worker through sakhiya.js. */
 const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
-const st = { tier: "sakhiya-studio-mini" };
-const lastTierByLang = { ne: "sakhiya-studio-mini", en: "sakhiya-laya-en" };
+const st = { tier: "sakhiya-laya" };
+const lastTierByLang = { ne: "sakhiya-laya", en: "sakhiya-laya-en" };
 const DEVA_RE = /[\u0900-\u097F]/;
 const EN_TOKEN_RE = /[A-Za-z0-9]/;
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
@@ -111,7 +111,7 @@ function lastTierForLang(lang) {
   const want = lang === "en" ? "en" : "ne";
   const remembered = lastTierByLang[want];
   if (remembered && TIERS.some(t => t.id === remembered && (t.lang || "ne") === want)) return remembered;
-  const fallbackId = want === "en" ? "sakhiya-laya-en" : "sakhiya-studio-mini";
+  const fallbackId = want === "en" ? "sakhiya-laya-en" : "sakhiya-laya";
   if (TIERS.some(t => t.id === fallbackId)) return fallbackId;
   const firstMatch = TIERS.find(t => (t.lang || "ne") === want);
   return firstMatch ? firstMatch.id : (TIERS[0] ? TIERS[0].id : fallbackId);

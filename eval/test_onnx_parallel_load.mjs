@@ -35,7 +35,7 @@ const DOCS = path.resolve(__dirname, "..", "docs");
 const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
 
 const LAYA_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-laya", "config.json"), "utf-8"));
-const STUDIO_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-studio-mini", "config.json"), "utf-8"));
+const STUDIO_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, "..", "eval", "fixtures", "flow_voice.config.json"), "utf-8"));
 
 const ORIGIN = "https://sakhiya.test/app/";
 const ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
