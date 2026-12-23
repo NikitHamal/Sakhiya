@@ -1,4 +1,4 @@
-pytorch2.15.0:¥İÀ
+pytorch2.16.0:¼İÀ
 x
 4model.prosody_stack.blocks.0.attention.qkv.bias_fp16/model.prosody_stack.blocks.0.attention.qkv.bias"Cast*	
 to 
@@ -413,7 +413,7 @@ e"/prosody_stack/Constant_3_output_0/prosody_stack/Constant_3"Constant*
 /prosody_stack/Range_output_0
 "/prosody_stack/Constant_3_output_0!/prosody_stack/Unsqueeze_output_0/prosody_stack/Unsqueeze"	Unsqueeze
 ¿"/prosody_stack/Constant_4_output_0/prosody_stack/Constant_4"Constant*t
-value*hJ`  €?(i.?<¦í>›è¡>5\>zM>ÍÌÌ=T‡‹=•>=ã†=Æ}°<ö{p<
+value*hJ`  €?(i.?<¦í>›è¡>5\>zM>ÍÌÌ=T‡‹=•>=ã†=Ç}°<ö{p<
 ×#<é>ß;z˜;8>O;i1;.cÀ:oƒ:º˜2:\Zó9`Ë¥9§èa9òè9 
 }
 !/prosody_stack/Unsqueeze_output_0
@@ -1532,19 +1532,19 @@ Q
 /Where_output_0
 /Constant_8_output_0/Greater_2_output_0
 /Greater_2"Greater
-=
-/Greater_2_output_0/Cast_output_0/Cast"Cast*	
+7
+/Greater_2_output_0voiced_f/Cast"Cast*	
 to 
->
+8
 /Gather_2_output_0
-/Cast_output_0/Mul_output_0/Mul"Mul
+voiced_f/Mul_output_0/Mul"Mul
 a
 /Mul_output_0
 onnx::ReduceSum_407/ReduceSum_output_0
 /ReduceSum"	ReduceSum*
 keepdims 
-f
-/Cast_output_0
+`
+voiced_f
 onnx::ReduceSum_407/ReduceSum_1_output_0/ReduceSum_1"	ReduceSum*
 keepdims 
 C/Constant_9_output_0/Constant_9"Constant*
@@ -1654,8 +1654,8 @@ Y
 /Constant_25_output_0/Unsqueeze_3_output_0/Unsqueeze_3"	Unsqueeze
 K/Constant_26_output_0/Constant_26"Constant*
 value*Jÿÿÿÿÿÿÿÿ 
-W
-/Cast_output_0
+Q
+voiced_f
 /Constant_26_output_0/Unsqueeze_4_output_0/Unsqueeze_4"	Unsqueeze
 K/Constant_27_output_0/Constant_27"Constant*
 value*Jÿÿÿÿÿÿÿÿ 
@@ -1704,7 +1704,7 @@ g#/acoustic_stack/Constant_3_output_0/acoustic_stack/Constant_3"Constant*
 /acoustic_stack/Range_output_0
 #/acoustic_stack/Constant_3_output_0"/acoustic_stack/Unsqueeze_output_0/acoustic_stack/Unsqueeze"	Unsqueeze
 Á#/acoustic_stack/Constant_4_output_0/acoustic_stack/Constant_4"Constant*t
-value*hJ`  €?(i.?<¦í>›è¡>5\>zM>ÍÌÌ=T‡‹=•>=ã†=Æ}°<ö{p<
+value*hJ`  €?(i.?<¦í>›è¡>5\>zM>ÍÌÌ=T‡‹=•>=ã†=Ç}°<ö{p<
 ×#<é>ß;z˜;8>O;i1;.cÀ:oƒ:º˜2:\Zó9`Ë¥9§èa9òè9 
 
 "/acoustic_stack/Unsqueeze_output_0
@@ -35973,4 +35973,8 @@ vowel_mask
 f0_hz
 
 Clipf0_hz_dim_0
+Tb-
+voiced_f!
+
+Castvoiced_f_dim_0
 TB

@@ -1170,7 +1170,8 @@ class SakhiyaWeb {
             if (kind === 0 || kind === 3) {
               mvf[t] = 0.0;
             } else if (kind === 1) {
-              mvf[t] = openLim;
+              const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
+              mvf[t] = isVoiced ? openLim : 0.0;
             } else if (kind === 2 || kind === 4) {
               const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
               mvf[t] = isVoiced ? consLim : 0.0;

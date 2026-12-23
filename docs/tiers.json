@@ -36,8 +36,8 @@
       "variant": "tiny",
       "ready": true,
       "params": 4537099,
-      "int8_bytes": 5191024,
-      "fp16_bytes": 5191024,
+      "int8_bytes": 5191047,
+      "fp16_bytes": 5191047,
       "mb": 5.191,
       "onnx_mb": 5.191,
       "rtf": 0.1101,
@@ -275,9 +275,9 @@
         "ready": true,
         "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (5.2 MB).",
         "size": {
-          "bytes": 5191024,
-          "int8_bytes": 5191024,
-          "fp16_bytes": 5191024,
+          "bytes": 5191047,
+          "int8_bytes": 5191047,
+          "fp16_bytes": 5191047,
           "mb": 5.191,
           "onnx_mb": 5.191
         },
