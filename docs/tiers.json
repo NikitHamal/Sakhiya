@@ -36,20 +36,25 @@
       "variant": "tiny",
       "ready": true,
       "params": 4537099,
-      "int8_bytes": 5191047,
-      "fp16_bytes": 5191047,
-      "mb": 5.191,
-      "onnx_mb": 5.191,
+      "int8_bytes": 5188276,
+      "fp16_bytes": 5188276,
+      "mb": 4.84,
+      "onnx_mb": 5.188,
       "rtf": 0.1101,
       "rtf_onnx": 0.1101,
-      "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (5.2 MB).",
+      "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (4.8 MB).",
       "precision": "int8",
       "supported_controls": [
         "speed",
         "pause",
         "expression",
         "energy"
-      ]
+      ],
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_bytes": 4840416,
+      "gguf_exact_mb": 4.84,
+      "rtf_ggml_mt": 0.0105,
+      "ggml_min_cosine_exact": 1
     },
     {
       "id": "sakhiya-laya-en",
@@ -273,21 +278,24 @@
         "dir": "models/sakhiya-laya-v2/",
         "precision": "int8",
         "ready": true,
-        "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (5.2 MB).",
+        "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (4.8 MB).",
         "size": {
-          "bytes": 5191047,
-          "int8_bytes": 5191047,
-          "fp16_bytes": 5191047,
-          "mb": 5.191,
-          "onnx_mb": 5.191
+          "bytes": 4840416,
+          "int8_bytes": 5188276,
+          "fp16_bytes": 5188276,
+          "mb": 4.84,
+          "onnx_mb": 5.188,
+          "gguf_exact_mb": 4.84
         },
         "latency": {
           "rtf": 0.1101,
-          "rtf_onnx": 0.1101
+          "rtf_onnx": 0.1101,
+          "rtf_ggml_mt": 0.0105
         },
         "metrics": {
           "closed_loop_wer": null,
-          "closed_loop_cer": null
+          "closed_loop_cer": null,
+          "ggml_min_cosine_exact": 1
         },
         "voices": [
           {
@@ -300,6 +308,7 @@
         "artifacts": {
           "variant": "tiny",
           "params": 4537099,
+          "gguf_file": "model.q8_0.gguf",
           "parts": [
             "laya_enc.int8.onnx",
             "laya_dec.int8.onnx"

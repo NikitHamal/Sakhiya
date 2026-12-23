@@ -4,6 +4,7 @@ python nvda/tools/build_words.py, then build_text.py. Running it again changes n
 """
 import gzip
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -70,6 +71,7 @@ def main():
                 seen.add(w.lower())
                 rows.append(w + "\t" + lex[w.lower()])
         path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        subprocess.check_call([sys.executable, str(HERE.parent.parent / "tools/pack_en_lexicon.py")])
     (OUT / "data/names.tsv").write_text("\n" + "".join("%s\t%s\n" % x for x in sorted(names.items())), encoding="utf-8")
     changed = [w for w in lex if before.get(w) != lex[w]]
     print(len(before), "->", len(lex), "words,", len(changed), "new or changed;", len(names), "names")

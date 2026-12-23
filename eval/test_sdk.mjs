@@ -632,6 +632,35 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   const enLexBin = new Uint8Array(await new Response(ds.readable).arrayBuffer());
   assert.ok(SK.setEnLexicon(enLexBin) > 1_000_000, 'en_lexicon.v1.bin.gz should load >1MB SLX1 payload');
 
+  // 2b. The packed dictionary gives the same phonemes as the .tsv, and the .tsv is read where the packed one cannot be
+  {
+    const enLexText = source('data/en_lexicon.tsv');
+    const packUrl = 'https://example.org/data/en_lexicon.bin.gz', tsvUrl = 'https://example.org/data/en_lexicon.tsv';
+    const open = async (extra, packed = readFileSync(new URL('../docs/data/en_lexicon.bin.gz', import.meta.url))) => {
+      const urls = [];
+      const env = vm.createContext({ console, URL, TextDecoder, ...extra,
+        MC: { async get(u) { urls.push(u); if (u === packUrl && !packed) throw new Error('HTTP 404'); return u === packUrl ? packed : new TextEncoder().encode(enLexText); } } });
+      env.window = env;
+      env.SK = { F: { symbols: [] }, normalize: s => s, wordToPhones: () => [] };
+      vm.runInContext(source('voca_frontend.js'), env, { filename: 'voca_frontend.js' });
+      assert.equal(await env.SK.loadEnLexicon(tsvUrl), true);
+      return { urls, say: w => { const v = env.SK.vocaSymbolsEn(w); return v.sym.join(' ') + Array.from(v.stress).join(''); } };
+    };
+    const modern = { DecompressionStream, Response };
+    const small = await open(modern), old = await open({}), missing = await open(modern, null), broken = await open(modern, Buffer.from('not gzip'));
+    assert.deepEqual(small.urls, [packUrl], 'only the packed dictionary is downloaded');
+    assert.deepEqual(old.urls, [tsvUrl], 'a browser that cannot unpack reads the .tsv');
+    assert.deepEqual(missing.urls, [packUrl, tsvUrl]);
+    assert.deepEqual(broken.urls, [packUrl, tsvUrl]);
+    const words = enLexText.split('\n').filter(Boolean).map(l => l.split('\t')[0]);
+    const some = words.filter((_, i) => i % 40 === 0).concat(words[0], words.at(-1), "we're", "didn't", 'fifteen', 'really', 'colonel', 'psychology', 'zzxqv', 'walked', 'readings');
+    for (const w of some) for (const other of [small, missing, broken]) assert.equal(other.say(w), old.say(w), w);
+  }
+
+  // "no." is "number" only before a number
+  assert.equal(SK.normalizeEn('I said no. Yes or no.'), 'I said no. Yes or no.');
+  assert.equal(SK.normalizeEn('No. 5 on page no. 12 and No.7'), 'Number five on page Number twelve and Number seven');
+
   const enPunct = new Set([",",".","?","!",";",":","\"","'","(",")","—","…"]);
   const punctTests = [
     "Honestly, I think that sounds like a fantastic idea. Let's give it a try!",

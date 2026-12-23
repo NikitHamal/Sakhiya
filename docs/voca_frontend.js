@@ -450,7 +450,7 @@
   const EN_LEXICON_URL = "data/en_lexicon.v1.bin.gz";
   const EN76_SYMS = ["<pad>","<bos>","<eos>","<sp>","<unk>",",",".","?","!",";",":","\"","'","(",")","—","…","p","b","t","d","k","ɡ","f","v","θ","ð","s","z","ʃ","ʒ","h","m","n","ŋ","l","ɹ","j","w","tʃ","dʒ","ɾ","ʔ","ə","ɐ","ɚ","ᵻ","ɪ","i","iː","ɛ","æ","ʌ","ɑː","ɔ","ɔː","ʊ","uː","ɜː","eɪ","aɪ","ɔɪ","oʊ","aʊ","iə","oː","ɑːɹ","ɔːɹ","oːɹ","ɪɹ","ɛɹ","ʊɹ","aɪɚ","aɪə","əl","n̩"];
   const EN76_PAUSE = new Set(["!","\"","'","(",")",",",".",":",";","<bos>","<eos>","<pad>","<sp>","<unk>","?","—","…"]);
-  const EN_ABBREV_MAP = {"mr.":"mister","mrs.":"missus","ms.":"miz","dr.":"doctor","prof.":"professor","st.":"saint","vs.":"versus","etc.":"et cetera","e.g.":"for example","i.e.":"that is","jr.":"junior","sr.":"senior","inc.":"incorporated","ltd.":"limited","corp.":"corporation","dept.":"department","approx.":"approximately","min.":"minute","max.":"maximum","avg.":"average","no.":"number","jan.":"january","feb.":"february","mar.":"march","apr.":"april","aug.":"august","sep.":"september","sept.":"september","oct.":"october","nov.":"november","dec.":"december","u.s.":"U S","u.s.a.":"U S A","u.k.":"U K","a.i.":"A I","p.m.":"p m","a.m.":"a m"};
+  const EN_ABBREV_MAP = {"mr.":"mister","mrs.":"missus","ms.":"miz","dr.":"doctor","prof.":"professor","st.":"saint","vs.":"versus","etc.":"et cetera","e.g.":"for example","i.e.":"that is","jr.":"junior","sr.":"senior","inc.":"incorporated","ltd.":"limited","corp.":"corporation","dept.":"department","approx.":"approximately","min.":"minute","max.":"maximum","avg.":"average","jan.":"january","feb.":"february","mar.":"march","apr.":"april","aug.":"august","sep.":"september","sept.":"september","oct.":"october","nov.":"november","dec.":"december","u.s.":"U S","u.s.a.":"U S A","u.k.":"U K","a.i.":"A I","p.m.":"p m","a.m.":"a m"};
   const EN_ACRONYM_SPELL = new Set(["AI","AIs","API","APIs","ASR","BBC","BF16","CEO","CFO","CIA","CLI","CNN","COO","CPU","CSS","CSV","CTO","EU","FBI","FP16","FP32","GB","GDP","GHZ","GPU","GPUs","HDMI","HR","HTML","HTTP","HTTPS","INT8","JPG","JSON","KB","LCD","LED","LLM","LLMs","MB","MHZ","ML","MP3","NASA","NBA","NFL","ONNX","PDF","PNG","PR","QA","RAM","SDK","SQL","SSD","TB","TTS","UI","UK","UN","URL","URLs","US","USA","USB","UX","VP","VRAM","WASM","WAV"]);
   const CMU_TO_BI81 = {"p":["p"],"b":["b"],"t":["t̪"],"d":["d̪"],"k":["k"],"ɡ":["g"],"g":["g"],"f":["f"],"v":["v"],"θ":["θ"],"ð":["ð"],"s":["s"],"z":["z"],"ʃ":["ʃ"],"ʒ":["ʒ"],"h":["h"],"m":["m"],"n":["n"],"ŋ":["ŋ"],"l":["l"],"ɹ":["ɹ"],"j":["j"],"w":["w"],"tʃ":["tʃ"],"dʒ":["dʒ"],"ɾ":["r"],"ʔ":["t̪"],"ə":["ə"],"ɐ":["ʌ"],"ɚ":["ə","ɹ"],"ᵻ":["ɪ"],"ɪ":["ɪ"],"i":["i"],"iː":["i"],"ɛ":["ɛ"],"æ":["æ"],"ʌ":["ʌ"],"ɑː":["ɑ"],"ɑ":["ɑ"],"ɔ":["ɔ"],"ɔː":["ɔ"],"ʊ":["ʊ"],"uː":["u"],"u":["u"],"ɜː":["ɜ"],"ɜ":["ɜ"],"eɪ":["eɪ"],"aɪ":["aɪ"],"ɔɪ":["ɔɪ"],"oʊ":["oʊ"],"aʊ":["aʊ"],"iə":["ɪ","ə"],"oː":["o"],"ɑːɹ":["ɑ","ɹ"],"ɔːɹ":["ɔ","ɹ"],"oːɹ":["o","ɹ"],"ɪɹ":["ɪ","ɹ"],"ɛɹ":["ɛ","ɹ"],"ʊɹ":["ʊ","ɹ"],"aɪɚ":["aɪ","ə","ɹ"],"aɪə":["aɪ","ə"],"əl":["ə","l"],"n̩":["ə","n"]};
   const EN_ONES = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"];
@@ -525,6 +525,7 @@
       if (mv < 10) return enNumToWords(String(hv)) + " oh " + enNumToWords(String(mv));
       return enNumToWords(String(hv)) + " " + enNumToWords(String(mv));
     });
+    t = t.replace(/\bNo\.(?=\s*\d)/gi, "Number ");
     t = t.replace(/(^|[\s(=:])[-−]\s*(\d[\d,]*(?:\.\d+)?)/g, (_, p, n) => p + "minus " + enNumToWords(n));
     t = t.replace(/\b\d[\d,]*(?:\.\d+)?\b/g, m => enNumToWords(m));
     t = t.replace(/\b(?:[a-z]+\.){1,3}/gi, m => {
@@ -632,7 +633,7 @@
   function setEnLexicon(input) {
     if (!input) return 0;
     if (input instanceof ArrayBuffer || ArrayBuffer.isView(input)) {
-      const u8 = input instanceof Uint8Array ? input : new Uint8Array(input.buffer || input, input.byteOffset || 0, input.byteLength);
+      const u8 = ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(input);
       if (isSlx1(u8)) {
         _enLexBin = u8;
         _enLexLoaded = true;
@@ -661,7 +662,7 @@
     return added;
   }
   async function decompressGzip(buf) {
-    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    const u8 = ArrayBuffer.isView(buf) ? new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) : new Uint8Array(buf);
     if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b && typeof DecompressionStream === "function") {
       const ds = new DecompressionStream("gzip");
       const writer = ds.writable.getWriter();
@@ -677,15 +678,14 @@
     if (_enLexPromise) return _enLexPromise;
     if (!url) return Promise.resolve(false);
     const useMc = typeof window !== "undefined" && window.MC && typeof window.MC.get === "function";
-    const fetchBuf = useMc
-      ? window.MC.get(url)
-      : (typeof fetch === "function"
-        ? fetch(url).then(r => {
-            if (!r.ok) throw new Error("HTTP " + r.status);
-            return typeof r.arrayBuffer === "function" ? r.arrayBuffer() : r.text();
-          })
-        : Promise.reject(new Error("fetch unavailable")));
-    _enLexPromise = Promise.resolve(fetchBuf).then(data => {
+    if (!useMc && typeof fetch !== "function") return Promise.resolve(false);
+    const fetchUrl = u => useMc
+      ? window.MC.get(u)
+      : fetch(u).then(r => {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return typeof r.arrayBuffer === "function" ? r.arrayBuffer() : r.text();
+        });
+    const loadRaw = u => Promise.resolve(fetchUrl(u)).then(data => {
       if (typeof data === "string") {
         setEnLexicon(data);
         return true;
@@ -694,7 +694,21 @@
         setEnLexicon(u8);
         return _enLexLoaded;
       });
-    }).catch(() => {
+    });
+    const packedUrl = String(url).replace(/en_lexicon\.tsv(?=$|[?#])/, "en_lexicon.bin.gz");
+    const canUnpackPacked = packedUrl !== String(url) && typeof DecompressionStream === "function" && typeof Response === "function";
+    const loadP = canUnpackPacked
+      ? Promise.resolve(fetchUrl(packedUrl))
+          .then(buf => new Response(new Response(buf).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
+          .then(ab => {
+            const u8 = new Uint8Array(ab);
+            if (!isSlx1(u8) || u8[u8.length - 1] !== 10) throw new Error("invalid packed dictionary");
+            setEnLexicon(u8);
+            return true;
+          })
+          .catch(() => loadRaw(url))
+      : loadRaw(url);
+    _enLexPromise = loadP.catch(() => {
       _enLexPromise = null;
       return false;
     });

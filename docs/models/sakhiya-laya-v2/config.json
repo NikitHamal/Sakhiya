@@ -1,5 +1,5 @@
 {
-  "model_rev": "63b84fc23bbb1bea",
+  "model_rev": "a72a9d2ffb413188",
   "arch": "sakhiya-laya-v2",
   "version": "2.0",
   "tier": "sakhiya-laya-v2",
@@ -257,5 +257,7 @@
   "jitter": 0.0,
   "shimmer": 0.0,
   "breath_depth": 0.0,
-  "min_phase_folded": true
+  "min_phase_folded": false,
+  "clear_speech": false,
+  "gguf_file": "model.q8_0.gguf"
 }
