@@ -109,23 +109,24 @@ assert.equal(voice.model, 'micro-am2');
 assert.equal(active.playing, false);
 assert.ok(workerLog.some(m => m.type === 'cancel'), 'switchModel should cancel active playback group');
 assert.ok(
-  workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/' && m.expectedBytes === Sakhiya.models['micro-am2'].bytes),
-  'switchModel should resolve default HF Hub URL and expectedBytes for micro-am2'
+  workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/' && m.fallbackModelUrl === 'https://example.org/models/micro-am2/' && m.expectedBytes === Sakhiya.models['micro-am2'].bytes),
+  'switchModel should resolve default HF Hub URL, local fallbackModelUrl, and expectedBytes for micro-am2'
 );
 assert.equal(Sakhiya.resolveModelUrl('sakhiya-laya', 'https://example.org/'), 'https://huggingface.co/NikitHamal/sakhiya-laya/resolve/main/');
-assert.equal(Sakhiya.resolveModelUrl('sakhiya-laya-en', 'https://example.org/'), 'https://example.org/models/sakhiya-laya-en/');
+assert.equal(Sakhiya.resolveModelUrl('sakhiya-laya-en', 'https://example.org/'), 'https://huggingface.co/NikitHamal/sakhiya-laya-en/resolve/main/');
+assert.equal(Sakhiya.resolveModelUrl('unlisted-local-model', 'https://example.org/'), 'https://example.org/models/unlisted-local-model/');
 
 workerLog.length = 0;
 await voice.switchModel({ model: 'sakhiya-laya-en' });
 assert.ok(
-  workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://example.org/models/sakhiya-laya-en/' && m.expectedBytes === Sakhiya.models['sakhiya-laya-en'].bytes),
-  'switchModel should keep local path resolution for sakhiya-laya-en'
+  workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://huggingface.co/NikitHamal/sakhiya-laya-en/resolve/main/' && m.fallbackModelUrl === 'https://example.org/models/sakhiya-laya-en/' && m.expectedBytes === Sakhiya.models['sakhiya-laya-en'].bytes),
+  'switchModel should resolve HF Hub primary URL, local fallback, and expectedBytes for sakhiya-laya-en'
 );
 
 workerLog.length = 0;
 await voice.switchModel({ model: 'sakhiya-laya', modelUrl: '/custom-models/my-laya/' });
 assert.ok(
-  workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://example.org/custom-models/my-laya/' && m.expectedBytes === 0),
+  workerLog.some(m => m.type === 'switchModel' && m.modelUrl === 'https://example.org/custom-models/my-laya/' && m.fallbackModelUrl === null && m.expectedBytes === 0),
   'switchModel must preserve custom modelUrl overrides'
 );
 

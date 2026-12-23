@@ -23,20 +23,24 @@ const sliderValues = () => { const v = {}; SLIDERS.forEach(([k]) => v[k] = +$("#
 const resetSliders = () => SLIDERS.forEach(([k, , , , , d, u]) => { const r = $("#r_" + k); r.value = d; $("#v_" + k).textContent = (+r.value).toFixed(2) + u; });
 
 /* ---- models kept on this device ---- */
-const appBase = () => new URL("./", location.href).href;
-const tierUrlMatchers = t => {
-  const prefixes = [];
-  if (window.Sakhiya && typeof Sakhiya.resolveModelUrl === "function") {
+const appBase = () => (typeof location !== "undefined" && location.href ? new URL("./", location.href).href : (window.Sakhiya && Sakhiya.base) || "");
+const tierPrefixes = t => {
+  const out = [];
+  if (window.Sakhiya && typeof Sakhiya.resolveModelUrls === "function") {
+    for (const u of Sakhiya.resolveModelUrls(appBase(), t.id)) {
+      if (u && !out.includes(u)) out.push(u);
+    }
+  } else if (window.Sakhiya && typeof Sakhiya.resolveModelUrl === "function") {
     const resolved = Sakhiya.resolveModelUrl(t.id, appBase());
-    if (resolved) prefixes.push(resolved);
+    if (resolved && !out.includes(resolved)) out.push(resolved);
   }
   if (t.dir) {
     const local = "/" + t.dir.replace(/^\/+|\/+$/g, "") + "/";
-    if (!prefixes.includes(local)) prefixes.push(local);
+    if (!out.includes(local)) out.push(local);
   }
-  return prefixes;
+  return out;
 };
-const tierForUrl = url => TIERS.find(x => tierUrlMatchers(x).some(p => url.includes(p))) || null;
+const tierForUrl = url => TIERS.find(x => tierPrefixes(x).some(p => url.includes(p))) || null;
 async function renderStorage() {
   const box = $("#storage"), tot = $("#storageTotal"); if (!box) return;
   if (!window.MC || !MC.supported) { box.innerHTML = '<p class="muted">This browser cannot keep models between visits.</p>'; tot.textContent = ""; return; }
@@ -101,7 +105,7 @@ async function getVoice() {
   if (voice && voiceTier === t.id) return voice;
   if (loading && loading.id === t.id) return loading.p;
   stopPlayback();
-  const cached = window.MC && MC.supported ? await MC.cachedBytes(tierUrlMatchers(t)) : 0;
+  const cached = window.MC && MC.supported ? await MC.cachedBytes(tierPrefixes(t)) : 0;
   status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
   const onStatus = (s, d) => {

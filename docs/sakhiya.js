@@ -18,6 +18,7 @@
   var HF_MODEL_URLS = {
     "sakhiya-studio-mini": "https://huggingface.co/NikitHamal/sakhiya-studio-mini/resolve/main/",
     "sakhiya-laya": "https://huggingface.co/NikitHamal/sakhiya-laya/resolve/main/",
+    "sakhiya-laya-en": "https://huggingface.co/NikitHamal/sakhiya-laya-en/resolve/main/",
     "sakhiya-2": "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/",
     v2b: "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/",
     "sakhiya-2-lite": "https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/",
@@ -35,17 +36,28 @@
       default: return id;
     }
   }
-  function defaultModelUrl(base, id) {
-    return HF_MODEL_URLS[id] || (base + "models/" + modelFolder(id) + "/");
-  }
-  function resolveModelUrl(model, base) {
+  function normalizeBase(base) {
     var b = base || HOME;
     if (!/\/$/.test(b)) b += "/";
-    try {
-      var href = (typeof location !== "undefined" && location.href) ? location.href : undefined;
-      b = href ? new URL(b, href).href : b;
-    } catch (_) {}
-    return defaultModelUrl(b, model);
+    if (typeof location !== "undefined" && location.href) {
+      try { return new URL(b, location.href).href; } catch (_) {}
+    }
+    return b;
+  }
+  function localModelUrl(base, id) {
+    return normalizeBase(base) + "models/" + modelFolder(id) + "/";
+  }
+  function resolveModelUrls(base, id) {
+    var local = localModelUrl(base, id);
+    var remote = HF_MODEL_URLS[id];
+    if (remote && remote !== local) return [remote, local];
+    return [local];
+  }
+  function defaultModelUrl(base, id) {
+    return resolveModelUrls(base, id)[0];
+  }
+  function resolveModelUrl(model, base) {
+    return defaultModelUrl(normalizeBase(base), model);
   }
 
   var MODELS = {
@@ -201,12 +213,14 @@
   };
   Voice.prototype._init = function (opts) {
     var self = this;
+    var urls = opts.modelUrl ? [opts.modelUrl] : resolveModelUrls(opts.base, opts.model);
     var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
       ? opts.expectedBytes
       : (!opts.modelUrl && MODELS[opts.model] ? MODELS[opts.model].bytes : 0);
     return this._call({
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
-      modelUrl: opts.modelUrl || defaultModelUrl(opts.base, opts.model),
+      modelUrl: urls[0],
+      fallbackModelUrl: urls[1] || null,
       expectedBytes: expectedBytes
     }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
   };
@@ -477,9 +491,11 @@
     opts = typeof opts === "string" ? { model: opts } : Object.assign({}, opts);
     var model = opts.model || this.model;
     if (!opts.modelUrl && !MODELS[model]) return Promise.reject(new Error("Unknown model: " + model));
-    var modelUrl = opts.modelUrl
-      ? new URL(opts.modelUrl.replace(/\/?$/, "/"), location.href).href
-      : defaultModelUrl(this.base, model);
+    var urls = opts.modelUrl
+      ? [new URL(opts.modelUrl.replace(/\/?$/, "/"), location.href).href]
+      : resolveModelUrls(this.base, model);
+    var modelUrl = urls[0];
+    var fallbackModelUrl = urls[1] || null;
     var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
       ? opts.expectedBytes
       : (!opts.modelUrl && MODELS[model] ? MODELS[model].bytes : 0);
@@ -487,7 +503,7 @@
     if (this._group > 0) this._worker.postMessage({ type: "cancel", group: this._group });
     var self = this;
     if (typeof opts.onStatus === "function") this._onStatus = opts.onStatus;
-    return this._call({ type: "switchModel", modelUrl: modelUrl, expectedBytes: expectedBytes }, [], opts.onStatus).then(
+    return this._call({ type: "switchModel", modelUrl: modelUrl, fallbackModelUrl: fallbackModelUrl, expectedBytes: expectedBytes }, [], opts.onStatus).then(
       function (m) {
         self.model = model;
         self.info = m.info;
@@ -515,6 +531,7 @@
     models: MODELS,
     base: HOME,
     resolveModelUrl: resolveModelUrl,
+    resolveModelUrls: resolveModelUrls,
     chunkText: chunkText,
     wavBlob: wavBlob,
     wavFromParts: wavFromParts,
