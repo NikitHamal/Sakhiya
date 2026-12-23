@@ -107,6 +107,7 @@ _INNER_DOT = re.compile(r"(?<=[A-Za-z0-9])\.(?=[A-Za-z])|(?<=[A-Za-z])\.(?=\d)")
 
 
 def normalize(text):
+    text = re.sub(r"\bA\.I\.(?!\w)", "AI", text)
     t = text.translate(_PLAIN).replace("--", "—").replace("...", "…")
     for rx, by in _RULES:
         t = rx.sub(by, t)

@@ -656,7 +656,9 @@ class SakhiyaWeb {
       wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
     }
   }
-  _levelSpeech(wav, sr) {
+  // hisses: [start, end) sample ranges of s, sh and ch. They are quiet by nature, so they are left out of the measuring
+  // and take the gain of the speech beside them; otherwise the hiss of छ is turned up against its vowel.
+  _levelSpeech(wav, sr, hisses = []) {
     const n = wav.length;
     if (!n) return;
     let pk = 1e-6;
@@ -665,11 +667,16 @@ class SakhiyaWeb {
     for (let i = 0; i < n; i++) wav[i] *= pre;
     const win = Math.max(1, Math.round(sr * 0.140)), half = win >> 1;
     const pref = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + wav[i] * wav[i];
+    const isHiss = new Uint8Array(n), count = new Uint32Array(n + 1);
+    for (const [a, b] of hisses) isHiss.fill(1, a, Math.min(b, n));
+    for (let i = 0; i < n; i++) {
+      pref[i + 1] = pref[i] + (isHiss[i] ? 0 : wav[i] * wav[i]);
+      count[i + 1] = count[i] + (isHiss[i] ? 0 : 1);
+    }
     const gArr = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const a = i > half ? i - half : 0, b = i + half < n ? i + half : n;
-      const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, b - a));
+      const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, count[b] - count[a]));
       const db = 20 * Math.log10(rms + 1e-7);
       let gainDb = 0.0;
       if (db > -44.0 && db < -19.0) {
@@ -680,6 +687,14 @@ class SakhiyaWeb {
         gainDb = -(db + 13.5) * 0.45;
       }
       gArr[i] = Math.pow(10, gainDb / 20);
+    }
+    for (let a = 0; a < n; a++) {
+      if (!isHiss[a]) continue;
+      let b = a;
+      while (b < n && isHiss[b]) b++;
+      const before = a > 0 ? gArr[a - 1] : Infinity, after = b < n ? gArr[b] : Infinity, g = Math.min(before, after);
+      gArr.fill(g === Infinity ? 1 : g, a, b);
+      a = b;
     }
     const sWin = Math.max(1, Math.round(sr * 0.060)), sHalf = sWin >> 1;
     const gPref = new Float64Array(n + 1);
@@ -910,6 +925,9 @@ class SakhiyaWeb {
     const commaMin = Number(c.comma_min_frames || 12);
     const encHasStress = !!(this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const maxLog = Math.log1p(400);
+    const hissSet = new Set(["s", "ʃ", "ts", "tsʰ", "tʃ"].map(s => symMap.get(s)).filter(i => i !== undefined));
+    const hisses = [];
+    let madeSamples = 0;
     const pieces = [], phs = [];
     let gPrev = null, enWordCount = 0;
     for (let ci = 0; ci < chunks.length; ci++) {
@@ -953,7 +971,7 @@ class SakhiyaWeb {
       const consLim = Number(typeof c.consonant_limit === "number" ? c.consonant_limit : 2600.0);
       const expH = new Float32Array(T * C);
       const ff = new Float32Array(T * 3);
-      const vm = new Float32Array(T);
+      const vm = new Float32Array(T), hiss = new Uint8Array(T);
       const frameKind = useSplit ? new Uint8Array(T) : null;
       let pos = 0;
       for (let i = 0; i < ids.length; i++) {
@@ -968,6 +986,7 @@ class SakhiyaWeb {
           for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
           ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
           vm[pos] = isV;
+          hiss[pos] = hissSet.has(ids[i]) ? 1 : 0;
           if (frameKind) frameKind[pos] = kind;
           pos++;
         }
@@ -1000,8 +1019,11 @@ class SakhiyaWeb {
       const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
       const w = self.LayaSF.synthesize(
         decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
-        T, lead, trail, c, 42 + ci * 7919, vm, mvf
+        T, lead, trail, c, 42 + ci * 7919, vm, mvf, hiss
       );
+      for (let t = 0, hopLen = w.length / T; t < T; t++) {
+        if (hiss[t]) hisses.push([madeSamples + Math.round(t * hopLen), madeSamples + Math.round((t + 1) * hopLen)]);
+      }
       if (!evalClean && isLong && w.length > 0) {
         let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
         const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9;
@@ -1012,6 +1034,7 @@ class SakhiyaWeb {
       pieces.push(w);
       const effGap = Math.round(gapMs * pauseScale * sr / 1000);
       if (effGap > 0) pieces.push(new Float32Array(effGap));
+      madeSamples += w.length + Math.max(0, effGap);
     }
     if (isEn && enWordCount === 0) {
       const err = new Error("Sakhiya Laya EN speaks English text. Switch to a Nepali voice or enter English text.");
@@ -1024,7 +1047,7 @@ class SakhiyaWeb {
     for (const p of pieces) { wav.set(p, off); off += p.length; }
     if (!evalClean) {
       if (!isEn) {
-        this._levelSpeech(wav, sr);
+        this._levelSpeech(wav, sr, hisses);
         this._cleanFloor(wav, sr, -52, 2.0);
       }
       if (isLong && wav.length > 0) {
