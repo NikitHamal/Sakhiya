@@ -193,17 +193,19 @@ int sk_vocoder_init(sk_vocoder *v) {
 }
 
 static void free_frames(sk_vocoder *v) {
-	float **all[] = {&v->h, &v->n, &v->f0, &v->vowel, &v->band, &v->pulse, &v->white, &v->bnoise, &v->wav, &v->mix.out, &v->mix.wsum, &v->har.out,
+	float **all[] = {&v->h, &v->n, &v->f0, &v->vowel, &v->band, &v->hiss, &v->pulse, &v->white, &v->bnoise, &v->wav, &v->mix.out, &v->mix.wsum, &v->har.out,
 	                 &v->har.wsum, &v->noi.out, &v->noi.wsum, &v->cap, &v->g_level, &v->g_smooth, &v->g_total};
 	for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
 		free(*all[i]);
 		*all[i] = NULL;
 	}
-	double **sums[] = {&v->e_sum, &v->g_sum, &v->f_sum, &v->l_sum};
-	for (size_t i = 0; i < 4; i++) {
+	double **sums[] = {&v->e_sum, &v->g_sum, &v->f_sum, &v->l_sum, &v->v_sum};
+	for (size_t i = 0; i < 5; i++) {
 		free(*sums[i]);
 		*sums[i] = NULL;
 	}
+	free(v->v_count);
+	v->v_count = NULL;
 	v->cap_frames = 0;
 }
 
@@ -230,6 +232,7 @@ int sk_vocoder_reserve(sk_vocoder *v, int frames) {
 	GET(v->f0, (size_t)cap * 4);
 	GET(v->vowel, (size_t)cap * 4);
 	GET(v->band, (size_t)cap * 4);
+	GET(v->hiss, (size_t)cap * 4);
 	GET(v->cap, (size_t)cap * 4);
 	GET(v->pulse, s);
 	GET(v->white, s);
@@ -250,6 +253,8 @@ int sk_vocoder_reserve(sk_vocoder *v, int frames) {
 	GET(v->g_sum, cells * 8);
 	GET(v->f_sum, cells * 8);
 	GET(v->l_sum, cells * 8);
+	GET(v->v_sum, cells * 8);
+	GET(v->v_count, cells * sizeof(int));
 #undef GET
 	if (!ok) {
 		free_frames(v);
@@ -279,7 +284,8 @@ void sk_vocoder_start(sk_vocoder *v, int first, int frames, int lead, int trail,
 	v->made = v->capped = v->wav_done = v->read_pos = 0;
 	v->cells = (v->total + CELL - 1) / CELL;
 	v->c_energy = v->c_level = v->c_smooth = v->c_floor = v->c_total = 0;
-	v->e_sum[0] = v->g_sum[0] = v->f_sum[0] = v->l_sum[0] = 0;
+	v->e_sum[0] = v->g_sum[0] = v->f_sum[0] = v->l_sum[0] = v->v_sum[0] = 0;
+	v->v_count[0] = 0;
 	v->cycle = 0;
 	uint32_t seed = p->seed;
 	rng_seed(&v->r_jitter, seed + 7919);
@@ -297,6 +303,8 @@ static float pitch_at(const sk_vocoder *v, int f) {
 	float lo = v->c.f0_min, hi = v->c.f0_max;
 	return x < lo ? lo : x > hi ? hi : x;
 }
+
+static int hiss_at(const sk_vocoder *v, int f) { return f >= 0 && f < v->frames && v->hiss[v->first + f] > 0.5f; }
 
 static void make_excitation(sk_vocoder *v, int f) {
 	const sk_vocoder_cfg *c = &v->c;
@@ -336,6 +344,10 @@ static void make_excitation(sk_vocoder *v, int f) {
 	}
 	double left = within - floor(within);
 	v->cycle = (int)((v->cycle + (int64_t)floor(left * PHASE_STEPS + 0.5)) % PHASE_STEPS);
+	if (!v->raw && !c->split_band && hiss_at(v, f - 1) && hiss_at(v, f) && hiss_at(v, f + 1)) { /* no voice inside s and ch: it sounds rough */
+		float scale = sqrtf(0.5f / c->limit);
+		for (int s = 0; s < hop; s++) pulse[s] = rng_gauss(&v->r_band) * scale;
+	}
 	if (c->split_band) {
 		float scale = sqrtf(0.5f / c->limit), *b = v->bnoise + (size_t)f * hop;
 		for (int s = 0; s < hop; s++) b[s] = rng_gauss(&v->r_band) * scale;
@@ -495,6 +507,19 @@ static float window_mean(const double *sum, int k, int half, int cells) {
 	return (float)((sum[b] - sum[a]) / (b - a));
 }
 
+/* gain for the sound around cell k, hisses left out: they are quiet by nature and are not speech to be turned up */
+static float speech_gain(const sk_vocoder *v, int k) {
+	int a = k > 70 ? k - 70 : 0, b = k + 70 < v->cells ? k + 70 : v->cells, count = v->v_count[b] - v->v_count[a];
+	float db = count ? 10.0f * log10f((float)((v->v_sum[b] - v->v_sum[a]) / count) + 1e-14f) : -140.0f, g = 0;
+	if (db > -44.0f && db < -19.0f) {
+		g = (-19.0f - db) * 0.42f;
+		g = (g > 5.5f ? 5.5f : g) * (db < -36.0f ? (db + 44.0f) / 8.0f : 1.0f);
+	} else if (db > -13.5f) {
+		g = -(db + 13.5f) * 0.45f;
+	}
+	return powf(10.0f, g / 20.0f);
+}
+
 static void level(sk_vocoder *v) {
 	int end = v->wav_done >= v->total, N = v->cells;
 	float pre = v->c.pre_gain;
@@ -503,18 +528,29 @@ static void level(sk_vocoder *v) {
 		double e = 0;
 		for (int i = a; i < b; i++) e += (double)v->wav[i] * v->wav[i];
 		v->e_sum[v->c_energy + 1] = v->e_sum[v->c_energy] + e * pre * pre / CELL;
+		int quiet = hiss_at(v, a / v->c.hop);
+		v->v_sum[v->c_energy + 1] = v->v_sum[v->c_energy] + (quiet ? 0 : e * pre * pre / CELL);
+		v->v_count[v->c_energy + 1] = v->v_count[v->c_energy] + !quiet;
 	}
 	int have = v->c_energy;
 #define REACH(k, half) ((k) < N && (have >= N || (k) + (half) <= have))
-	for (; REACH(v->c_level, 70); v->c_level++) {
-		float db = 10.0f * log10f(window_mean(v->e_sum, v->c_level, 70, N) + 1e-14f), g = 0;
-		if (db > -44.0f && db < -19.0f) {
-			g = (-19.0f - db) * 0.42f;
-			g = (g > 5.5f ? 5.5f : g) * (db < -36.0f ? (db + 44.0f) / 8.0f : 1.0f);
-		} else if (db > -13.5f) {
-			g = -(db + 13.5f) * 0.45f;
+	while (REACH(v->c_level, 70)) {
+		int k = v->c_level, e = k, hop = v->c.hop;
+		while (e < N && hiss_at(v, e * CELL / hop)) e++;
+		if (e == k) {
+			v->g_sum[k + 1] = v->g_sum[k] + speech_gain(v, k);
+			v->c_level++;
+			continue;
 		}
-		v->g_sum[v->c_level + 1] = v->g_sum[v->c_level] + powf(10.0f, g / 20.0f);
+		/* a hiss takes the gain of the speech beside it, so the balance stays as the voice made it */
+		if (e < N && !REACH(e, 70)) break;
+		float g = e < N ? speech_gain(v, e) : 1.0f;
+		if (k > 0) {
+			float before = (float)(v->g_sum[k] - v->g_sum[k - 1]);
+			g = e >= N || before < g ? before : g;
+		}
+		for (; k < e; k++) v->g_sum[k + 1] = v->g_sum[k] + g;
+		v->c_level = e;
 	}
 	have = v->c_level;
 	for (; REACH(v->c_smooth, 30); v->c_smooth++) {

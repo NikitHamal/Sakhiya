@@ -93,7 +93,7 @@ def _nepali_phones(text, latin_is_nepali=False):
         if words[i]:
             near = [words[j] if 0 <= j < len(words) else "" for j in (i - 1, i + 1, i - 2, i + 2)]
             seq = _stressed(context_phones(w, list(_nepali_word(w)), *near))
-        elif latin_is_nepali:
+        elif latin_is_nepali and not roman.is_english(w):
             seq = _stressed(list(_nepali_word(roman.to_devanagari(w))))
         else:
             seq = english.nepali_word(w)

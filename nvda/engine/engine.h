@@ -37,12 +37,13 @@ typedef struct {
 	int hw, nw; /* floats per frame in h and n */
 	/* one utterance; arrays hold cap_frames frames and the utterance uses frames first..first+frames */
 	int cap_frames, first, frames, total, lead, trail;
-	float *h, *n, *f0, *vowel, *band;
+	float *h, *n, *f0, *vowel, *band, *hiss; /* hiss: 1 in the frames of s, sh, ch */
 	float *pulse, *white, *bnoise, *wav;
 	sk_ola mix, har, noi;
 	float *cap;
 	float *g_level, *g_smooth, *g_total;
-	double *e_sum, *g_sum, *f_sum, *l_sum;
+	double *e_sum, *g_sum, *f_sum, *l_sum, *v_sum; /* v_sum: energy outside hisses */
+	int *v_count;
 	int made, capped, wav_done, read_pos;
 	int cells, c_energy, c_level, c_smooth, c_floor, c_total;
 	double phase;

@@ -14,6 +14,7 @@ import onnx
 from onnx import numpy_helper
 
 MAGIC = b"SKV1"
+HISS = {"s", "ʃ", "ts", "tsʰ", "tʃ"}
 F32, I8, F16, I8_COL = 0, 1, 2, 3
 CFG = [
     "sample_rate", "hop", "synth_fft", "synth_hop", "noise_fft", "noise_hop", "cep_causal", "cep_anti", "noise_cep", "harmonic_limit",
@@ -107,12 +108,15 @@ def main(src, dst):
         dil.update({part + "." + k[len("model."):]: v for k, v in d.items()})
     n = len(cfg["symbols"])
     kinds = cfg.get("sound_kinds") if cfg.get("split_band") else None
-    table = np.zeros((n, 4), np.float32)  # phone, edge, vowel, sound kind
+    table = np.zeros((n, 4), np.float32)  # phone, edge, vowel, sound kind (5: a hiss, which has no pitch and must not be turned up)
     table[cfg["phone_ids"], 0] = 1
     table[cfg["edge_ids"], 1] = 1
     table[cfg["vowel_ids"], 2] = 1
     if kinds:
         table[:, 3] = kinds
+    for i, s in enumerate(cfg["symbols"]):
+        if s in HISS:
+            table[i, 3] = 5
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
     with open(dst, "wb") as f:
         f.write(MAGIC + struct.pack("<I", len(tensors) + len(CFG) + 4 + len(dil)))

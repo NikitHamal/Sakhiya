@@ -661,6 +661,7 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 			feat[f * 3 + 2] = log1pf((float)dur[i]) / 4.0f;
 			voc->vowel[f] = tab[2];
 			voc->band[f] = kind == 1 ? voc->c.open_limit : kind == 2 || kind == 4 ? voc->c.consonant_limit : 0.0f;
+			voc->hiss[f] = kind == 5;
 		}
 	}
 	apply(&v->frame_pos, feat, pos, T);
@@ -714,6 +715,7 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 			voc->f0[j] = (1 - u) * voc->f0[a] + u * voc->f0[b];
 			voc->vowel[j] = voc->vowel[u < 0.5f ? a : b];
 			voc->band[j] = voc->band[u < 0.5f ? a : b];
+			voc->hiss[j] = voc->hiss[u < 0.5f ? a : b];
 		}
 		first = 0;
 		frames = less;

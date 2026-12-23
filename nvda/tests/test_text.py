@@ -74,6 +74,13 @@ def behaviour():
     for x, want in SAYS:
         got, want = unicodedata.normalize("NFC", said(x)), unicodedata.normalize("NFC", want)
         check(repr(x), got == want, "" if got == want else "said %s, not %s" % (got, want))
+    # छ typed as x, chh or ch
+    for typed, meant in (("xa", "छ"), ("xaina", "छैन"), ("xan", "छन्"), ("garxa", "गर्छ"), ("garxau", "गर्छौ"), ("janchhan", "जान्छन्"), ("xoro xito aayo", "छोरो छिटो आयो"), ("ma ghar janxu", "म घर जान्छु"), ("k garxau", "के गर्छौ")):
+        check(typed, said(typed) == said(meant), "" if said(typed) == said(meant) else "said %s, not %s" % (said(typed), said(meant)))
+    for w in "xerox taxi alexa texas linux relax excel xiaomi xbox next".split():
+        if not said(w).startswith("en:"):
+            check("English word " + w, False, said(w))
+    check("file xaina", said("file xaina").startswith("ne:pʰ"), said("file xaina"))
     check("English in the Nepali voice", said("Save file", english_voice=False).startswith("ne:"), said("Save file", english_voice=False))
     for c in "अआइईउऊऋएऐओऔकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहािीुूृेैोौंँः्।०१२३४५६७८९abcdefghijklmnopqrstuvwxyzABCXYZ0123456789":
         if not T.characters(c) or not T.characters(c, False):

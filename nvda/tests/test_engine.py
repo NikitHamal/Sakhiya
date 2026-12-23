@@ -55,6 +55,14 @@ def snr(ref, x):
     return 10 * np.log10(np.sum(ref**2) / max(np.sum((ref - x) ** 2), 1e-20))
 
 
+def hiss(x):
+    """Loudest 10 ms with more above 3.5 kHz than below, against the loudest 10 ms, in dB."""
+    f = x[: len(x) // 240 * 240].reshape(-1, 240)
+    e = np.abs(np.fft.rfft(f * np.hanning(240))) ** 2
+    high = e[:, 35:].sum(1)
+    return 10 * np.log10(high[high > e[:, :35].sum(1)].max() / e.sum(1).max())
+
+
 def main():
     bad = 0
     for cpu in (None, b"sse2"):
@@ -84,8 +92,18 @@ def main():
     ids, st = [2, 28, 45, 33, 45, 39, 24, 49, 3], [0, 0, 1, 0, 0, 0, 0, 1, 0]
     same = np.array_equal(v.say(ids, st, block=100000), v.say(ids, st, block=77))
     print("block size does not matter:", same)
+    # the level control must not turn up the hiss of छ against its vowel
+    for name in ("laya", "lite"):
+        c = json.loads((MODELS / VOICES[name] / "config.json").read_text())
+        sym = c["symbols"].index
+        for word in ("tsʰ ʌ", "tsʰ u", "ts i", "s a", "g ʌ r tsʰ ʌ", "b ʌ s"):
+            ids = [sym(t) for t in ["<s>"] + word.split() + ["</s>"]]
+            v = Voice(name)
+            up = hiss(v.say(ids, [int(i in c["vowel_ids"]) for i in ids])) - hiss(v.say(ids, [int(i in c["vowel_ids"]) for i in ids], raw=1))
+            bad += up > 2
+            print("ok " if up <= 2 else "BAD", f"hiss of {word}, {name}: {up:+.1f} dB against the vowel")
     assert Voice("laya").lib.sk_load(b"SKV1garbage", 11) is None
-    return bad + (not same)
+    return int(bad + (not same))
 
 
 if __name__ == "__main__":
