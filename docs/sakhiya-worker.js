@@ -53,14 +53,24 @@ function installNormalizeWrapper() {
   };
 }
 
-async function loadModel(cfg) {
-  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: 0, cached: false });
+async function releaseSessions(sess) {
+  if (!sess) return;
+  for (const s of Object.values(sess)) {
+    if (!s) continue;
+    try {
+      if (typeof s.release === "function") await s.release();
+      else if (typeof s.dispose === "function") s.dispose();
+    } catch (_) {}
+  }
+}
+
+async function loadModelFromUrl(cfg, modelUrl) {
   const engine = tts || new self.SakhiyaWeb();
   // Seed the shared engine with the same config used to version its cache keys.
-  const config = await fetch(cfg.modelUrl + 'config.json', { cache: 'no-cache' });
+  const config = await fetch(modelUrl + 'config.json', { cache: 'no-cache' });
   if (!config.ok) throw new Error('Model config HTTP ' + config.status);
   const parsed = await config.json();
-  engine.base = cfg.modelUrl;
+  engine.base = modelUrl;
   engine.cfg = parsed;
   engine.variant = null;
   engine.sess = {};
@@ -74,17 +84,43 @@ async function loadModel(cfg) {
     enLexP = self.SK.loadEnLexicon(lexUrl).catch(() => false);
   }
   let lastModelPost = 0;
-  await engine.init('tiny', cfg.modelUrl, p => {
-    const now = performance.now();
-    const done = p.cached || (p.total > 0 && p.loaded >= p.total);
-    if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
-    lastModelPost = now;
-    post({ type: "status", id: cfg.id, stage: "model", loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached });
-  });
+  try {
+    const expectedBytes = Number(cfg.expectedBytes) || 0;
+    await engine.init('tiny', modelUrl, p => {
+      const now = performance.now();
+      const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
+      if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
+      lastModelPost = now;
+      const msg = {
+        type: "status", id: cfg.id, stage: "model",
+        loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
+      };
+      if (p.phase) msg.phase = p.phase;
+      if (typeof p.part === "number") msg.part = p.part;
+      if (typeof p.parts === "number") msg.parts = p.parts;
+      post(msg);
+    }, expectedBytes);
+  } catch (err) {
+    await releaseSessions(engine.sess);
+    engine.sess = {};
+    throw err;
+  }
   if (enLexP) await enLexP;
   tts = engine;
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
   return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+}
+
+async function loadModel(cfg) {
+  const expectedBytes = Number(cfg.expectedBytes) || 0;
+  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: expectedBytes, cached: false, phase: "downloading" });
+  try {
+    return await loadModelFromUrl(cfg, cfg.modelUrl);
+  } catch (err) {
+    if (!cfg.fallbackModelUrl || cfg.fallbackModelUrl === cfg.modelUrl) throw err;
+    console.warn(`Primary model load failed (${cfg.modelUrl}); falling back to ${cfg.fallbackModelUrl}:`, err && err.message ? err.message : err);
+    return await loadModelFromUrl(cfg, cfg.fallbackModelUrl);
+  }
 }
 
 async function init(cfg) {

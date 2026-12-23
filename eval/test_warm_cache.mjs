@@ -486,6 +486,260 @@ for (const failConfig of ["throw", "500", "badjson"]) {
   assert.ok(!env.ortSessions[0].gguf, "Expected fallback session to be ONNX");
 }
 
+// ---- Test 9: resolveModelUrls, app.js tierForUrl/renderStorage, MC.cachedBytes, and getVoice warm-reload on HF URLs ----
+{
+  const APP_SRC = fs.readFileSync(path.join(DOCS, "app.js"), "utf-8");
+  const env = createEnv({ withMC: true, withCaches: true });
+  const { Sakhiya, MC } = env.sandbox;
+
+  // Every tier in tiers.json (all 6 Nepali tiers + sakhiya-laya-en) resolves to [HF, local]
+  assert.equal(typeof Sakhiya.resolveModelUrls, "function", "Sakhiya.resolveModelUrls must be exported");
+  for (const t of TIERS) {
+    const urls = Sakhiya.resolveModelUrls(ORIGIN, t.id);
+    assert.equal(urls.length, 2, `Expected [primaryUrl, fallbackUrl] for ${t.id}`);
+    assert.equal(urls[0], `https://huggingface.co/NikitHamal/${t.id}/resolve/main/`);
+    assert.equal(urls[1], `${ORIGIN}${t.dir}`);
+  }
+
+  // Seed Cache Storage with HF weight URLs for all 7 tiers
+  const cache = await env.cachesApi.open("sakhiya-models-v2");
+  for (const t of TIERS) {
+    const hfBase = Sakhiya.resolveModelUrls(ORIGIN, t.id)[0];
+    const weightUrl = `${hfBase}model.int8.onnx`;
+    const buf = new ArrayBuffer(t.int8_bytes);
+    await cache.put(weightUrl, new MockResponse(buf, {
+      status: 200,
+      headers: { "content-length": String(t.int8_bytes), "content-type": "application/octet-stream" },
+    }));
+  }
+
+  // Verify MC.cachedBytes works with both string and array prefixes on HF URLs
+  for (const t of TIERS) {
+    const urls = Sakhiya.resolveModelUrls(ORIGIN, t.id);
+    assert.equal(await MC.cachedBytes(urls), t.int8_bytes, `MC.cachedBytes(array) failed for ${t.id}`);
+    assert.equal(await MC.cachedBytes(urls[0]), t.int8_bytes, `MC.cachedBytes(string) failed for ${t.id}`);
+  }
+
+  // Load docs/app.js in a lightweight DOM harness and verify tierForUrl, renderStorage, and getVoice
+  const nodes = new Map();
+  class MockEl {
+    constructor(tag = "div") {
+      this.tag = tag;
+      this.className = "";
+      this._innerHTML = "";
+      this.textContent = "";
+      this.value = "";
+      this.hidden = false;
+      this.dataset = {};
+      this.children = [];
+      this.attributes = {};
+      this.classList = {
+        _set: new Set(),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, f) { if (f === undefined) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); } else if (f) this._set.add(c); else this._set.delete(c); },
+        contains(c) { return this._set.has(c); },
+      };
+    }
+    get innerHTML() { return this._innerHTML; }
+    set innerHTML(v) { this._innerHTML = String(v); if (!v) this.children = []; }
+    get lastElementChild() { return this.children[this.children.length - 1] || null; }
+    setAttribute(k, v) { this.attributes[k] = String(v); }
+    appendChild(c) { this.children.push(c); return c; }
+    querySelector(sel) {
+      if (sel === "button" || sel === "[data-try]" || sel === "input" || sel === "summary") {
+        if (!this._btn) this._btn = new MockEl("button");
+        return this._btn;
+      }
+      return new MockEl("span");
+    }
+    addEventListener() {}
+    dispatchEvent() {}
+    contains() { return false; }
+    focus() {}
+    click() { if (this.onclick) this.onclick(); }
+  }
+  const getEl = (sel) => {
+    if (!nodes.has(sel)) {
+      const el = new MockEl();
+      if (sel === "#mdl" || sel === "#rtf") el.appendChild(new MockEl("span"));
+      nodes.set(sel, el);
+    }
+    return nodes.get(sel);
+  };
+  const appSandbox = {
+    ...env.sandbox,
+    document: {
+      currentScript: { src: ORIGIN + "sakhiya.js?v=114" },
+      querySelector: getEl,
+      createElement: (tag) => new MockEl(tag),
+      addEventListener() {},
+    },
+    Event: class Event { constructor(type) { this.type = type; } },
+    fetch: async (url) => {
+      if (String(url) === "tiers.json") return new MockResponse(JSON.stringify(TIERS_JSON), { status: 200 });
+      return env.sandbox.fetch(url);
+    },
+  };
+  appSandbox.window = appSandbox;
+  appSandbox.self = appSandbox;
+  appSandbox.globalThis = appSandbox;
+  vm.createContext(appSandbox);
+  vm.runInContext(MODELCACHE_SRC, appSandbox, { filename: "modelcache.js" });
+  vm.runInContext(SAKHIYA_SRC, appSandbox, { filename: "sakhiya.js" });
+  // Stub Sakhiya.load so getVoice can inspect the cached status before worker init completes
+  let statusDuringLoad = null;
+  let goLabelDuringLoad = null;
+  appSandbox.Sakhiya.load = async (opts) => {
+    statusDuringLoad = getEl("#mdl").lastElementChild.textContent;
+    goLabelDuringLoad = getEl("#golbl").textContent;
+    return { model: opts.model, info: { sampleRate: 24000, loadMs: 10 }, switchModel: async () => ({}) };
+  };
+  vm.runInContext(APP_SRC + "\n;globalThis.__appExports = { tierForUrl, renderStorage, getVoice, st };", appSandbox, { filename: "app.js" });
+  await flushAsync(20);
+
+  const { tierForUrl, renderStorage, getVoice, st } = appSandbox.__appExports;
+  for (const t of TIERS) {
+    const hfUrl = `https://huggingface.co/NikitHamal/${t.id}/resolve/main/model.int8.onnx`;
+    const matched = tierForUrl(hfUrl);
+    assert.ok(matched, `tierForUrl returned null for HF URL of ${t.id}`);
+    assert.equal(matched.id, t.id, `tierForUrl matched wrong tier for ${t.id}`);
+  }
+
+  await renderStorage();
+  const storageRows = getEl("#storage").children.map(r => r.innerHTML);
+  assert.equal(storageRows.length, TIERS.length, "Expected one storage row per cached tier");
+  assert.ok(!storageRows.some(h => h.includes("Other files")), "No model weights should appear under Other files");
+  for (const t of TIERS) {
+    assert.ok(storageRows.some(h => h.includes(t.label)), `Expected storage row for ${t.label}`);
+  }
+
+  // Warm reload getVoice shows "loading from this device…" for HF-cached tier
+  st.tier = "sakhiya-laya-en";
+  await getVoice();
+  assert.ok(statusDuringLoad.includes("loading from this device"), `Expected cached loading status, got: ${statusDuringLoad}`);
+  assert.equal(goLabelDuringLoad, "Loading model…");
+}
+
+// ---- Test 10: switchModel origin consistency with _init and warm, plus worker HF-to-local fallback ----
+{
+  const WORKER_SRC = fs.readFileSync(path.join(DOCS, "sakhiya-worker.js"), "utf-8");
+
+  // 10a: Verify Voice._init, Voice.switchModel, and Sakhiya.warm all target the same HF origin
+  const workerMsgs = [];
+  class RecordingWorker {
+    postMessage(msg) {
+      workerMsgs.push(msg);
+      if (msg.type === "init" || msg.type === "switchModel") {
+        queueMicrotask(() => this.onmessage({ data: { id: msg.id, type: "ready", info: { sampleRate: 24000 } } }));
+      }
+    }
+    terminate() {}
+  }
+  const sdkEnv = vm.createContext({
+    Worker: RecordingWorker,
+    URL,
+    Blob,
+    console,
+    performance: { now: () => 0 },
+    document: { currentScript: { src: ORIGIN + "sakhiya.js?v=114" } },
+    location: new URL(ORIGIN),
+    setTimeout: (fn) => { fn(); return 1; },
+  });
+  sdkEnv.window = sdkEnv;
+  vm.runInContext(SAKHIYA_SRC, sdkEnv, { filename: "sakhiya.js" });
+
+  const voice = await sdkEnv.Sakhiya.load({ model: "sakhiya-laya-en", base: ORIGIN });
+  await voice.switchModel({ model: "sakhiya-2-lite" });
+  const initMsg = workerMsgs.find(m => m.type === "init");
+  const switchMsg = workerMsgs.find(m => m.type === "switchModel");
+  assert.equal(initMsg.modelUrl, "https://huggingface.co/NikitHamal/sakhiya-laya-en/resolve/main/");
+  assert.equal(initMsg.fallbackModelUrl, `${ORIGIN}models/sakhiya-laya-en/`);
+  assert.equal(switchMsg.modelUrl, "https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/");
+  assert.equal(switchMsg.fallbackModelUrl, `${ORIGIN}models/micro-am2/`);
+  voice.dispose();
+
+  // 10b: Verify sakhiya-worker.js loadModel falls back to local models/<folder>/ when HF returns 503 or network error
+  for (const mode of ["config-503", "weight-503"]) {
+    const posted = [];
+    const fetchedUrls = [];
+    const workerEnv = vm.createContext({
+      console: { warn() {}, log() {}, error() {} },
+      URL,
+      Promise,
+      Map,
+      Set,
+      Float32Array,
+      Uint8Array,
+      Uint32Array,
+      ArrayBuffer,
+      DataView,
+      Math,
+      BigInt,
+      performance: { now: () => 0 },
+      navigator: { hardwareConcurrency: 2, storage: { persist: async () => true, persisted: async () => true } },
+      location: new URL(ORIGIN),
+      Response: MockResponse,
+      caches: createMockCaches(),
+      ort: {
+        env: { wasm: { wasmPaths: "", numThreads: 1 } },
+        InferenceSession: { async create() { return { inputNames: ["ids", "dur_mult"], release: async () => {} }; } },
+      },
+      SakhiyaGGUF: {
+        async preload() { return {}; },
+        async createSession() { return { _isGGUF: true, inputNames: ["ids", "dur_mult"], dispose() {} }; },
+      },
+      SK: {
+        async load() {},
+        expand: (t) => t,
+        normalizeAsync: async (t) => t,
+      },
+      importScripts() {},
+      postMessage(msg) { posted.push(msg); },
+      fetch: async (url) => {
+        const abs = new URL(url, ORIGIN).href;
+        fetchedUrls.push(abs);
+        if (abs.startsWith("https://huggingface.co/")) {
+          if (mode === "config-503" && abs.endsWith("config.json")) {
+            return new MockResponse("Service Unavailable", { status: 503 });
+          }
+          if (mode === "weight-503" && !abs.endsWith("config.json")) {
+            return new MockResponse("Service Unavailable", { status: 503 });
+          }
+        }
+        if (abs.endsWith("config.json")) {
+          return new MockResponse(JSON.stringify(V2B_CONFIG), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        const buf = new ArrayBuffer(1024);
+        return new MockResponse(buf, { status: 200, headers: { "content-length": "1024" } });
+      },
+    });
+    workerEnv.self = workerEnv;
+    workerEnv.window = workerEnv;
+    workerEnv.globalThis = workerEnv;
+    vm.runInContext(MODELCACHE_SRC, workerEnv, { filename: "modelcache.js" });
+    vm.runInContext(TTS_SRC, workerEnv, { filename: "tts.js" });
+    vm.runInContext(WORKER_SRC, workerEnv, { filename: "sakhiya-worker.js" });
+
+    workerEnv.onmessage({
+      data: {
+        id: 1,
+        type: "init",
+        base: ORIGIN,
+        ort: "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/",
+        v: "114",
+        modelUrl: HF_V2B_BASE,
+        fallbackModelUrl: `${ORIGIN}models/v2b/`,
+      },
+    });
+    await flushAsync(25);
+    const readyMsg = posted.find(m => m.type === "ready" && m.id === 1);
+    assert.ok(readyMsg, `Expected worker init to succeed via local fallback (${mode}), got: ${JSON.stringify(posted)}`);
+    assert.ok(fetchedUrls.some(u => u.startsWith(HF_V2B_BASE)), `Expected primary HF attempt (${mode})`);
+    assert.ok(fetchedUrls.some(u => u.startsWith(`${ORIGIN}models/v2b/`)), `Expected local fallback fetch (${mode})`);
+  }
+}
+
 await flushAsync();
 assert.equal(unhandled.length, 0, `Unexpected unhandled rejections: ${unhandled.map(String).join("; ")}`);
 
