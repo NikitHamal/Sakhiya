@@ -1,4 +1,4 @@
-// Phonemes the website makes: node site_text.cjs in.json out.json, with in = [nepali words, english words]
+// Phonemes the website makes: node site_text.cjs in.json out.json, with in = [nepali words, english words, english words for a nepali voice, nepali in english letters]
 const fs = require("fs"), path = require("path"), vm = require("vm"), zlib = require("zlib");
 const docs = path.join(__dirname, "../../docs/");
 globalThis.window = globalThis.self = globalThis;
@@ -8,7 +8,8 @@ for (const f of ["g2p.js", "voca_frontend.js"]) vm.runInThisContext(fs.readFileS
   await SK.load("data/frontend.json");
   if (SK.loadLinguisticRules) await SK.loadLinguisticRules("data/linguistic-rules.v1.json");
   SK.setEnLexicon(zlib.gunzipSync(fs.readFileSync(docs + "data/en_lexicon.v1.bin.gz")));
-  const [ne, en] = JSON.parse(fs.readFileSync(process.argv[2]));
+  const [ne, en, latin = [], roman = []] = JSON.parse(fs.readFileSync(process.argv[2]));
   const mid = r => r.sym.slice(1, -1).join(" ");
-  fs.writeFileSync(process.argv[3], JSON.stringify([ne.map(w => mid(SK.vocaSymbols(w, "ne"))), en.map(w => mid(SK.vocaSymbolsEn(w))), ne.map(w => SK.vocaSymbols(w, "ne").stress.slice(1, -1).join(""))]));
+  fs.writeFileSync(process.argv[3], JSON.stringify([ne.map(w => mid(SK.vocaSymbols(w, "ne"))), en.map(w => mid(SK.vocaSymbolsEn(w))), ne.map(w => SK.vocaSymbols(w, "ne").stress.slice(1, -1).join("")),
+    latin.map(w => mid(SK.vocaSymbols(SK.englishToDeva(w), "ne")).replace(/[ |]/g, "")), roman.map(w => SK.englishToDeva(w))]));
 })();

@@ -12,13 +12,16 @@ SAMPLE_RATE = 24000
 SQUEEZE_FROM = 1.25  # beyond this speed finished sound is shortened, which stays clearer than a hurried network
 GAPS = {text.NONE: 0, text.CLAUSE: 75, text.SENTENCE: 170}  # ms after a piece, at normal speed
 FIRST_BLOCK, BLOCK = 480, 2400  # samples: the first is small so that sound starts at once
-FADE = 480  # samples, where a piece is cut short
-LETTER = {"ne": 0.8, "en": 0.65}  # a letter on its own is said this much slower than words
-# so many vowels at the start of a piece are not hurried. These two voices slur the first word otherwise; Laya does not, and is better left alone
+LETTER = {"ne": 0.8, "en": 0.65}  # English and Nepali letters on their own are said this much slower than words
+# so many vowels at the start of a longer piece are not hurried. These two voices slur the first word otherwise; Laya does not, and is better left alone
 OPENING = {"lite": 2, "english": 1}
+COMMA = ((",", 0),)
 SHORT = 1.18  # one or two English words on their own are said this much slower
-LETTER_LEAST = 0.33  # seconds, at normal speed
-QUIET = 160  # below this nothing is heard
+LETTER_LEAST = 49  # frames of 10.7 ms that a letter lasts at least, at normal speed
+NORMAL = 1.3  # how.speed at the default rate
+LETTER_LEVEL = 5900  # how loud letters are: some come out four times softer than others
+HEARD = 160  # nothing softer than this is heard
+QUIET = 650  # softer than this does not count for the level
 KEEP_BYTES = 3000000  # short things said again (letters, "button") are kept
 
 
@@ -36,19 +39,21 @@ def silence(ms):
     return b"\0\0" * int(SAMPLE_RATE * ms / 1000)
 
 
-def _cut(read, most):
-    """The first bytes of a piece, faded out at the end and without the silence at the start, for a letter that is to be heard at once."""
+def _letter(read, gain):
+    """The sound of a letter: heard at once, and as loud as every other letter."""
     got = b""
-    while len(got) < most:
+    while True:
         data = read(BLOCK)
         if not data:
             break
         got += data
-    sound = array.array("h", got[:most])
-    for i in range(1, min(FADE, len(sound)) + 1):
-        sound[-i] = int(sound[-i] * i / float(FADE))
-    start = next((i for i, s in enumerate(sound) if s > QUIET or s < -QUIET), 0)
-    return sound[max(0, start - 120):].tobytes()
+    sound = array.array("h", got)
+    loud = [s * s for s in sound[::4] if s > QUIET * gain or s < -QUIET * gain]
+    if not loud:
+        return got
+    by = min(LETTER_LEVEL * gain / (sum(loud) / float(len(loud))) ** 0.5, 5.0, 31000.0 / max(max(sound), -min(sound)))
+    start = next(i for i, s in enumerate(sound) if s > HEARD * gain or s < -HEARD * gain)  # there is one: some are loud
+    return array.array("h", [int(s * by) for s in sound[max(0, start - 120):]]).tobytes()
 
 
 class Speaker(object):
@@ -177,24 +182,24 @@ class Speaker(object):
     def _say(self, turn, piece, how):
         name = "english" if piece.lang == "en" else how.voice
         key = None
-        if len(piece.phones) <= 14 or piece.keep:
-            key = (name, tuple(piece.phones), tuple(piece.stress), piece.keep, piece.close, how.speed, how.pitch, how.expression, how.gain)
+        if len(piece.phones) <= 14 or piece.letter:
+            key = (name, tuple(piece.phones), tuple(piece.stress), piece.before, piece.after, how.speed, how.pitch, how.expression, how.gain)
             hit = self._kept.pop(key, None)
             if hit:
                 self._kept[key] = hit
                 return self._play(turn, piece, hit[0], iter([hit[1]]))
         voice = self._voice(name)
-        if piece.keep:
-            speed = how.speed * LETTER[piece.lang]
-            ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain)
+        if piece.letter:
+            pace = how.speed if how.speed < NORMAL else (NORMAL * how.speed) ** 0.5  # at a fast rate letters hurry less than sentences
+            speed = pace * LETTER["en" if piece.before else "ne"]
+            ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain, 0, piece.before, piece.after, int(LETTER_LEAST / max(pace, 0.8)), 0, 2)
         else:
             opening, short = OPENING.get(name, 0), piece.phones.count("<sp>") + piece.phones.count("|") < 2
             speed = how.speed / (SHORT if piece.lang == "en" and short else 1.0)
-            ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain, opening, opening > 0 and (piece.lang == "en" or not short), piece.close and short, 2 if opening else 1)
-        if piece.keep and ends:  # e and o can be over before they are heard
-            short = ends[piece.keep - 1] / (SAMPLE_RATE * LETTER_LEAST / how.speed)
-            if short < 1:
-                ends = voice.start(piece.phones, piece.stress, speed * max(short, 0.4), SQUEEZE_FROM, how.pitch, how.expression, how.gain)
+            if piece.lang == "en" and short:
+                opening = 0
+            before = piece.before or (COMMA if opening and not short else ())
+            ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain, opening, before, piece.after, 0, 2 if opening else 1)
         if ends is None:
             return turn == self._turn
         if turn != self._turn:
@@ -202,8 +207,8 @@ class Speaker(object):
         whole = []
 
         def blocks():
-            if piece.keep:
-                data = _cut(voice.read, 2 * ends[piece.keep - 1] + 512)
+            if piece.letter:
+                data = _letter(voice.read, how.gain)
                 if data:
                     whole.append(data)
                     yield data

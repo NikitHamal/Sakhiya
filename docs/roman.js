@@ -67,6 +67,10 @@
     let t = SK.expand(text);
     if (!/[A-Za-z]/.test(t)) return SK.normalize(t, lang);
     if (lang.startsWith("thr")) t = t.replace(/[A-Za-z][A-Za-z'~]*/g, m => SK.strong(m, lang) ?? m);
+    if (SK.englishToDeva && /[A-Za-z]/.test(t)) {
+      if (SK.needsEnglish(t)) await SK.loadEnLexicon((self.SAKHIYA_BASE || "") + (SK.EN_LEXICON_URL || "data/en_lexicon.v1.bin.gz"));
+      t = SK.englishToDeva(t);
+    }
     if (/[A-Za-z]/.test(t)) {
       const T = await engine();
       if (T) { try { t = await T.transliterate(t, { lang: "ne", mode: "byakaran" }); } catch (e) { console.warn("transliterate failed", e); } }

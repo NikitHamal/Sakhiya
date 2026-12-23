@@ -996,7 +996,7 @@ class SakhiyaWeb {
     let gPrev = null, enWordCount = 0;
     for (let ci = 0; ci < chunks.length; ci++) {
       const { text: chunk, gapMs, rateMult } = chunks[ci];
-      const speed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
+      const chunkSpeed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
       const vo = isEn
         ? SK.vocaSymbolsEn(chunk, c.symbols)
         : (isBi ? SK.vocaSymbolsBi(chunk, biLang, c.symbols) : SK.vocaSymbols(chunk, lang));
@@ -1004,9 +1004,19 @@ class SakhiyaWeb {
         if (!vo.words || vo.words.length === 0) continue;
         enWordCount += vo.words.length;
       }
-      const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
-      const st = vo.stress || new Array(ids.length).fill(0);
       phs.push(vo.sym.join(" "));
+      // words said along with this chunk but not heard, so that a letter or a word on its own is not swallowed
+      const hid = !isBi && !evalClean && SK.hiddenFor && (isEn || chunks.length === 1) ? SK.hiddenFor(isEn ? chunk : text, vo, isEn) : null;
+      let sym = vo.sym, stress = vo.stress, from = 0, to = 0, speed = chunkSpeed;
+      if (hid) {
+        const seq = hid.said || sym.slice(1, -1).map((p, i) => [p, stress[i + 1]]), all = [...hid.before, ...seq, ...hid.after];
+        sym = [sym[0], ...all.map(x => x[0]), sym[sym.length - 1]];
+        stress = [0, ...all.map(x => x[1]), 0];
+        from = 1 + hid.before.length; to = from + seq.length;
+        speed *= hid.slower;
+      }
+      const ids = sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
+      const st = stress || new Array(ids.length).fill(0);
       const encFeeds = {
         tokens: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
       };
@@ -1026,6 +1036,14 @@ class SakhiyaWeb {
         if (commaId >= 0 && ids[i] === commaId && i > 0 && i < ids.length - 2) fr = Math.max(fr, commaMin);
         durs[i] = fr;
         T += fr;
+      }
+      if (hid && hid.least) {   // hold the vowels of a letter until it is long enough to be heard
+        const least = Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed)));
+        const isV = i => vowelSet.has(ids[i]);
+        let all = 0, vowels = 0;
+        for (let i = from; i < to; i++) { all += durs[i]; if (isV(i)) vowels += durs[i]; }
+        const by = vowels ? Math.min(3, (vowels + Math.max(0, least - all)) / vowels) : 1;
+        for (let i = from; i < to; i++) if (isV(i)) { const d = Math.round(durs[i] * by); T += d - durs[i]; durs[i] = d; }
       }
       if (T < 1) continue;
       const soundKinds = Array.isArray(c.sound_kind) ? c.sound_kind
@@ -1081,11 +1099,24 @@ class SakhiyaWeb {
       }
       const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
       const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
-      const w = self.LayaSF.synthesize(
+      let w = self.LayaSF.synthesize(
         decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
         T, lead, trail, c, 42 + ci * 7919, vm, mvf, hiss
       );
-      for (let t = 0, hopLen = w.length / T; t < T; t++) {
+      const hopLen = w.length / T;
+      if (hid) {
+        let a = 0, b = 0;
+        for (let i = 0; i < to; i++) { if (i < from) a += durs[i]; b += durs[i]; }
+        a -= from > 1 ? Math.min(1, durs[from - 1]) : durs[0];
+        b += hid.after.length ? Math.min(3, durs[to]) : durs[to];
+        w = w.slice(Math.round(a * hopLen), Math.round(b * hopLen));
+        const fadeIn = from > 1 ? Math.min(120, w.length >> 1) : 0, fadeOut = Math.min(480, w.length >> 1);
+        for (let i = 0; i < fadeIn; i++) w[i] *= i / fadeIn;
+        for (let i = 0; i < fadeOut; i++) w[w.length - 1 - i] *= i / fadeOut;
+        hiss.copyWithin(0, a, b);
+        T = b - a;
+      }
+      for (let t = 0; t < T; t++) {
         if (hiss[t]) hisses.push([madeSamples + Math.round(t * hopLen), madeSamples + Math.round((t + 1) * hopLen)]);
       }
       if (!evalClean && isLong && w.length > 0) {
@@ -1131,6 +1162,8 @@ class SakhiyaWeb {
   }
   async say(text, opt = {}) {
     if (this.laya) return this._sayLaya(text, opt);
+    // these voices hurry over a letter that stands alone
+    if (!opt.eval_clean && (opt.lang || "ne") === "ne" && SK.isLetter && SK.isLetter(text)) opt = Object.assign({}, opt, { rate: 0.8 * Number(opt.rate || this.cfg.default_speed || 1) });
     if (this.studio) return this._sayStudio(text, opt);
     if (this.tag && !opt._notags && TAG_RE.test(String(text))) return this.sayTags(text, opt);
     if (this.bi && opt.lang !== "sa") return this.sayBi(text, opt);

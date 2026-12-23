@@ -43,11 +43,11 @@ def website():
     words = sorted(set(json.loads((DOCS / "data/frontend.json").read_text(encoding="utf-8"))["ne"].values()))
     en = [line.split(b"\t", 1)[0].decode("ascii") for line in gzip.decompress((DOCS / "data/en_lexicon.v1.bin.gz").read_bytes()).splitlines()[1:]]
     random.Random(1).shuffle(en)
-    en = en[:4000]
+    en = [w for w in en if w[-1] != "'"][:4000]  # an apostrophe at the end is a quotation mark
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "in.json").write_text(json.dumps([words, en]))
         subprocess.run(["node", str(HERE / "site_text.cjs"), d + "/in.json", d + "/out.json"], check=True)
-        ne_site, en_site, stress = json.loads((Path(d) / "out.json").read_text())
+        ne_site, en_site, stress = json.loads((Path(d) / "out.json").read_text())[:3]
     diff = [(w, s) for w, s in zip(words, ne_site) if w[-1] != "ः" and " ".join(p for p, _ in T._nepali_phones(T.tidy(w))) != s]
     check("Nepali words say what the website says", len(diff) <= 6, "%d words, different: %s" % (len(words), diff[:5]))
     diff = [w for w, p, s in zip(words, ne_site, stress) if " ".join(q for q, _ in T._nepali_phones(T.tidy(w))) == p and "".join(str(q) for _, q in T._nepali_phones(T.tidy(w))) != s]
@@ -157,7 +157,7 @@ def names():
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "in.json").write_text(json.dumps([[w for w, _ in listed], more]))
         subprocess.run(["node", str(HERE / "site_text.cjs"), d + "/in.json", d + "/out.json"], check=True)
-        ne, en, _ = json.loads((Path(d) / "out.json").read_text())
+        ne, en = json.loads((Path(d) / "out.json").read_text())[:2]
     diff = [w for (w, _), s in zip(listed, ne) if " ".join(p for p, _ in T._nepali_phones(T.roman.to_devanagari(w))) != s]
     check("names in English letters say what the website says", not diff, "%d names, different: %s" % (len(listed), diff[:5]))
     diff = [w for w, s in zip(more, en) if " ".join(p for p, _ in english.word(w)) != s]
@@ -170,8 +170,9 @@ def names():
 def letters():
     for c in "कठझnews":
         p, = T.characters(c)
-        check("only the first %s is heard" % c, p.keep and p.phones[:p.keep] and (p.lang == "en" or p.phones[p.keep] == "|"), p.phones)
-    check("words are heard whole", all(p.keep is None for p in T.pieces(["नमस्ते hello"])[0]))
+        check("%s is said in a sentence of which only it is heard" % c, p.letter and p.phones and p.after and (p.lang == "ne" or p.before[-1] == (".", 0)), p.phones)
+    ne, en = T.pieces(["नमस्ते", "hello"])[0]
+    check("a lone English word has a lead-in, a Nepali one does not", not ne.before and en.before and en.after and not (ne.letter or en.letter))
 
 
 def behaviour():
@@ -229,7 +230,23 @@ def speed():
     check("fast enough", warm < 0.002, "%.2f ms a phrase, %.1f ms the first time" % (warm * 1e3, cold * 1e3 / 4))
 
 
+def english_in_nepali():
+    """English words and letters in the Nepali voices are said alike by the website and the add-on."""
+    want = {"b": "bi", "w": "ɖʌbʌlju", "x": "eks", "Facebook": "pʰesbuk", "file": "pʰail", "Google": "gugʌl", "Lite": "laiʈ", "news": "njudz", "NVDA": "enbʱiɖie", "police": "pulis"}
+    words = list(want) + "computer settings folder data camera application notification download keyboard password internet menu account language PDF USB YouTube online printer digital".split() + list("acdefghijklmnopqrstuvyz")
+    roman = ["timi kasto chau", "k garne", "xa", "ma ghar jaanchhu", "namaste", "bazar", "khana khayau"]
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "in.json").write_text(json.dumps([[], [], words, roman]))
+        subprocess.run(["node", str(HERE / "site_text.cjs"), d + "/in.json", d + "/out.json"], check=True)
+        site, left = json.loads((Path(d) / "out.json").read_text())[3:]
+    ours = ["".join(p for p, _ in english.nepali_word(w)) for w in words]
+    diff = [(w, a, b) for w, a, b in zip(words, ours, site) if a != b or want.get(w, a) != a]
+    check("English in the Nepali voices", not diff, "%d words, different: %s" % (len(words), diff[:5]))
+    check("Nepali in English letters is not taken for English", left == roman, left)
+
+
 speed()
+english_in_nepali()
 if len(sys.argv) > 1:
     gold()
 website()

@@ -34,7 +34,9 @@ typedef struct {
 	int32_t opening;   /* how many vowels the opening has */
 	int32_t max_lead;  /* keep at most this many 10.7 ms frames of silence, or of punctuation, before the first sound (-1 = all) */
 	int32_t max_trail; /* the same after the last sound; punctuation there is a pause and stays */
-	int32_t bare_end;  /* 1 = punctuation at the end is only there for the tone, and counts as silence too */
+	int32_t hidden;    /* this many tokens after the first one are not heard: a lead-in, which makes a lone word or letter sound as it does in a sentence */
+	int32_t hidden_end; /* the same before the last one */
+	int32_t least;     /* the sounds heard last at least this many frames: vowels are held until they do */
 	uint32_t seed;     /* breath noise */
 	int32_t raw;       /* 1 = no levelling or limiting, for tests */
 } sk_params;

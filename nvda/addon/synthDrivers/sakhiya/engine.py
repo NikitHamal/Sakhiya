@@ -24,7 +24,9 @@ class Params(C.Structure):
         ("opening", C.c_int32),
         ("max_lead", C.c_int32),
         ("max_trail", C.c_int32),
-        ("bare_end", C.c_int32),
+        ("hidden", C.c_int32),
+        ("hidden_end", C.c_int32),
+        ("least", C.c_int32),
         ("seed", C.c_uint32),
         ("raw", C.c_int32),
     ]
@@ -60,18 +62,18 @@ class Voice(object):
             raise RuntimeError("The voice file %s could not be read" % name)
         self._buffer = (C.c_int16 * self.BLOCK)()
 
-    def start(self, phones, stress, speed, squeeze_from, pitch, expression, gain, opening=0, comma=False, close=False, max_lead=1, max_trail=3):
+    def start(self, phones, stress, speed, squeeze_from, pitch, expression, gain, opening=0, before=(), after=(), least=0, max_lead=1, max_trail=3):
         """Prepares a piece. -> for each phone, the sample where it ends; None if cancelled.
 
-        The voices learned from whole sentences, and slur the start of short, quick things. opening: the sounds up to this many
-        vowels are not hurried. comma, close: a comma before and a full stop after that shape the sound, and are cut off.
+        The voices learned from whole sentences, and swallow a word or a letter that stands alone. before, after: (phone, stress)
+        said with it but not heard, so that it sounds as it does in a sentence. opening: the sounds up to this many vowels are not
+        hurried. least: what is heard lasts at least this many frames.
         """
-        before, after = [","] if comma else [], ["."] if close else []
         n = len(before) + len(phones) + len(after) + 2
-        ids = (C.c_int32 * n)(*[self._ids[p] for p in [self._edges[0]] + before + list(phones) + after + [self._edges[1]]])
-        marks = (C.c_int32 * n)(*([0] * (1 + len(before)) + list(stress)))
+        ids = (C.c_int32 * n)(*[self._ids[p] for p in [self._edges[0]] + [x for x, _ in before] + list(phones) + [x for x, _ in after] + [self._edges[1]]])
+        marks = (C.c_int32 * n)(*([0] + [s for _, s in before] + list(stress) + [s for _, s in after]))
         ends = (C.c_int32 * n)()
-        p = Params(speed, squeeze_from, pitch, expression, gain, 1.0, ONSET, opening, max_lead, max_trail, close, 42, 0)
+        p = Params(speed, squeeze_from, pitch, expression, gain, 1.0, ONSET, opening, max_lead, max_trail, len(before), len(after), least, 42, 0)
         total = self._lib.sk_start(self._handle, ids, marks, n, C.byref(p), ends)
         if total < 0:
             raise RuntimeError("sk_start returned %d for %s" % (total, " ".join(phones)))

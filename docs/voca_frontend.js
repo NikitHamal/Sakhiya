@@ -215,8 +215,11 @@
     return m && !(SK.splitAcronymWord && SK.splitAcronymWord(w)) ? [m[0], w.slice(m[0].length)] : null;
   }
   const loanW = (w, ph) => w[0] === "व" && ph[0] === "b" ? ["w"].concat(ph.slice(1)) : ph;
+  // English words as deva() spelled them -> the phones they were spelled from, so that no spelling rule can change them
+  const HEARD = new Map();
   function sayWord(w) {
     w = w.normalize("NFC").trim();
+    if (HEARD.has(w)) return HEARD.get(w).slice();
     for (const [rx, by] of J_SPELL) w = w.replace(rx, by);
     const cut = seam(w);
     if (cut) {
@@ -554,7 +557,7 @@
     "kilohertz":"k ˈɪ l ə h ˌɜː t s","megahertz":"m ˈɛ ɡ ə h ˌɜː t s","gigahertz":"ɡ ˈɪ ɡ ə h ˌɜː t s","hertz":"h ˈɜː t s",
     "kilobytes":"k ˈɪ l ə b ˌaɪ t s","megabytes":"m ˈɛ ɡ ə b ˌaɪ t s","megabyte":"m ˈɛ ɡ ə b ˌaɪ t","gigabytes":"ɡ ˈɪ ɡ ə b ˌaɪ t s","terabytes":"t ˈɛ ɹ ə b ˌaɪ t s",
     "milliseconds":"m ˈɪ l ɪ s ˌɛ k ə n d z","kilometers":"k ɪ l ˈɑː m ɪ t ɚ z","centimeters":"s ˈɛ n t ɪ m ˌiː t ɚ z","millimeters":"m ˈɪ l ɪ m ˌiː t ɚ z","kilograms":"k ˈɪ l ə ɡ ɹ ˌæ m z",
-    "sakhiya":"s ə k ˈiː ə","laya":"l ˈaɪ ə","compact":"k ə m p ˈæ k t","naturally":"n ˈæ tʃ ɚ ə l i","press":"p ɹ ˈɛ s","hear":"h ˈɪɹ","any":"ˈɛ n i","type":"t ˈaɪ p","right":"ɹ ˈaɪ t","your":"j ˈɔːɹ",
+    "sakhiya":"s ə k ˈiː j ə","laya":"l ˈɑː j ə","compact":"k ə m p ˈæ k t","naturally":"n ˈæ tʃ ɚ ə l i","press":"p ɹ ˈɛ s","hear":"h ˈɪɹ","any":"ˈɛ n i","type":"t ˈaɪ p","right":"ɹ ˈaɪ t","your":"j ˈɔːɹ",
     "because":"b ɪ k ˈɔː z","other":"ˈʌ ð ɚ","over":"ˈoʊ v ɚ","under":"ˈʌ n d ɚ","again":"ə ɡ ˈɛ n","always":"ˈɔː l w eɪ z","never":"n ˈɛ v ɚ","really":"ɹ ˈiː l i",
     "actually":"ˈæ k tʃ uː ə l i","different":"d ˈɪ f ɚ ə n t","important":"ɪ m p ˈɔːɹ t n̩ t","possible":"p ˈɑː s ə b əl","question":"k w ˈɛ s tʃ ə n","answer":"ˈæ n s ɚ","example":"ɪ ɡ z ˈæ m p əl",
     "number":"n ˈʌ m b ɚ","numbers":"n ˈʌ m b ɚ z","letter":"l ˈɛ t ɚ","music":"m j ˈuː z ɪ k","story":"s t ˈɔːɹ i","afternoon":"ˌæ f t ɚ n ˈuː n","friend":"f ɹ ˈɛ n d","family":"f ˈæ m ə l i",
@@ -651,7 +654,7 @@
       const word = line.slice(0, tab).toLowerCase();
       const pron = line.slice(tab + 1).trim();
       if (!pron) continue;
-      EN76_LEX[word] = parseEn76Spec(pron);
+      EN76_LEX[word] = pron;
       added++;
     }
     _enLexLoaded = true;
@@ -702,8 +705,15 @@
       const hit = lookupEnLexBin(w);
       if (hit) return hit;
     }
-    if (w in EN76_LEX) return EN76_LEX[w].map(x => [x[0], x[1]]);
+    if (w in EN76_LEX) {
+      const v = EN76_LEX[w];
+      return (typeof v === "string" ? parseEn76Spec(v) : v).map(x => [x[0], x[1]]);
+    }
     return null;
+  }
+  function hasEn76(w) {
+    if (w in EN76_LEX) return true;
+    return _enLexBin ? Boolean(lookupEnLexBin(w)) : false;
   }
   function biSeqToEn76(seq) {
     const mapped = seq.map(([p, st]) => {
@@ -794,11 +804,23 @@
       return [p, hit ? 1 : 0];
     });
   }
+  const LETTERS76 = { a: "ˈeɪ", b: "b ˈiː", c: "s ˈiː", d: "d ˈiː", e: "ˈiː", f: "ˈɛ f", g: "dʒ ˈiː", h: "ˈeɪ tʃ", i: "ˈaɪ", j: "dʒ ˈeɪ", k: "k ˈeɪ", l: "ˈɛ l", m: "ˈɛ m", n: "ˈɛ n", o: "ˈoʊ", p: "p ˈiː", q: "k j ˈuː", r: "ˈɑːɹ", s: "ˈɛ s", t: "t ˈiː", u: "j ˈuː", v: "v ˈiː", w: "d ˈʌ b əl j uː", x: "ˈɛ k s", y: "w ˈaɪ", z: "z ˈɛ d" };
+  const CAPITAL_WORDS = new Set("RAM ROM GIF JPEG NASA NATO WIFI UNESCO UNICEF COVID SIM PIN LAN WAN SAARC PABSON".split(" "));
+  const COMMON_CAPS = new Set("IT US UN AM PM ID TV PC CD AI UI OS IP HR PR VP EU UK IE".split(" "));
+  function spell76(w) {
+    const out = [];
+    for (const c of w) out.push(...parseEn76Spec(LETTERS76[c]));
+    const last = out.reduce((a, x, i) => x[1] === 1 ? i : a, -1);
+    return out.map(([p, st], i) => [p, st === 1 && i !== last ? 2 : st]);
+  }
   function en76Word(word) {
     const orig = String(word || "").replace(/^'+|'+$/g, "");
     const raw = String(word || "").toLowerCase();
     const w = orig.toLowerCase();
     if (!w) return [];
+    if (w.length === 1 && LETTERS76[w]) return parseEn76Spec(LETTERS76[w]);
+    // capitals are said letter by letter (PDF, IT), unless they make a word (OPEN, NASA)
+    if (/^[A-Z]{2,5}$/.test(orig) && !CAPITAL_WORDS.has(orig) && (COMMON_CAPS.has(orig) || !/[AEIOUY]/.test(orig) || !hasEn76(w))) return w in RAW_EN76_LEX ? lookupEn76(w) : spell76(w);
     const hit = lookupEn76(w) || (raw !== w ? lookupEn76(raw) : null);
     if (hit) return hit;
     if (w.includes("-")) {
@@ -878,6 +900,8 @@
         rawSeq = [["eɪ", 1], ["z", 0]];
       } else if (tok.toLowerCase() === "a" && nextTok.toLowerCase() === "m") {
         rawSeq = [["eɪ", 2]];
+      } else if ((tok === "a" || (tok === "A" && !/^[A-Za-z]/.test(prevTok))) && /^[A-Za-z]/.test(nextTok)) {
+        rawSeq = [["ə", 0]];
       } else {
         rawSeq = en76Word(tok);
       }
@@ -900,6 +924,139 @@
     sym.push("<eos>"); st.push(0);
     return { sym, stress: st, words, norm, hasSpeech: words.length > 0 };
   }
+  // ---------- English in the Nepali voices
+  // "Facebook", "PDF" and single letters are written in Devanagari the way they are said in Nepal, before any voice sees them.
+  // Only Nepali typed in English letters is left for the transliterator, which would read b as बीबी and Facebook as फकेबूक.
+  const TO_NEPALI = { "t": "ʈ", "ɾ": "ʈ", "d": "ɖ", "ɡ": "g", "f": "pʰ", "v": "bʱ", "θ": "t̪ʰ", "ð": "d̪", "z": "dz", "ʒ": "dz", "ɹ": "r", "tʃ": "ts", "dʒ": "dz", "ʔ": "",
+    "ə": "ʌ", "ɐ": "ʌ", "ɚ": "ʌ r", "ᵻ": "i", "ɪ": "i", "iː": "i", "ɛ": "e", "æ": "j a", "ɑː": "a", "ɔː": "ʌ", "ɔ": "ʌ", "ʊ": "u", "uː": "u", "ɜː": "ʌ r",
+    "eɪ": "e", "aɪ": "a i", "ɔɪ": "ʌ i", "oʊ": "o", "aʊ": "a u", "iə": "i j a", "oː": "o", "ɑːɹ": "a r", "ɔːɹ": "o r", "oːɹ": "o r", "ɪɹ": "i j ʌ r",
+    "ɛɹ": "e r", "ʊɹ": "u r", "aɪɚ": "a j ʌ r", "aɪə": "a j ʌ", "əl": "ʌ l", "n̩": "ʌ n" };
+  // words with a Nepali form of their own
+  const NEPALI_FORM = { data: "डाटा", police: "पुलिस", engineer: "इन्जिनियर", menu: "मेनु", account: "एकाउन्ट", language: "ल्याङ्ग्वेज" };
+  function nepaliPhones(raw) {
+    if (raw.toLowerCase() in NEPALI_FORM) return sayWord(NEPALI_FORM[raw.toLowerCase()]);
+    const out = [], word = en76Word(raw), vowels = word.filter(x => TO_NEPALI[x[0]] && /[ʌaiueo]/.test(TO_NEPALI[x[0]]));
+    // a weak vowel written i is said i: application, notification
+    const written = (raw.toLowerCase().match(/[aeiouy]+(?!$)|[aiouy]+$/g) || []), even = written.length === vowels.length;
+    let v = -1;
+    word.forEach(([p], i) => {
+      let seq = p in TO_NEPALI ? TO_NEPALI[p].split(" ").filter(Boolean) : [p];
+      const last = out[out.length - 1];
+      if (vowels.includes(word[i]) && ++v >= 0 && even && p === "ə" && written[v] === "i") seq = ["i"];
+      if (p === "æ" && (!last || "jrlw".includes(last))) seq = !last ? ["e"] : last === "j" ? ["a"] : seq;
+      if (p === "ə" && i === word.length - 1 && i && /a$/i.test(raw)) seq = ["a"];   // data, camera
+      if (p === "uː" && last === "n" && /n[e]?[uw]/i.test(raw)) seq = ["j", "u"];   // news
+      out.push(...seq);
+    });
+    return out;
+  }
+  const D_CONS = { "k": "क", "kʰ": "ख", "g": "ग", "gʱ": "घ", "ŋ": "ङ", "ts": "च", "tsʰ": "छ", "dz": "ज", "dzʱ": "झ", "ʈ": "ट", "ʈʰ": "ठ", "ɖ": "ड", "ɖʱ": "ढ", "t̪": "त", "t̪ʰ": "थ", "d̪": "द", "d̪ʱ": "ध", "n": "न", "p": "प", "pʰ": "फ", "b": "ब", "bʱ": "भ", "m": "म", "j": "य", "r": "र", "l": "ल", "w": "व", "s": "स", "ʃ": "श", "h": "ह" };
+  const D_VOW = { "ʌ": ["अ", ""], "a": ["आ", "ा"], "i": ["इ", "ि"], "u": ["उ", "ु"], "e": ["ए", "े"], "o": ["ओ", "ो"] };
+  function spellDeva(phones) {
+    let out = "", open = false;
+    phones.forEach((p, i) => {
+      if (D_CONS[p]) { out += (open ? "्" : "") + D_CONS[p]; open = true; }
+      else if (D_VOW[p]) {
+        const end = i === phones.length - 1 || (i === phones.length - 2 && D_CONS[phones[i + 1]]);
+        let v = D_VOW[p][open ? 1 : 0];
+        if (p === "i" && end) v = open ? "ी" : "ई";
+        if (p === "u" && i === phones.length - 1) v = open ? "ू" : "ऊ";
+        out += v; open = false;
+      }
+    });
+    return out;
+  }
+  function englishDeva(raw) {
+    if (raw.toLowerCase() in NEPALI_FORM) return NEPALI_FORM[raw.toLowerCase()];
+    const phones = nepaliPhones(raw).filter(p => D_CONS[p] || D_VOW[p]), w = spellDeva(phones).normalize("NFC");
+    if (w && !HEARD.has(w)) { if (HEARD.size > 5000) HEARD.clear(); HEARD.set(w, phones); }
+    return w;
+  }
+  const SURE_NE = new Set(("chha chhu chu chhan chau chhau xa xu xau xan xas xaun xoro xora xori xito xata hoina haina chhaina chaina hunxa hunchha huncha hudaina garchhu garchu garne garnu gareko garyo garxu garchha "
+    + "mero hamro timro timi tapai tapain hajur sathi ghar gaun thau namaste dhanyabad dhanyabaad lai bata sanga pani tara kina kasto kata kahile kasari kati bholi aaja hijo bihana ramro ramrai mitho ekdam dherai "
+    + "thulo naya purano kura vayo bhayo thiyo hola hunu gara garnus aunu aau janu gako gayo aayo khana khanu khayo malai timilai usle maile tyo yesto testo yo ani kei kehi bhane bhanne hernu hera didi bhai dai "
+    + "bahini aama buwa nepali janchha janchhu dinchha").split(" "));
+  const WEAK_NE = new Set("ho ma ko le ke ra ta na ni la ka ki ya hai cha chan tar u aba sab k yo".split(" "));
+  // said in English inside Nepali too
+  const KEEP_EN = new Set(("file files folder phone mobile wifi internet message messages meeting office computer laptop screen email mail link password account video photo photos picture call online offline network data app "
+    + "update download upload school college class exam result bus ticket bank time date free busy sorry please thanks okay yes no good nice love happy birthday game team match movie music song send reply check open close "
+    + "save delete problem system website page button menu settings facebook youtube google whatsapp messenger instagram tiktok twitter viber windows android nvda pdf lite").split(" "));
+  const LATIN = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
+  const latinWords = t => String(t).match(LATIN) || [];
+  function sureNepali(w) {
+    return SURE_NE.has(w) || /^x[aeiou]/.test(w) && !/^x(?:i[ao]|ender|eno)/.test(w) || /chh/.test(w) || /(?:haru|harulai|lagyo|yeko|eko|iyo|laai|unu|inchha|nxa|nxu|rxa|rxu)$/.test(w) && !hasEn76(w);
+  }
+  // how each English-lettered word of a sentence is to be read: "en", or "ne" for the transliterator
+  function readLatin(text) {
+    const words = latinWords(text), low = words.map(w => w.toLowerCase().replace(/’/g, "'"));
+    const isName = w => !!(SK.nameDeva && SK.nameDeva(w));
+    const isEn = low.map((w, i) => w.length > 1 && (hasEn76(w) || /['-]/.test(w) || (w.endsWith("s") && hasEn76(w.slice(0, -1))) || (/(?:ing|ed|ly)$/.test(w) && en76Known(w))));
+    const caps = words.map(w => /^[A-Z]{2,5}s?$/.test(w) && !(hasEn76(w.toLowerCase()) && words.length > 2 && words.every(x => x === x.toUpperCase())));
+    const direct = (SK.F && SK.F.direct) || {};
+    const long = low.map((w, i) => i).filter(i => low[i].length > 1 && !caps[i]);
+    const sure = low.filter(sureNepali).length, weak = low.filter(w => WEAK_NE.has(w)).length;
+    const en = long.filter(i => isEn[i] && !sureNepali(low[i])).length, firmly = long.filter(i => isEn[i] && !(low[i] in direct) && !isName(low[i]) && !sureNepali(low[i]) && !WEAK_NE.has(low[i])).length;
+    const other = long.length - en;
+    const english = sure === 0 && (long.length === 0 ? !(weak && words.length > 1) : long.length === 1 ? firmly === 1 : firmly >= 1 && en >= 0.75 * long.length && firmly >= other + weak);
+    return words.map((w, i) => {
+      if (w.length === 1) return english || !(SURE_NE.has(low[i]) || "kuntrmyc".includes(w)) ? "en" : "ne";
+      if (caps[i] && (english || !isName(low[i]) && !WEAK_NE.has(low[i]) && !sureNepali(low[i]))) return "en";
+      if (KEEP_EN.has(low[i]) && !(low[i] in direct)) return "en";
+      if (/.{3}(?:able|ible|tion|sion|less|ness|ment|scripts?|ture|ware)$/.test(low[i]) && !(low[i] in direct)) return "en";
+      if (!english || isName(low[i])) return "ne";
+      return isEn[i] ? (long.length < 3 && low[i] in direct ? "ne" : "en") : looksNepali(low[i]) ? "ne" : "en";
+    });
+  }
+  const en76Known = w => hasEn76(w) || ["ing", "ed", "ly"].some(e => w.endsWith(e) && [w.slice(0, -e.length), w.slice(0, -e.length) + "e"].some(b => hasEn76(b)));
+  // Text with its English words and letters written in Devanagari; Nepali in English letters is left as it is.
+  function englishToDeva(text) {
+    return String(text).split(/(\n+|[।॥?!]+|\.(?=\s|$))/).map(part => {
+      if (!/[A-Za-z]/.test(part)) return part;
+      const how = readLatin(part), words = latinWords(part); let i = -1;
+      return part.replace(LATIN, w => {
+        i++;
+        if (how[i] !== "en") return w;
+        if (w === "a" && words[i + 1] && how[i + 1] === "en" && words[i + 1].length > 1) return "अ";
+        return w.split("-").map(englishDeva).join(" ");
+      });
+    }).join("");
+  }
+  // The dictionary is only fetched once a text has words in English letters
+  function needsEnglish(text) { return latinWords(text).some(w => w.length > 1); }
+  SK.englishToDeva = englishToDeva; SK.needsEnglish = needsEnglish; SK.readLatin = readLatin;
+
+  // ---------- what is said with a text but not heard
+  // The voices learned from whole sentences, and swallow a word or a letter that stands alone. So they are given a sentence, of
+  // which only the part that was asked for is heard: { before, after, least, slower }, or null. The NVDA add-on does the same.
+  const hiddenEn = {};
+  function quietEn(words, end) {
+    if (!hiddenEn[words + end]) { const v = vocaSymbolsEn(words); hiddenEn[words + end] = v.sym.slice(1, -1).map((p, i) => [p, v.stress[i + 1]]).concat([[end, 0]]); }
+    return hiddenEn[words + end];
+  }
+  const ONE_LETTER = /^[\u0904-\u0939\u0958-\u0961](?:[्][\u0915-\u0939])*$/;
+  const bareText = t => String(t).normalize("NFC").replace(/[\s.,;:!?।॥"'“”‘’()[\]]+/g, "");
+  function hiddenFor(original, vo, english) {
+    const bare = bareText(original);
+    const latin = /^[A-Za-z]$/.test(bare), said = vo.sym.slice(1, -1).map((p, i) => [p, vo.stress[i + 1]]);
+    if (!said.length) return null;
+    if (english) {
+      const ended = /^[,.?!;:—…]$/.test(said[said.length - 1][0]);
+      if (latin) return { before: quietEn("the letter", "."), after: ended ? [] : [[".", 0]], least: 38, slower: 0.85, letter: true };
+      if (vo.sym.filter(p => p === "<sp>").length < 2) return { before: quietEn("the word", "."), after: ended ? [] : [[".", 0]], least: 0, slower: 1 };
+      return { before: quietEn("the word", ","), after: [], least: 0, slower: 1 };
+    }
+    if (!latin && !ONE_LETTER.test(bare)) return null;
+    while (said.length && PAUSE.has(said[said.length - 1][0])) said.pop();
+    if (!said.length) return null;
+    const last = said[said.length - 1];
+    if (!latin && VOWELS.has(last[0])) said.push([last[0], 0]);   // क with its vowel held
+    const again = [["|", 0]].concat(said);
+    if (!latin) return { said, before: [], after: again.concat(again), least: 30, slower: 1, letter: true };
+    const w = vocaSymbols("अक्षर", "ne");
+    return { said, before: w.sym.slice(1, -1).map((p, i) => [p, w.stress[i + 1]]).concat([["|", 0]]), after: again, least: 30, slower: 0.85, letter: true };
+  }
+  const isLetter = text => /^[A-Za-z]$/.test(bareText(text)) || ONE_LETTER.test(bareText(text));
+  SK.hiddenFor = hiddenFor; SK.isLetter = isLetter;
   SK.v4Word = sayWord; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
   SK.setBiEnLexicon = setBiEnLexicon; SK.loadBiEnLexicon = loadBiEnLexicon; SK.hasBiEnLexicon = () => _biEnLexLoaded;
   SK.normalizeEn = normalizeEn; SK.en76Word = en76Word; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
