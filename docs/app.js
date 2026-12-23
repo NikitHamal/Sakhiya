@@ -12,7 +12,7 @@ const PRESETS = [
 ["समाचार · बैंकिङ","नेपाल राष्ट्र बैंकका अनुसार पछिल्लो एक वर्षमा मोबाइल बैंकिङ र क्यूआर कोडमार्फत हुने डिजिटल कारोबारमा उल्लेखनीय वृद्धि भएसँगै साइबर सुरक्षामा विशेष सतर्कता अपनाइएको छ।","ne"],
 ["समाचार · मौसम","पश्चिमी वायुको सामान्य प्रभावका कारण आज काठमाडौँ उपत्यका लगायत पहाडी भूभागमा मौसम आंशिक बदली रहे पनि आन्तरिक तथा अन्तर्राष्ट्रिय हवाई उडानहरू नियमित रूपमा सञ्चालन भइरहेका छन्।","ne"],
 ["English · Greeting","Hello! I'm Sakhiya Laya, a compact English voice running right in your browser. Type any sentence here and press Speak to hear it.","en"],
-["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 4.94 megabyte model can speak naturally right on your laptop or phone!","en"]];
+["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 5.2 megabyte model can speak naturally right on your laptop or phone!","en"]];
 // Multipliers on each model's recommended delivery (1.00 = recommended).
 const SLIDERS = [["speed", "Speed", .7, 1.5, .01, 1, "×"], ["pause", "Pauses", .3, 2.5, .01, 1, "×"], ["expression", "Expressiveness", .5, 1.8, .01, 1, "×"], ["pitch", "Pitch", -.6, .6, .01, 0, ""], ["energy", "Loudness", .6, 1.5, .01, 1, "×"]];
 const put = (id, t) => { const e = $(id), n = e.lastElementChild; if (n) n.textContent = t; e.hidden = !t; };
