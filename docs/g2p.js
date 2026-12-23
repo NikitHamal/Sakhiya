@@ -22,7 +22,13 @@ const numWords = n => { if (n < 100) return F.num_u[n]; for (const [v, w] of BIG
 const digitsWords = s => [...s].map(c => F.num_u[+c]).join(" ");
 const yearWords = y => numWords(Math.floor(y / 100)) + " सय" + (y % 100 ? " " + numWords(y % 100) : "");
 const numTok = t => { t = t.replace(/,/g, ""); if (t.includes(".")) { const [a, b] = t.split("."); return numWords(+(a || 0)) + " दशमलव " + digitsWords(b); } if (t.length === 3 && t[0] === "0" && t[1] !== "0") return F.num_u[0] + " " + numWords(+t); if (t.length > 1 && t[0] === "0") return digitsWords(t); if (t.length > 13) return digitsWords(t); return numWords(+t); };
-const NUM = "\\d[\\d,]*(?:\\.\\d+)?";
+// commas belong to a number only when they group its digits (१,५०० or ५,००,०००, but not १,२,३ or "मे ५, २०२६")
+const NUM = "(?:\\d+(?:,\\d{2,3})*,\\d{3}(?!\\d)|\\d+)(?:\\.\\d+)?";
+// रु 2.5 करोड -> दुई दशमलव पाँच करोड रुपैयाँ: the money word comes after लाख and करोड, and takes their ending (करोडको -> करोड रुपैयाँको)
+const SCALES = {"हजार":"हजार","लाख":"लाख","करोड":"करोड","अर्ब":"अर्ब","खर्ब":"खर्ब","मिलियन":"मिलियन","बिलियन":"बिलियन","ट्रिलियन":"ट्रिलियन","thousand":"हजार","lakhs":"लाख","lakh":"लाख","crores":"करोड","crore":"करोड","million":"मिलियन","billion":"बिलियन","trillion":"ट्रिलियन","mn":"मिलियन","bn":"बिलियन"};
+const SCALE = "(?:" + Object.keys(SCALES).join("|") + ")", ENDING = "(?:को|का|की|मा|ले|लाई|बाट|सम्म|भन्दा|देखि|सहित|बराबर)", END = "(?![\\u0900-\\u097FA-Za-z])";
+const AMOUNT = `(${NUM})(?:((?:\\s*${SCALE}\\s+${NUM})*\\s*${SCALE})(${ENDING})?${END}(?:\\s*(?:रुपैयाँ|डलर)(?!ँ))?)?`;
+const money = (n, scale, ending, word) => numTok(n) + (scale ? scale.replace(new RegExp(SCALE, "gi"), w => " " + SCALES[w.toLowerCase()] + " ").replace(new RegExp(NUM, "g"), m => numTok(m)).replace(/\s+/g, " ").trimEnd() : "") + " " + word + (ending || "");
 // Standard Nepali abbreviations, read as words. Mirrors sakhiya/numbers.py _NE_ABBREVS.
 const NE_ABBREVS = [["जि\\.\\s*प्र\\.\\s*का\\.","जिल्ला प्रशासन कार्यालय"],["प्रा\\.\\s*डा\\.","प्राध्यापक डाक्टर"],["डा\\.","डाक्टर"],["प्र\\.\\s*म\\.","प्रधानमन्त्री"],
   ["[वब]ि\\.\\s*सं\\.","विक्रम संवत्"],["[ईइ]\\.\\s*सं\\.","ईस्वी संवत्"],["कि\\.\\s*ग्रा\\.","किलोग्राम"],["से\\.\\s*म[िी]\\.","सेन्टिमिटर"],["मि\\.\\s*म[िी]\\.","मिलिमिटर"],
@@ -43,17 +49,17 @@ function expandNumbersOnly(text) {
   // Read a leading sign before punctuation is discarded. Leave dates, ranges and phone separators intact.
   t = t.replace(/(^|[\s(=:])[-−](?=\d)/g, "$1माइनस ");
   const units = { "km/h": "किलोमिटर प्रति घण्टा", "m/s": "मिटर प्रति सेकेन्ड", mg: "मिलिग्राम", g: "ग्राम", kg: "किलोग्राम", "µg": "माइक्रोग्राम", "μg": "माइक्रोग्राम", mcg: "माइक्रोग्राम", ml: "मिलिलिटर", l: "लिटर", cm: "सेन्टिमिटर", mm: "मिलिमिटर", tb: "टिबी", gb: "जिबी", mb: "एमबी", kb: "केबी", ghz: "गिगाहर्ज", mhz: "मेगाहर्ज", khz: "किलोहर्ज", hz: "हर्ज" };
-  t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s*(km\/h|m\/s|ghz|mhz|khz|hz|mg|kg|[µμ]g|mcg|ml|cm|mm|tb|gb|mb|kb|g|l)\b/gi, (_, n, unit) => numTok(n) + " " + units[unit.toLowerCase()]);
+  t = t.replace(new RegExp(`(${NUM})\\s*(km/h|m/s|ghz|mhz|khz|hz|mg|kg|[µμ]g|mcg|ml|cm|mm|tb|gb|mb|kb|g|l)\\b`, "gi"), (_, n, unit) => numTok(n) + " " + units[unit.toLowerCase()]);
   for (const [re, w] of NE_ABBREVS) t = t.replace(re, (m, p) => p + w);
   t = t.replace(/(^|[\s(+\-])\.(\d+)/g, "$10.$2");
   t = t.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/g, (m, y, mo, d) => (mo >= 1 && mo <= 12 && d >= 1 && d <= 32) ? `${numWords(+y)} साल ${F.months[mo - 1]} ${numWords(+d)} गते` : m);
   // 8:30 / 8:30 बजे / 8:30 baje -> "आठ बजेर तिस मिनेट" (a following बजे/baje is absorbed, never doubled)
   t = t.replace(/\b(\d{1,2}):(\d{2})\b(?:\s*(?:बजे|baje\b))?/gi, (m, h, mi) => +mi ? `${numWords(+h)} बजेर ${numWords(+mi)} मिनेट` : `${numWords(+h)} बजे`);
   // currency before the number; रु/रू must start a word (मानिसहरू ५ is not "five rupees")
-  t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])ने\\.\\s*(?:रु|रू)\\.?\\s*(${NUM})`, "g"), (m, p, n) => p + numTok(n) + " नेपाली रुपैयाँ");
-  t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])(?:रु\\.?|रू\\.?|Rs\\.?|NPR)\\s*(${NUM})`, "g"), (m, p, n) => p + numTok(n) + " रुपैयाँ");
+  t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])ने\\.\\s*(?:रु|रू)\\.?\\s*${AMOUNT}`, "gi"), (m, p, n, x, e) => p + money(n, x, e, "नेपाली रुपैयाँ"));
+  t = t.replace(new RegExp(`(^|[^\\u0900-\\u097FA-Za-z])(?:रु\\.?|रू\\.?|Rs\\.?|NPR)\\s*${AMOUNT}`, "gi"), (m, p, n, x, e) => p + money(n, x, e, "रुपैयाँ"));
   t = t.replace(new RegExp(`(${NUM})\\s*(?:रु|रू)\\.?(?![\\u0900-\\u097F])`, "g"), (m, n) => numTok(n) + " रुपैयाँ");
-  t = t.replace(new RegExp(`\\$\\s*(${NUM})`, "g"), (m, n) => numTok(n) + " डलर");
+  t = t.replace(new RegExp(`([$€£])\\s*${AMOUNT}`, "gi"), (m, sign, n, x, e) => money(n, x, e, { $: "डलर", "€": "युरो", "£": "पाउन्ड" }[sign]));
   // Nepali mobile numbers are read digit by digit
   t = t.replace(/(^|\D)(9[678]\d{8})(?!\d)/g, (m, p, n) => p + digitsWords(n));
   t = t.replace(/\+\s*(\d{1,4})(?=[\s\-]|$)/g, (m, n) => digitsWords(n));
@@ -67,14 +73,14 @@ function expandNumbersOnly(text) {
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Ff]|℉)`, "g"), (m, n) => numTok(n) + " डिग्री फरेनहाइट");
   t = t.replace(new RegExp(`(${NUM})\\s*°`, "g"), (m, n) => numTok(n) + " डिग्री");
   // ordinals: २६औँ / २६औं -> छब्बिसौँ
-  t = t.replace(/(\d[\d,]*)\s*(औँ|औं)/g, (m, n, sfx) => ordinalWord(n, sfx));
+  t = t.replace(new RegExp(`(${NUM})\\s*(औँ|औं)`, "g"), (m, n, sfx) => ordinalWord(n, sfx));
   // the second half of a year: २०८१/०८२
   t = t.replace(/(\d{2})[/÷\\](0)([1-9]\d)(?!\d)/g, "$1/$3");
   // ranges: २८-३० -> अट्ठाइस देखि तिस; but not in a score (३-१), a year (२०३५-३६) or a guess (१५-१६ जना)
-  t = t.replace(/(^|[^\d/\-.,:])([1-9][\d,]*(?:\.\d+)?)\s*[-–]\s*([1-9][\d,]*(?:\.\d+)?)(?![\d/\-–])/g, (m, p, a, b) => p + numTok(a) + (+b.replace(/,/g, "") > +a.replace(/,/g, "") + 1 ? " देखि " : " ") + numTok(b));
+  t = t.replace(new RegExp(`(^|[^\\d/\\-.,:])((?=[1-9])${NUM})\\s*[-–]\\s*((?=[1-9])${NUM})(?![\\d/\\-–])`, "g"), (m, p, a, b) => p + numTok(a) + (+b.replace(/,/g, "") > +a.replace(/,/g, "") + 1 ? " देखि " : " ") + numTok(b));
   t = t.replace(/(\d)\s*\+\s*(?=\d)/g, "$1 प्लस ").replace(/(\d)\s*=\s*(?=\d)/g, "$1 बराबर ");
   // नेपाल-कोरिया and १/२ are two words
-  return t.replace(new RegExp(NUM, "g"), m => numTok(m.replace(/,+$/, ""))).replace(/([\u0900-\u0963\u0971-\u097F])[-\/:()\[\]"“”]+(?=[\u0900-\u0963\u0971-\u097F])/g, "$1 ");
+  return t.replace(new RegExp(NUM, "g"), m => numTok(m)).replace(/([\u0900-\u0963\u0971-\u097F])[-\/:()\[\]"“”]+(?=[\u0900-\u0963\u0971-\u097F])/g, "$1 ");
 }
 function expandNumbers(text) {
   return expandNumbersOnly(text)

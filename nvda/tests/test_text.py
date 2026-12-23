@@ -4,6 +4,7 @@
 """
 import json
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -193,6 +194,14 @@ def behaviour():
     check("letters that sound alike have their own names", len(names) == 11)
 
 
+def numbers():
+    """Money, commas after numbers, units, decades: the website's eval/test_sdk.mjs reads the same list."""
+    want = json.loads((HERE.parent.parent / "eval/fixtures/number_reading.json").read_text(encoding="utf-8"))
+    for lang, read in (("en", english.normalize), ("ne", lambda x: T.nepali_text(T.tidy(x)))):
+        wrong = [(x, " ".join(read(x).split()), w) for x, w in want[lang] if re.sub(r",\s*", ", ", " ".join(read(x).split())).lower() != re.sub(r",\s*", ", ", w).lower()]
+        check("numbers and money, " + lang, not wrong, "%d texts, wrong: %s" % (len(want[lang]), wrong))
+
+
 def marks_and_noise():
     """Index marks must all come back, once and in order, whatever the text is; and nothing may raise or use an unknown phone."""
     rnd = random.Random(3)
@@ -254,5 +263,6 @@ names()
 meant()
 letters()
 behaviour()
+numbers()
 marks_and_noise()
 sys.exit(1 if bad else 0)

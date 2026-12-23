@@ -522,6 +522,13 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   assert.equal(SK.normalizeEn('I said no. Yes or no.'), 'I said no. Yes or no.');
   assert.equal(SK.normalizeEn('No. 5 on page no. 12 and No.7'), 'Number five on page Number twelve and Number seven');
 
+  // Money, commas after numbers, units, decades. nvda/tests/test_text.py holds the add-on to the same list.
+  const reading = JSON.parse(readFileSync(new URL('./fixtures/number_reading.json', import.meta.url), 'utf8'));
+  for (const [text, want] of [...reading.en, ['10 am', 'ten a m'], ['3:00 pm', 'three p m'], ['5k', 'five k'], ['v2', 'v two']]) {
+    assert.equal(SK.normalizeEn(text).toLowerCase(), want.toLowerCase(), text);
+  }
+  for (const [text, want] of reading.ne) assert.equal(SK.normalize(text), want, text);
+
   const enPunct = new Set([",",".","?","!",";",":","\"","'","(",")","—","…"]);
   const punctTests = [
     "Honestly, I think that sounds like a fantastic idea. Let's give it a try!",
