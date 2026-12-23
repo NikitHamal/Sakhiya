@@ -139,8 +139,16 @@ class SakhiyaWeb {
       const encF = this.cfg.enc_file || "laya_enc.int8.onnx";
       const decF = this.cfg.dec_file || "laya_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
+      let lexP = null;
+      if (this.cfg.lang === "en" && SK && typeof SK.loadEnLexicon === "function") {
+        const lexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
+          ? (self.SAKHIYA_BASE + "data/en_lexicon.tsv")
+          : resolveUrl(base, "../../data/en_lexicon.tsv");
+        lexP = SK.loadEnLexicon(lexUrl);
+      }
       this.sess.c_enc = await createSessionWithFallback(await modelBytes(base + encF + cv, onProgress), base + encF + cv);
       this.sess.c_dec = await createSessionWithFallback(await modelBytes(base + decF + cv, onProgress), base + decF + cv);
+      if (lexP) await lexP;
       this.laya = true;
       this.studio = false;
       this.variant = variant;
@@ -848,14 +856,20 @@ class SakhiyaWeb {
         T += fr;
       }
       if (T < 1) continue;
+      const useSplit = !!(c.split_band && Array.isArray(c.sound_kinds) && c.sound_kinds.length > 0);
+      const openLim = Number(c.open_limit || 7800.0);
+      const consLim = Number(c.consonant_limit || 2600.0);
       const expH = new Float32Array(T * C);
       const ff = new Float32Array(T * 3);
       const vm = new Float32Array(T);
+      const mvf = useSplit ? new Float32Array(T) : null;
       let pos = 0;
       for (let i = 0; i < ids.length; i++) {
         const d = durs[i]; if (d <= 0) continue;
         const logd = Math.log1p(d) / 4.0;
         const isV = vowelSet.has(ids[i]) ? 1.0 : 0.0;
+        const kind = useSplit ? (c.sound_kinds[ids[i]] || 0) : 0;
+        const mvfVal = (kind === 1) ? openLim : ((kind === 2 || kind === 4) ? consLim : 0.0);
         const hOff = i * C;
         for (let o = 0; o < d; o++) {
           const rel = (o + 0.5) / d;
@@ -863,6 +877,7 @@ class SakhiyaWeb {
           for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
           ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
           vm[pos] = isV;
+          if (mvf) mvf[pos] = mvfVal;
           pos++;
         }
       }
@@ -876,7 +891,7 @@ class SakhiyaWeb {
       const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
       const w = self.LayaSF.synthesize(
         decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
-        T, lead, trail, c, 42 + ci * 7919, vm
+        T, lead, trail, c, 42 + ci * 7919, vm, mvf
       );
       if (!evalClean && isLong && w.length > 0) {
         let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
@@ -894,8 +909,10 @@ class SakhiyaWeb {
     let off = 0;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
     if (!evalClean) {
-      this._levelSpeech(wav, sr);
-      this._cleanFloor(wav, sr, -52, 2.0);
+      if (!isEn) {
+        this._levelSpeech(wav, sr);
+        this._cleanFloor(wav, sr, -52, 2.0);
+      }
       if (isLong && wav.length > 0) {
         const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
