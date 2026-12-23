@@ -14,14 +14,14 @@ SENTENCE, CLAUSE, NONE = 2, 1, 0  # what follows a piece, for the pause after it
 
 
 class Piece(object):
-    """phones and stress for one voice; marks are (index, number of phones said before it). keep: only this many phones are to be heard.
-    close: the text ends here without a full stop, but is to sound finished."""
+    """phones and stress for one voice; marks are (index, number of phones said before it).
+    before, after: (phone, stress) said with it but not heard. letter: a character on its own."""
 
-    __slots__ = ("lang", "phones", "stress", "marks", "end", "keep", "close")
+    __slots__ = ("lang", "phones", "stress", "marks", "end", "before", "after", "letter")
 
     def __init__(self, lang, end):
         self.lang, self.end = lang, end
-        self.phones, self.stress, self.marks, self.keep, self.close = [], [], [], None, False
+        self.phones, self.stress, self.marks, self.before, self.after, self.letter = [], [], [], (), (), False
 
     def __repr__(self):
         return "<%s %s %s %s>" % (self.lang, " ".join(self.phones), self.marks, self.end)
@@ -257,9 +257,33 @@ def pieces(parts, english_voice=True, fallback="ne"):
         waiting = []
         out.append(piece)
     for i, piece in enumerate(out):
-        # short things on their own ("Settings") trail off otherwise
-        piece.close = piece.lang == "en" and piece.phones[-1] not in english.PUNCTUATION and (i == len(out) - 1 or out[i + 1].lang != "en")
+        if piece.lang == "en":
+            _lead_in(piece, i == len(out) - 1 or out[i + 1].lang != "en")
     return out, waiting
+
+
+# ---- what is said with a piece but not heard ----
+# The voices learned from whole sentences, and swallow a word or a letter that stands alone. So they are given a sentence, of
+# which only the part that was asked for is heard. Which words help most was measured with speech recognisers (tests/listen.py).
+
+_hidden = {}
+
+
+def _quiet(lang, words, end):
+    key = (lang, words, end)
+    if key not in _hidden:
+        _hidden[key] = tuple(english.phonemize(words) if lang == "en" else _nepali_phones(words)) + ((end, 0),)
+    return _hidden[key]
+
+
+def _lead_in(piece, last):
+    """For the English voice: "The word. Settings." and "The word, no next heading" """
+    if piece.phones.count("<sp>") < 2:
+        piece.before = _quiet("en", "the word", ".")
+        if last and piece.phones[-1] not in english.PUNCTUATION:
+            piece.after = ((".", 0),)
+    else:
+        piece.before = _quiet("en", "the word", ",")
 
 
 def _phones(text, lang):
@@ -270,14 +294,16 @@ def _phones(text, lang):
     return _nepali_phones(text, lang == "roman")
 
 
-def _letter(piece, seq):
-    """The voices learned from sentences, and blur a letter that stands alone. In English it comes out clear as a sentence of its own;
-    in Nepali when it is said three times over, of which only the first is heard."""
-    seq = list(seq) + ([(".", 0)] if piece.lang == "en" else [])
-    piece.keep = len(seq)
-    if piece.lang == "ne":
-        seq += 2 * ([("|", 0)] + seq)
-    piece.phones, piece.stress = [p for p, _ in seq], [s for _, s in seq]
+def _letter(piece, seq, latin):
+    """In English "The letter. B."; in Nepali the letter is said again after the one that is heard."""
+    seq, again = tuple(seq), (("|", 0),) + tuple(seq)
+    piece.phones, piece.stress, piece.letter = [p for p, _ in seq], [s for _, s in seq], True
+    if piece.lang == "en":
+        piece.before, piece.after = _quiet("en", "the letter", "."), ((".", 0),)
+    elif latin:
+        piece.before, piece.after = _quiet("ne", "अक्षर", "|"), again
+    else:
+        piece.after = again + again
 
 
 def characters(text, english_voice=True, fallback="ne"):
@@ -300,7 +326,7 @@ def characters(text, english_voice=True, fallback="ne"):
         elif c.lower() in english.LETTERS:
             piece = Piece("en" if english_voice else "ne", NONE)
             seq = english.LETTERS[c.lower()] if english_voice else english.nepali_word(c)
-            _letter(piece, seq)
+            _letter(piece, seq, True)
             out.append(piece)
             continue
         else:
@@ -308,7 +334,7 @@ def characters(text, english_voice=True, fallback="ne"):
         if body:
             piece = Piece("ne", NONE)
             if alone:
-                _letter(piece, body + [(body[-1][0], 0)])  # with the vowel held
+                _letter(piece, body + [(body[-1][0], 0)], False)  # with the vowel held
             else:
                 piece.phones, piece.stress = [p for p, _ in body], [s for _, s in body]
             out.append(piece)

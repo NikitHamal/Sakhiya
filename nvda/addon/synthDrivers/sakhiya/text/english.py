@@ -138,7 +138,7 @@ LETTERS = {k: _spec(v) for k, v in {
 # words a screen reader says that the lexicon lacks, or says the American way
 EXTRA = {k: _spec(v) for k, v in {
     "nepal": "n ə p ˈɑː l", "nepali": "n ə p ˈɑː l i", "kathmandu": "k ˌɑː t m ɑː n d ˈuː", "pokhara": "p ˈoʊ k ə ɹ ə", "lalitpur": "l ə l ˈɪ t p ʊɹ",
-    "bhaktapur": "b ˈʌ k t ə p ʊɹ", "lumbini": "l ˈuː m b ɪ n i", "sakhiya": "s ə k ˈiː ə", "devanagari": "d ˌeɪ v ə n ˈɑː ɡ ə ɹ i", "tiktok": "t ˈɪ k t ˌɑː k",
+    "bhaktapur": "b ˈʌ k t ə p ʊɹ", "lumbini": "l ˈuː m b ɪ n i", "devanagari": "d ˌeɪ v ə n ˈɑː ɡ ə ɹ i", "tiktok": "t ˈɪ k t ˌɑː k",
     "clickable": "k l ˈɪ k ə b əl", "wi": "w ˈaɪ", "fi": "f ˈaɪ", "esewa": "ˈiː s ˌeɪ w ə", "khalti": "k ˈɑː l t i", "ok": "oʊ k ˈeɪ", "https": "ˌeɪ tʃ t iː t iː p iː ˈɛ s",
     "ctrl": "k ə n t ɹ ˈoʊ l", "esc": "ɪ s k ˈeɪ p", "btn": "b ˈʌ t ə n", "msg": "m ˈɛ s ɪ dʒ", "pgup": "p eɪ dʒ ˈʌ p", "pgdn": "p eɪ dʒ d ˈaʊ n",
     "http": "ˌeɪ tʃ t iː t iː p ˈiː", "gui": "dʒ iː j uː ˈaɪ", "exe": "ˌiː ɛ k s ˈiː", "docx": "d ˈɑː k ɛ k s", "xlsx": "ˌɛ k s ɛ l ɛ s ˈɛ k s",
@@ -395,12 +395,31 @@ _TO_NEPALI = {k: v.split() for k, v in {
 }.items()}
 
 
+# words with a Nepali form of their own
+_NEPALI_FORM = {"data": "डाटा", "police": "पुलिस", "engineer": "इन्जिनियर", "menu": "मेनु", "account": "एकाउन्ट", "language": "ल्याङ्ग्वेज"}
+_WRITTEN_VOWELS = re.compile("[aeiouy]+(?!$)|[aiouy]+$")
+
+
 def nepali_word(raw):
     """The same word in the Nepali voice's phones."""
-    out = []
-    for i, (p, s) in enumerate(word(raw)):
-        seq = _TO_NEPALI.get(p, [p])
+    form = _NEPALI_FORM.get(raw.lower())
+    if form:
+        from . import joints
+        said = joints.say(form)
+        first = next(i for i, p in enumerate(said) if p[0] in "ʌaiueo")
+        return [(p, int(i == first)) for i, p in enumerate(said)]
+    out, phones = [], word(raw)
+    vowels = [i for i, (p, _) in enumerate(phones) if p in VOWELS]
+    written = _WRITTEN_VOWELS.findall(raw.lower())
+    # a weak vowel written i is said i: application, notification
+    weak = {i for i, w in zip(vowels, written) if w == "i" and phones[i][0] == "ə"} if len(vowels) == len(written) else ()
+    for i, (p, s) in enumerate(phones):
+        seq = ["i"] if i in weak else _TO_NEPALI.get(p, [p])
         if p == "æ" and (not out or out[-1][0] in ("j", "r", "l", "w")):
             seq = ["e"] if not out else ["a"] if out[-1][0] == "j" else seq
+        if p == "ə" and 0 < i == len(phones) - 1 and raw[-1] in "aA":  # camera
+            seq = ["a"]
+        if p == "uː" and out and out[-1][0] == "n" and re.search("ne?[uw]", raw, re.I):  # news
+            seq = ["j", "u"]
         out += [(q, 1 if s and k == 0 else 0) for k, q in enumerate(seq)]
     return out

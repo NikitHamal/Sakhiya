@@ -630,6 +630,45 @@ static float *reserve(float **buf, size_t *cap, size_t need) {
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 
+static void move_frame(sk_vocoder *v, int to, int a, int b, float u) {
+	for (int i = 0; i < v->hw; i++) v->h[(size_t)to * v->hw + i] = (1 - u) * v->h[(size_t)a * v->hw + i] + u * v->h[(size_t)b * v->hw + i];
+	for (int i = 0; i < v->nw; i++) v->n[(size_t)to * v->nw + i] = (1 - u) * v->n[(size_t)a * v->nw + i] + u * v->n[(size_t)b * v->nw + i];
+	v->f0[to] = (1 - u) * v->f0[a] + u * v->f0[b];
+	int near = u < 0.5f ? a : b;
+	v->vowel[to] = v->vowel[near];
+	v->band[to] = v->band[near];
+	v->hiss[to] = v->hiss[near];
+}
+
+/* Makes the heard part `more` frames longer by stretching its vowels; it is moved to the front to have the room. */
+static void hold_vowels(sk_vocoder *v, int *first, int frames, int more, int vowels) {
+	if (*first)
+		for (int t = 0; t < frames; t++) move_frame(v, t, t + *first, t + *first, 0);
+	*first = 0;
+	float step = (float)vowels / (vowels + more); /* this much of a frame goes by in one new frame */
+	int j = frames + more - 1;
+	for (int t = frames - 1; t >= 0;) { /* from the end, so that nothing is overwritten before it is read */
+		if (!(v->vowel[t] > 0.5f)) {
+			move_frame(v, j--, t, t, 0);
+			t--;
+			continue;
+		}
+		int a = t;
+		while (a > 0 && v->vowel[a - 1] > 0.5f) a--;
+		int old = t - a + 1, before = 0;
+		for (int i = 0; i < a; i++) before += v->vowel[i] > 0.5f;
+		int start = a + (int)(before / step + 0.5f) - before, len = j - start + 1;
+		for (int k = len - 1; k >= 0; k--) {
+			float at = (k + 0.5f) * old / len - 0.5f;
+			at = at < 0 ? 0 : at > old - 1 ? old - 1 : at;
+			int x = (int)at, y = x + 1 < old ? x + 1 : x;
+			move_frame(v, start + k, a + x, a + y, at - x);
+		}
+		j = start - 1;
+		t = a - 1;
+	}
+}
+
 int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, const sk_params *p, int32_t *ends) {
 	const sk_kernels *K = sk_kern();
 	if (!v || !ids || !p || n < 1 || n > 4096) return -1;
@@ -711,7 +750,7 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 	float *x = hid + (size_t)n * ch, *pos = x + (size_t)T * ch, *pr = pos + (size_t)T * ch, *feat = pr + (size_t)T * 3;
 	w = feat + (size_t)T * 3;
 	sk_vocoder *voc = &v->voc;
-	if (!sk_vocoder_reserve(voc, T)) return -2;
+	if (!sk_vocoder_reserve(voc, T + (p->least > 0 ? 2 * p->least : 0))) return -2;
 	int f = 0;
 	for (int i = 0; i < n; i++) {
 		int id = ids[i] >= 0 && ids[i] < v->symbols ? ids[i] : 0;
@@ -755,18 +794,37 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 	apply(&v->noise, x, voc->n, T);
 
 	/* drop the silence nobody wants to wait for */
-	int lead = 0, trail = 0, from = 0, to = n - 1;
-	for (; from < n && !(v->table[(ids[from] >= 0 && ids[from] < v->symbols ? ids[from] : 0) * 4] > 0.5f); from++) lead += dur[from];
-	for (; to > from && !(v->table[(ids[to] >= 0 && ids[to] < v->symbols ? ids[to] : 0) * 4] > 0.5f); to--) {
-		if (to < n - 1 && !p->bare_end) break;
+#define SOUNDS(i) (v->table[(ids[i] >= 0 && ids[i] < v->symbols ? ids[i] : 0) * 4] > 0.5f)
+	int lead = 0, trail = 0, from = 0, to = n - 1, hidden = 0, hidden_end = 0;
+	if (p->hidden > 0)
+		for (; from <= p->hidden && from < n; from++) hidden += dur[from];
+	for (; from < n && !SOUNDS(from); from++) lead += dur[from];
+	for (int i = from - 1; i > 0 && i <= p->hidden && !SOUNDS(i); i--) hidden -= dur[i], lead += dur[i]; /* a pause that ends the lead-in */
+	if (p->hidden_end > 0)
+		for (; to >= n - 1 - p->hidden_end && to > from; to--) hidden_end += dur[to];
+	for (; to > from && !SOUNDS(to); to--) {
+		if (to < n - 1 && p->hidden_end <= 0) break;
 		trail += dur[to];
 	}
-	int cut0 = p->max_lead >= 0 && lead > p->max_lead ? lead - p->max_lead : 0;
-	int cut1 = p->max_trail >= 0 && trail > p->max_trail ? trail - p->max_trail : 0;
+	for (int i = to + 1; i < n - 1 && i >= n - 1 - p->hidden_end && !SOUNDS(i); i++) hidden_end -= dur[i], trail += dur[i];
+	int cut0 = hidden + (p->max_lead >= 0 && lead > p->max_lead ? lead - p->max_lead : 0);
+	int cut1 = hidden_end + (p->max_trail >= 0 && trail > p->max_trail ? trail - p->max_trail : 0);
 	if (cut0 + cut1 >= T) return 0;
 	int first = cut0, frames = T - cut0 - cut1;
-	lead -= cut0;
-	trail -= cut1;
+	lead -= cut0 - hidden;
+	trail -= cut1 - hidden_end;
+	int more = 0;
+	if (p->least > 0) {
+		int sounding = 0, vowels_in = 0;
+		for (int t = first + lead; t < first + frames - trail; t++) sounding++, vowels_in += voc->vowel[t] > 0.5f;
+		more = (int)(p->least * squeeze) - sounding;
+		if (more > vowels_in * 2) more = vowels_in * 2;
+		if (more > voc->cap_frames - frames) more = voc->cap_frames - frames;
+		if (more > 0) hold_vowels(voc, &first, frames, more, vowels_in);
+		if (more > 0) frames += more;
+	}
+	if (p->hidden > 0 && lead < 1) lead = 1; /* cut out of running speech: fade, do not click */
+	if (p->hidden_end > 0 && trail < 2) trail = 2;
 	if (squeeze > 1.0f) {
 		int less = (int)(frames / squeeze + 0.5f);
 		less = less < 1 ? 1 : less;
@@ -774,15 +832,7 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 		for (int j = 0; j < less; j++) { /* read ahead, write behind: safe in place */
 			float at = (j + 0.5f) * squeeze - 0.5f;
 			int a = (int)at, b = a + 1 < frames ? a + 1 : a;
-			float u = at - a;
-			a += first;
-			b += first;
-			for (int i = 0; i < voc->hw; i++) voc->h[(size_t)j * voc->hw + i] = (1 - u) * voc->h[(size_t)a * voc->hw + i] + u * voc->h[(size_t)b * voc->hw + i];
-			for (int i = 0; i < voc->nw; i++) voc->n[(size_t)j * voc->nw + i] = (1 - u) * voc->n[(size_t)a * voc->nw + i] + u * voc->n[(size_t)b * voc->nw + i];
-			voc->f0[j] = (1 - u) * voc->f0[a] + u * voc->f0[b];
-			voc->vowel[j] = voc->vowel[u < 0.5f ? a : b];
-			voc->band[j] = voc->band[u < 0.5f ? a : b];
-			voc->hiss[j] = voc->hiss[u < 0.5f ? a : b];
+			move_frame(voc, j, a + first, b + first, at - a);
 		}
 		first = 0;
 		frames = less;
@@ -794,6 +844,7 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 		int at = -cut0;
 		for (int i = 0; i < n; i++) {
 			at += dur[i];
+			if (more > 0 && i == to) at += more;
 			int e = at < 0 ? 0 : (int)(at / squeeze);
 			e = e > voc->frames ? voc->frames : e;
 			ends[i] = e * voc->c.hop;
