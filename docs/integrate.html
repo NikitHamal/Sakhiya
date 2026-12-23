@@ -65,41 +65,70 @@
 <tr>
 <th><code>model</code></th>
 <th>Name</th>
-<th>Size (GGUF)</th>
+<th>Size</th>
 <th>Parameters</th>
+<th>Closed-loop WER / CER</th>
 <th>Use it for</th>
 </tr>
 </thead>
 <tbody><tr>
+<td><code>sakhiya-studio-mini</code></td>
+<td>Sakhiya Studio Mini</td>
+<td>13.4 MB</td>
+<td>7.9 M</td>
+<td>13.78% / 2.88%</td>
+<td>Default. Near-Studio quality with 4-step Flow Matching.</td>
+</tr>
+<tr>
+<td><code>sakhiya-laya</code></td>
+<td>Sakhiya Laya</td>
+<td>5.1 MB</td>
+<td>4.5 M</td>
+<td>9.78% / 2.44%</td>
+<td>Compact &amp; expressive source-filter voice with sub-10% WER.</td>
+</tr>
+<tr>
+<td><code>sakhiya-laya-en</code></td>
+<td>Sakhiya Laya EN</td>
+<td>4.94 MB</td>
+<td>4.54 M</td>
+<td>—</td>
+<td>Compact English source-filter voice running in the browser.</td>
+</tr>
+<tr>
 <td><code>sakhiya-2</code></td>
 <td>Sakhiya 2</td>
 <td>10.5 MB</td>
 <td>9.7 M</td>
-<td>Best quality. News and long text.</td>
+<td>12.89% / 2.73%</td>
+<td>Clear, natural Nepali speech for news and long text.</td>
 </tr>
 <tr>
 <td><code>sakhiya-2-lite</code></td>
 <td>Sakhiya 2 Lite</td>
-<td>1.12 MB</td>
-<td>1.0 M</td>
-<td>Good quality at about a tenth of the size.</td>
+<td>1.10 MB</td>
+<td>991 K</td>
+<td>9.33% / 2.29%</td>
+<td>Clean Laya source-filter voice with sub-10% WER.</td>
 </tr>
 <tr>
 <td><code>sakhiya-2-nano</code></td>
 <td>Sakhiya 2 Nano</td>
-<td>229 KB</td>
-<td>152 K</td>
-<td>Very slow connections.</td>
+<td>237 KB</td>
+<td>178 K</td>
+<td>10.67% / 2.66%</td>
+<td>Compact source-filter voice for slow connections.</td>
 </tr>
 <tr>
 <td><code>sakhiya-2-femto</code></td>
 <td>Sakhiya 2 Femto</td>
-<td>58 KB</td>
-<td>38 K</td>
+<td>57 KB</td>
+<td>36 K</td>
+<td>18.67% / 5.02%</td>
 <td>The smallest option.</td>
 </tr>
 </tbody></table></div>
-<p>All four speak Nepali with one voice (Sakhiya) at 24 kHz. Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-2</code> unless download size is a hard constraint, and let users switch if you want to offer a data-saver option.</p>
+<p>All six speak Nepali with one voice (Sakhiya) at 24 kHz on CPU. Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-studio-mini</code> or <code>sakhiya-laya</code> for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
 <h2 id="javascript-sdk-reference">JavaScript SDK reference</h2>
 <h3 id="sakhiyaloadoptions-promise"><code>Sakhiya.load(options) → Promise&lt;Voice&gt;</code></h3>
 <div class="tbl"><table>
@@ -112,7 +141,7 @@
 </thead>
 <tbody><tr>
 <td><code>model</code></td>
-<td><code>&quot;sakhiya-2&quot;</code></td>
+<td><code>&quot;sakhiya-studio-mini&quot;</code></td>
 <td>One of the model ids above.</td>
 </tr>
 <tr>

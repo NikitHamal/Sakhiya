@@ -2,21 +2,22 @@
 
 Small Nepali text-to-speech models that run right in your browser. No server, no API key, and nothing gets uploaded.
 
-**Sakhiya 2 is out.** Clearer voice, steadier pitch on consonants like स and छ, better pacing and natural pauses — still tiny and CPU-only.
+**Sakhiya Laya & Sakhiya Studio Mini are out.** Clean, expressive Nepali voices that run entirely in the browser on CPU — from 57 KB up to 13.4 MB.
 
-**Try it:** https://nikithamal.github.io/Sakhiya/ · **Integrate it:** [INTEGRATION.md](INTEGRATION.md) · **Download:** [Releases](https://github.com/NikitHamal/Sakhiya/releases/latest)
+**Try it:** https://nikithamal.github.io/Sakhiya/ · **Compare voices:** https://nikithamal.github.io/Sakhiya/compare.html · **Integrate it:** [INTEGRATION.md](INTEGRATION.md) · **Download:** [Releases](https://github.com/NikitHamal/Sakhiya/releases/latest)
 
 ## Models
 
-| Model | Size (ONNX / GGUF) | Parameters | Notes |
-|---|---|---|---|
-| **Sakhiya Studio Mini** (default) | 13.7 MB (ONNX) | 7.9 M | Near-Studio quality. 4-step Flow Matching + compact neural vocoder in the browser. |
-| **Sakhiya 2** | 10.11 MB / 10.52 MB | 9.7 M | Best quality. Natural pacing, pauses and cleaner consonants. |
-| **Sakhiya 2 Lite** | 1.58 MB / 1.12 MB | 1.0 M | Good quality at about a tenth of the size. |
-| **Sakhiya 2 Nano** | 242 KB / 322 KB | 152 K | For very slow connections. |
-| **Sakhiya 2 Femto** | 93 KB / 58 KB | 38 K | The smallest option. |
+| Model | ID | Size | Parameters | Closed-loop WER / CER | Notes |
+|---|---|---|---|---|---|
+| **Sakhiya Studio Mini** (default) | `sakhiya-studio-mini` | 13.4 MB (ONNX) | 7.9 M | 13.78% / 2.88% | Near-Studio quality with 4-step Flow Matching + compact neural vocoder. |
+| **Sakhiya Laya** | `sakhiya-laya` | 5.1 MB (ONNX) | 4.5 M | 9.78% / 2.44% | Compact & expressive source-filter voice with sub-10% closed-loop WER. |
+| **Sakhiya 2** | `sakhiya-2` | 10.1 MB / 10.5 MB (ONNX / GGUF) | 9.7 M | 12.89% / 2.73% | Clear, natural Nepali speech with balanced pacing and pauses. |
+| **Sakhiya 2 Lite** | `sakhiya-2-lite` | 1.10 MB (ONNX) | 991 K | 9.33% / 2.29% | Clean Laya source-filter voice with sub-10% closed-loop WER. |
+| **Sakhiya 2 Nano** | `sakhiya-2-nano` | 237 KB (ONNX) | 178 K | 10.67% / 2.66% | Compact source-filter voice for slow connections. |
+| **Sakhiya 2 Femto** | `sakhiya-2-femto` | 57 KB (ONNX) | 36 K | 18.67% / 5.02% | The smallest option. |
 
-All four speak Nepali (one voice, 24 kHz, CPU only, GGUF with an ONNX fallback). Smaller models trade naturalness for download speed. Names, abbreviations and unusual numbers can still trip them up, so double-check anything important.
+All six speak Nepali at 24 kHz on CPU with no server calls. Closed-loop WER and CER are measured on the same 32-prompt Nepali benchmark under production mastering. Smaller models trade naturalness for download speed. Names, abbreviations and unusual numbers can still trip them up, so double-check anything important.
 
 *(Older IDs like `"v2b"` and `"micro-am2"` still work as aliases for backward compatibility.)*
 
@@ -26,7 +27,7 @@ All four speak Nepali (one voice, 24 kHz, CPU only, GGUF with an ONNX fallback).
 <script src="https://nikithamal.github.io/Sakhiya/sakhiya.js"></script>
 <script>
   document.querySelector("button").onclick = async () => {
-    const voice = await Sakhiya.load({ model: "sakhiya-2" });
+    const voice = await Sakhiya.load({ model: "sakhiya-laya" });
     voice.play("नमस्ते, म सखिया हुँ।");
   };
 </script>

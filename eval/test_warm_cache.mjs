@@ -30,8 +30,8 @@ const MODELCACHE_SRC = fs.readFileSync(path.join(DOCS, "modelcache.js"), "utf-8"
 const SAKHIYA_SRC = fs.readFileSync(path.join(DOCS, "sakhiya.js"), "utf-8");
 const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
 
-// Versioned-model path: Micro's real config with a test model_rev (no shipped tier sets one today).
-const V3_CONFIG = { ...JSON.parse(fs.readFileSync(path.join(DOCS, "models", "micro-am2", "config.json"), "utf-8")), model_rev: "r1" };
+// Versioned-model path: Sakhiya 2's real single_graph config with a test model_rev.
+const V3_CONFIG = { ...JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-2", "config.json"), "utf-8")), model_rev: "r1" };
 const V2B_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v2b", "config.json"), "utf-8"));
 const TIERS_JSON = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8"));
 const TIERS = TIERS_JSON.tiers;
@@ -53,11 +53,13 @@ for (const t of TIERS) {
   }
   if (t.gguf_file) assert.ok(fs.existsSync(path.join(DOCS, t.dir, t.gguf_file)), `tiers.json lists ${t.id}/${t.gguf_file} but the file is missing`);
 }
-const V3_BYTES = TIERS.find(t => t.id === "sakhiya-2-lite").int8_bytes;
-assert.equal(V3_CONFIG.single_graph, true, "Expected micro-am2 single_graph to be true");
+const V3_BYTES = TIERS.find(t => t.id === "sakhiya-2").int8_bytes;
+assert.equal(V3_CONFIG.single_graph, true, "Expected sakhiya-2 single_graph to be true");
 
 const ORIGIN = "https://sakhiya.test/app/";
-const V3_REV_URL = `${ORIGIN}models/micro-am2/model.q8_0.gguf?r=${encodeURIComponent(V3_CONFIG.model_rev)}`;
+const HF_V2B_BASE = "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/";
+const HF_LITE_BASE = "https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/";
+const V3_REV_URL = `${HF_LITE_BASE}model.q8_0.gguf?r=${encodeURIComponent(V3_CONFIG.model_rev)}`;
 
 class MockHeaders {
   constructor(init = {}) {
@@ -153,13 +155,24 @@ function createEnv({
     if (offline) throw new TypeError("Failed to fetch");
 
     const parsed = new URL(abs);
+    function modelKeyFromPath(pathname, suffix) {
+      const localMatch = pathname.match(new RegExp(`/models/([^/]+)/${suffix}$`));
+      if (localMatch) return localMatch[1];
+      const hfMatch = pathname.match(new RegExp(`/NikitHamal/([^/]+)/resolve/main/${suffix}$`));
+      if (hfMatch) {
+        if (hfMatch[1] === "sakhiya-2") return "v2b";
+        if (hfMatch[1] === "sakhiya-2-lite") return "micro-am2";
+        return hfMatch[1];
+      }
+      return null;
+    }
     if (parsed.pathname.endsWith("/config.json")) {
       if (failConfig === "throw") throw new TypeError("Network error");
       if (failConfig === "500") return new MockResponse("err", { status: 500 });
       if (failConfig === "badjson") return new MockResponse("{not-json", { status: 200 });
-      const m = parsed.pathname.match(/\/models\/([^/]+)\/config\.json$/);
-      if (m && configs[m[1]]) {
-        return new MockResponse(JSON.stringify(configs[m[1]]), {
+      const key = modelKeyFromPath(parsed.pathname, "config\\.json");
+      if (key && configs[key]) {
+        return new MockResponse(JSON.stringify(configs[key]), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
@@ -168,8 +181,8 @@ function createEnv({
     }
 
     if (parsed.pathname.endsWith(".gguf")) {
-      const m = parsed.pathname.match(/\/models\/([^/]+)\/model\.q8_0\.gguf$/);
-      const size = (m && modelSizes[m[1]]) || 1024;
+      const key = modelKeyFromPath(parsed.pathname, "model\\.q8_0\\.gguf");
+      const size = (key && modelSizes[key]) || 1024;
       const buf = new ArrayBuffer(size);
       new Uint8Array(buf)[0] = 42;
       return new MockResponse(buf, {
@@ -250,16 +263,16 @@ function createEnv({
 const unhandled = [];
 process.on("unhandledRejection", err => unhandled.push(err));
 
-// ---- Test 1: Cold-start trace (Sakhiya.warm("v2b") -> tts.init("tiny", "models/v2b/")) ----
+// ---- Test 1: Cold-start trace (Sakhiya.warm("v2b") -> tts.init("tiny", HF_V2B_BASE)) ----
 {
-  const V2B_URL = ORIGIN + "models/v2b/model.q8_0.gguf?r=" + V2B_CONFIG.model_rev, V2B_BYTES = fs.statSync(path.join(DOCS, "models", "v2b", "model.q8_0.gguf")).size;
+  const V2B_URL = HF_V2B_BASE + "model.q8_0.gguf?r=" + V2B_CONFIG.model_rev, V2B_BYTES = fs.statSync(path.join(DOCS, "models", "v2b", "model.q8_0.gguf")).size;
   const env = createEnv({ modelSizes: { v2b: V2B_BYTES } });
   env.sandbox.Sakhiya.warm("v2b");
   await env.runIdle();
 
-  env.sandbox.MC.registerModel("models/v2b/", V2B_CONFIG.model_rev);
+  env.sandbox.MC.registerModel(HF_V2B_BASE, V2B_CONFIG.model_rev);
   const tts = new env.sandbox.SakhiyaWeb();
-  await tts.init("tiny", "models/v2b/");
+  await tts.init("tiny", HF_V2B_BASE);
 
   const onnxFetches = env.fetches.filter(f => f.abs.includes(".gguf"));
   assert.equal(onnxFetches.length, 1, `Expected exactly 1 model fetch on cold start, got ${onnxFetches.length}: ${JSON.stringify(onnxFetches)}`);
@@ -268,7 +281,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.equal(onnxFetches[0].opts.mode, "cors");
   assert.equal(onnxFetches[0].opts.priority, "low");
 
-  const configFetches = env.fetches.filter(f => f.abs === ORIGIN + "models/v2b/config.json");
+  const configFetches = env.fetches.filter(f => f.abs === HF_V2B_BASE + "config.json");
   assert.ok(configFetches.length >= 1 && configFetches[0].opts.cache === "no-cache", "Sakhiya.warm must fetch config.json with cache: no-cache");
 
   // Static assets and versioned worker scripts are prefetched at low priority
@@ -307,9 +320,9 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const env2 = createEnv({ existingCaches: env.cachesApi, modelSizes: { v2b: V2B_BYTES } });
   env2.sandbox.Sakhiya.warm("v2b");
   await env2.runIdle();
-  env2.sandbox.MC.registerModel("models/v2b/", V2B_CONFIG.model_rev);
+  env2.sandbox.MC.registerModel(HF_V2B_BASE, V2B_CONFIG.model_rev);
   const tts2 = new env2.sandbox.SakhiyaWeb();
-  await tts2.init("tiny", "models/v2b/");
+  await tts2.init("tiny", HF_V2B_BASE);
   assert.equal(env2.fetches.filter(f => f.abs.includes(".gguf")).length, 0, "Expected 0 model fetches on returning visit");
   assert.equal(env2.ortSessions.length, 1);
   assert.equal(env2.ortSessions[0].byteLength, V2B_BYTES);
@@ -323,7 +336,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const onnx = env.fetches.filter(f => f.abs.includes(".gguf"));
   assert.equal(onnx.length, 1);
   assert.equal(onnx[0].abs, V3_REV_URL);
-  assert.equal(env.fetches.filter(f => f.abs === ORIGIN + "models/micro-am2/model.q8_0.gguf").length, 0, "warm must not request the unversioned URL when model_rev is set");
+  assert.equal(env.fetches.filter(f => f.abs === HF_LITE_BASE + "model.q8_0.gguf").length, 0, "warm must not request the unversioned URL when model_rev is set");
   assert.deepEqual([...env.cachesApi._buckets.get("sakhiya-models-v2").keys()], [V3_REV_URL]);
 
   const env3 = createEnv({ existingCaches: env.cachesApi, configs: { "micro-am2": { ...V3_CONFIG, model_rev: "r2" } } });
@@ -331,8 +344,8 @@ process.on("unhandledRejection", err => unhandled.push(err));
   await env3.runIdle();
   const onnx3 = env3.fetches.filter(f => f.abs.includes(".gguf"));
   assert.equal(onnx3.length, 1, "Expected 1 fetch for bumped revision");
-  assert.equal(onnx3[0].abs, ORIGIN + "models/micro-am2/model.q8_0.gguf?r=r2");
-  assert.deepEqual([...env3.cachesApi._buckets.get("sakhiya-models-v2").keys()], [ORIGIN + "models/micro-am2/model.q8_0.gguf?r=r2"], "Stale revision must be evicted");
+  assert.equal(onnx3[0].abs, HF_LITE_BASE + "model.q8_0.gguf?r=r2");
+  assert.deepEqual([...env3.cachesApi._buckets.get("sakhiya-models-v2").keys()], [HF_LITE_BASE + "model.q8_0.gguf?r=r2"], "Stale revision must be evicted");
 }
 
 // ---- Test 4: Unversioned model (v2b, no model_rev) ----
@@ -343,10 +356,10 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   const onnxFetches = env.fetches.filter(f => f.abs.includes(".gguf"));
   assert.equal(onnxFetches.length, 1);
-  assert.equal(onnxFetches[0].abs, ORIGIN + "models/v2b/model.q8_0.gguf");
+  assert.equal(onnxFetches[0].abs, HF_V2B_BASE + "model.q8_0.gguf");
   assert.deepEqual(
     [...env.cachesApi._buckets.get("sakhiya-models-v2").keys()],
-    [ORIGIN + "models/v2b/model.q8_0.gguf"]
+    [HF_V2B_BASE + "model.q8_0.gguf"]
   );
 }
 
@@ -382,7 +395,7 @@ process.on("unhandledRejection", err => unhandled.push(err));
   await envRev.runIdle();
   assert.deepEqual(
     [...envRev.cachesApi._buckets.get("sakhiya-models-v2").keys()],
-    [ORIGIN + "models/micro-am2/model.q8_0.gguf?r=clean30k"]
+    [HF_LITE_BASE + "model.q8_0.gguf?r=clean30k"]
   );
 }
 

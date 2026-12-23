@@ -295,7 +295,277 @@
     sym.push("</s>"); st.push(0);
     return { sym, stress: st, words: words.filter(w => w[1] < sym.length - 1 && w[2] > w[1]).map(w => [w[0], w[1], Math.min(w[2], sym.length - 1)]) };
   }
+  const EN76_SYMS = ["<pad>","<bos>","<eos>","<sp>","<unk>",",",".","?","!",";",":","\"","'","(",")","—","…","p","b","t","d","k","ɡ","f","v","θ","ð","s","z","ʃ","ʒ","h","m","n","ŋ","l","ɹ","j","w","tʃ","dʒ","ɾ","ʔ","ə","ɐ","ɚ","ᵻ","ɪ","i","iː","ɛ","æ","ʌ","ɑː","ɔ","ɔː","ʊ","uː","ɜː","eɪ","aɪ","ɔɪ","oʊ","aʊ","iə","oː","ɑːɹ","ɔːɹ","oːɹ","ɪɹ","ɛɹ","ʊɹ","aɪɚ","aɪə","əl","n̩"];
+  const EN76_PUNCT = new Set([",",".","?","!",";",":","\"","'","(",")","—","…"]);
+  const EN_ONES = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"];
+  const EN_TENS = ["","","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"];
+  const EN_ORD_SPEC = {1:"first",2:"second",3:"third",4:"fourth",5:"fifth",6:"sixth",7:"seventh",8:"eighth",9:"ninth",10:"tenth",11:"eleventh",12:"twelfth",13:"thirteenth",14:"fourteenth",15:"fifteenth",16:"sixteenth",17:"seventeenth",18:"eighteenth",19:"nineteenth",20:"twentieth",30:"thirtieth",40:"fortieth",50:"fiftieth",60:"sixtieth",70:"seventieth",80:"eightieth",90:"ninetieth"};
+  function enIntWords(n) {
+    n = Math.floor(Math.abs(Number(n) || 0));
+    if (n < 20) return EN_ONES[n];
+    if (n < 100) { const t = Math.floor(n / 10), r = n % 10; return EN_TENS[t] + (r ? " " + EN_ONES[r] : ""); }
+    if (n < 1000) { const h = Math.floor(n / 100), r = n % 100; return EN_ONES[h] + " hundred" + (r ? " " + enIntWords(r) : ""); }
+    const scales = [[1e9,"billion"],[1e6,"million"],[1e3,"thousand"]];
+    for (const [v, name] of scales) {
+      if (n >= v) { const q = Math.floor(n / v), r = n % v; return enIntWords(q) + " " + name + (r ? " " + enIntWords(r) : ""); }
+    }
+    return String(n);
+  }
+  function enOrdinalWords(n) {
+    n = Math.floor(Math.abs(Number(n) || 0));
+    if (n in EN_ORD_SPEC) return EN_ORD_SPEC[n];
+    if (n < 100) { const t = Math.floor(n / 10) * 10, r = n % 10; return EN_TENS[t / 10] + " " + (EN_ORD_SPEC[r] || (EN_ONES[r] + "th")); }
+    const w = enIntWords(n), parts = w.split(" "), last = parts[parts.length - 1];
+    if (last === "hundred" || last === "thousand" || last === "million" || last === "billion") { parts[parts.length - 1] = last + "th"; return parts.join(" "); }
+    const rem = n % 100;
+    if (rem in EN_ORD_SPEC) return enIntWords(n - rem) + " " + EN_ORD_SPEC[rem];
+    if (rem > 20) return enIntWords(n - (rem % 10)) + " " + (EN_ORD_SPEC[rem % 10] || (EN_ONES[rem % 10] + "th"));
+    return w + "th";
+  }
+  function enDecimalWords(s) {
+    const clean = String(s).replace(/,/g, "");
+    if (!clean.includes(".")) return enIntWords(clean);
+    const [a, b] = clean.split(".");
+    const frac = [...b].map(d => EN_ONES[+d] || d).join(" ");
+    return enIntWords(a || 0) + " point " + frac;
+  }
+  function enYearWords(y) {
+    y = Number(y);
+    if (y === 2000) return "two thousand";
+    if (y > 2000 && y < 2010) return "two thousand " + EN_ONES[y - 2000];
+    const hi = Math.floor(y / 100), lo = y % 100;
+    if (lo === 0) return enIntWords(hi) + " hundred";
+    if (lo < 10) return enIntWords(hi) + " oh " + EN_ONES[lo];
+    return enIntWords(hi) + " " + enIntWords(lo);
+  }
+  const EN_ABBREVS = [
+    [/\bDr\./gi,"Doctor"],[/\bMr\./gi,"Mister"],[/\bMrs\./gi,"Missus"],[/\bMs\./gi,"Miz"],
+    [/\bProf\./gi,"Professor"],[/\bSt\./gi,"Saint"],[/\bJr\./gi,"Junior"],[/\bSr\./gi,"Senior"],
+    [/\bvs\./gi,"versus"],[/\betc\./gi,"et cetera"],[/\be\.g\./gi,"for example"],[/\bi\.e\./gi,"that is"],
+    [/\bInc\./gi,"Incorporated"],[/\bLtd\./gi,"Limited"],[/\bCorp\./gi,"Corporation"],
+    [/\bDept\./gi,"Department"],[/\bApprox\./gi,"Approximately"],[/\bAvg\./gi,"Average"],[/\bNo\./gi,"Number"],
+    [/\bJan\./gi,"January"],[/\bFeb\./gi,"February"],[/\bMar\./gi,"March"],[/\bApr\./gi,"April"],
+    [/\bAug\./gi,"August"],[/\bSept?\./gi,"September"],[/\bOct\./gi,"October"],[/\bNov\./gi,"November"],[/\bDec\./gi,"December"],
+    [/\bU\.S\.A\./gi,"U S A"],[/\bU\.S\./gi,"U S"],[/\bU\.K\./gi,"U K"],
+    [/\bp\.m\./gi,"p m"],[/\ba\.m\./gi,"a m"]
+  ];
+  const EN_ACRONYMS = new Set([
+    "AI","API","APIs","CPU","GPU","GPUs","VRAM","RAM","SSD","URL","URLs",
+    "HTTP","HTTPS","JSON","HTML","CSS","SQL","SDK","CLI","UI","UX","ML",
+    "LLM","LLMs","TTS","ASR","PDF","CSV","PNG","JPG","MP3","WAV","USB",
+    "HDMI","LED","LCD","CEO","CTO","CFO","COO","VP","HR","PR","QA",
+    "UN","EU","US","USA","UK","GDP","FBI","CIA","NBA","NFL","BBC","CNN",
+    "NASA","ONNX","WASM","INT8","FP16","FP32","BF16","GHZ","MHZ","KB","MB","GB","TB"
+  ]);
+  function normalizeEn(text) {
+    let t = String(text || "").normalize("NFC");
+    t = t.replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, "\"").replace(/\u2013|--/g, "—").replace(/\.{3}/g, "…");
+    t = t.replace(/\s+([,.;:?!])/g, "$1").replace(/&/g, " and ").replace(/@/g, " at ");
+    const units = {khz:"kilohertz",mhz:"megahertz",ghz:"gigahertz",hz:"hertz",kb:"kilobytes",mb:"megabytes",gb:"gigabytes",tb:"terabytes",ms:"milliseconds",km:"kilometers",cm:"centimeters",mm:"millimeters",kg:"kilograms",mg:"milligrams",ml:"milliliters"};
+    t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s*(khz|mhz|ghz|hz|kb|mb|gb|tb|ms|km|cm|mm|kg|mg|ml)\b/gi, (_, n, u) => enDecimalWords(n) + " " + units[u.toLowerCase()]);
+    t = t.replace(/\$\s*(\d[\d,]*)(?:\.(\d{2}))?\b/g, (_, d, c) => {
+      const dw = enIntWords(d.replace(/,/g, "")) + (+d.replace(/,/g, "") === 1 ? " dollar" : " dollars");
+      return (c && +c > 0) ? (dw + " and " + enIntWords(c) + (+c === 1 ? " cent" : " cents")) : dw;
+    });
+    t = t.replace(/€\s*(\d[\d,]*(?:\.\d+)?)/g, (_, n) => enDecimalWords(n) + " euros");
+    t = t.replace(/£\s*(\d[\d,]*(?:\.\d+)?)/g, (_, n) => enDecimalWords(n) + " pounds");
+    t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s*%/g, (_, n) => enDecimalWords(n) + " percent");
+    t = t.replace(/\b(\d{1,2}):(\d{2})(\s*(?:a\.m\.|p\.m\.))?/gi, (_, h, m, ampm) => {
+      const hv = +h, mv = +m, suf = ampm || "";
+      if (mv === 0) return enIntWords(hv) + (suf ? suf : " o'clock");
+      if (mv < 10) return enIntWords(hv) + " oh " + EN_ONES[mv] + suf;
+      return enIntWords(hv) + " " + enIntWords(mv) + suf;
+    });
+    for (const [re, repl] of EN_ABBREVS) t = t.replace(re, repl);
+    t = t.replace(/\b(\d+)(?:st|nd|rd|th)\b/gi, (_, n) => enOrdinalWords(n));
+    t = t.replace(/(^|[\s(=:])[-−]\s*(\d[\d,]*(?:\.\d+)?)/g, (_, p, n) => p + "minus " + enDecimalWords(n));
+    t = t.replace(/\b(19\d\d|20\d\d)\b/g, (_, y) => enYearWords(y));
+    t = t.replace(/\d[\d,]*\.\d+/g, m => enDecimalWords(m));
+    t = t.replace(/\d[\d,]*/g, m => enIntWords(m.replace(/,/g, "")));
+    t = t.replace(/\b[A-Z]{2,5}s?\b/g, w => {
+      if (!EN_ACRONYMS.has(w)) return w;
+      if (w.endsWith("s") && EN_ACRONYMS.has(w.slice(0, -1))) return w.slice(0, -1).split("").join(" ") + "'s";
+      return w.split("").join(" ");
+    });
+    return t.replace(/\s+/g, " ").trim();
+  }
+  const RAW_EN76_LEX = {
+    "i'm":"ˈaɪ m","i've":"ˈaɪ v","i'll":"ˈaɪ l","i'd":"ˈaɪ d","you're":"j ˈʊɹ","you've":"j ˈuː v","you'll":"j ˈuː l","you'd":"j ˈuː d",
+    "he's":"h ˈiː z","he'll":"h ˈiː l","he'd":"h ˈiː d","she's":"ʃ ˈiː z","she'll":"ʃ ˈiː l","she'd":"ʃ ˈiː d","it's":"ˈɪ t s","it'll":"ˈɪ t əl",
+    "we're":"w ˈɪɹ","we've":"w ˈiː v","we'll":"w ˈiː l","we'd":"w ˈiː d","they're":"ð ˈɛɹ","they've":"ð ˈeɪ v","they'll":"ð ˈeɪ l","they'd":"ð ˈeɪ d",
+    "that's":"ð ˈæ t s","there's":"ð ˈɛɹ z","here's":"h ˈɪɹ z","what's":"w ˈʌ t s","who's":"h ˈuː z","where's":"w ˈɛɹ z","when's":"w ˈɛ n z","how's":"h ˈaʊ z",
+    "let's":"l ˈɛ t s","don't":"d ˈoʊ n t","doesn't":"d ˈʌ z n̩ t","didn't":"d ˈɪ d n̩ t","can't":"k ˈæ n t","couldn't":"k ˈʊ d n̩ t",
+    "won't":"w ˈoʊ n t","wouldn't":"w ˈʊ d n̩ t","shouldn't":"ʃ ˈʊ d n̩ t","isn't":"ˈɪ z n̩ t","aren't":"ˈɑːɹ n t","wasn't":"w ˈɑː z n̩ t","weren't":"w ˈɜː n t",
+    "haven't":"h ˈæ v n̩ t","hasn't":"h ˈæ z n̩ t","hadn't":"h ˈæ d n̩ t","mustn't":"m ˈʌ s n̩ t","o'clock":"ə k l ˈɑː k",
+    "eleven":"ɪ l ˈɛ v ə n","twelve":"t w ˈɛ l v","thirteen":"θ ˌɜː t ˈiː n","fourteen":"f ˌɔːɹ t ˈiː n","fifteen":"f ˌɪ f t ˈiː n",
+    "sixteen":"s ˌɪ k s t ˈiː n","seventeen":"s ˌɛ v ə n t ˈiː n","eighteen":"ˌeɪ t ˈiː n","nineteen":"n ˌaɪ n t ˈiː n",
+    "twenty":"t w ˈɛ n t i","forty":"f ˈɔːɹ t i","fifty":"f ˈɪ f t i","sixty":"s ˈɪ k s t i","seventy":"s ˈɛ v ə n t i","eighty":"ˈeɪ t i","ninety":"n ˈaɪ n t i",
+    "hundred":"h ˈʌ n d ɹ ə d","thousand":"θ ˈaʊ z ə n d","million":"m ˈɪ l j ə n","billion":"b ˈɪ l j ə n","oh":"ˈoʊ",
+    "fourth":"f ˈɔːɹ θ","fifth":"f ˈɪ f θ","sixth":"s ˈɪ k s θ","seventh":"s ˈɛ v ə n θ","eighth":"ˈeɪ t θ","ninth":"n ˈaɪ n θ","tenth":"t ˈɛ n θ",
+    "percent":"p ɚ s ˈɛ n t","dollar":"d ˈɑː l ɚ","dollars":"d ˈɑː l ɚ z","cent":"s ˈɛ n t","cents":"s ˈɛ n t s","euro":"j ˈʊɹ oʊ","euros":"j ˈʊɹ oʊ z","pound":"p ˈaʊ n d","pounds":"p ˈaʊ n d z","minus":"m ˈaɪ n ə s",
+    "kilohertz":"k ˈɪ l ə h ˌɜː t s","megahertz":"m ˈɛ ɡ ə h ˌɜː t s","gigahertz":"ɡ ˈɪ ɡ ə h ˌɜː t s","hertz":"h ˈɜː t s",
+    "kilobytes":"k ˈɪ l ə b ˌaɪ t s","megabytes":"m ˈɛ ɡ ə b ˌaɪ t s","megabyte":"m ˈɛ ɡ ə b ˌaɪ t","gigabytes":"ɡ ˈɪ ɡ ə b ˌaɪ t s","terabytes":"t ˈɛ ɹ ə b ˌaɪ t s",
+    "milliseconds":"m ˈɪ l ɪ s ˌɛ k ə n d z","kilometers":"k ɪ l ˈɑː m ɪ t ɚ z","centimeters":"s ˈɛ n t ɪ m ˌiː t ɚ z","millimeters":"m ˈɪ l ɪ m ˌiː t ɚ z","kilograms":"k ˈɪ l ə ɡ ɹ ˌæ m z",
+    "sakhiya":"s ə k ˈiː ə","laya":"l ˈaɪ ə","compact":"k ə m p ˈæ k t","naturally":"n ˈæ tʃ ɚ ə l i","press":"p ɹ ˈɛ s","hear":"h ˈɪɹ","any":"ˈɛ n i","type":"t ˈaɪ p","right":"ɹ ˈaɪ t","your":"j ˈɔːɹ",
+    "because":"b ɪ k ˈɔː z","other":"ˈʌ ð ɚ","over":"ˈoʊ v ɚ","under":"ˈʌ n d ɚ","again":"ə ɡ ˈɛ n","always":"ˈɔː l w eɪ z","never":"n ˈɛ v ɚ","really":"ɹ ˈiː l i",
+    "actually":"ˈæ k tʃ uː ə l i","different":"d ˈɪ f ɚ ə n t","important":"ɪ m p ˈɔːɹ t n̩ t","possible":"p ˈɑː s ə b əl","question":"k w ˈɛ s tʃ ə n","answer":"ˈæ n s ɚ","example":"ɪ ɡ z ˈæ m p əl",
+    "number":"n ˈʌ m b ɚ","numbers":"n ˈʌ m b ɚ z","letter":"l ˈɛ t ɚ","music":"m j ˈuː z ɪ k","story":"s t ˈɔːɹ i","afternoon":"ˌæ f t ɚ n ˈuː n","friend":"f ɹ ˈɛ n d","family":"f ˈæ m ə l i",
+    "country":"k ˈʌ n t ɹ i","home":"h ˈoʊ m","house":"h ˈaʊ s","life":"l ˈaɪ f","love":"l ˈʌ v","hour":"ˈaʊ ɚ","hours":"ˈaʊ ɚ z","mister":"m ˈɪ s t ɚ","missus":"m ˈɪ s ɪ z","miz":"m ˈɪ z","professor":"p ɹ ə f ˈɛ s ɚ","saint":"s ˈeɪ n t","versus":"v ˈɜː s ə s",
+    "though":"ð ˈoʊ","thought":"θ ˈɔː t","enough":"ɪ n ˈʌ f","laugh":"l ˈæ f","women":"w ˈɪ m ɪ n","woman":"w ˈʊ m ə n","beautiful":"b j ˈuː t ɪ f əl","weather":"w ˈɛ ð ɚ","together":"t ə ɡ ˈɛ ð ɚ","something":"s ˈʌ m θ ɪ ŋ","nothing":"n ˈʌ θ ɪ ŋ","everything":"ˈɛ v ɹ i θ ɪ ŋ","someone":"s ˈʌ m w ˌʌ n","anyone":"ˈɛ n i w ˌʌ n"
+  };
+  const EN76_LEX = Object.create(null);
+  function parseEn76Spec(spec) {
+    return spec.split(/\s+/).filter(Boolean).map(tok => tok.startsWith("ˈ") ? [tok.slice(1), 1] : (tok.startsWith("ˌ") ? [tok.slice(1), 2] : [tok, 0]));
+  }
+  for (const [k, spec] of Object.entries(RAW_EN76_LEX)) EN76_LEX[k] = parseEn76Spec(spec);
+  let _enLexLoaded = false, _enLexPromise = null;
+  function setEnLexicon(tsvText) {
+    if (!tsvText) return 0;
+    let added = 0;
+    const lines = String(tsvText).split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line) continue;
+      const tab = line.indexOf("\t");
+      if (tab <= 0) continue;
+      const word = line.slice(0, tab).toLowerCase();
+      if (word in EN76_LEX) continue;
+      const pron = line.slice(tab + 1).trim();
+      if (!pron) continue;
+      EN76_LEX[word] = parseEn76Spec(pron);
+      added++;
+    }
+    _enLexLoaded = true;
+    return added;
+  }
+  function loadEnLexicon(url) {
+    if (_enLexLoaded) return Promise.resolve(true);
+    if (_enLexPromise) return _enLexPromise;
+    if (typeof fetch !== "function" || !url) return Promise.resolve(false);
+    _enLexPromise = fetch(url).then(r => {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.text();
+    }).then(txt => {
+      setEnLexicon(txt);
+      return true;
+    }).catch(() => {
+      _enLexPromise = null;
+      return false;
+    });
+    return _enLexPromise;
+  }
+  function biSeqToEn76(seq) {
+    const mapped = seq.map(([p, st]) => {
+      if (p === "t̪") return ["t", st];
+      if (p === "d̪") return ["d", st];
+      if (p === "g") return ["ɡ", st];
+      if (p === "r") return ["ɹ", st];
+      if (p === "a") return ["ɑː", st];
+      return [p, st];
+    });
+    const out = [];
+    for (let i = 0; i < mapped.length; i++) {
+      const [p, st] = mapped[i];
+      const p1 = i + 1 < mapped.length ? mapped[i + 1][0] : "";
+      const p2 = i + 2 < mapped.length ? mapped[i + 2][0] : "";
+      if (p === "aɪ" && p1 === "ə" && p2 === "ɹ") { out.push(["aɪɚ", st]); i += 2; continue; }
+      if (p === "aɪ" && p1 === "ə") { out.push(["aɪə", st]); i += 1; continue; }
+      if ((p === "ɑ" || p === "ɑː") && p1 === "ɹ") { out.push(["ɑːɹ", st]); i += 1; continue; }
+      if ((p === "ɔ" || p === "ɔː") && p1 === "ɹ") { out.push(["ɔːɹ", st]); i += 1; continue; }
+      if ((p === "o" || p === "oː") && p1 === "ɹ") { out.push(["oːɹ", st]); i += 1; continue; }
+      if (p === "ɪ" && p1 === "ɹ") { out.push(["ɪɹ", st]); i += 1; continue; }
+      if (p === "ɛ" && p1 === "ɹ") { out.push(["ɛɹ", st]); i += 1; continue; }
+      if (p === "ʊ" && p1 === "ɹ") { out.push(["ʊɹ", st]); i += 1; continue; }
+      if (p === "ɜ" && p1 === "ɹ") { out.push([st ? "ɜː" : "ɚ", st]); i += 1; continue; }
+      if (p === "ə" && p1 === "ɹ") { out.push(["ɚ", st]); i += 1; continue; }
+      if (p === "ə" && p1 === "l" && i + 2 === mapped.length) { out.push(["əl", st]); i += 1; continue; }
+      if (p === "ɑ") { out.push(["ɑː", st]); continue; }
+      if (p === "ɜ") { out.push(["ɜː", st]); continue; }
+      if (p === "u") { out.push(["uː", st]); continue; }
+      if (p === "i") { out.push([(st > 0 || i + 1 < mapped.length) ? "iː" : "i", st]); continue; }
+      if (p === "e") { out.push(["eɪ", st]); continue; }
+      if (p === "o") { out.push(["oʊ", st]); continue; }
+      out.push([p, st]);
+    }
+    return out;
+  }
+  function en76Word(word) {
+    const raw = String(word || "").toLowerCase();
+    const w = raw.replace(/^'+|'+$/g, "");
+    if (!w) return [];
+    if (w in EN76_LEX) return EN76_LEX[w].map(x => [x[0], x[1]]);
+    if (raw !== w && raw in EN76_LEX) return EN76_LEX[raw].map(x => [x[0], x[1]]);
+    if (w.includes("-")) {
+      const parts = w.split("-").filter(Boolean);
+      if (parts.length > 1) {
+        const res = [];
+        for (const p of parts) res.push(...en76Word(p));
+        if (res.length) return res;
+      }
+    }
+    if (w.endsWith("'s") && w.length > 2) {
+      const base = en76Word(w.slice(0, -2));
+      const lc = base.length ? base[base.length - 1][0] : "";
+      if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
+      if (["p","t","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
+      return base.concat([["z",0]]);
+    }
+    if (w.length > 4 && w.endsWith("ing") && (w.slice(0, -3) in EN76_LEX || (w.slice(0, -3) + "e") in EN76_LEX)) {
+      const stem = (w.slice(0, -3) in EN76_LEX) ? w.slice(0, -3) : (w.slice(0, -3) + "e");
+      return EN76_LEX[stem].map(x => [x[0], x[1]]).concat([["ɪ",0],["ŋ",0]]);
+    }
+    if (w.length > 4 && w.endsWith("ed") && (w.slice(0, -2) in EN76_LEX || w.slice(0, -1) in EN76_LEX)) {
+      const stem = (w.slice(0, -2) in EN76_LEX) ? w.slice(0, -2) : w.slice(0, -1);
+      const base = EN76_LEX[stem].map(x => [x[0], x[1]]);
+      const lc = base.length ? base[base.length - 1][0] : "";
+      if (lc === "t" || lc === "d") return base.concat([["ɪ",0],["d",0]]);
+      if (["p","k","f","θ","s","ʃ","tʃ"].includes(lc)) return base.concat([["t",0]]);
+      return base.concat([["d",0]]);
+    }
+    if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && w.slice(0, -1) in EN76_LEX) {
+      const base = EN76_LEX[w.slice(0, -1)].map(x => [x[0], x[1]]);
+      const lc = base.length ? base[base.length - 1][0] : "";
+      if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
+      if (["p","t","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
+      return base.concat([["z",0]]);
+    }
+    if (w.length > 4 && w.endsWith("ly") && w.slice(0, -2) in EN76_LEX) {
+      return EN76_LEX[w.slice(0, -2)].map(x => [x[0], x[1]]).concat([["l",0],["i",0]]);
+    }
+    return biSeqToEn76(enLtsWord(w));
+  }
+  function vocaSymbolsEn(text, vocabSymbols = null) {
+    const symList = vocabSymbols && vocabSymbols.length ? vocabSymbols : EN76_SYMS;
+    const known = new Set(symList);
+    const norm = normalizeEn(text);
+    const sym = ["<bos>"], st = [0], words = [];
+    const toks = norm.match(/[A-Za-z]+(?:['-][A-Za-z]+)*|[,.?!;:"'()—…]/g) || [];
+    let prevWasWord = false;
+    for (const tok of toks) {
+      if (tok.length === 1 && EN76_PUNCT.has(tok)) {
+        if (known.has(tok)) {
+          sym.push(tok); st.push(0);
+          prevWasWord = false;
+        }
+        continue;
+      }
+      const seq = en76Word(tok).filter(([p]) => known.has(p));
+      if (!seq.length) continue;
+      if (prevWasWord) { sym.push("<sp>"); st.push(0); }
+      const spanA = sym.length;
+      for (const [ph, vst] of seq) {
+        sym.push(ph);
+        st.push(vst === 1 || vst === 2 ? vst : 0);
+      }
+      words.push([tok, spanA, sym.length]);
+      prevWasWord = true;
+    }
+    sym.push("<eos>"); st.push(0);
+    return { sym, stress: st, words, norm };
+  }
   SK.v4Word = v4; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
+  SK.normalizeEn = normalizeEn; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
+  SK.setEnLexicon = setEnLexicon; SK.loadEnLexicon = loadEnLexicon;
   SK.expandNepaliAbbreviations = expandNepaliAbbreviations; SK.TAG_ALIASES = TAG_ALIASES; SK.TAG_RE = TAG_RE;
   SK.setLinguisticRules = setLinguisticRules; SK.loadLinguisticRules = loadLinguisticRules;
   SK.shouldMapVaToBa = shouldMapVaToBa; SK.isEnglishKeep = isEnglishKeep; SK.isEnglishWord = isEnglishWord;

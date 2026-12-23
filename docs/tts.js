@@ -201,6 +201,13 @@ class SakhiyaWeb {
       const decF = this.cfg.dec_file || "laya_dec.int8.onnx";
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
       const encUrl = base + encF + cv, decUrl = base + decF + cv;
+      let lexP = null;
+      if (this.cfg.lang === "en" && typeof SK !== "undefined" && SK && typeof SK.loadEnLexicon === "function") {
+        const lexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
+          ? (self.SAKHIYA_BASE + "data/en_lexicon.tsv")
+          : resolveUrl(base, "../../data/en_lexicon.tsv");
+        lexP = SK.loadEnLexicon(lexUrl);
+      }
       const prog = createProgressAggregator(2, onProgress);
       const [, encBytes, decBytes] = await Promise.all([
         this._ensureOrt(),
@@ -209,6 +216,7 @@ class SakhiyaWeb {
       ]);
       this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
       this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
+      if (lexP) await lexP;
       this.laya = true;
       this.studio = false;
       this.variant = variant;
@@ -649,6 +657,39 @@ class SakhiyaWeb {
       wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
     }
   }
+  _levelSpeech(wav, sr) {
+    const n = wav.length;
+    if (!n) return;
+    let pk = 1e-6;
+    for (let i = 0; i < n; i++) { const a = Math.abs(wav[i]); if (a > pk) pk = a; }
+    const pre = 0.90 / pk;
+    for (let i = 0; i < n; i++) wav[i] *= pre;
+    const win = Math.max(1, Math.round(sr * 0.140)), half = win >> 1;
+    const pref = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + wav[i] * wav[i];
+    const gArr = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = i > half ? i - half : 0, b = i + half < n ? i + half : n;
+      const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, b - a));
+      const db = 20 * Math.log10(rms + 1e-7);
+      let gainDb = 0.0;
+      if (db > -44.0 && db < -19.0) {
+        const fade = db < -36.0 ? (db + 44.0) / 8.0 : 1.0;
+        const lift = Math.min(5.5, (-19.0 - db) * 0.42);
+        gainDb = lift * fade;
+      } else if (db > -13.5) {
+        gainDb = -(db + 13.5) * 0.45;
+      }
+      gArr[i] = Math.pow(10, gainDb / 20);
+    }
+    const sWin = Math.max(1, Math.round(sr * 0.060)), sHalf = sWin >> 1;
+    const gPref = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) gPref[i + 1] = gPref[i] + gArr[i];
+    for (let i = 0; i < n; i++) {
+      const a = i > sHalf ? i - sHalf : 0, b = i + sHalf < n ? i + sHalf : n;
+      wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
+    }
+  }
   _splitToPlan(norm, evalClean = false) {
     if (window.SK && typeof window.SK.splitText === "function") {
       const paras = window.SK.splitText(norm);
@@ -795,17 +836,62 @@ class SakhiyaWeb {
   async _sayLaya(text, opt = {}) {
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
     const evalClean = !!opt.eval_clean;
-    const lang = opt.lang || "ne";
+    const isEn = c.lang === "en" || (Array.isArray(c.symbols) && c.symbols[1] === "<bos>");
+    const lang = isEn ? "en" : (opt.lang || "ne");
     const baseSpeed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
     const pauseScale = Number(opt.pause_scale ?? 1.0);
     const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? opt.pitch_scale ?? c.default_pitch_range ?? 1.0)));
-    const norm = await SK.normalizeAsync(String(text || ""), lang);
-    const chunks = this._splitToPlan(norm, evalClean);
-    const isLong = chunks.length > 1;
+    const norm = isEn
+      ? (SK.normalizeEn ? SK.normalizeEn(String(text || "")) : String(text || "").trim())
+      : await SK.normalizeAsync(String(text || ""), lang);
+    const sentChunks = this._splitToPlan(norm, evalClean);
+    const isLong = sentChunks.length > 1;
     const scope = isLong ? "long_form" : "chunk";
-    if (!chunks.length) {
+    if (!sentChunks.length) {
       const ms = performance.now() - t0;
       return { wav: new Float32Array(0), sr, ms, rtf: 0, norm, phones: "", mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
+    }
+    const chunks = [];
+    if (isEn) {
+      for (const sc of sentChunks) {
+        const ws = sc.text.trim().split(/\s+/).filter(Boolean);
+        if (ws.length <= 28) {
+          chunks.push(sc);
+        } else {
+          let cur = [];
+          const sub = [];
+          for (let wi = 0; wi < ws.length; wi++) {
+            cur.push(ws[wi]);
+            if (cur.length >= 14 && /[,;—:]$/.test(ws[wi]) && ws.length - wi - 1 >= 6) {
+              sub.push(cur.join(" "));
+              cur = [];
+            }
+          }
+          if (cur.length) sub.push(cur.join(" "));
+          for (let pi = 0; pi < sub.length; pi++) {
+            chunks.push({
+              text: sub[pi],
+              gapMs: pi < sub.length - 1 ? 120 : sc.gapMs,
+              rateMult: sc.rateMult,
+            });
+          }
+        }
+      }
+    } else {
+      for (const sc of sentChunks) {
+        const parts = sc.text.split(/\s*,\s*/).filter(s => /[\u0900-\u097F]/.test(s));
+        if (parts.length <= 1) {
+          chunks.push(sc);
+        } else {
+          for (let pi = 0; pi < parts.length; pi++) {
+            chunks.push({
+              text: parts[pi],
+              gapMs: pi < parts.length - 1 ? 75 : sc.gapMs,
+              rateMult: sc.rateMult,
+            });
+          }
+        }
+      }
     }
     const symMap = new Map(c.symbols.map((s, i) => [s, i]));
     const phoneSet = new Set(c.phone_ids || []);
@@ -813,20 +899,24 @@ class SakhiyaWeb {
     const vowelSet = new Set(c.vowel_ids || []);
     const commaId = Number.isInteger(c.comma_id) ? c.comma_id : -1;
     const commaMin = Number(c.comma_min_frames || 12);
+    const encHasStress = !!(this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const maxLog = Math.log1p(400);
     const pieces = [], phs = [];
     let gPrev = null;
     for (let ci = 0; ci < chunks.length; ci++) {
       const { text: chunk, gapMs, rateMult } = chunks[ci];
       const speed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
-      const vo = SK.vocaSymbols(chunk, lang);
+      const vo = isEn ? SK.vocaSymbolsEn(chunk, c.symbols) : SK.vocaSymbols(chunk, lang);
       const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = vo.stress || new Array(ids.length).fill(0);
       phs.push(vo.sym.join(" "));
-      const encOut = await this.sess.c_enc.run({
+      const encFeeds = {
         tokens: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
-        stress: new ort.Tensor("int64", BigInt64Array.from(st.map(BigInt)), [1, st.length]),
-      });
+      };
+      if (encHasStress) {
+        encFeeds.stress = new ort.Tensor("int64", BigInt64Array.from(st.map(BigInt)), [1, st.length]);
+      }
+      const encOut = await this.sess.c_enc.run(encFeeds);
       const hidden = encOut.hidden.data, C = encOut.hidden.dims[2];
       const durLog = encOut.dur_log.data, pauseLogit = encOut.pause_logit.data;
       const durs = new Array(ids.length);
@@ -841,14 +931,20 @@ class SakhiyaWeb {
         T += fr;
       }
       if (T < 1) continue;
+      const useSplit = !!(c.split_band && Array.isArray(c.sound_kinds) && c.sound_kinds.length > 0);
+      const openLim = Number(c.open_limit || 7800.0);
+      const consLim = Number(c.consonant_limit || 2600.0);
       const expH = new Float32Array(T * C);
       const ff = new Float32Array(T * 3);
       const vm = new Float32Array(T);
+      const mvf = useSplit ? new Float32Array(T) : null;
       let pos = 0;
       for (let i = 0; i < ids.length; i++) {
         const d = durs[i]; if (d <= 0) continue;
         const logd = Math.log1p(d) / 4.0;
         const isV = vowelSet.has(ids[i]) ? 1.0 : 0.0;
+        const kind = useSplit ? (c.sound_kinds[ids[i]] || 0) : 0;
+        const mvfVal = (kind === 1) ? openLim : ((kind === 2 || kind === 4) ? consLim : 0.0);
         const hOff = i * C;
         for (let o = 0; o < d; o++) {
           const rel = (o + 0.5) / d;
@@ -856,6 +952,7 @@ class SakhiyaWeb {
           for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
           ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
           vm[pos] = isV;
+          if (mvf) mvf[pos] = mvfVal;
           pos++;
         }
       }
@@ -869,7 +966,7 @@ class SakhiyaWeb {
       const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
       const w = self.LayaSF.synthesize(
         decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
-        T, lead, trail, c, 42 + ci * 7919
+        T, lead, trail, c, 42 + ci * 7919, vm, mvf
       );
       if (!evalClean && isLong && w.length > 0) {
         let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
@@ -887,7 +984,10 @@ class SakhiyaWeb {
     let off = 0;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
     if (!evalClean) {
-      this._cleanFloor(wav, sr, -48, 2.5);
+      if (!isEn) {
+        this._levelSpeech(wav, sr);
+        this._cleanFloor(wav, sr, -52, 2.0);
+      }
       if (isLong && wav.length > 0) {
         const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
