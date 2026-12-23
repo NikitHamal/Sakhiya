@@ -467,3 +467,92 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   pVoice.dispose();
   console.log('PASS: streaming progress, Roman forwarding, norm payload, and inline playback controls');
 }
+
+// English G2P, lexicon caching, and sakhiya-laya-en manifest/CDN parity tests
+{
+  // 1. Lexicon loading uses window.MC.get when available
+  const mcUrls = [];
+  const lexEnv = vm.createContext({
+    console, URL, TextDecoder,
+    MC: {
+      async get(u) {
+        mcUrls.push(u);
+        return new TextEncoder().encode("example\tɪ ɡ z ˈæ m p əl\n");
+      }
+    }
+  });
+  lexEnv.window = lexEnv;
+  lexEnv.SK = { F: { symbols: [] }, normalize: s => s, wordToPhones: () => [] };
+  vm.runInContext(source('voca_frontend.js'), lexEnv, { filename: 'voca_frontend.js' });
+  const ok = await lexEnv.SK.loadEnLexicon('https://example.org/data/en_lexicon.tsv');
+  assert.equal(ok, true, 'loadEnLexicon should succeed via window.MC.get');
+  assert.deepEqual(mcUrls, ['https://example.org/data/en_lexicon.tsv']);
+
+  // 2. Load full en_lexicon.tsv and verify 0 spurious post-punctuation <sp>, abbreviations, and acronyms
+  const enLexText = source('data/en_lexicon.tsv');
+  assert.ok(SK.setEnLexicon(enLexText) > 100000, 'en_lexicon.tsv should load >100k entries');
+
+  const enPunct = new Set([",",".","?","!",";",":","\"","'","(",")","—","…"]);
+  const punctTests = [
+    "Honestly, I think that sounds like a fantastic idea. Let's give it a try!",
+    "Wait: is the min. value 5 and the max. value 100?",
+    "She said, \"I'll arrive at 9:05 a.m., e.g. before the meeting starts.\"",
+    "On-device synthesis (fast, offline) — no server needed; try it… right now!",
+  ];
+  for (const s of punctTests) {
+    const { sym } = SK.vocaSymbolsEn(s);
+    for (let i = 0; i + 1 < sym.length; i++) {
+      assert.ok(!(enPunct.has(sym[i]) && sym[i + 1] === '<sp>'),
+        `Spurious <sp> after '${sym[i]}' in: ${s}`);
+    }
+  }
+
+  // Abbreviations including min. and max.
+  const normAbbr = SK.normalizeEn("Dr. Smith set min. 5 and max. 100, approx. 50 avg. in Sept. at 3:30 p.m.");
+  assert.match(normAbbr, /\bDoctor\b/i);
+  assert.match(normAbbr, /\bminute\b/i);
+  assert.match(normAbbr, /\bmaximum\b/i);
+  assert.match(normAbbr, /\bapproximately\b/i);
+  assert.match(normAbbr, /\baverage\b/i);
+  assert.match(normAbbr, /\bSeptember\b/i);
+  assert.match(normAbbr, /\bp m\b/i);
+
+  // Known acronyms (including alphanumeric INT8/FP16/MP3 and plural APIs/URLs)
+  const normAcro = SK.normalizeEn("Our APIs and URLs use JSON, ONNX, WASM, INT8, FP16, and MP3.");
+  assert.match(normAcro, /\bA P I's\b/);
+  assert.match(normAcro, /\bU R L's\b/);
+  assert.match(normAcro, /\bJ S O N\b/);
+  assert.match(normAcro, /\bO N N X\b/);
+  assert.match(normAcro, /\bI N T eight\b/);
+  assert.match(normAcro, /\bF P sixteen\b/);
+  assert.match(normAcro, /\bM P three\b/);
+
+  // OOV vowel-containing all-caps acronyms (AWS, OAUTH, EKS) spelled letter-by-letter
+  const awsSyms = SK.vocaSymbolsEn("AWS").sym;
+  assert.ok(awsSyms.includes('eɪ') && awsSyms.includes('d') && awsSyms.includes('b') && awsSyms.includes('uː') && awsSyms.includes('s'),
+    `Expected AWS to be spelled out, got: ${awsSyms.join(' ')}`);
+  const oauthSyms = SK.vocaSymbolsEn("OAUTH").sym;
+  assert.ok(oauthSyms.includes('oʊ') && oauthSyms.includes('eɪ') && oauthSyms.includes('j') && oauthSyms.includes('uː'),
+    `Expected OAUTH to be spelled out, got: ${oauthSyms.join(' ')}`);
+
+  // 3. sakhiya-laya-en config model_rev, HF CDN routing, and decimal MB sizing
+  const enCfg = JSON.parse(source('models/sakhiya-laya-en/config.json'));
+  assert.ok(typeof enCfg.model_rev === 'string' && enCfg.model_rev.length >= 8, 'sakhiya-laya-en config.json must define opaque model_rev');
+  response = 'audio';
+  workerLog.length = 0;
+  const enVoice = await Sakhiya.load({ model: 'sakhiya-laya-en' });
+  const initMsg = workerLog.find(m => m.type === 'init');
+  assert.equal(initMsg.modelUrl, 'https://huggingface.co/NikitHamal/sakhiya-laya-en/resolve/main/');
+  enVoice.dispose();
+
+  const tiersDoc = JSON.parse(source('tiers.json'));
+  assert.equal(tiersDoc.manifest_v1.default_model, 'sakhiya-studio-mini');
+  const enTier = tiersDoc.tiers.find(t => t.id === 'sakhiya-laya-en');
+  const enModel = tiersDoc.manifest_v1.models.find(m => m.id === 'sakhiya-laya-en');
+  assert.equal(enTier.mb, 5.18);
+  assert.equal(enModel.size.mb, 5.18);
+  assert.equal(enTier.rtf, 0.052);
+  assert.equal(enModel.latency.rtf, 0.052);
+  console.log('PASS: English G2P parity, lexicon caching, and sakhiya-laya-en manifest/CDN checks');
+}
+

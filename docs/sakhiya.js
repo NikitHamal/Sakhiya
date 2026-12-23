@@ -18,6 +18,7 @@
   var HF_MODEL_URLS = {
     "sakhiya-studio-mini": "https://huggingface.co/NikitHamal/sakhiya-studio-mini/resolve/main/",
     "sakhiya-laya": "https://huggingface.co/NikitHamal/sakhiya-laya/resolve/main/",
+    "sakhiya-laya-en": "https://huggingface.co/NikitHamal/sakhiya-laya-en/resolve/main/",
     "sakhiya-2": "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/",
     v2b: "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/",
     "sakhiya-2-lite": "https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/",
@@ -42,7 +43,7 @@
   var MODELS = {
     "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13410921, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
     "sakhiya-laya": { label: "Sakhiya Laya", bytes: 5096502, note: "Compact & expressive. Clean, natural 4.5M source-filter voice (5.1 MB)." },
-    "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 5183685, lang: "en", note: "Compact English 4.54M source-filter voice (4.94 MB)." },
+    "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 5183685, lang: "en", note: "Compact English 4.54M source-filter voice (5.2 MB)." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1100076, note: "1M parameters. Clean Laya source-filter voice, small download." },
     "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 236856, note: "Compact source-filter model for slow connections." },
