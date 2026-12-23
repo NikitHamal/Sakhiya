@@ -20,7 +20,7 @@ def int_words(n):
         return ONES[n]
     if n < 100:
         return TENS[n // 10] + (" " + ONES[n % 10] if n % 10 else "")
-    for size, name in ((10**9, "billion"), (10**6, "million"), (1000, "thousand"), (100, "hundred")):
+    for size, name in ((10**12, "trillion"), (10**9, "billion"), (10**6, "million"), (1000, "thousand"), (100, "hundred")):
         if n >= size:
             return int_words(n // size) + " " + name + (" " + int_words(n % size) if n % size else "")
 
@@ -32,7 +32,7 @@ def digit_words(s):
 def number_words(s):
     s = s.replace(",", "")
     whole, _, rest = s.partition(".")
-    if len(whole) > 12 or (len(whole) > 1 and whole[0] == "0"):
+    if len(whole) > 15 or (len(whole) > 1 and whole[0] == "0"):
         out = digit_words(whole)
     else:
         out = int_words(int(whole or 0))
@@ -64,37 +64,63 @@ _SHORT = {
     "dept": "department", "approx": "approximately", "avg": "average", "jan": "January", "feb": "February", "apr": "April", "aug": "August",
     "sep": "September", "sept": "September", "oct": "October", "nov": "November", "dec": "December",
 }
-_NUM = r"\d[\d,]*(?:\.\d+)?"
+# commas belong to a number only when they group its digits (1,500 or 5,00,000, but not "1,2,3" or "May 5, 2026")
+_NUM = r"(?:\d+(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?:\.\d+)?"
+_SCALE = r"(?:\s*(thousand|million|billion|trillion|lakhs?|crores?|mn|bn|tn)\b|([kmb])\b)?"
+_SCALES = {"k": "thousand", "m": "million", "mn": "million", "b": "billion", "bn": "billion", "tn": "trillion"}
+_MONEY = {"$": ("dollar", "dollars", "cent", "cents"), "€": ("euro", "euros", "cent", "cents"), "£": ("pound", "pounds", "penny", "pence"), "₹": ("rupee", "rupees", "", "")}
 _RULES = [
     (re.compile(r"(?:(?<=\d)\s*([ap])\.?m\b\.?(?!\w)|\b([ap])\.m\.)", re.I), lambda m: " " + (m[1] or m[2]).upper() + "M"),
     (re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(_SHORT, key=len, reverse=True)) + r")\.(?=[\s,;:)]|$)", re.I), lambda m: _SHORT[m[1].lower()]),
+    (re.compile(r"\b[Nn]o\.(?=\s*\d)"), lambda m: "number "),
+    (re.compile(r"\b([Mm]in|[Mm]ax)\.(?=\s*[\da-z])"), lambda m: "minute" if m[1].lower() == "min" else "maximum"),
     (re.compile(r"\b(?:[A-Za-z]\.){2,}"), lambda m: " ".join(m[0].replace(".", ""))),
 ]
 _DIGIT_RULES = [
     (re.compile(r"(?:(?<=\d)\s*([ap])\.?m\b\.?(?!\w)|\b([ap])\.m\.)", re.I), lambda m: " " + (m[1] or m[2]).upper() + "M"),
-    (re.compile(r"(" + _NUM + r")\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r")\b", re.I), lambda m: number_words(m[1]) + " " + UNITS[m[2].lower()]),
-    (re.compile(r"\$\s*(\d[\d,]*)(?:\.(\d\d))?(?![\d.]*\d)"), lambda m: _money(m[1], m[2])),
-    (re.compile(r"([$€£₹])\s*(" + _NUM + ")"), lambda m: number_words(m[2]) + {"$": " dollars", "€": " euros", "£": " pounds", "₹": " rupees"}[m[1]]),
-    (re.compile(r"\b(?:Rs\.?|NPR)\s*(" + _NUM + ")", re.I), lambda m: number_words(m[1]) + " rupees"),
+    (re.compile(r"(^|[\s(=:])[-−](?=[$€£₹]?\d)"), lambda m: m[1] + "minus "),
+    (re.compile(r"(" + _NUM + r")\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r")\b", re.I), lambda m: number_words(m[1]) + " " + _unit(m[1], UNITS[m[2].lower()])),
+    (re.compile(r"([$€£₹])\s*(" + _NUM + ")" + _SCALE, re.I), lambda m: _money(m[1], m[2], m[3] or m[4])),
+    (re.compile(r"\b(?:Rs\.?|NPR)\s*(" + _NUM + ")" + _SCALE + "(?:/-)?", re.I), lambda m: _money("₹", m[1], m[2] or m[3])),
     (re.compile(r"(" + _NUM + r")\s*%"), lambda m: number_words(m[1]) + " percent"),
-    (re.compile(r"(" + _NUM + r")\s*°\s*([CF])?\b"), lambda m: number_words(m[1]) + " degrees" + {"C": " celsius", "F": " fahrenheit", None: ""}[m[2]]),
+    (re.compile(r"(" + _NUM + r")\s*°(?:\s*([CF])\b)?"), lambda m: number_words(m[1]) + _unit(m[1], " degrees") + {"C": " celsius", "F": " fahrenheit", None: ""}[m[2]]),
     (re.compile(r"\b(\d{1,2}):(\d\d):(\d\d)\b"), lambda m: " ".join(int_words(int(m[i])) for i in (1, 2, 3))),
     (re.compile(r"\b(\d{1,2}):(\d\d)\b(?=(\s*[AP]M)?)"), lambda m: _time(int(m[1]), int(m[2]), m[3])),
     (re.compile(r"\b(\d+)(?:st|nd|rd|th)\b", re.I), lambda m: ordinal_words(int(m[1]))),
     (re.compile(r"(\d)\s*[–]\s*(?=\d)"), lambda m: m[1] + " to "),
     (re.compile(r"(^|[\s(=:])[-−]\s*(?=\d)"), lambda m: m[1] + "minus "),
-    (re.compile(r"(?<![\d.,])(1[1-9]\d\d|20\d\d)(?![\d.,]*\d)"), lambda m: year_words(int(m[1]))),
+    (re.compile(r"\b(1[1-9]\d0|20\d0)'?s\b"), lambda m: _many(year_words(int(m[1])))),
+    (re.compile(r"(?<![\d.,])'?([2-9]0)'?s\b"), lambda m: _many(int_words(int(m[1])))),
+    (re.compile(r"(?<![\d.,])(1[1-9]\d\d|20\d\d)(?![.,]?\d)"), lambda m: year_words(int(m[1]))),
     (re.compile(r"(?<!\d)\+?(\d{9,})(?!\d)"), lambda m: digit_words(m[1])),
     (re.compile(r"(\d+)\.(\d+)((?:\.\d+)+)"), lambda m: " point ".join(int_words(int(p)) if len(p) < 7 else digit_words(p) for p in m[0].split("."))),
-    (re.compile(_NUM), lambda m: " " + number_words(m[0].rstrip(",")) + (", " if m[0].endswith(",") else " ")),
+    (re.compile(_NUM), lambda m: " " + number_words(m[0]) + " "),
+    (re.compile(r" +(?=[,.;:?!](?:\s|$))"), lambda m: ""),
 ]
 _HAS_DIGIT = re.compile(r"\d").search
 
 
-def _money(whole, cents):
-    n = whole.replace(",", "")
-    out = number_words(n) + (" dollar" if n == "1" else " dollars")
-    return out + (" and " + int_words(int(cents)) + (" cent" if int(cents) == 1 else " cents") if cents and int(cents) else "")
+def _money(sign, n, scale=None):
+    """$2.5 million -> two point five million dollars; $3.50 -> three dollars and fifty cents"""
+    one, many, cent, cents = _MONEY[sign]
+    if scale:
+        return number_words(n) + " " + _SCALES.get(scale.lower(), scale.lower()) + " " + many
+    whole, _, part = n.replace(",", "").partition(".")
+    out = number_words(whole) + " " + (one if int(whole) == 1 else many)
+    if not part or not int(part):
+        return out
+    if len(part) != 2 or not cent:
+        return number_words(n) + " " + many
+    small = int_words(int(part)) + " " + (cent if int(part) == 1 else cents)
+    return out + " and " + small if int(whole) else small
+
+
+def _unit(n, name):
+    return re.sub(r"s(?= per|$)", "", name) if n == "1" else name
+
+
+def _many(words):
+    return words[:-1] + "ies" if words.endswith("y") else words + "s"
 
 
 def _time(h, m, half):

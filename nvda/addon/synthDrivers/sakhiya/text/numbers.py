@@ -98,7 +98,24 @@ UNITS = {
     "hr": "घण्टा", "hz": "हर्ज", "khz": "किलोहर्ज", "mhz": "मेगाहर्ज", "ghz": "गिगाहर्ज",
     "kb": "केबी", "mb": "एमबी", "gb": "जीबी", "tb": "टीबी",
 }
-_UNIT_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r"|μg)(?![\u0900-\u097FA-Za-z/])", re.I)
+# commas belong to a number only when they group its digits (१,५०० or ५,००,०००, but not १,२,३)
+_NUM = r"(?:\d+(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?:\.\d+)?"
+# रु 2.5 करोड -> दुई दशमलव पाँच करोड रुपैयाँ: the money word comes after लाख and करोड, and takes their ending (करोडको -> करोड रुपैयाँको)
+_SCALES = {"हजार": "हजार", "लाख": "लाख", "करोड": "करोड", "अर्ब": "अर्ब", "खर्ब": "खर्ब", "मिलियन": "मिलियन", "बिलियन": "बिलियन", "ट्रिलियन": "ट्रिलियन", "thousand": "हजार", "lakhs": "लाख", "lakh": "लाख", "crores": "करोड", "crore": "करोड", "million": "मिलियन", "billion": "बिलियन", "trillion": "ट्रिलियन", "mn": "मिलियन", "bn": "बिलियन"}
+_SCALE = "(?:" + "|".join(_SCALES) + ")"
+_AMOUNT = (rf"({_NUM})(?:((?:\s*{_SCALE}\s+{_NUM})*\s*{_SCALE})(को|का|की|मा|ले|लाई|बाट|सम्म|भन्दा|देखि|सहित|बराबर)?(?![\u0900-\u097FA-Za-z])"
+           r"(?:\s*(?:रुपैयाँ|डलर)(?!ँ))?)?")
+
+
+def _money(n, scale, ending, word):
+    out = _number(n)
+    if scale:
+        scale = re.sub(_SCALE, lambda m: " " + _SCALES[m[0].lower()] + " ", scale, flags=re.I)
+        out += " " + " ".join(re.sub(_NUM, lambda m: _number(m[0]), scale).split())
+    return out + " " + word + (ending or "")
+
+
+_UNIT_RE = re.compile(r"(" + _NUM + r")\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r"|μg)(?![\u0900-\u097FA-Za-z/])", re.I)
 _HAS_DIGIT = re.compile(r"\d").search
 
 
@@ -125,11 +142,12 @@ def expand_numbers(text):
     # 8:30 / 8:30 बजे -> "आठ बजेर तिस मिनेट" (a following बजे is absorbed, never doubled)
     t = re.sub(r"\b(\d{1,2}):(\d{2})\b(?:\s*(?:बजे|baje\b))?", lambda m: num_words(int(m[1])) + " बजेर " + num_words(int(m[2])) + " मिनेट"
                if int(m[2]) else num_words(int(m[1])) + " बजे", t)
-    _num = r"\d[\d,]*(?:\.\d+)?"
-    t = re.sub(rf"(^|[^\u0900-\u097FA-Za-z])ने\.\s*(?:रु|रू)\.?\s*({_num})", lambda m: m[1] + _number(m[2]) + " नेपाली रुपैयाँ", t)
-    t = re.sub(rf"(^|[^\u0900-\u097FA-Za-z])(?:रु\.?|रू\.?|rs\.?|npr|nrs)\s*({_num})", lambda m: m[1] + _number(m[2]) + " रुपैयाँ", t, flags=re.IGNORECASE)
+    _num = _NUM
+    t = re.sub(rf"(^|[^\u0900-\u097FA-Za-z])ने\.\s*(?:रु|रू)\.?\s*{_AMOUNT}", lambda m: m[1] + _money(m[2], m[3], m[4], "नेपाली रुपैयाँ"), t, flags=re.IGNORECASE)
+    t = re.sub(rf"(^|[^\u0900-\u097FA-Za-z])(?:रु\.?|रू\.?|rs\.?|npr|nrs)\s*{_AMOUNT}", lambda m: m[1] + _money(m[2], m[3], m[4], "रुपैयाँ"), t, flags=re.IGNORECASE)
     t = re.sub(rf"({_num})\s*(?:(?:रु|रू)\.?|rs\.?|npr|nrs)(?![\u0900-\u097FA-Za-z])", lambda m: _number(m[1]) + " रुपैयाँ", t, flags=re.IGNORECASE)
-    t = re.sub(rf"(?:(^|[^\u0900-\u097FA-Za-z])usd|\$)\s*({_num})", lambda m: (m[1] or "") + _number(m[2]) + " डलर", t, flags=re.IGNORECASE)
+    t = re.sub(rf"(?:(^|[^\u0900-\u097FA-Za-z])usd|\$)\s*{_AMOUNT}", lambda m: (m[1] or "") + _money(m[2], m[3], m[4], "डलर"), t, flags=re.IGNORECASE)
+    t = re.sub(rf"([€£])\s*{_AMOUNT}", lambda m: _money(m[2], m[3], m[4], "युरो" if m[1] == "€" else "पाउन्ड"), t, flags=re.IGNORECASE)
     t = re.sub(rf"({_num})\s*usd(?![\u0900-\u097FA-Za-z])", lambda m: _number(m[1]) + " डलर", t, flags=re.IGNORECASE)
     # Nepali mobile numbers are read digit by digit, as are country codes and landlines (01-4412345)
     t = re.sub(r"(^|\D)(9[678]\d{8})(?!\d)", lambda m: m[1] + digits_words(m[2]), t)
@@ -141,15 +159,15 @@ def expand_numbers(text):
     t = re.sub(rf"({_num})\s*%", lambda m: _number(m[1]) + " प्रतिशत", t)
     t = re.sub(rf"({_num})\s*(?:कि\.?\s*मि\.?|किमी(?![\u0900-\u097F])|km(?![\u0900-\u097FA-Za-z]))", lambda m: _number(m[1]) + " किलोमिटर", t, flags=re.IGNORECASE)
     t = _UNIT_RE.sub(lambda m: _number(m[1]) + " " + UNITS[m[2].lower().replace("μ", "µ")], t)
-    t = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*(?:°\s*[Cc]|℃)", lambda m: _number(m[1]) + " डिग्री सेल्सियस", t)
-    t = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*(?:°\s*[Ff]|℉)", lambda m: _number(m[1]) + " डिग्री फरेनहाइट", t)
-    t = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*°", lambda m: _number(m[1]) + " डिग्री", t)
+    t = re.sub(rf"({_num})\s*(?:°\s*[Cc]|℃)", lambda m: _number(m[1]) + " डिग्री सेल्सियस", t)
+    t = re.sub(rf"({_num})\s*(?:°\s*[Ff]|℉)", lambda m: _number(m[1]) + " डिग्री फरेनहाइट", t)
+    t = re.sub(rf"({_num})\s*°", lambda m: _number(m[1]) + " डिग्री", t)
     # ordinals: २६औँ / २६औं -> छब्बिसौँ
-    t = re.sub(r"(\d[\d,]*)\s*(औँ|औं)", lambda m: _ordinal(m[1], m[2]), t)
+    t = re.sub(rf"({_num})\s*(औँ|औं)", lambda m: _ordinal(m[1], m[2]), t)
     # the second half of a year: २०८१/०८२
     t = re.sub(r"(\d{2})[/÷\\](0)([1-9]\d)(?!\d)", r"\1/\3", t)
     # ranges: २८-३० -> अट्ठाइस देखि तिस; but not in a score (३-१), a year (२०३५-३६) or a guess (१५-१६ जना)
-    t = re.sub(rf"(^|[^\d/\-.,:])([1-9][\d,]*(?:\.\d+)?)\s*[-–]\s*([1-9][\d,]*(?:\.\d+)?)(?![\d/\-–])", _range, t)
-    t = re.sub(r"\d[\d,]*(?:\.\d+)?", lambda m: _number(m[0].rstrip(",")), t)
+    t = re.sub(rf"(^|[^\d/\-.,:])((?=[1-9]){_num})\s*[-–]\s*((?=[1-9]){_num})(?![\d/\-–])", _range, t)
+    t = re.sub(_num, lambda m: _number(m[0]), t)
     return t
 

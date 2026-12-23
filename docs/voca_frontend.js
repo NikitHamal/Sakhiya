@@ -461,7 +461,7 @@
     if (n < 20) return EN_ONES[n];
     if (n < 100) { const t = Math.floor(n / 10), r = n % 10; return EN_TENS[t] + (r ? " " + EN_ONES[r] : ""); }
     if (n < 1000) { const h = Math.floor(n / 100), r = n % 100; return EN_ONES[h] + " hundred" + (r ? " " + enIntWords(r) : ""); }
-    const scales = [[1e9,"billion"],[1e6,"million"],[1e3,"thousand"]];
+    const scales = [[1e12,"trillion"],[1e9,"billion"],[1e6,"million"],[1e3,"thousand"]];
     for (const [v, name] of scales) {
       if (n >= v) { const q = Math.floor(n / v), r = n % v; return enIntWords(q) + " " + name + (r ? " " + enIntWords(r) : ""); }
     }
@@ -478,6 +478,29 @@
     if (rem > 20) { const r = rem % 10; return enIntWords(n - r) + " " + (EN_ORD_SPEC[r] || (EN_ONES[r] + "th")); }
     return w + "th";
   }
+  // a number: commas belong to it only when they group its digits (1,500 or 5,00,000, but not "1,2,3" or "May 5, 2026")
+  const EN_NUM = "(?:\\d+(?:,\\d{2,3})*,\\d{3}(?!\\d)|\\d+)(?:\\.\\d+)?";
+  const enRx = (before, after, flags = "gi") => new RegExp(before + "(" + EN_NUM + ")" + after, flags);
+  const enDigits = s => [...s].map(d => EN_ONES[+d]).join(" ");
+  function enDecimalWords(s) {
+    const [a, b] = String(s).replace(/,/g, "").split(".");
+    const whole = a.length > 15 || (a.length > 2 && a[0] === "0") ? enDigits(a) : enIntWords(a || 0);
+    return b ? whole + " point " + enDigits(b) : whole;
+  }
+  // [one, many, one hundredth, many hundredths]
+  const EN_MONEY = { "$": ["dollar","dollars","cent","cents"], "€": ["euro","euros","cent","cents"], "£": ["pound","pounds","penny","pence"], "₹": ["rupee","rupees"] };
+  const EN_SCALE = { k: "thousand", m: "million", mn: "million", b: "billion", bn: "billion", tn: "trillion" };
+  // $2.5 million -> two point five million dollars; $3.50 -> three dollars and fifty cents
+  function enMoneyWords(sign, n, scale) {
+    const [one, many, cent, cents] = EN_MONEY[sign] || EN_MONEY["₹"], [a, b] = n.replace(/,/g, "").split(".");
+    if (scale) return enDecimalWords(n) + " " + (EN_SCALE[scale.toLowerCase()] || scale.toLowerCase()) + " " + many;
+    const whole = enDecimalWords(a) + " " + (+a === 1 ? one : many);
+    if (!b || !+b) return whole;
+    if (b.length !== 2 || !cent) return enDecimalWords(n) + " " + many;
+    const part = enIntWords(b) + " " + (+b === 1 ? cent : cents);
+    return +a ? whole + " and " + part : part;
+  }
+  const enPlural = w => /y$/.test(w) ? w.slice(0, -1) + "ies" : w + "s";
   function enYearWords(y) {
     y = Number(y);
     if (y === 2000) return "two thousand";
@@ -487,57 +510,57 @@
     if (lo < 10) return enIntWords(hi) + " oh " + EN_ONES[lo];
     return enIntWords(hi) + " " + enIntWords(lo);
   }
-  function enDecimalWords(clean) {
-    const idx = clean.indexOf(".");
-    const a = clean.slice(0, idx), b = clean.slice(idx + 1);
-    const bTrim = b.replace(/0+$/, "") || "0";
-    const frac = Array.from(bTrim).map(d => (d >= "0" && d <= "9") ? EN_ONES[+d] : d).join(" ");
-    return enIntWords(a || "0") + " point " + frac;
-  }
-  function enNumToWords(numStr, ordinal = false) {
-    const clean = String(numStr).replace(/,/g, "");
-    try {
-      if (ordinal) return enOrdinalWords(parseInt(clean, 10));
-      if (clean.includes(".")) return enDecimalWords(clean);
-      const val = parseInt(clean, 10);
-      if (val >= 1100 && val <= 2099 && clean.length === 4 && (val % 100 !== 0 || val < 2000)) return enYearWords(val);
-      return enIntWords(val);
-    } catch (_) {
-      return String(numStr);
-    }
-  }
+  const EN_ABBREVS = [
+    [/\bDr\./gi,"Doctor"],[/\bMr\./gi,"Mister"],[/\bMrs\./gi,"Missus"],[/\bMs\./gi,"Miz"],
+    [/\bProf\./gi,"Professor"],[/\bSt\./gi,"Saint"],[/\bJr\./gi,"Junior"],[/\bSr\./gi,"Senior"],
+    [/\bvs\./gi,"versus"],[/\betc\./gi,"et cetera"],[/\be\.g\./gi,"for example"],[/\bi\.e\./gi,"that is"],
+    [/\bInc\./gi,"Incorporated"],[/\bLtd\./gi,"Limited"],[/\bCorp\./gi,"Corporation"],
+    [/\bDept\./gi,"Department"],[/\bApprox\./gi,"Approximately"],[/\b[Mm]in\.(?=\s*[\da-z])/g,"minute"],[/\b[Mm]ax\.(?=\s*[\da-z])/g,"maximum"],[/\bAvg\./gi,"Average"],[/\bNo\.(?=\s*\d)/gi,"Number "],
+    [/\bJan\./gi,"January"],[/\bFeb\./gi,"February"],[/\bMar\./gi,"March"],[/\bApr\./gi,"April"],
+    [/\bAug\./gi,"August"],[/\bSept?\./gi,"September"],[/\bOct\./gi,"October"],[/\bNov\./gi,"November"],[/\bDec\./gi,"December"],
+    [/\bU\.S\.A\./gi,"U S A"],[/\bU\.S\./gi,"U S"],[/\bU\.K\./gi,"U K"],[/\bA\.I\./gi,"A I"],
+    [/\bp\.m\./gi,"p m"],[/\ba\.m\./gi,"a m"]
+  ];
   function normalizeEn(text) {
-    let t = String(text || "").normalize("NFC").trim();
-    t = t.replace(/\s+([,.;:?!])/g, "$1");
-    t = t.replace(/\s+('(?:s|t|re|ve|ll|d|m))\b/gi, "$1");
-    t = t.replace(/n\s+'t\b/gi, "n't");
-    t = t.replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'");
-    t = t.replace(/--/g, "—").replace(/\.\.\./g, "…");
-    t = t.replace(/&/g, " and ").replace(/@/g, " at ").replace(/%/g, " percent");
-    t = t.replace(/([$£€])(\d[\d,]*(?:\.\d+)?)/g, (_, sym, amt) => {
-      const unit = sym === "£" ? "pounds" : (sym === "€" ? "euros" : "dollars");
-      return enNumToWords(amt) + " " + unit;
+    let t = String(text || "").normalize("NFC");
+    t = t.replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, "\"").replace(/\u2013|--/g, "—").replace(/\.{3}/g, "…");
+    t = t.replace(/\s+([,.;:?!])/g, "$1").replace(/\s+('(?:s|t|re|ve|ll|d|m))\b/gi, "$1").replace(/n\s+'t\b/gi, "n't");
+    t = t.replace(/&/g, " and ").replace(/@/g, " at ");
+    // versions and addresses: 2.0.1, 192.168.1.1
+    t = t.replace(/\d+(?:\.\d+){2,}/g, v => v.split(".").map(enDecimalWords).join(" point "));
+    t = t.replace(/(^|[\s(=:])[-−](?=[$€£₹]?\d)/g, "$1minus ");
+    const units = {khz:"kilohertz",mhz:"megahertz",ghz:"gigahertz",hz:"hertz",kb:"kilobytes",mb:"megabytes",gb:"gigabytes",tb:"terabytes",ms:"milliseconds","km/h":"kilometers per hour",km:"kilometers",cm:"centimeters",mm:"millimeters",kg:"kilograms",mg:"milligrams",ml:"milliliters"};
+    t = t.replace(enRx("", "\\s*(khz|mhz|ghz|hz|kb|mb|gb|tb|ms|km/h|km|cm|mm|kg|mg|ml)\\b"), (_, n, u) => {
+      const w = units[u.toLowerCase()];
+      return enDecimalWords(n) + " " + (n === "1" ? w.replace(/s(?= per|$)/, "") : w);
     });
-    t = t.replace(/\b(\d+)(?:st|nd|rd|th)\b/gi, (_, n) => enNumToWords(n, true));
-    t = t.replace(/\b(\d{1,2}):(\d{2})\b/g, (_, h, mn) => {
-      const hv = parseInt(h, 10), mv = parseInt(mn, 10);
-      if (mv === 0) return enNumToWords(String(hv));
-      if (mv < 10) return enNumToWords(String(hv)) + " oh " + enNumToWords(String(mv));
-      return enNumToWords(String(hv)) + " " + enNumToWords(String(mv));
+    const scale = "(?:\\s*(thousand|million|billion|trillion|lakhs?|crores?|mn|bn|tn)\\b|([kmb])\\b)?";
+    t = t.replace(enRx("([$€£₹])\\s*", scale), (_, sign, n, long, short) => enMoneyWords(sign, n, long || short));
+    t = t.replace(enRx("(^|[^A-Za-z])(?:Rs\\.?|NPR)\\s*", scale + "(?:/-)?"), (_, p, n, long, short) => p + enMoneyWords("₹", n, long || short));
+    t = t.replace(enRx("", "\\s*%"), (_, n) => enDecimalWords(n) + " percent");
+    t = t.replace(enRx("", "\\s*(?:°(?:\\s*([CF])(?![A-Za-z]))?|(℃)|(℉))"), (_, n, cf, c, f) => enDecimalWords(n) + (n === "1" ? " degree" : " degrees") + (c || /c/i.test(cf || "") ? " celsius" : f || cf ? " fahrenheit" : ""));
+    t = t.replace(/(\d)\s*([ap])(?:\.\s?m\.|m\b)/gi, (_, d, x) => d + " " + x.toLowerCase() + " m");
+    t = t.replace(/\b(\d{1,2}):(\d{2})(\s[ap] m\b)?/g, (_, h, m, ampm) => {
+      const hv = +h, mv = +m, suf = ampm || "";
+      if (mv === 0) return enIntWords(hv) + (suf ? suf : " o'clock");
+      if (mv < 10) return enIntWords(hv) + " oh " + EN_ONES[mv] + suf;
+      return enIntWords(hv) + " " + enIntWords(mv) + suf;
     });
-    t = t.replace(/\bNo\.(?=\s*\d)/gi, "Number ");
-    t = t.replace(/(^|[\s(=:])[-−]\s*(\d[\d,]*(?:\.\d+)?)/g, (_, p, n) => p + "minus " + enNumToWords(n));
-    t = t.replace(/\b\d[\d,]*(?:\.\d+)?\b/g, m => enNumToWords(m));
-    t = t.replace(/\b(?:[a-z]+\.){1,3}/gi, m => {
-      const w = m.toLowerCase();
-      return Object.prototype.hasOwnProperty.call(EN_ABBREV_MAP, w) ? EN_ABBREV_MAP[w] : m;
-    });
+    for (const [re, repl] of EN_ABBREVS) t = t.replace(re, repl);
     t = t.replace(/\b[A-Z][A-Z0-9]{1,4}s?\b/g, w => {
       if (!EN_ACRONYM_SPELL.has(w)) return w;
       if (w.endsWith("s") && EN_ACRONYM_SPELL.has(w.slice(0, -1))) return w.slice(0, -1).split("").join(" ") + "'s";
       const m = w.match(/^([A-Z]+)(\d+)$/);
-      if (m) return m[1].split("").join(" ") + " " + enNumToWords(m[2]);
+      if (m) return m[1].split("").join(" ") + " " + enIntWords(m[2]);
       return w.split("").join(" ");
+    });
+    t = t.replace(/\b(\d+)(?:st|nd|rd|th)\b/gi, (_, n) => enOrdinalWords(n));
+    t = t.replace(/(^|[\s(=:])[-−]\s*(?=\d)/g, "$1minus ");
+    t = t.replace(/\b(1[1-9]\d0|20\d0)'?s\b/g, (_, y) => enPlural(enYearWords(y)));
+    t = t.replace(/(^|[^\d.,])'?([2-9]0)'?s\b/g, (_, p, n) => p + enPlural(enIntWords(n)));
+    t = t.replace(enRx("", "", "g"), (m, n, at, all) => {
+      const said = /^(?:19|20)\d\d$/.test(n) ? enYearWords(n) : /^\d{9,}$/.test(n) ? enDigits(n) : enDecimalWords(n);
+      return (/[A-Za-z]/.test(all[at - 1] || "") ? " " : "") + said + (/[A-Za-z]/.test(all[at + m.length] || "") ? " " : "");
     });
     return t.replace(/\s+/g, " ").trim();
   }

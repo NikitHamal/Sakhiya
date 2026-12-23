@@ -472,15 +472,15 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
 
 // ---- Regression tests: English G2P normalization, punctuation spacing, irregular words, compressed lexicon, and worker lazy-load ----
 {
-  // 1. SK.normalizeEn parity with en_g2p.py
+  // 1. SK.normalizeEn parity with en_g2p.py and origin/main number/money reading
   assert.equal(SK.normalizeEn('The GPU reached 98.5% utilization at 3:30 p.m. on Dec. 21st, 2026.'),
-    'The G P U reached ninety eight point five percent utilization at three thirty p m on december twenty first, twenty twenty six.');
+    'The G P U reached ninety eight point five percent utilization at three thirty p m on December twenty first, twenty twenty six.');
   assert.equal(SK.normalizeEn('Dr. Smith paid $42.50 for 3rd-class tickets to London.'),
-    'doctor Smith paid forty two point five dollars for third-class tickets to London.');
+    'Doctor Smith paid forty two dollars and fifty cents for third-class tickets to London.');
   assert.equal(SK.normalizeEn('Prof. Lee checked APIs at 3:00 a.m. for €10 and £5.'),
-    "professor Lee checked A P I's at three a m for ten euros and five pounds.");
+    "Professor Lee checked A P I's at three a m for ten euros and five pounds.");
   assert.equal(SK.normalizeEn('Wait -- is Mr. Adams ready... or not?'),
-    'Wait — is mister Adams ready… or not?');
+    'Wait — is Mister Adams ready… or not?');
 
   // 2. Comma & punctuation <sp> suppression + inline fallback before async lexicon load
   assert.equal(SK.isEnLexiconLoaded(), false, 'English lexicon must not be loaded before explicit loadEnLexicon');
@@ -660,6 +660,13 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   // "no." is "number" only before a number
   assert.equal(SK.normalizeEn('I said no. Yes or no.'), 'I said no. Yes or no.');
   assert.equal(SK.normalizeEn('No. 5 on page no. 12 and No.7'), 'Number five on page Number twelve and Number seven');
+
+  // Money, commas after numbers, units, decades. nvda/tests/test_text.py holds the add-on to the same list.
+  const reading = JSON.parse(readFileSync(new URL('./fixtures/number_reading.json', import.meta.url), 'utf8'));
+  for (const [text, want] of [...reading.en, ['10 am', 'ten a m'], ['3:00 pm', 'three p m'], ['5k', 'five k'], ['v2', 'v two']]) {
+    assert.equal(SK.normalizeEn(text).toLowerCase(), want.toLowerCase(), text);
+  }
+  for (const [text, want] of reading.ne) assert.equal(SK.normalize(text), want, text);
 
   const enPunct = new Set([",",".","?","!",";",":","\"","'","(",")","—","…"]);
   const punctTests = [
