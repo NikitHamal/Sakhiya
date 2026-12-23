@@ -1,8 +1,8 @@
 /* Sakhiya Laya source-filter harmonic+noise vocoder in pure JS.
- * Exposes window.LayaSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask, mvfHz) }.
+ * Exposes window.LayaSF = { synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask, mvfHz, hissMask) }.
  * Matches NepaliSourceFilterHead (adaptive lifter, raised-cosine noise taper, smoothed sub-frame gains,
- * optional formant sharpening & vowel noise_cap_db) with radix-4 Real-FFT (N/2 CFFT), cached Hann/lifters,
- * LUT trig/exp, and batch Box-Muller RNG.
+ * split-band voicing-gated pulse zeroing & noise cross-fade, optional formant sharpening & vowel noise_cap_db)
+ * with radix-4 Real-FFT (N/2 CFFT), cached Hann/lifters, LUT trig/exp, and batch Box-Muller RNG.
  */
 (function (root) {
   "use strict";
@@ -402,7 +402,7 @@
     st.s = s;
   }
 
-  function pulseTrain(f0, sr, hop, limit, cfg, vowelMask, rng, thetaOut) {
+  function pulseTrain(f0, sr, hop, limit, cfg, vowelMask, rng, thetaOut, useSplitBand) {
     var frames = f0.length;
     var samples = frames * hop;
     var out = new Float32Array(samples);
@@ -412,7 +412,7 @@
     var invPhaseSteps = 1.0 / PHASE_STEPS;
     var maxLimitSr = limit * sr;
     var sinLut = SIN_LUT;
-    var hasDualLimit = !!(cfg && !cfg.split_band && vowelMask && typeof cfg.open_limit === "number" && typeof cfg.consonant_limit === "number");
+    var hasDualLimit = !!(cfg && !useSplitBand && vowelMask && typeof cfg.open_limit === "number" && typeof cfg.consonant_limit === "number");
     var openLim = hasDualLimit ? Math.min(maxLimitSr, cfg.open_limit) : maxLimitSr;
     var consLim = hasDualLimit ? Math.min(maxLimitSr, cfg.consonant_limit) : maxLimitSr;
     var f0Min = (cfg && typeof cfg.f0_min === "number") ? cfg.f0_min : 1.0;
@@ -851,26 +851,6 @@
       var center = sf * hopSize - pad;
 
       if (center >= 0 && center + fftSize <= samples) {
-        for (var k = 0; k < half; k++) {
-          var k2 = k << 1;
-          var si0 = center + k2;
-          var pk = perm[k];
-          zRe[pk] = pulses[si0] * window[k2];
-          zIm[pk] = pulses[si0 + 1] * window[k2 + 1];
-        }
-      } else {
-        for (var kb = 0; kb < half; kb++) {
-          var kb2 = kb << 1;
-          var s0 = center + kb2;
-          var s1 = s0 + 1;
-          var pkb = perm[kb];
-          zRe[pkb] = (s0 >= 0 && s0 < samples) ? pulses[s0] * window[kb2] : 0.0;
-          zIm[pkb] = (s1 >= 0 && s1 < samples) ? pulses[s1] * window[kb2 + 1] : 0.0;
-        }
-      }
-      rfft.unpackForward(pRe, pIm);
-
-      if (center >= 0 && center + fftSize <= samples) {
         for (var t2 = 0; t2 < half; t2++) {
           var t2x = t2 << 1;
           var si2 = center + t2x;
@@ -897,6 +877,26 @@
           pIm[k0] = bIm[k0] * r0;
         }
       } else {
+        if (center >= 0 && center + fftSize <= samples) {
+          for (var k = 0; k < half; k++) {
+            var k2 = k << 1;
+            var si0 = center + k2;
+            var pk = perm[k];
+            zRe[pk] = pulses[si0] * window[k2];
+            zIm[pk] = pulses[si0 + 1] * window[k2 + 1];
+          }
+        } else {
+          for (var kb = 0; kb < half; kb++) {
+            var kb2 = kb << 1;
+            var s0 = center + kb2;
+            var s1 = s0 + 1;
+            var pkb = perm[kb];
+            zRe[pkb] = (s0 >= 0 && s0 < samples) ? pulses[s0] * window[kb2] : 0.0;
+            zIm[pkb] = (s1 >= 0 && s1 < samples) ? pulses[s1] * window[kb2 + 1] : 0.0;
+          }
+        }
+        rfft.unpackForward(pRe, pIm);
+
         var width = lim > 2000.0 ? 1600.0 : 400.0;
         var edgeLo = lim - 0.5 * width;
         var invW = 1.0 / width;
@@ -922,7 +922,7 @@
     return out;
   }
 
-  function synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask, mvfHz) {
+  function synthesize(hCoeffs, nCoeffs, f0Hz, frames, leadFrames, trailFrames, cfg, seed, vowelMask, mvfHz, hissMask) {
     var sr = cfg.sample_rate || 24000;
     var hop = cfg.hop || 256;
     var synthFft = cfg.synth_fft || 512;
@@ -937,6 +937,8 @@
     var breathKappa = (typeof cfg.breath_kappa === "number" && cfg.breath_kappa > 0.0) ? cfg.breath_kappa : 0.0;
     var thetaOut = (breathDepth > 0.0 && breathKappa > 0.0) ? new Float32Array(samples) : null;
 
+    var useSplitBand = !!(mvfHz && mvfHz.length > 0 && cfg.split_band !== false);
+
     var jsRng = null;
     if ((typeof cfg.jitter === "number" && cfg.jitter > 0) || (typeof cfg.shimmer === "number" && cfg.shimmer > 0)) {
       var jsState = makeRngState((seed | 0) + 7919);
@@ -946,7 +948,19 @@
         return jsBuf[0];
       };
     }
-    var pulses = pulseTrain(f0Hz, sr, hop, limit, cfg, vowelMask, jsRng, thetaOut);
+    var pulses = pulseTrain(f0Hz, sr, hop, limit, cfg, vowelMask, jsRng, thetaOut, useSplitBand);
+    // no voice inside s, sh and ch (it sounds rough): noise of the same strength instead; split-band voices do this themselves
+    if (hissMask && !useSplitBand) {
+      var hState = makeRngState((seed | 0) + 31337), hScale = Math.sqrt(0.5 / limit);
+      var hBuf = new Float32Array(hop);
+      for (var hf = 1; hf + 1 < frames; hf++) {
+        if (hissMask[hf - 1] && hissMask[hf] && hissMask[hf + 1]) {
+          fillGaussian(hBuf, hop, hState);
+          var hBase = hf * hop;
+          for (var hs = 0; hs < hop; hs++) pulses[hBase + hs] = hBuf[hs] * hScale;
+        }
+      }
+    }
     var nz = new Float32Array(samples);
     fillGaussian(nz, samples, makeRngState((seed | 0) + 17));
     if (breathDepth > 0.0) {
@@ -973,7 +987,7 @@
       }
     }
     var mixedSource = pulses;
-    if (cfg.split_band && mvfHz && mvfHz.length > 0 && samples > 0) {
+    if (useSplitBand && samples > 0) {
       var bScale = Math.sqrt(0.5 / limit);
       var bNoise = new Float32Array(samples);
       fillGaussian(bNoise, samples, makeRngState((seed | 0) + 31337));

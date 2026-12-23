@@ -1,0 +1,389 @@
+"""English text -> phonemes, for the English voice and, mapped to Nepali sounds, for English words inside Nepali text."""
+import os
+import re
+
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+TENS = ["", ""] + "twenty thirty forty fifty sixty seventy eighty ninety".split()
+ORDINALS = {"one": "first", "two": "second", "three": "third", "five": "fifth", "eight": "eighth", "nine": "ninth", "twelve": "twelfth"}
+
+
+# ---- numbers and abbreviations ----
+
+
+def int_words(n):
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + (" " + ONES[n % 10] if n % 10 else "")
+    for size, name in ((10**9, "billion"), (10**6, "million"), (1000, "thousand"), (100, "hundred")):
+        if n >= size:
+            return int_words(n // size) + " " + name + (" " + int_words(n % size) if n % size else "")
+
+
+def digit_words(s):
+    return " ".join(ONES[int(c)] for c in s)
+
+
+def number_words(s):
+    s = s.replace(",", "")
+    whole, _, rest = s.partition(".")
+    if len(whole) > 12 or (len(whole) > 1 and whole[0] == "0"):
+        out = digit_words(whole)
+    else:
+        out = int_words(int(whole or 0))
+    return out + (" point " + digit_words(rest) if rest else "")
+
+
+def ordinal_words(n):
+    words = int_words(n).split()
+    last = words[-1]
+    words[-1] = ORDINALS.get(last) or (last[:-1] + "ieth" if last.endswith("y") else last + "th")
+    return " ".join(words)
+
+
+def year_words(y):
+    if 2000 <= y < 2010 or y % 1000 == 0:
+        return int_words(y)
+    high, low = divmod(y, 100)
+    return int_words(high) + (" hundred" if not low else " oh " + ONES[low] if low < 10 else " " + int_words(low))
+
+
+UNITS = {
+    "khz": "kilohertz", "mhz": "megahertz", "ghz": "gigahertz", "hz": "hertz", "kb": "kilobytes", "mb": "megabytes", "gb": "gigabytes",
+    "tb": "terabytes", "ms": "milliseconds", "km": "kilometers", "cm": "centimeters", "mm": "millimeters", "kg": "kilograms",
+    "mg": "milligrams", "ml": "milliliters", "km/h": "kilometers per hour",
+}
+_SHORT = {
+    "dr": "doctor", "mr": "mister", "mrs": "missus", "ms": "miz", "prof": "professor", "st": "saint", "jr": "junior", "sr": "senior",
+    "vs": "versus", "etc": "et cetera", "e.g": "for example", "i.e": "that is", "inc": "incorporated", "ltd": "limited", "corp": "corporation",
+    "dept": "department", "approx": "approximately", "avg": "average", "jan": "January", "feb": "February", "apr": "April", "aug": "August",
+    "sep": "September", "sept": "September", "oct": "October", "nov": "November", "dec": "December",
+}
+_NUM = r"\d[\d,]*(?:\.\d+)?"
+_RULES = [
+    (re.compile(r"(?:(?<=\d)\s*([ap])\.?m\b\.?(?!\w)|\b([ap])\.m\.)", re.I), lambda m: " " + (m[1] or m[2]).upper() + "M"),
+    (re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(_SHORT, key=len, reverse=True)) + r")\.(?=[\s,;:)]|$)", re.I), lambda m: _SHORT[m[1].lower()]),
+    (re.compile(r"\b(?:[A-Za-z]\.){2,}"), lambda m: " ".join(m[0].replace(".", ""))),
+]
+_DIGIT_RULES = [
+    (re.compile(r"(?:(?<=\d)\s*([ap])\.?m\b\.?(?!\w)|\b([ap])\.m\.)", re.I), lambda m: " " + (m[1] or m[2]).upper() + "M"),
+    (re.compile(r"(" + _NUM + r")\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r")\b", re.I), lambda m: number_words(m[1]) + " " + UNITS[m[2].lower()]),
+    (re.compile(r"\$\s*(\d[\d,]*)(?:\.(\d\d))?(?![\d.]*\d)"), lambda m: _money(m[1], m[2])),
+    (re.compile(r"([$€£₹])\s*(" + _NUM + ")"), lambda m: number_words(m[2]) + {"$": " dollars", "€": " euros", "£": " pounds", "₹": " rupees"}[m[1]]),
+    (re.compile(r"\b(?:Rs\.?|NPR)\s*(" + _NUM + ")", re.I), lambda m: number_words(m[1]) + " rupees"),
+    (re.compile(r"(" + _NUM + r")\s*%"), lambda m: number_words(m[1]) + " percent"),
+    (re.compile(r"(" + _NUM + r")\s*°\s*([CF])?\b"), lambda m: number_words(m[1]) + " degrees" + {"C": " celsius", "F": " fahrenheit", None: ""}[m[2]]),
+    (re.compile(r"\b(\d{1,2}):(\d\d):(\d\d)\b"), lambda m: " ".join(int_words(int(m[i])) for i in (1, 2, 3))),
+    (re.compile(r"\b(\d{1,2}):(\d\d)\b(?=(\s*[AP]M)?)"), lambda m: _time(int(m[1]), int(m[2]), m[3])),
+    (re.compile(r"\b(\d+)(?:st|nd|rd|th)\b", re.I), lambda m: ordinal_words(int(m[1]))),
+    (re.compile(r"(\d)\s*[–]\s*(?=\d)"), lambda m: m[1] + " to "),
+    (re.compile(r"(^|[\s(=:])[-−]\s*(?=\d)"), lambda m: m[1] + "minus "),
+    (re.compile(r"(?<![\d.,])(1[1-9]\d\d|20\d\d)(?![\d.,]*\d)"), lambda m: year_words(int(m[1]))),
+    (re.compile(r"(?<!\d)\+?(\d{9,})(?!\d)"), lambda m: digit_words(m[1])),
+    (re.compile(r"(\d+)\.(\d+)((?:\.\d+)+)"), lambda m: " point ".join(int_words(int(p)) if len(p) < 7 else digit_words(p) for p in m[0].split("."))),
+    (re.compile(_NUM), lambda m: " " + number_words(m[0].rstrip(",")) + (", " if m[0].endswith(",") else " ")),
+]
+_HAS_DIGIT = re.compile(r"\d").search
+
+
+def _money(whole, cents):
+    n = whole.replace(",", "")
+    out = number_words(n) + (" dollar" if n == "1" else " dollars")
+    return out + (" and " + int_words(int(cents)) + (" cent" if int(cents) == 1 else " cents") if cents and int(cents) else "")
+
+
+def _time(h, m, half):
+    if not m:
+        return int_words(h) + ("" if half else " o'clock")
+    return int_words(h) + (" oh " if m < 10 else " ") + int_words(m)
+
+
+_PLAIN = str.maketrans({"\u2018": "'", "\u2019": "'", "\u02bc": "'", "\u201c": '"', "\u201d": '"', "\u2013": "–", "&": " and ", "@": " at ", "_": " ", "+": " plus ", "=": " equals "})
+_CAMEL = re.compile(r"(?<=[a-z]{2})(?=[A-Z][a-z])")
+_CAMEL_WORD = re.compile(r"[A-Za-z]*[a-z]{2}[A-Z][a-z][A-Za-z]*")
+_INNER_DOT = re.compile(r"(?<=[A-Za-z0-9])\.(?=[A-Za-z])|(?<=[A-Za-z])\.(?=\d)")
+
+
+def normalize(text):
+    text = re.sub(r"\bA\.I\.(?!\w)", "AI", text)
+    t = text.translate(_PLAIN).replace("--", "—").replace("...", "…")
+    for rx, by in _RULES:
+        t = rx.sub(by, t)
+    t = _INNER_DOT.sub(" dot ", t)
+    t = _CAMEL_WORD.sub(lambda m: m[0] if look_up(m[0].lower()) else _CAMEL.sub(" ", m[0]), t)
+    if _HAS_DIGIT(t):
+        for rx, by in _DIGIT_RULES:
+            t = rx.sub(by, t)
+    return t
+
+
+# ---- words ----
+
+
+def _spec(s):
+    return tuple((t.lstrip("ˈˌ"), 1 if t[0] == "ˈ" else 2 if t[0] == "ˌ" else 0) for t in s.split())
+
+
+LETTERS = {k: _spec(v) for k, v in {
+    "a": "ˈeɪ", "b": "b ˈiː", "c": "s ˈiː", "d": "d ˈiː", "e": "ˈiː", "f": "ˈɛ f", "g": "dʒ ˈiː", "h": "ˈeɪ tʃ", "i": "ˈaɪ", "j": "dʒ ˈeɪ", "k": "k ˈeɪ",
+    "l": "ˈɛ l", "m": "ˈɛ m", "n": "ˈɛ n", "o": "ˈoʊ", "p": "p ˈiː", "q": "k j ˈuː", "r": "ˈɑːɹ", "s": "ˈɛ s", "t": "t ˈiː", "u": "j ˈuː", "v": "v ˈiː",
+    "w": "d ˈʌ b əl j uː", "x": "ˈɛ k s", "y": "w ˈaɪ", "z": "z ˈɛ d",
+}.items()}
+
+# words a screen reader says that the lexicon lacks, or says the American way
+EXTRA = {k: _spec(v) for k, v in {
+    "nepal": "n ə p ˈɑː l", "nepali": "n ə p ˈɑː l i", "kathmandu": "k ˌɑː t m ɑː n d ˈuː", "pokhara": "p ˈoʊ k ə ɹ ə", "lalitpur": "l ə l ˈɪ t p ʊɹ",
+    "bhaktapur": "b ˈʌ k t ə p ʊɹ", "lumbini": "l ˈuː m b ɪ n i", "sakhiya": "s ə k ˈiː ə", "devanagari": "d ˌeɪ v ə n ˈɑː ɡ ə ɹ i", "tiktok": "t ˈɪ k t ˌɑː k",
+    "clickable": "k l ˈɪ k ə b əl", "wi": "w ˈaɪ", "fi": "f ˈaɪ", "esewa": "ˈiː s ˌeɪ w ə", "khalti": "k ˈɑː l t i", "ok": "oʊ k ˈeɪ", "https": "ˌeɪ tʃ t iː t iː p iː ˈɛ s",
+    "ctrl": "k ə n t ɹ ˈoʊ l", "esc": "ɪ s k ˈeɪ p", "btn": "b ˈʌ t ə n", "msg": "m ˈɛ s ɪ dʒ", "pgup": "p eɪ dʒ ˈʌ p", "pgdn": "p eɪ dʒ d ˈaʊ n",
+    "http": "ˌeɪ tʃ t iː t iː p ˈiː", "gui": "dʒ iː j uː ˈaɪ", "exe": "ˌiː ɛ k s ˈiː", "docx": "d ˈɑː k ɛ k s", "xlsx": "ˌɛ k s ɛ l ɛ s ˈɛ k s",
+}.items()}
+# said as words even in capitals
+_CAPITAL_WORDS = frozenset("RAM ROM GIF JPEG NASA NATO WIFI UNESCO UNICEF COVID SIM PIN LAN WAN SAARC PABSON".split())
+_COMMON_CAPS = frozenset("IT US UN AM PM ID TV PC CD AI UI OS IP HR PR VP EU UK IE ALT DEL ESC".split()) - {"ALT", "DEL", "ESC"}
+
+_lexicon = None
+
+
+def _load():
+    global _lexicon
+    with open(os.path.join(_HERE, "data", "english.lex"), "rb") as f:
+        data = f.read()
+    head, _, body = data.partition(b"\n")
+    phones = head.decode("utf-8").split()
+    _lexicon = (b"\n" + body, {0x21 + i + s * len(phones): (p, s) for s in range(3) for i, p in enumerate(phones)})
+
+
+def look_up(word):
+    """Pronunciation from the lexicon (a sorted file searched in place, so nothing is unpacked at start), or None."""
+    if word in EXTRA:
+        return EXTRA[word]
+    if _lexicon is None:
+        _load()
+    body, codes = _lexicon
+    try:
+        key = word.encode("ascii") + b"\t"
+    except UnicodeEncodeError:
+        return None
+    lo, hi = 0, len(body) - 1  # both at line breaks
+    while lo < hi:
+        mid = body.rfind(b"\n", lo, (lo + hi) // 2 + 1)
+        end = body.index(b"\n", mid + 1)
+        if body.startswith(key, mid + 1):
+            return tuple(codes[c] for c in body[mid + 1 + len(key):end])
+        if body[mid + 1:body.index(b"\t", mid + 1)] < key[:-1]:
+            lo = end
+        else:
+            hi = mid
+    return None
+
+
+_HISS = ("s", "z", "ʃ", "ʒ", "tʃ", "dʒ")
+_HARD = ("p", "t", "k", "f", "θ")
+
+
+def _plural(base):
+    last = base[-1][0]
+    return base + ((("ɪ", 0), ("z", 0)) if last in _HISS else (("s", 0),) if last in _HARD else (("z", 0),))
+
+
+def _derived(w):
+    """Regular endings and compounds of words the lexicon has."""
+    n = len(w)
+
+    def stem(cut, add="e"):
+        s = w[:-cut]
+        return look_up(s) or (add and look_up(s + add)) or (len(s) > 3 and s[-1] == s[-2] and look_up(s[:-1])) or None
+
+    if n > 2 and w.endswith("'s"):
+        return _plural(word(w[:-2]))
+    if n > 4 and w.endswith("ies"):
+        base = look_up(w[:-3] + "y")
+        if base:
+            return _plural(base)
+    if n > 3 and w.endswith("s") and not w.endswith("ss"):
+        base = look_up(w[:-1]) or _compound(w[:-1])
+        if base:
+            return _plural(base)
+    if n > 5 and w.endswith("ing"):
+        base = stem(3)
+        if base:
+            return base + (("ɪ", 0), ("ŋ", 0))
+    if n > 4 and w.endswith("ed"):
+        base = stem(2)
+        if base:
+            last = base[-1][0]
+            return base + ((("ɪ", 0), ("d", 0)) if last in ("t", "d") else (("t", 0),) if last in _HARD + _HISS[:1] + ("ʃ", "tʃ") else (("d", 0),))
+    for end, add in (("ly", "l i"), ("er", "ɚ"), ("able", "ə b əl"), ("ness", "n ə s"), ("ment", "m ə n t"), ("less", "l ə s")):
+        if n > len(end) + 2 and w.endswith(end):
+            base = stem(len(end))
+            if base:
+                return base + _spec(add)
+    return _compound(w)
+
+
+_PREFIXES = {k: _spec(v) for k, v in {"un": "ʌ n", "re": "ɹ iː", "sub": "s ˈʌ b", "non": "n ˈɑː n", "pre": "p ɹ iː", "dis": "d ɪ s", "multi": "m ˈʌ l t i", "auto": "ˈɔː t oʊ"}.items()}
+
+
+def _compound(w):
+    for p, spec in _PREFIXES.items():
+        if w.startswith(p) and len(w) > len(p) + 2:
+            rest = look_up(w[len(p):])
+            if rest:
+                return spec + rest
+    best = None
+    for i in range(3, len(w) - 2):  # checkbox, taskbar: the most even split wins
+        if best is None or abs(2 * i - len(w)) < best[0]:
+            a = look_up(w[:i])
+            b = a and look_up(w[i:])
+            if b:
+                best = (abs(2 * i - len(w)), a + tuple((p, 2 if s == 1 else s) for p, s in b))
+    return best and best[1]
+
+
+def spell(w):
+    out = ()
+    for c in w.lower():
+        seq = LETTERS.get(c, ())
+        out += seq
+    last = max((i for i, (_, s) in enumerate(out) if s == 1), default=-1)
+    return tuple((p, 2 if s == 1 and i != last else s) for i, (p, s) in enumerate(out))
+
+
+_cache = {}
+
+
+def word(raw):
+    """[(phone, stress)] for one English word in the English voice's phones."""
+    hit = _cache.get(raw)
+    if hit is None:
+        if len(_cache) > 5000:
+            _cache.clear()
+        hit = _cache[raw] = _word(raw)
+    return hit
+
+
+def _word(raw):
+    w = raw.lower().strip("'-")
+    if not w:
+        return ()
+    if len(w) == 1:
+        return LETTERS[w]
+    if "-" in w:
+        return look_up(w) or tuple(x for p in raw.split("-") if p for x in word(p))
+    letters = raw.strip("'")
+    if letters.endswith("s") and letters[:-1].isupper() and 2 <= len(letters) - 1 <= 5 and letters[:-1] not in _CAPITAL_WORDS:
+        return _plural(spell(letters[:-1]))
+    if letters.isupper() and 2 <= len(letters) <= 5 and letters not in _CAPITAL_WORDS:
+        if letters in _COMMON_CAPS or not re.search("[AEIOUY]", letters) or look_up(w) is None:
+            return EXTRA.get(w) or spell(w)
+    hit = look_up(w)
+    if hit:
+        return hit
+    if len(w) <= 5 and not re.search("[aeiouy]", w):
+        return spell(w)
+    return _derived(w) or _by_rule(w)
+
+
+# ---- letter-to-sound rules, for names and words nobody listed ----
+
+_CHUNKS = [(k, v.split()) for k, v in (
+    ("tion", "ʃ ə n"), ("sion", "ʒ ə n"), ("ture", "tʃ ɚ"), ("igh", "aɪ"), ("tch", "tʃ"), ("dge", "dʒ"), ("chh", "tʃ"), ("sch", "s k"), ("shr", "ʃ ɹ"),
+    ("qu", "k w"), ("ph", "f"), ("sh", "ʃ"), ("ch", "tʃ"), ("th", "θ"), ("bh", "b"), ("dh", "d"), ("kh", "k"), ("gh", "ɡ"), ("jh", "dʒ"), ("ck", "k"),
+    ("ng", "ŋ"), ("ee", "iː"), ("ea", "iː"), ("oo", "uː"), ("aa", "ɑː"), ("ai", "eɪ"), ("ay", "eɪ"), ("ei", "eɪ"), ("ey", "i"), ("ie", "iː"), ("oa", "oʊ"),
+    ("ow", "oʊ"), ("ou", "aʊ"), ("oi", "ɔɪ"), ("oy", "ɔɪ"), ("au", "ɔː"), ("aw", "ɔː"), ("eu", "j uː"), ("ew", "j uː"),
+)]
+_CONS = {c: c for c in "bfhklmnpstvwz"}
+_CONS.update({"d": "d", "g": "ɡ", "r": "ɹ", "j": "dʒ", "q": "k"})
+_VOWEL = {"a": "æ", "e": "ɛ", "i": "ɪ", "o": "ɑː", "u": "ʌ"}
+_LONG = {"a": "eɪ", "e": "iː", "i": "aɪ", "o": "oʊ", "u": "uː"}
+_FINAL = {"a": "ə", "e": "i", "i": "i", "o": "oʊ", "u": "uː"}
+VOWELS = frozenset("ə ɐ ɚ ᵻ ɪ i iː ɛ æ ʌ ɑː ɔ ɔː ʊ uː ɜː eɪ aɪ ɔɪ oʊ aʊ iə oː ɑːɹ ɔːɹ oːɹ ɪɹ ɛɹ ʊɹ aɪɚ aɪə əl n̩".split())
+
+
+def _by_rule(w):
+    w = re.sub(r"[^a-z]", "", w)
+    out, i, n = [], 0, len(w)
+    silent = n >= 4 and w[-1] == "e" and w[-2] not in "aeiouy" and w[-3] in "aeiou"
+    end = n - 1 if silent else n
+    if w[:2] in ("kn", "gn", "wr", "ps"):
+        i = 1
+    while i < end:
+        for k, v in _CHUNKS:
+            if w.startswith(k, i, end):
+                out += v
+                i += len(k)
+                break
+        else:
+            c, nxt = w[i], w[i + 1] if i + 1 < end else ""
+            if c in "aeiou" and nxt == "r" and (i + 2 >= end or w[i + 2] not in "aeiour"):
+                out.append({"a": "ɑːɹ", "o": "ɔːɹ", "u": "ɜː", "i": "ɜː", "e": "ɚ" if i else "ɜː"}[c])
+                i += 2
+                continue
+            if c in "aeiou":
+                long_ = silent and i == end - 2
+                out.append(_LONG[c] if long_ else _FINAL[c] if not nxt and any(p in VOWELS for p in out) else _VOWEL[c])
+            elif c == "y":
+                out.append("j" if i == 0 else "i" if i == end - 1 and any(p in VOWELS for p in out) else "aɪ" if i == end - 1 else "ɪ")
+            elif c == "c":
+                out.append("s" if nxt and nxt in "eiy" else "k")
+            elif c == "g" and nxt and nxt in "ey" and i:
+                out.append("dʒ")
+            elif c == "x":
+                out += ["z"] if i == 0 else ["k", "s"]
+            elif not (i and w[i - 1] == c):
+                out.append(_CONS[c])
+            i += 1
+    first = next((k for k, p in enumerate(out) if p in VOWELS and p not in ("ə", "ɚ")), next((k for k, p in enumerate(out) if p in VOWELS), -1))
+    return tuple((p, int(k == first)) for k, p in enumerate(out))
+
+
+# ---- the English voice ----
+
+PUNCTUATION = frozenset(",.?!;:—…")
+_TOKENS = re.compile(r"[A-Za-z]+(?:['\-][A-Za-z]+)*|[,.?!;:—…]")
+
+
+def phonemize(text):
+    """-> [(phone, stress)] without the edges; words are joined with <sp>."""
+    out, spaced = [], True
+    tokens = _TOKENS.findall(normalize(text))
+    for i, t in enumerate(tokens):
+        if t in PUNCTUATION:
+            if out and out[-1][0] not in PUNCTUATION:
+                out.append((t, 0))
+            spaced = True
+            continue
+        if t in ("a", "A") and tokens[i + 1:] and tokens[i + 1] not in PUNCTUATION and (t == "a" or not i or tokens[i - 1] in PUNCTUATION):
+            seq = (("ə", 0),)  # an article; anywhere else it is the letter
+        else:
+            seq = word(t)
+        if seq:
+            if not spaced:
+                out.append(("<sp>", 0))
+            out += seq
+            spaced = False
+    return out
+
+
+# ---- English words in the Nepali voice, the way they are said (and written) in Nepali ----
+
+_TO_NEPALI = {k: v.split() for k, v in {
+    "t": "ʈ", "ɾ": "ʈ", "d": "ɖ", "ɡ": "g", "f": "pʰ", "v": "bʱ", "θ": "t̪ʰ", "ð": "d̪", "z": "dz", "ʒ": "dz", "ɹ": "r", "tʃ": "ts", "dʒ": "dz", "ʔ": "",
+    "ə": "ʌ", "ɐ": "ʌ", "ɚ": "ʌ r", "ᵻ": "i", "ɪ": "i", "iː": "i", "ɛ": "e", "æ": "j a", "ɑː": "a", "ɔː": "ʌ", "ɔ": "ʌ", "ʊ": "u", "uː": "u", "ɜː": "ʌ r",
+    "eɪ": "e", "aɪ": "a i", "ɔɪ": "ʌ i", "oʊ": "o", "aʊ": "a u", "iə": "i j a", "oː": "o", "ɑːɹ": "a r", "ɔːɹ": "o r", "oːɹ": "o r", "ɪɹ": "i j ʌ r",
+    "ɛɹ": "e r", "ʊɹ": "u r", "aɪɚ": "a j ʌ r", "aɪə": "a j ʌ", "əl": "ʌ l", "n̩": "ʌ n",
+}.items()}
+
+
+def nepali_word(raw):
+    """The same word in the Nepali voice's phones."""
+    out = []
+    for i, (p, s) in enumerate(word(raw)):
+        seq = _TO_NEPALI.get(p, [p])
+        if p == "æ" and (not out or out[-1][0] in ("j", "r", "l", "w")):
+            seq = ["e"] if not out else ["a"] if out[-1][0] == "j" else seq
+        out += [(q, 1 if s and k == 0 else 0) for k, q in enumerate(seq)]
+    return out

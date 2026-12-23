@@ -1,0 +1,108 @@
+/* Internal types shared by sakhiya.c and vocoder.c. */
+#ifndef SK_ENGINE_H
+#define SK_ENGINE_H
+
+#include "kernels.h"
+#include "sakhiya.h"
+
+const sk_kernels *sk_kern(void);
+
+/* ---- vocoder: spectrum frames -> samples, made on demand ---- */
+
+typedef struct {
+	int sr, hop, hfft, hhop, nfft, nhop, causal, anti, ncep, sharpen_from, sharpen_to, split_band;
+	float limit, f0_min, f0_max, adaptive_lifter, noise_cap_db, sharpen, noise_scale, open_limit, consonant_limit, jitter, shimmer, breath_depth,
+	    breath_kappa, pre_gain, post_gain;
+} sk_vocoder_cfg;
+
+typedef struct {
+	uint32_t s;
+	int has;
+	double spare;
+} sk_rng;
+
+typedef struct {
+	int n;
+	unsigned short *rev;
+	float *cosm, *sinm, *cosn, *sinn, *win;
+} sk_fft;
+
+typedef struct {
+	float *out, *wsum;
+	int next, count, final; /* next sub-frame, how many there are, samples that will not change any more */
+} sk_ola;
+
+typedef struct {
+	sk_vocoder_cfg c;
+	int hw, nw; /* floats per frame in h and n */
+	/* one utterance; arrays hold cap_frames frames and the utterance uses frames first..first+frames */
+	int cap_frames, first, frames, total, lead, trail;
+	float *h, *n, *f0, *vowel, *band, *hiss; /* hiss: 1 in the frames of s, sh, ch */
+	float *pulse, *white, *bnoise, *wav;
+	sk_ola mix, har, noi;
+	float *cap;
+	float *g_level, *g_smooth, *g_total;
+	double *e_sum, *g_sum, *f_sum, *l_sum, *v_sum; /* v_sum: energy outside hisses */
+	int *v_count;
+	int made, capped, wav_done, read_pos;
+	int cells, c_energy, c_level, c_smooth, c_floor, c_total;
+	double phase;
+	int cycle;
+	sk_rng r_jitter, r_noise, r_band;
+	float pitch, gain, gate_norm;
+	int raw;
+	sk_fft fh, fn;
+	float *lift, *anti, *nlift, *rumble, *scratch;
+} sk_vocoder;
+
+int sk_vocoder_init(sk_vocoder *v);
+int sk_vocoder_reserve(sk_vocoder *v, int frames);
+void sk_vocoder_start(sk_vocoder *v, int first, int frames, int lead, int trail, const sk_params *p);
+int sk_vocoder_read(sk_vocoder *v, int16_t *out, int max, volatile int *cancel);
+void sk_vocoder_free(sk_vocoder *v);
+
+/* ---- network ---- */
+
+#define SK_MAX_BLOCKS 8
+
+typedef struct {
+	int in, out;
+	float *w, *b;
+} linear;
+
+typedef struct {
+	float *w, *b;
+} norm;
+
+typedef struct {
+	float *w, *b;
+	int dil;
+} dwconv;
+
+typedef struct {
+	int attention;
+	norm n1, n2;
+	linear qkv, out, up, down;
+	dwconv dw;
+} block;
+
+typedef struct {
+	int n, ch, has_norm;
+	block b[SK_MAX_BLOCKS];
+	norm norm;
+} stack;
+
+struct sk_voice {
+	volatile int cancel;
+	int ch, symbols, stresses, conv, dur_ch, dur_norm_first, comma_id, comma_min;
+	float *table, *tokens, *stress, *enc_voice, *dec_voice;
+	stack enc, pros, aco;
+	linear dur1, dur2, dur_out, frame_pos, pros_head, pros_proj, harm, noise;
+	norm durn1, durn2;
+	float *work;
+	size_t work_cap;
+	int *plan, plan_n;
+	sk_vocoder voc;
+};
+
+#endif

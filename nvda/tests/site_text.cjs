@@ -1,0 +1,14 @@
+// Phonemes the website makes: node site_text.cjs in.json out.json, with in = [nepali words, english words]
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const docs = path.join(__dirname, "../../docs/");
+globalThis.window = globalThis.self = globalThis;
+globalThis.fetch = async u => { const b = fs.readFileSync(docs + String(u).split("?")[0], "utf8"); return { ok: true, json: async () => JSON.parse(b), text: async () => b }; };
+for (const f of ["g2p.js", "voca_frontend.js"]) vm.runInThisContext(fs.readFileSync(docs + f, "utf8") + (f === "g2p.js" ? "\nglobalThis.SK = SK;" : ""), { filename: f });
+(async () => {
+  await SK.load("data/frontend.json");
+  if (SK.loadLinguisticRules) await SK.loadLinguisticRules("data/linguistic-rules.v1.json");
+  SK.setEnLexicon(fs.readFileSync(docs + "data/en_lexicon.tsv", "utf8"));
+  const [ne, en] = JSON.parse(fs.readFileSync(process.argv[2]));
+  const mid = r => r.sym.slice(1, -1).join(" ");
+  fs.writeFileSync(process.argv[3], JSON.stringify([ne.map(w => mid(SK.vocaSymbols(w, "ne"))), en.map(w => mid(SK.vocaSymbolsEn(w)))]));
+})();
