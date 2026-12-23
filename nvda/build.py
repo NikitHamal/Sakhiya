@@ -49,8 +49,8 @@ def main():
         english()
     for po in ADDON.glob("locale/*/LC_MESSAGES/nvda.po"):
         compile_po(po, po.with_suffix(".mo"))
-    for name in ("LICENSE", "LICENSE-MODELS.md"):
-        shutil.copy(HERE.parent / name, ADDON / name)
+    shutil.copy(HERE / "LICENSE", ADDON / "LICENSE")
+    shutil.copy(HERE.parent / "LICENSE-MODELS.md", ADDON / "LICENSE-MODELS.md")
     missing = [str(f) for f in made if not f.exists()]
     if missing:
         sys.exit("missing: " + ", ".join(missing))

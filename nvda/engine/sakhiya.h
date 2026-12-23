@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 Nikit Hamal. SPDX-License-Identifier: GPL-2.0-or-later */
 /* Sakhiya speech engine: Nepali and English text-to-speech in one small library with no dependencies.
  *
  *   sk_voice *v = sk_load(file_bytes, size);

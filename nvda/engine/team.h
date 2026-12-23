@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 Nikit Hamal. SPDX-License-Identifier: GPL-2.0-or-later */
 /* A small team of threads that run one function together and meet at barriers. */
 #ifndef SK_TEAM_H
 #define SK_TEAM_H

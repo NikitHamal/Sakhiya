@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 Nikit Hamal. SPDX-License-Identifier: GPL-2.0-or-later */
 /* The few number-crunching loops that decide how fast the voice is. Built once for SSE2 and once for AVX2; picked at run time. */
 #ifndef SK_KERNELS_H
 #define SK_KERNELS_H

@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 Nikit Hamal. SPDX-License-Identifier: GPL-2.0-or-later */
 /* Compiled twice: with -DSK_AVX2 -mavx2 -mfma for newer processors, and plain SSE2 for everything else.
  * Written with GCC vector extensions, so both builds share one source and there is no assembly to maintain. */
 #include "kernels.h"

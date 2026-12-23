@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 Nikit Hamal. SPDX-License-Identifier: GPL-2.0-or-later */
 /* The network (text symbols -> durations -> spectrum) and the public functions. The vocoder is in vocoder.c. */
 #include "engine.h"
 #include "team.h"

@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 Nikit Hamal. SPDX-License-Identifier: GPL-2.0-or-later */
 /* Source-filter vocoder: a band-limited pulse train for the voiced part and white noise for the breathy part, each shaped by the
  * cepstra the network predicts. The same maths as docs/laya_sf.js, rearranged so that samples come out as soon as they are final:
  * the first ones after about a dozen frames, whatever the length of the sentence. */

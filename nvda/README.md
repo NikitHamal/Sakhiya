@@ -50,3 +50,9 @@ python3 tests/speed.py
 ```
 
 With Python 3.14 and NVDA's source, `test_driver.py` uses NVDA's own driver classes; otherwise it uses small stand-ins.
+
+## Licence
+
+The code in this folder is free software: you can redistribute it and change it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2 or (at your option) any later version. It comes without any warranty. See [LICENSE](LICENSE). Copyright (C) 2026 Nikit Hamal.
+
+The voices are separate components under the [Sakhiya Preview Model License](../LICENSE-MODELS.md).

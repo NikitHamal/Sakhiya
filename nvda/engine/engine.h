@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 Nikit Hamal. SPDX-License-Identifier: GPL-2.0-or-later */
 /* Internal types shared by sakhiya.c and vocoder.c. */
 #ifndef SK_ENGINE_H
 #define SK_ENGINE_H

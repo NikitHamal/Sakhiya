@@ -1,5 +1,5 @@
 # Sakhiya: natural Nepali speech for NVDA
-# Copyright (C) 2026 Nikit Hamal. MIT licence; the voices have their own, see LICENSE-MODELS.md.
+# Copyright (C) 2026 Nikit Hamal. GPL version 2 or later, see LICENSE; the voices have their own licence, see LICENSE-MODELS.md.
 """NVDA synthesizer driver for the Sakhiya Laya and Sakhiya 2 Lite voices."""
 import os
 from collections import OrderedDict

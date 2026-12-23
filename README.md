@@ -47,12 +47,13 @@ Synthesis runs in a Web Worker so the page stays smooth, and long text streams s
 | `examples/node_say.js` | Synthesise WAV files from Node.js |
 | `nvda/` | The NVDA add-on and its native speech engine |
 | `INTEGRATION.md` | Integration guide (also published as `docs/integrate.html`) |
-| `LICENSE` | MIT, for the code |
+| `LICENSE` | MIT, for the code outside `nvda/` |
+| `nvda/LICENSE` | GPL version 2, for the NVDA add-on (version 2 or later) |
 | `LICENSE-MODELS.md` | Sakhiya Preview Model License, for the weights |
 
 ## License
 
-Code is MIT. Model weights are under the [Sakhiya Preview Model License](LICENSE-MODELS.md): free for personal, educational and commercial use, credit "Voice by Sakhiya" with a link, no redistribution of modified weights, no training other models on them, no impersonation.
+Code is MIT, except the NVDA add-on in `nvda/`, which is GPL version 2 or later as NVDA requires. Model weights are under the [Sakhiya Preview Model License](LICENSE-MODELS.md): free for personal, educational and commercial use, credit "Voice by Sakhiya" with a link, no redistribution of modified weights, no training other models on them, no impersonation.
 
 ## Credits
 
