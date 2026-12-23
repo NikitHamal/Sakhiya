@@ -79,6 +79,11 @@ for seq in ([], [""], ["  "], [IndexCommand(5)], ["😀", IndexCommand(6)], [Ind
     check("nothing to say still finishes: %r" % (seq,), got == [i.index for i in seq if isinstance(i, IndexCommand)] + ["done"], got)
 got, _, _ = speak([CharacterModeCommand(True), "क", IndexCommand(1), "a", IndexCommand(2), "ि", CharacterModeCommand(False), IndexCommand(3)])
 check("characters", got == [1, 2, 3, "done"], got)
+for c in "कठnews":  # typed letters: heard at once, long enough to tell, and not said three times
+    secs = speak([CharacterModeCommand(True), c])[1]
+    x = memoryview(b"".join(player_type.last.heard)).cast("h")
+    quiet = next(i for i, v in enumerate(x) if abs(v) > 160) / 24.0
+    check("letter " + c, 0.15 < secs < 0.95 and quiet < 10, "%.2f s, %.0f ms of silence first" % (secs, quiet))
 a = speak(["घर"])[1]
 b = speak(["घर", BreakCommand(500), "घर"])[1]
 check("break", 0.45 < b - 2 * a < 0.7, "%.2f s" % (b - 2 * a))

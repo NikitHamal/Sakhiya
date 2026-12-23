@@ -10,5 +10,5 @@ for (const f of ["g2p.js", "voca_frontend.js"]) vm.runInThisContext(fs.readFileS
   SK.setEnLexicon(fs.readFileSync(docs + "data/en_lexicon.tsv", "utf8"));
   const [ne, en] = JSON.parse(fs.readFileSync(process.argv[2]));
   const mid = r => r.sym.slice(1, -1).join(" ");
-  fs.writeFileSync(process.argv[3], JSON.stringify([ne.map(w => mid(SK.vocaSymbols(w, "ne"))), en.map(w => mid(SK.vocaSymbolsEn(w)))]));
+  fs.writeFileSync(process.argv[3], JSON.stringify([ne.map(w => mid(SK.vocaSymbols(w, "ne"))), en.map(w => mid(SK.vocaSymbolsEn(w))), ne.map(w => SK.vocaSymbols(w, "ne").stress.slice(1, -1).join(""))]));
 })();

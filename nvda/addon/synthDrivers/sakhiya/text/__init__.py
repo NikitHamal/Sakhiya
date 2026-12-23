@@ -3,7 +3,8 @@ import re
 import unicodedata
 
 from . import english, roman
-from .nepali import NASV, VOW, context_phones, g2p_v4_word
+from .joints import say
+from .nepali import NASV, VOW, context_phones
 from .numbers import expand_numbers
 
 _VOWELS = frozenset(VOW) | frozenset(NASV)
@@ -12,13 +13,13 @@ SENTENCE, CLAUSE, NONE = 2, 1, 0  # what follows a piece, for the pause after it
 
 
 class Piece(object):
-    """phones and stress for one voice; marks are (index, number of phones said before it)."""
+    """phones and stress for one voice; marks are (index, number of phones said before it). keep: only this many phones are to be heard."""
 
-    __slots__ = ("lang", "phones", "stress", "marks", "end")
+    __slots__ = ("lang", "phones", "stress", "marks", "end", "keep")
 
     def __init__(self, lang, end):
         self.lang, self.end = lang, end
-        self.phones, self.stress, self.marks = [], [], []
+        self.phones, self.stress, self.marks, self.keep = [], [], [], None
 
     def __repr__(self):
         return "<%s %s %s %s>" % (self.lang, " ".join(self.phones), self.marks, self.end)
@@ -45,6 +46,8 @@ _ABBREVIATIONS = tuple((re.compile(r"(?<![\u0900-\u097F])" + a), b) for a, b in 
     (r"प्रा\.", "प्राध्यापक"), (r"प्रो\.", "प्रोफेसर"), (r"रु\.", "रुपैयाँ"), (r"स्व\.", "स्वर्गीय"), (r"पं\.", "पण्डित"), (r"ई\.", "इन्जिनियर"), (r"कि\.\s*मि\.", "किलोमिटर"),
 ))
 
+_DOTTED = re.compile(r"(?<![\u0900-\u097F.])(?:[\u0900-\u0963]{1,5}\.){2,}[\u0900-\u0963]{0,5}(?![\u0900-\u097F])")  # एस.एल.सी., ने.क.पा.
+
 _said = {}
 
 
@@ -53,7 +56,7 @@ def _nepali_word(w):
     if hit is None:
         if len(_said) > 5000:
             _said.clear()
-        hit = _said[w] = tuple(_ALONE[w] if w in _ALONE else g2p_v4_word(w))
+        hit = _said[w] = tuple(_ALONE[w] if w in _ALONE else say(w))
     return hit
 
 
@@ -64,7 +67,7 @@ def _stressed(phones):
         if p in _VOWELS:
             if "\u0303" in p:
                 s = 2
-            elif not seen:
+            elif not seen or phones[i + 2:i + 3] == ["ʈ"] and phones[i + 1] in ("p", "pʰ"):  # हेलिकप्टर, इजिप्ट: without it the voices lose the p
                 s, seen = 1, True
         elif phones[i + 1:i + 2] == [p]:
             s = 2
@@ -78,7 +81,8 @@ def nepali_text(text):
     t = expand_numbers(t)
     if "." in t:
         for rx, by in _ABBREVIATIONS:
-            t = rx.sub(by, t)
+            t = rx.sub(by + " ", t)
+        t = _DOTTED.sub(lambda m: m.group(0).replace(".", ""), t)
     return _JOIN.sub(" ", t).replace("%", " प्रतिशत ").replace("&", " र ").replace("+", " प्लस ").replace("=", " बराबर ")
 
 
@@ -109,7 +113,7 @@ def _nepali_phones(text, latin_is_nepali=False):
 
 # (end of a sentence) or (end of a clause); a dot counts only before a space or the end
 _CUT = re.compile(r"([।॥?!…]+|\.{2,}|(?<![A-Za-z]\.[A-Za-z])\.(?=[\s\"')\]]|$)|\n+)|([,;:](?=\s|$)|[—–](?=\s)|[()\[\]{}|•·\"“”«»])")
-_ABBREVIATED = re.compile(r"(?:^|[\s(])(?:[A-Za-z]|Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr|vs|etc|No|Rs|Inc|Ltd|Fig|डा|प्रा|प्रो|श्री|रु|रू|नं|वि|सं|ई|कि|मि|से|ग्रा|लि|जि|प्र|का|म|स्व|पं|ने|इ|बि)$")
+_ABBREVIATED = re.compile(r"(?:^|[\s(])(?:(?:[\u0900-\u0963]{1,5}\.)+[\u0900-\u0963]{1,4}|[A-Za-z]|Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr|vs|etc|No|Rs|Inc|Ltd|Fig|डा|प्रा|प्रो|श्री|रु|रू|नं|वि|सं|ई|कि|मि|से|ग्रा|लि|जि|प्र|का|म|स्व|पं|ने|इ|बि)$")
 _RUN = re.compile(r"[^\u0900-\u097F]*[A-Za-z][^\u0900-\u097F]*")
 _LONG_RUN = 5  # this many English words in a row inside Nepali go to the English voice
 
@@ -250,16 +254,28 @@ def _phones(text, lang):
     return _nepali_phones(text, lang == "roman")
 
 
+def _letter(piece, seq):
+    """The voices learned from sentences, and blur a letter that stands alone. In English it comes out clear as a sentence of its own;
+    in Nepali when it is said three times over, of which only the first is heard."""
+    seq = list(seq) + ([(".", 0)] if piece.lang == "en" else [])
+    piece.keep = len(seq)
+    if piece.lang == "ne":
+        seq += 2 * ([("|", 0)] + seq)
+    piece.phones, piece.stress = [p for p, _ in seq], [s for _, s in seq]
+
+
 def characters(text, english_voice=True, fallback="ne"):
     """A character on its own, by name. Anything longer is spelled."""
     out = []
     for c in unicodedata.normalize("NFC", text):
         if c.isspace():
             continue
+        alone = False
         if c in _SIGNS:
             body = _nepali_phones(_SIGNS[c])
         elif "\u0904" <= c <= "\u0939" or "\u0958" <= c <= "\u0961":
             body = _stressed(list(_nepali_word(c)))
+            alone = len(body) <= 2
         elif c in "०१२३४५६७८९" or c in "0123456789" and not (english_voice and fallback == "en"):
             body = _nepali_phones(c)
         elif c in "0123456789":
@@ -268,13 +284,16 @@ def characters(text, english_voice=True, fallback="ne"):
         elif c.lower() in english.LETTERS:
             piece = Piece("en" if english_voice else "ne", NONE)
             seq = english.LETTERS[c.lower()] if english_voice else english.nepali_word(c)
-            piece.phones, piece.stress = [p for p, _ in seq], [s for _, s in seq]
+            _letter(piece, seq)
             out.append(piece)
             continue
         else:
             continue
         if body:
             piece = Piece("ne", NONE)
-            piece.phones, piece.stress = [p for p, _ in body], [s for _, s in body]
+            if alone:
+                _letter(piece, body + [(body[-1][0], 0)])  # with the vowel held
+            else:
+                piece.phones, piece.stress = [p for p, _ in body], [s for _, s in body]
             out.append(piece)
     return out

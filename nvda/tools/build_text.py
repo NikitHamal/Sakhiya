@@ -51,6 +51,20 @@ import unicodedata
     print("nepali.py", len(body), "characters,", len(extra), "words from the website,", len(rows), "roman words")
 
 
+def joints():
+    """Copies the tables of joints.py into the website, between the two JOINTS lines."""
+    sys.path.insert(0, str(OUT))
+    from text import joints as j
+    rx = lambda r: r.pattern
+    data = {"cases": j.CASES, "after": j.AFTER, "names": j.NAMES, "nouns": j.NOUNS, "loans": j.LOANS, "break": sorted(j.BREAK), "native": sorted(j.NATIVE), "stays": sorted(j.STAYS),
+            "keeps": sorted(j.KEEPS), "bareWords": sorted(j.BARE_WORDS), "whole": rx(j.WHOLE), "open": rx(j.OPEN), "short": rx(j.SHORT), "bare": rx(j.BARE), "notBare": rx(j.NOT_BARE),
+            "full": rx(j.FULL), "notFull": rx(j.NOT_FULL), "spell": [[rx(a), b.replace("\\1", "$1")] for a, b in j.SPELL]}
+    p = DOCS / "voca_frontend.js"
+    js = p.read_text(encoding="utf-8")
+    a = js.index("  const JOINTS = ")
+    p.write_text(js[:a] + "  const JOINTS = " + json.dumps(data, ensure_ascii=False) + ";" + js[js.index("\n", a):], encoding="utf-8")
+
+
 def english():
     symbols = json.loads((DOCS / "models/sakhiya-laya-en/config.json").read_text(encoding="utf-8"))["symbols"]
     js = (DOCS / "voca_frontend.js").read_text(encoding="utf-8")
@@ -79,4 +93,5 @@ def english():
 
 if __name__ == "__main__":
     nepali(Path(sys.argv[1]))
+    joints()
     english()

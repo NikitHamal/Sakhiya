@@ -26,10 +26,13 @@ const NUM = "\\d[\\d,]*(?:\\.\\d+)?";
 // Standard Nepali abbreviations, read as words. Mirrors sakhiya/numbers.py _NE_ABBREVS.
 const NE_ABBREVS = [["जि\\.\\s*प्र\\.\\s*का\\.","जिल्ला प्रशासन कार्यालय"],["प्रा\\.\\s*डा\\.","प्राध्यापक डाक्टर"],["डा\\.","डाक्टर"],["प्र\\.\\s*म\\.","प्रधानमन्त्री"],
   ["[वब]ि\\.\\s*सं\\.","विक्रम संवत्"],["[ईइ]\\.\\s*सं\\.","ईस्वी संवत्"],["कि\\.\\s*ग्रा\\.","किलोग्राम"],["से\\.\\s*म[िी]\\.","सेन्टिमिटर"],["मि\\.\\s*म[िी]\\.","मिलिमिटर"],
-  ["मि\\.\\s*लि\\.","मिलिलिटर"],["नं\\.","नम्बर"]].map(([p, w]) => [new RegExp("(^|[^\\u0900-\\u097F])" + p + "(?!\\.)", "g"), w]);
+  ["मि\\.\\s*लि\\.","मिलिलिटर"],["नं\\.","नम्बर"],
+  ["मे\\.\\s*वा\\.","मेगावाट"],["कि\\.\\s*वा\\.","किलोवाट"],["त्रि\\.\\s*वि\\.","त्रिभुवन विश्वविद्यालय"],["उ\\.\\s*म\\.\\s*न\\.\\s*पा\\.","उपमहानगरपालिका"],["म\\.\\s*न\\.\\s*पा\\.","महानगरपालिका"],["न\\.\\s*पा\\.","नगरपालिका"],
+  ["गा\\.\\s*पा\\.","गाउँपालिका"],["प्र\\.\\s*जि\\.\\s*अ\\.","प्रमुख जिल्ला अधिकारी"],["क्र\\.\\s*सं\\.","क्रम संख्या"],["फो\\.\\s*नं\\.","फोन नम्बर"],["मो\\.\\s*नं\\.","मोबाइल नम्बर"]].map(([p, w]) => [new RegExp("(^|[^\\u0900-\\u097F])" + p + "(?!\\.)", "g"), w]);
 const ordinalWord = (n, sfx) => { const w = numTok(n), c = w.charCodeAt(w.length - 1); return (c >= 0x915 && c <= 0x939) ? w + "\u094C" + (sfx.includes("ँ") ? "\u0901" : "\u0902") : w + sfx; };   // २६औँ -> छब्बिसौँ
 function expandNumbersOnly(text) {
-  let t = text.replace(/[०-९]/g, c => DIG[c]);
+  let t = text.replace(/[०-९]/g, c => DIG[c]).replace(/₹\s*(?=\d)/g, "रु ");
+  t = t.replace(/(^|[^\d.:])(\d{1,2})ः([0-5]\d)(?!\d)/g, "$1$2:$3").replace(/(^|[^\d.:])(\d{1,2})\.([0-5]\d)(?=\s*बजे(?![\u0900-\u0963\u0966-\u097F]))/g, "$1$2:$3");   // ९ः३०, ९.३० बजे
   // Read a leading sign before punctuation is discarded. Leave dates, ranges and phone separators intact.
   t = t.replace(/(^|[\s(=:])[-−]\s*(?=\d)/g, "$1माइनस ");
   const units = { "km/h": "किलोमिटर प्रति घण्टा", "m/s": "मिटर प्रति सेकेन्ड", mg: "मिलिग्राम", g: "ग्राम", kg: "किलोग्राम", "µg": "माइक्रोग्राम", "μg": "माइक्रोग्राम", mcg: "माइक्रोग्राम", ml: "मिलिलिटर", l: "लिटर", cm: "सेन्टिमिटर", mm: "मिलिमिटर", tb: "टिबी", gb: "जिबी", mb: "एमबी", kb: "केबी", ghz: "गिगाहर्ज", mhz: "मेगाहर्ज", khz: "किलोहर्ज", hz: "हर्ज" };
@@ -369,5 +372,5 @@ function textToPhonesAcc(text, lang = "ne", wordFn = null) {
 }
 SK.expand = (text) => expandNumbers(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
 SK.expandNumbers = (text) => expandNumbersOnly(text.normalize("NFC").replace(/[\u200d\u200c]/g, ""));
-SK.contextPhones = contextPhones; SK.textToPhones = textToPhones; SK.textToPhonesAcc = textToPhonesAcc; SK.phoneDm = phoneDm; SK.normalize = normalize; SK.wordToPhones = wordToPhones; SK.encode = ph => ph.map(p => F.symbols.indexOf(p)).filter(i => i >= 0);
+SK.contextPhones = contextPhones; SK.inLexicon = w => Object.prototype.hasOwnProperty.call(G2P_LEX, w); SK.splitAcronymWord = splitAcronymWord; SK.textToPhones = textToPhones; SK.textToPhonesAcc = textToPhonesAcc; SK.phoneDm = phoneDm; SK.normalize = normalize; SK.wordToPhones = wordToPhones; SK.encode = ph => ph.map(p => F.symbols.indexOf(p)).filter(i => i >= 0);
 window.SK = SK;

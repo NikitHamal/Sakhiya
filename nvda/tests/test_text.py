@@ -46,9 +46,11 @@ def website():
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "in.json").write_text(json.dumps([words, en]))
         subprocess.run(["node", str(HERE / "site_text.cjs"), d + "/in.json", d + "/out.json"], check=True)
-        ne_site, en_site = json.loads((Path(d) / "out.json").read_text())
+        ne_site, en_site, stress = json.loads((Path(d) / "out.json").read_text())
     diff = [(w, s) for w, s in zip(words, ne_site) if " ".join(p for p, _ in T._nepali_phones(w)) != s]
     check("Nepali words say what the website says", len(diff) <= 6, "%d words, different: %s" % (len(words), diff[:5]))
+    diff = [w for w, p, s in zip(words, ne_site, stress) if " ".join(q for q, _ in T._nepali_phones(w)) == p and "".join(str(q) for _, q in T._nepali_phones(w)) != s]
+    check("and stress them alike", not diff, "different: %s" % diff[:5])
     diff = [(w, s) for w, s in zip(en, en_site) if w not in english.EXTRA and len(w) > 1 and " ".join(p for p, _ in english.word(w)) != s.rstrip(" '")]
     check("English words say what the website says", not diff, "%d words, different: %s" % (len(en), diff[:5]))
 
@@ -68,6 +70,30 @@ SAYS = [
     ("cap A", "en:kæp<sp>eɪ"), ("a file", "en:ə<sp>faɪl"), ("१२", "ne:baɾʌ".replace("ɾ", "r")),
     ("", ""), ("   ", ""), ("...", ""), ("😀", ""), ("،؛", ""), ("\u200d", ""), ("(", ""),
 ]
+
+
+# words written together are said as their parts are; (joined, the parts, what stands between them)
+JOINED = [("हेलिकप्टरमार्फत", "हेलिकप्टर", "मार्फत", "|"), ("राजनीतिको", "राजनीति", "को", ""), ("नगरपालिकाको", "नगरपालिका", "को", ""), ("मोटरसाइकल", "मोटर", "साइकल", "")]
+SAME = [("५ कि.मि.", "५ किलोमिटर"), ("९ः३० बजे", "९:३० बजे"), ("९.३० बजे", "९:३० बजे"), ("₹५०", "रु ५०"), ("एस.एल.सी.", "एसएलसी")]
+
+
+def joined():
+    say = lambda w: "".join(p for p, _ in T._nepali_phones(w))
+    for w, a, b, gap in JOINED:
+        check(w, say(w) == say(a) + gap + say(b), "%s, %s + %s" % (say(w), say(a), say(b)))
+    for w in "हटाउन जानकारी जबरजस्ती परोपकार व्यवस्थित".split():
+        check(w + " is one word", T.joints.seam(w) is None)
+    for a, b in SAME:
+        check("%s is %s" % (a, b), said(a + " छ") == said(b + " छ"), said(a + " छ"))
+    for w, n in (("हेलिकप्टरबाट", 5), ("इजिप्ट", 2), ("माइक्रोसफ्ट", 7)):
+        check("the vowel before the p of %s is stressed" % w, T._nepali_phones(w)[n][1] == 1, T._nepali_phones(w))
+
+
+def letters():
+    for c in "कठझnews":
+        p, = T.characters(c)
+        check("only the first %s is heard" % c, p.keep and p.phones[:p.keep] and (p.lang == "en" or p.phones[p.keep] == "|"), p.phones)
+    check("words are heard whole", all(p.keep is None for p in T.pieces(["नमस्ते hello"])[0]))
 
 
 def behaviour():
@@ -129,6 +155,8 @@ speed()
 if len(sys.argv) > 1:
     gold()
 website()
+joined()
+letters()
 behaviour()
 marks_and_noise()
 sys.exit(1 if bad else 0)
