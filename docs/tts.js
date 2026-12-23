@@ -856,20 +856,21 @@ class SakhiyaWeb {
         T += fr;
       }
       if (T < 1) continue;
-      const useSplit = !!(c.split_band && Array.isArray(c.sound_kinds) && c.sound_kinds.length > 0);
-      const openLim = Number(c.open_limit || 7800.0);
-      const consLim = Number(c.consonant_limit || 2600.0);
+      const soundKinds = Array.isArray(c.sound_kind) ? c.sound_kind
+        : (Array.isArray(c.sound_kinds) ? c.sound_kinds : null);
+      const useSplit = !!(soundKinds && soundKinds.length > 0 && c.split_band !== false);
+      const openLim = Number(typeof c.open_limit === "number" ? c.open_limit : 7800.0);
+      const consLim = Number(typeof c.consonant_limit === "number" ? c.consonant_limit : 2600.0);
       const expH = new Float32Array(T * C);
       const ff = new Float32Array(T * 3);
       const vm = new Float32Array(T);
-      const mvf = useSplit ? new Float32Array(T) : null;
+      const frameKind = useSplit ? new Uint8Array(T) : null;
       let pos = 0;
       for (let i = 0; i < ids.length; i++) {
         const d = durs[i]; if (d <= 0) continue;
         const logd = Math.log1p(d) / 4.0;
         const isV = vowelSet.has(ids[i]) ? 1.0 : 0.0;
-        const kind = useSplit ? (c.sound_kinds[ids[i]] || 0) : 0;
-        const mvfVal = (kind === 1) ? openLim : ((kind === 2 || kind === 4) ? consLim : 0.0);
+        const kind = useSplit ? (soundKinds[ids[i]] || 0) : 0;
         const hOff = i * C;
         for (let o = 0; o < d; o++) {
           const rel = (o + 0.5) / d;
@@ -877,7 +878,7 @@ class SakhiyaWeb {
           for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
           ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
           vm[pos] = isV;
-          if (mvf) mvf[pos] = mvfVal;
+          if (frameKind) frameKind[pos] = kind;
           pos++;
         }
       }
@@ -887,6 +888,24 @@ class SakhiyaWeb {
         vowel_mask: new ort.Tensor("float32", vm, [1, T]),
         pitch_range: new ort.Tensor("float32", Float32Array.of(pitchRange), []),
       });
+      let mvf = null;
+      if (useSplit) {
+        const voicedF = decOut.voiced_f ? decOut.voiced_f.data : null;
+        mvf = new Float32Array(T);
+        for (let t = 0; t < T; t++) {
+          const kind = frameKind[t];
+          if (kind === 0 || kind === 3) {
+            mvf[t] = 0.0;
+          } else if (kind === 1) {
+            mvf[t] = openLim;
+          } else if (kind === 2 || kind === 4) {
+            const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
+            mvf[t] = isVoiced ? consLim : 0.0;
+          } else {
+            mvf[t] = 12000.0;
+          }
+        }
+      }
       const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
       const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
       const w = self.LayaSF.synthesize(
