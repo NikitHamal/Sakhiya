@@ -35,12 +35,14 @@ Playing audio needs a user gesture (a click or tap) in every browser, so call `p
 | `model` | Name | Size | Parameters | Closed-loop WER / CER | Use it for |
 |---|---|---|---|---|---|
 | `sakhiya-laya` | Sakhiya Laya | 5.1 MB | 4.5 M | 9.78% / 2.44% | Default. Clean, natural and expressive. |
+| `sakhiya-laya-v2` | Sakhiya Laya v2 | 5.2 MB | 4.5 M | — | Updated Nepali source-filter voice with smoother phrasing and cleaner pronunciation. |
+| `sakhiya-laya-en` | Sakhiya Laya EN | 5.2 MB | 4.5 M | — | Compact English source-filter voice running in the browser. |
 | `sakhiya-2-lite` | Sakhiya 2 Lite | 1.10 MB | 991 K | 9.33% / 2.29% | Clean Laya source-filter voice with sub-10% WER. |
 | `sakhiya-2` | Sakhiya 2 | 10.5 MB | 9.7 M | 12.89% / 2.73% | Larger voice from the earlier generation. |
 | `sakhiya-2-nano` | Sakhiya 2 Nano | 237 KB | 178 K | 10.67% / 2.66% | Compact source-filter voice for slow connections. |
 | `sakhiya-2-femto` | Sakhiya 2 Femto | 57 KB | 36 K | 18.67% / 5.02% | The smallest option. |
 
-All five speak Nepali with one voice (Sakhiya) at 24 kHz on CPU. Smaller models are less natural and make more pronunciation mistakes. Pick `sakhiya-laya` (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.
+All seven run at 24 kHz on CPU (six Nepali voices and one English voice, `sakhiya-laya-en`). Smaller models are less natural and make more pronunciation mistakes. Pick `sakhiya-laya` (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.
 
 ## JavaScript SDK reference
 
@@ -144,6 +146,8 @@ Copy the runtime and each required model from the same revision of `docs/`.
   wasm/sakhiya_laya_wasm_relaxed.js    (optional, faster in newer browsers)
   wasm/sakhiya_laya_wasm_relaxed.wasm
   models/sakhiya-laya/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/sakhiya-laya-v2/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/sakhiya-laya-en/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   translit/  (complete directory for Roman input)
 ```

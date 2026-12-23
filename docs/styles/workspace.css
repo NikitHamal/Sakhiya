@@ -98,8 +98,9 @@ input[type=range]:disabled { accent-color:var(--wave); opacity:.55; cursor:not-a
 }
 
 /* Compare */
-.chooser,.seg,.cat-row,.sent-nav,.ctrl-bar,.util-group,.mcard-h,.mcard-title,.mcard-meta,.player,.track-time,.duel-pickers,.vote-row,.score-box,.kbd-hint { display:flex; align-items:center; gap:10px; }
+.chooser,.cmp-top,.seg,.cat-row,.sent-nav,.ctrl-bar,.util-group,.mcard-h,.mcard-title,.mcard-meta,.player,.track-time,.duel-pickers,.vote-row,.score-box,.kbd-hint { display:flex; align-items:center; gap:10px; }
 .chooser { gap:18px; }
+.cmp-top { flex:none; flex-wrap:wrap; gap:8px; }
 .seg { flex:none; background:var(--soft); border-radius:12px; padding:4px; gap:2px; }
 .seg button,.cat-chip { font-size:13px; padding:0 12px; color:var(--quiet); white-space:nowrap; }
 .seg button.on { background:var(--ink); color:var(--paper); }

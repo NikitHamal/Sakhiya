@@ -3,52 +3,98 @@
   {
    "id": "greet",
    "cat": "Greeting",
-   "text": "नमस्ते! म सखिया हुँ। आज तपाईंलाई कस्तो छ?"
+   "text": "नमस्ते! म सखिया हुँ। आज तपाईंलाई कस्तो छ?",
+   "lang": "ne"
   },
   {
    "id": "home",
    "cat": "Everyday",
-   "text": "आमा, म आज अलि ढिलो आउँछु, खाना पकाएर राख्नुहोला है।"
+   "text": "आमा, म आज अलि ढिलो आउँछु, खाना पकाएर राख्नुहोला है।",
+   "lang": "ne"
   },
   {
    "id": "ask",
    "cat": "Question",
-   "text": "तपाईंको घर कहाँ हो? यहाँबाट कति टाढा पर्छ?"
+   "text": "तपाईंको घर कहाँ हो? यहाँबाट कति टाढा पर्छ?",
+   "lang": "ne"
   },
   {
    "id": "wow",
    "cat": "Exclamation",
-   "text": "वाह! कति राम्रो भयो, मलाई त विश्वासै लागेन!"
+   "text": "वाह! कति राम्रो भयो, मलाई त विश्वासै लागेन!",
+   "lang": "ne"
   },
   {
    "id": "short",
    "cat": "Short reply",
-   "text": "हजुर, हुन्छ।"
+   "text": "हजुर, हुन्छ।",
+   "lang": "ne"
   },
   {
    "id": "nums",
    "cat": "Numbers",
-   "text": "यो किताबको मूल्य ४५० रुपैयाँ हो, र यो २०८१ साल असार १५ गते प्रकाशित भएको थियो।"
+   "text": "यो किताबको मूल्य ४५० रुपैयाँ हो, र यो २०८१ साल असार १५ गते प्रकाशित भएको थियो।",
+   "lang": "ne"
   },
   {
    "id": "tech",
    "cat": "Code-mix",
-   "text": "मेरो मोबाइलमा इन्टरनेट चलेन, वाइफाइको पासवर्ड फेरि पठाइदिनु न।"
+   "text": "मेरो मोबाइलमा इन्टरनेट चलेन, वाइफाइको पासवर्ड फेरि पठाइदिनु न।",
+   "lang": "ne"
   },
   {
    "id": "story",
    "cat": "Storytelling",
-   "text": "धेरै वर्षपछि गाउँ फर्किँदा, पुरानो पिपलको रूख देखेर उसका आँखा रसाए।"
+   "text": "धेरै वर्षपछि गाउँ फर्किँदा, पुरानो पिपलको रूख देखेर उसका आँखा रसाए।",
+   "lang": "ne"
   },
   {
    "id": "news",
    "cat": "News",
-   "text": "काठमाडौँ उपत्यकामा आज बिहानदेखि हल्का वर्षा भइरहेको छ, जसका कारण सडकमा सवारी आवागमन केही ढिलो भएको छ।"
+   "text": "काठमाडौँ उपत्यकामा आज बिहानदेखि हल्का वर्षा भइरहेको छ, जसका कारण सडकमा सवारी आवागमन केही ढिलो भएको छ।",
+   "lang": "ne"
   },
   {
    "id": "long",
    "cat": "Long read",
-   "text": "नेपाल विद्युत प्राधिकरणले आगामी वर्षायाममा थप चार सय पचास मेगावाट स्वच्छ जलविद्युत ऊर्जा छिमेकी मुलुकहरूमा निर्यात गर्ने योजना सार्वजनिक गरेको छ। यसले देशको व्यापार घाटा घटाउन महत्त्वपूर्ण भूमिका खेल्ने अपेक्षा गरिएको छ।"
+   "text": "नेपाल विद्युत प्राधिकरणले आगामी वर्षायाममा थप चार सय पचास मेगावाट स्वच्छ जलविद्युत ऊर्जा छिमेकी मुलुकहरूमा निर्यात गर्ने योजना सार्वजनिक गरेको छ। यसले देशको व्यापार घाटा घटाउन महत्त्वपूर्ण भूमिका खेल्ने अपेक्षा गरिएको छ।",
+   "lang": "ne"
+  },
+  {
+   "id": "en_greet",
+   "cat": "Greeting",
+   "lang": "en",
+   "text": "Hello! I'm Sakhiya Laya, a compact English voice running right in your browser. How are you doing today?"
+  },
+  {
+   "id": "en_everyday",
+   "cat": "Everyday",
+   "lang": "en",
+   "text": "Could you please pick up some fresh coffee and bread on your way home this evening?"
+  },
+  {
+   "id": "en_question",
+   "cat": "Question",
+   "lang": "en",
+   "text": "Where is the nearest train station, and how long does it take to walk there?"
+  },
+  {
+   "id": "en_nums",
+   "cat": "Numbers",
+   "lang": "en",
+   "text": "The train departs at 10:30 AM from platform 4, and a round-trip ticket costs $12.50."
+  },
+  {
+   "id": "en_tech",
+   "cat": "Tech",
+   "lang": "en",
+   "text": "On-device speech synthesis needs no server and no API key. A compact model can speak naturally right on your laptop or phone!"
+  },
+  {
+   "id": "en_story",
+   "cat": "Storytelling",
+   "lang": "en",
+   "text": "After years away from the coast, she stood by the harbor at dawn, listening to the quiet rhythm of the waves."
   }
  ],
  "clips": {
@@ -103,6 +149,94 @@
      "file": "audio/sakhiya-laya--sakhiya--long.mp3",
      "dur": 18.936,
      "rtf": 0.149
+    }
+   }
+  },
+  "sakhiya-laya-v2": {
+   "sakhiya": {
+    "greet": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--greet.mp3",
+     "dur": 5.191,
+     "rtf": 0.113
+    },
+    "home": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--home.mp3",
+     "dur": 4.993,
+     "rtf": 0.11
+    },
+    "ask": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--ask.mp3",
+     "dur": 4.368,
+     "rtf": 0.107
+    },
+    "wow": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--wow.mp3",
+     "dur": 4.714,
+     "rtf": 0.107
+    },
+    "short": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--short.mp3",
+     "dur": 1.856,
+     "rtf": 0.11
+    },
+    "nums": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--nums.mp3",
+     "dur": 8.8,
+     "rtf": 0.111
+    },
+    "tech": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--tech.mp3",
+     "dur": 5.739,
+     "rtf": 0.106
+    },
+    "story": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--story.mp3",
+     "dur": 6.102,
+     "rtf": 0.106
+    },
+    "news": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--news.mp3",
+     "dur": 9.398,
+     "rtf": 0.107
+    },
+    "long": {
+     "file": "audio/sakhiya-laya-v2--sakhiya--long.mp3",
+     "dur": 19.438,
+     "rtf": 0.115
+    }
+   }
+  },
+  "sakhiya-laya-en": {
+   "sakhiya": {
+    "en_greet": {
+     "file": "audio/sakhiya-laya-en--sakhiya--en_greet.mp3",
+     "dur": 8.498,
+     "rtf": 0.138
+    },
+    "en_everyday": {
+     "file": "audio/sakhiya-laya-en--sakhiya--en_everyday.mp3",
+     "dur": 5.355,
+     "rtf": 0.125
+    },
+    "en_question": {
+     "file": "audio/sakhiya-laya-en--sakhiya--en_question.mp3",
+     "dur": 5.493,
+     "rtf": 0.134
+    },
+    "en_nums": {
+     "file": "audio/sakhiya-laya-en--sakhiya--en_nums.mp3",
+     "dur": 8.576,
+     "rtf": 0.128
+    },
+    "en_tech": {
+     "file": "audio/sakhiya-laya-en--sakhiya--en_tech.mp3",
+     "dur": 10.291,
+     "rtf": 0.126
+    },
+    "en_story": {
+     "file": "audio/sakhiya-laya-en--sakhiya--en_story.mp3",
+     "dur": 7.989,
+     "rtf": 0.123
     }
    }
   },

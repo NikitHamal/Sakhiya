@@ -65,6 +65,7 @@
 
   var MODELS = {
     "sakhiya-laya": { label: "Sakhiya Laya", bytes: 4715712, note: "Default. Clean, natural and expressive 4.5M source-filter voice." },
+    "sakhiya-laya-v2": { label: "Sakhiya Laya v2", bytes: 5191024, note: "Updated 4.5M Nepali source-filter voice (5.2 MB)." },
     "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 4843520, lang: "en", note: "Compact English 4.54M source-filter voice (4.8 MB)." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1063360, note: "1M parameters. Clean Laya source-filter voice, small download." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Larger voice from the earlier generation." },

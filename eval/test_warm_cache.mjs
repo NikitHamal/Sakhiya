@@ -492,13 +492,19 @@ for (const failConfig of ["throw", "500", "badjson"]) {
   const env = createEnv({ withMC: true, withCaches: true });
   const { Sakhiya, MC } = env.sandbox;
 
-  // Every tier in tiers.json (all 6 Nepali tiers + sakhiya-laya-en) resolves to [HF, local]
+  // HF-hosted tiers resolve to [HF, local]; local-only tiers (like sakhiya-laya-v2) resolve to [local]
+  const LOCAL_ONLY_TIERS = new Set(["sakhiya-laya-v2"]);
   assert.equal(typeof Sakhiya.resolveModelUrls, "function", "Sakhiya.resolveModelUrls must be exported");
   for (const t of TIERS) {
     const urls = Sakhiya.resolveModelUrls(ORIGIN, t.id);
-    assert.equal(urls.length, 2, `Expected [primaryUrl, fallbackUrl] for ${t.id}`);
-    assert.equal(urls[0], `https://huggingface.co/NikitHamal/${t.id}/resolve/main/`);
-    assert.equal(urls[1], `${ORIGIN}${t.dir}`);
+    if (LOCAL_ONLY_TIERS.has(t.id)) {
+      assert.equal(urls.length, 1, `Expected [localUrl] for local-only tier ${t.id}`);
+      assert.equal(urls[0], `${ORIGIN}${t.dir}`);
+    } else {
+      assert.equal(urls.length, 2, `Expected [primaryUrl, fallbackUrl] for ${t.id}`);
+      assert.equal(urls[0], `https://huggingface.co/NikitHamal/${t.id}/resolve/main/`);
+      assert.equal(urls[1], `${ORIGIN}${t.dir}`);
+    }
   }
 
   // Seed Cache Storage with HF weight URLs for all 7 tiers
@@ -600,9 +606,9 @@ for (const failConfig of ["throw", "500", "badjson"]) {
 
   const { tierForUrl, renderStorage, getVoice, st } = appSandbox.__appExports;
   for (const t of TIERS) {
-    const hfUrl = `https://huggingface.co/NikitHamal/${t.id}/resolve/main/model.int8.onnx`;
-    const matched = tierForUrl(hfUrl);
-    assert.ok(matched, `tierForUrl returned null for HF URL of ${t.id}`);
+    const primaryUrl = `${Sakhiya.resolveModelUrls(ORIGIN, t.id)[0]}model.int8.onnx`;
+    const matched = tierForUrl(primaryUrl);
+    assert.ok(matched, `tierForUrl returned null for primary URL of ${t.id}`);
     assert.equal(matched.id, t.id, `tierForUrl matched wrong tier for ${t.id}`);
   }
 
