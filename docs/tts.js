@@ -764,6 +764,36 @@ class SakhiyaWeb {
       wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
     }
   }
+  // The last step for every voice (nvda/engine/vocoder.c does the same). What tells one consonant from another sits above
+  // 2 kHz, where these voices are soft and small speakers in a noisy room lose it. A shelf lifts it by 6 dB. A hiss is all
+  // treble and would stick out, so no moment gets louder than it was.
+  clearSpeech(wav, sr) {
+    const shelf = (hz, db) => {
+      const A = Math.pow(10, db / 40), w = 2 * Math.PI * hz / sr, k = Math.cos(w);
+      const q = Math.sqrt(A) * Math.sin(w) * Math.sqrt((A + 1 / A) * (1 / 0.7 - 1) + 2), a0 = (A + 1) - (A - 1) * k + q;
+      return [A * ((A + 1) + (A - 1) * k + q) / a0, -2 * A * ((A - 1) + (A + 1) * k) / a0, A * ((A + 1) + (A - 1) * k - q) / a0,
+        2 * ((A - 1) - (A + 1) * k) / a0, ((A + 1) - (A - 1) * k - q) / a0, 0, 0];
+    };
+    const filters = [shelf(1900, 6), shelf(8500, -5)];
+    let was = 0, now = 0; // power over 3.5 ms, before and after
+    for (let i = 0; i < wav.length; i++) {
+      const x = wav[i];
+      let y = x;
+      for (const c of filters) {
+        const v = y;
+        y = c[0] * v + c[5];
+        c[5] = c[1] * v - c[3] * y + c[6];
+        c[6] = c[2] * v - c[4] * y;
+      }
+      was += (x * x - was) * 0.012;
+      now += (y * y - now) * 0.012;
+      const loud = (was + 1e-12) / (now + 1e-12);
+      if (loud < 1) y *= Math.sqrt(loud * Math.sqrt(loud));
+      const a = Math.abs(y);
+      wav[i] = a <= 0.75 ? y : Math.sign(y) * (0.75 + 0.15 * Math.tanh((a - 0.75) / 0.15));
+    }
+    return wav;
+  }
   _splitToPlan(norm, evalClean = false) {
     if (window.SK && typeof window.SK.splitText === "function") {
       const paras = window.SK.splitText(norm);

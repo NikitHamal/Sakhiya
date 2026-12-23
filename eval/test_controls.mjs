@@ -53,6 +53,7 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
           if (activeKind === 'v2b') this.sess.single = { inputNames: ['dur_mult'] };
           else this.sess = {};
         }
+        clearSpeech(wav) { return wav; }
         async say(text, opts) {
           capturedOpts.push({ kind: activeKind, opts });
           return { wav: Float32Array.of(0.1, 0.2), sr: 24000, norm: text, phones: 'p' };

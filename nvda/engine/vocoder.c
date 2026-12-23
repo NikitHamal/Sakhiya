@@ -152,6 +152,19 @@ static void fft_inverse(const sk_fft *f, float *re, float *im, float *x) {
 
 /* ---- set-up ---- */
 
+/* ---- stage 6: clearer consonants (docs/tts.js clearSpeech does the same) ----
+ * What tells one consonant from another sits above 2 kHz, where these voices are soft and small speakers in a noisy room lose it.
+ * A shelf lifts it by 6 dB. A hiss is all treble and would stick out, so no moment gets louder than it was. */
+static void shelf(float *c, double hz, double db, double sr) {
+	double A = pow(10, db / 40), w = 2 * M_PI * hz / sr, k = cos(w);
+	double q = sqrt(A) * sin(w) * sqrt((A + 1 / A) * (1 / 0.7 - 1) + 2), a0 = (A + 1) - (A - 1) * k + q;
+	c[0] = (float)(A * ((A + 1) + (A - 1) * k + q) / a0);
+	c[1] = (float)(-2 * A * ((A - 1) + (A + 1) * k) / a0);
+	c[2] = (float)(A * ((A + 1) + (A - 1) * k - q) / a0);
+	c[3] = (float)(2 * ((A - 1) - (A + 1) * k) / a0);
+	c[4] = (float)(((A + 1) - (A - 1) * k - q) / a0);
+}
+
 int sk_vocoder_init(sk_vocoder *v) {
 	const sk_vocoder_cfg *c = &v->c;
 	if (!g_lut) {
@@ -190,6 +203,8 @@ int sk_vocoder_init(sk_vocoder *v) {
 	v->gate_norm = (float)(1.0 / sqrt(exp(-k) * sum));
 	if (!(v->c.pre_gain > 0)) v->c.pre_gain = 1.0f;
 	if (!(v->c.post_gain > 0)) v->c.post_gain = 1.0f;
+	shelf(v->tone[0], 1900, 6, v->c.sr);
+	shelf(v->tone[1], 8500, -5, v->c.sr);
 	return 1;
 }
 
@@ -282,6 +297,9 @@ void sk_vocoder_start(sk_vocoder *v, int first, int frames, int lead, int trail,
 	v->pitch = p->pitch < 0.25f ? 0.25f : p->pitch > 4.0f ? 4.0f : p->pitch;
 	v->gain = p->gain;
 	v->raw = p->raw;
+	v->clear = p->least <= 0; /* single letters (the ones that are held) were understood better as they are */
+	memset(v->tone_mem, 0, sizeof v->tone_mem);
+	v->tone_in = v->tone_out = 0;
 	v->made = v->capped = v->wav_done = v->read_pos = 0;
 	v->cells = (v->total + CELL - 1) / CELL;
 	v->c_energy = v->c_level = v->c_smooth = v->c_floor = v->c_total = 0;
@@ -569,6 +587,22 @@ static void level(sk_vocoder *v) {
 #undef REACH
 }
 
+static float clearer(sk_vocoder *v, float x) {
+	float y = x;
+	if (!v->clear) return x;
+	for (int i = 0; i < 2; i++) {
+		const float *c = v->tone[i];
+		float *z = v->tone_mem[i], in = y;
+		y = c[0] * in + z[0];
+		z[0] = c[1] * in - c[3] * y + z[1] + 1e-20f; /* no denormals in silence */
+		z[1] = c[2] * in - c[4] * y;
+	}
+	v->tone_in += (x * x - v->tone_in) * 0.012f; /* over 3.5 ms */
+	v->tone_out += (y * y - v->tone_out) * 0.012f;
+	float loud = (v->tone_in + 1e-12f) / (v->tone_out + 1e-12f);
+	return loud < 1.0f ? y * sqrtf(loud * sqrtf(loud)) : y;
+}
+
 static float limit(float x) {
 	float a = fabsf(x);
 	if (a <= 0.75f) return x;
@@ -605,7 +639,7 @@ int sk_vocoder_read(sk_vocoder *v, int16_t *out, int max, volatile int *cancel) 
 			int k = (int)u, j = k + 1 < v->cells ? k + 1 : v->cells - 1;
 			if (k >= v->cells) k = v->cells - 1;
 			u -= k;
-			x = limit(x * c->pre_gain * c->post_gain * v->gain * ((1 - u) * v->g_total[k] + u * v->g_total[j]));
+			x = limit(v->gain * clearer(v, x * c->pre_gain * c->post_gain * ((1 - u) * v->g_total[k] + u * v->g_total[j])));
 		}
 		x *= 32767.0f;
 		out[i] = (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x < 0 ? x - 0.5f : x + 0.5f);
