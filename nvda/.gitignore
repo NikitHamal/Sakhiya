@@ -1,0 +1,9 @@
+build/
+__pycache__/
+# made by build.py
+addon/synthDrivers/sakhiya/*.dll
+addon/synthDrivers/sakhiya/voices/*.skv
+addon/synthDrivers/sakhiya/data/english.lex
+addon/locale/*/LC_MESSAGES/*.mo
+addon/LICENSE
+addon/LICENSE-MODELS.md

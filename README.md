@@ -35,12 +35,17 @@ All six speak Nepali at 24 kHz on CPU with no server calls. Closed-loop WER and 
 
 Synthesis runs in a Web Worker so the page stays smooth, and long text streams sentence by sentence so audio starts fast. See [INTEGRATION.md](INTEGRATION.md) for self-hosting, mobile tips, and Node.js.
 
+## Use it in NVDA
+
+`nvda/` holds an add-on that brings Sakhiya Laya and Sakhiya 2 Lite to the [NVDA](https://www.nvaccess.org/) screen reader, offline and fast enough for everyday use. It is a beta: see [nvda/README.md](nvda/README.md).
+
 ## Repository
 
 | Path | What |
 |---|---|
 | `docs/` | The website (GitHub Pages), the SDK (`sakhiya.js`, `sakhiya-worker.js`), the engine, and the models in `docs/models/` |
 | `examples/node_say.js` | Synthesise WAV files from Node.js |
+| `nvda/` | The NVDA add-on and its native speech engine |
 | `INTEGRATION.md` | Integration guide (also published as `docs/integrate.html`) |
 | `LICENSE` | MIT, for the code |
 | `LICENSE-MODELS.md` | Sakhiya Preview Model License, for the weights |
