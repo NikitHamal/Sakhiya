@@ -798,7 +798,8 @@ class SakhiyaWeb {
     const steps = Number(opt.steps || this.cfg.default_steps || 4);
     const temp = Number(opt.temp ?? this.cfg.default_temp ?? 0.5);
     const baseSpeed = Number(opt.rate || this.cfg.default_speed || 1.04);
-    const pauseScale = Number(opt.pause_scale ?? 1.0);
+    const rawPause = opt.pause_scale == null ? 1.0 : Number(opt.pause_scale);
+    const pauseScale = Math.max(0.3, Math.min(2.5, Number.isFinite(rawPause) ? rawPause : 1.0));
     const sway = Number(this.cfg.sway ?? -0.3);
     const melMean = this.cfg.mel_mean, melStd = this.cfg.mel_std;
     const norm = await SK.normalizeAsync(String(text || ""), lang);
@@ -916,7 +917,8 @@ class SakhiyaWeb {
     const biLang = (opt.lang === "en" || opt.lang === "ne") ? opt.lang : "auto";
     const lang = isEn ? "en" : (isBi ? biLang : (opt.lang || "ne"));
     const baseSpeed = Math.max(0.25, Math.min(4.0, Number(opt.rate || c.default_speed || 1.0)));
-    const pauseScale = Number(opt.pause_scale ?? 1.0);
+    const rawPause = opt.pause_scale == null ? 1.0 : Number(opt.pause_scale);
+    const pauseScale = Math.max(0.3, Math.min(2.5, Number.isFinite(rawPause) ? rawPause : 1.0));
     const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? opt.pitch_scale ?? c.default_pitch_range ?? 1.0)));
     const norm = isEn
       ? (SK.normalizeEn ? SK.normalizeEn(String(text || "")) : String(text || "").trim())
@@ -983,7 +985,7 @@ class SakhiyaWeb {
     const edgeSet = new Set(c.edge_ids || [2, 3]);
     const vowelSet = new Set(c.vowel_ids || []);
     const commaId = Number.isInteger(c.comma_id) ? c.comma_id : -1;
-    const commaMin = Number(c.comma_min_frames || 12);
+    const commaMin = Math.max(1, Math.round(Number(c.comma_min_frames || 12) * pauseScale));
     const encHasStress = !!(this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const maxLog = Math.log1p(400);
     const hissSet = new Set(["s", "ʃ", "ts", "tsʰ", "tʃ"].map(s => symMap.get(s)).filter(i => i !== undefined));

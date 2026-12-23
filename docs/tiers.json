@@ -16,7 +16,12 @@
       "closed_loop_wer": 0.1378,
       "closed_loop_cer": 0.0288,
       "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
-      "precision": "int8+fp16"
+      "precision": "int8+fp16",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-laya",
@@ -34,7 +39,13 @@
       "closed_loop_wer": 0.0978,
       "closed_loop_cer": 0.0244,
       "desc": "Compact & expressive. Clean, natural 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
-      "precision": "int8"
+      "precision": "int8",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-laya-en",
@@ -51,7 +62,13 @@
       "rtf": 0.052,
       "rtf_onnx": 0.052,
       "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (5.2 MB).",
-      "precision": "int8"
+      "precision": "int8",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-2",
@@ -74,7 +91,14 @@
       "ggml_min_cosine_exact": 0.999569,
       "closed_loop_wer": 0.1289,
       "closed_loop_cer": 0.0273,
-      "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants."
+      "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants.",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "pitch",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-2-lite",
@@ -92,7 +116,13 @@
       "closed_loop_wer": 0.0933,
       "closed_loop_cer": 0.0229,
       "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
-      "precision": "int8"
+      "precision": "int8",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-2-nano",
@@ -110,7 +140,13 @@
       "closed_loop_wer": 0.1067,
       "closed_loop_cer": 0.0266,
       "desc": "Compact 178K source-filter voice for slow connections (237 KB).",
-      "precision": "int8"
+      "precision": "int8",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ]
     },
     {
       "id": "sakhiya-2-femto",
@@ -128,7 +164,13 @@
       "closed_loop_wer": 0.1867,
       "closed_loop_cer": 0.0502,
       "desc": "The smallest Nepali voice we ship (57 KB).",
-      "precision": "int8"
+      "precision": "int8",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ]
     }
   ],
   "schema_version": "model-manifest.v1",
@@ -190,7 +232,12 @@
           "amplitude_scale": 1.0,
           "mastering": "peak_0.90",
           "eval_clean_supported": true
-        }
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "energy"
+        ]
       },
       {
         "id": "sakhiya-laya",
@@ -242,7 +289,13 @@
           "amplitude_scale": 1.0,
           "mastering": "peak_0.90",
           "eval_clean_supported": true
-        }
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ]
       },
       {
         "id": "sakhiya-laya-en",
@@ -294,7 +347,13 @@
           "amplitude_scale": 1.0,
           "mastering": "peak_0.90",
           "eval_clean_supported": true
-        }
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ]
       },
       {
         "id": "sakhiya-2",
@@ -353,7 +412,14 @@
           "amplitude_scale": 1.0,
           "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
           "eval_clean_supported": true
-        }
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "pitch",
+          "energy"
+        ]
       },
       {
         "id": "sakhiya-2-lite",
@@ -405,7 +471,13 @@
           "amplitude_scale": 1.0,
           "mastering": "peak_0.90",
           "eval_clean_supported": true
-        }
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ]
       },
       {
         "id": "sakhiya-2-nano",
@@ -457,7 +529,13 @@
           "amplitude_scale": 1.0,
           "mastering": "peak_0.90",
           "eval_clean_supported": true
-        }
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ]
       },
       {
         "id": "sakhiya-2-femto",
@@ -509,7 +587,13 @@
           "amplitude_scale": 1.0,
           "mastering": "peak_0.90",
           "eval_clean_supported": true
-        }
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ]
       }
     ]
   }

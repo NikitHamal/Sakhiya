@@ -7,7 +7,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "test": "node eval/test_audio_bridge.mjs && node eval/test_warm_cache.mjs && node eval/test_sdk.mjs && node eval/test_onnx_parallel_load.mjs && node eval/test_onnx_lifecycle.mjs"
+    "test": "node eval/test_audio_bridge.mjs && node eval/test_warm_cache.mjs && node eval/test_sdk.mjs && node eval/test_onnx_parallel_load.mjs && node eval/test_onnx_lifecycle.mjs && node eval/test_controls.mjs"
   },
   "dependencies": {},
   "devDependencies": {}

@@ -86,10 +86,14 @@
         "dir": { "type": ["string", "null"] },
         "precision": {
           "type": "string",
-          "enum": ["int8", "fp16", "fp32", "q8_0", "mixed"]
+          "enum": ["int8", "fp16", "fp32", "q8_0", "mixed", "int8+fp16"]
         },
         "ready": { "type": "boolean" },
         "desc": { "type": ["string", "null"] },
+        "supported_controls": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "size": {
           "type": "object",
           "required": ["mb"],

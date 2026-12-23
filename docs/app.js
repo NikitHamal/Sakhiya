@@ -22,9 +22,57 @@ const put = (id, t) => { const e = $(id), n = e.lastElementChild; if (n) n.textC
 const fmtSize = b => b < 1e6 ? Math.round(b / 1000) + " KB" : (b / 1e6).toFixed(b < 1e8 ? 1 : 0) + " MB";
 const fmtParams = n => n >= 995e3 ? (n / 1e6).toFixed(n < 1e6 ? 2 : 1) + " M" : Math.round(n / 1e3) + " K";
 const fmtBytes = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : (b / 1048576).toFixed(1) + " MB";
+const ALL_CONTROLS = SLIDERS.map(([k]) => k);
 const tier = () => TIERS.find(t => t.id === st.tier) || TIERS[0];
-const sliderValues = () => { const v = {}; SLIDERS.forEach(([k]) => v[k] = +$("#r_" + k).value); return v; };
-const resetSliders = () => SLIDERS.forEach(([k, , , , , d, u]) => { const r = $("#r_" + k); r.value = d; $("#v_" + k).textContent = (+r.value).toFixed(2) + u; });
+const supportedControls = () => {
+  const t = tier();
+  return Array.isArray(t?.supported_controls) ? new Set(t.supported_controls) : new Set(ALL_CONTROLS);
+};
+const controlHintText = supported => {
+  const missing = SLIDERS.filter(([k]) => !supported.has(k));
+  if (!missing.length) return "";
+  const missKeys = new Set(missing.map(([k]) => k));
+  const parts = [];
+  if (missKeys.has("expression")) parts.push("Expressiveness works on Sakhiya Laya and Sakhiya 2.");
+  if (missKeys.has("pitch")) parts.push("Pitch works on Sakhiya 2.");
+  const other = missing.filter(([k]) => k !== "expression" && k !== "pitch").map(([, label]) => label);
+  if (other.length) parts.push(`${other.join(", ")} not supported on ${tier()?.label || "this model"}.`);
+  return parts.join(" ");
+};
+function syncControlCapabilities() {
+  const supported = supportedControls();
+  const hint = $("#controlHint");
+  const hintText = controlHintText(supported);
+  if (hint) {
+    hint.textContent = hintText;
+    hint.hidden = !hintText;
+  }
+  SLIDERS.forEach(([k, , , , , , u]) => {
+    const r = $("#r_" + k), v = $("#v_" + k);
+    if (!r || !v) return;
+    const on = supported.has(k);
+    r.disabled = !on;
+    if (!on && hintText) r.setAttribute("aria-describedby", "controlHint");
+    else r.removeAttribute("aria-describedby");
+    const row = r.closest(".slider-row");
+    if (row) row.classList.toggle("is-disabled", !on);
+    v.textContent = on ? (+r.value).toFixed(2) + u : "Not supported";
+  });
+}
+const sliderValues = () => {
+  const supported = supportedControls(), v = {};
+  SLIDERS.forEach(([k]) => { if (supported.has(k)) v[k] = +$("#r_" + k).value; });
+  return v;
+};
+const resetSliders = () => {
+  const supported = supportedControls();
+  SLIDERS.forEach(([k, , , , , d, u]) => {
+    const r = $("#r_" + k);
+    if (!supported.has(k)) { $("#v_" + k).textContent = "Not supported"; return; }
+    r.value = d;
+    $("#v_" + k).textContent = (+r.value).toFixed(2) + u;
+  });
+};
 
 /* ---- models kept on this device ---- */
 const tierPrefixes = t => {
@@ -122,6 +170,7 @@ function selectTier(id, opts = {}) {
     [...box.children].forEach(c => c.setAttribute("aria-checked", String(c.dataset.id === t.id)));
   }
   put("#mdl", voiceTier === t.id ? t.label + " ready" : "Ready to load " + t.label);
+  syncControlCapabilities();
   syncTierLang(t, opts);
   return t;
 }
@@ -135,6 +184,7 @@ function renderTiers() {
     b.onclick = () => selectTier(t.id);
     box.appendChild(b);
   });
+  syncControlCapabilities();
   const list = $("#modelList"); if (!list) return; list.innerHTML = "";
   TIERS.forEach(t => {
     const gguf = t.artifacts && t.artifacts.gguf_file;
@@ -350,7 +400,7 @@ function init() {
     next.focus();
     next.click();
   };
-  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "", `<label for="r_${k}">${n}<b id="v_${k}">${def}${u}</b></label><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}">`); $(k === "speed" || k === "pause" ? "#primarySliders" : "#sliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
+  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "slider-row", `<label for="r_${k}">${n}<b id="v_${k}">${def}${u}</b></label><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}">`); $(k === "speed" || k === "pause" ? "#primarySliders" : "#sliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
   $("#reset").onclick = resetSliders; resetSliders();
   $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
   $("#clearModels").onclick = async () => { if (window.MC) { await MC.clear(); renderStorage(); } };
@@ -366,6 +416,7 @@ function init() {
         desc: m.desc,
         params: m.artifacts?.params ?? 0,
         int8_bytes: m.size?.bytes ?? m.size?.int8_bytes ?? 0,
+        supported_controls: m.supported_controls,
         artifacts: m.artifacts || { gguf_file: null, parts: null }
       }));
     } else {
