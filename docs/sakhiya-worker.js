@@ -53,14 +53,24 @@ function installNormalizeWrapper() {
   };
 }
 
-async function loadModel(cfg) {
-  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: 0, cached: false });
+async function releaseSessions(sess) {
+  if (!sess) return;
+  for (const s of Object.values(sess)) {
+    if (!s) continue;
+    try {
+      if (typeof s.release === "function") await s.release();
+      else if (typeof s.dispose === "function") s.dispose();
+    } catch (_) {}
+  }
+}
+
+async function loadModelFromUrl(cfg, modelUrl) {
   const engine = tts || new self.SakhiyaWeb();
   // Seed the shared engine with the same config used to version its cache keys.
-  const config = await fetch(cfg.modelUrl + 'config.json', { cache: 'no-cache' });
+  const config = await fetch(modelUrl + 'config.json', { cache: 'no-cache' });
   if (!config.ok) throw new Error('Model config HTTP ' + config.status);
   const parsed = await config.json();
-  engine.base = cfg.modelUrl;
+  engine.base = modelUrl;
   engine.cfg = parsed;
   engine.variant = null;
   engine.sess = {};
@@ -76,7 +86,7 @@ async function loadModel(cfg) {
   try {
     await Promise.all([
       wasmP,
-      engine.init('tiny', cfg.modelUrl, p => {
+      engine.init('tiny', modelUrl, p => {
         const now = performance.now();
         const done = p.cached || (p.total > 0 && p.loaded >= p.total);
         if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
@@ -87,12 +97,26 @@ async function loadModel(cfg) {
   } catch (err) {
     if (typeof engine.disposeSessions === "function") {
       try { await engine.disposeSessions(); } catch (_) {}
+    } else {
+      await releaseSessions(engine.sess);
+      engine.sess = {};
     }
     throw err;
   }
   tts = engine;
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
   return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+}
+
+async function loadModel(cfg) {
+  post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: 0, cached: false });
+  try {
+    return await loadModelFromUrl(cfg, cfg.modelUrl);
+  } catch (err) {
+    if (!cfg.fallbackModelUrl || cfg.fallbackModelUrl === cfg.modelUrl) throw err;
+    console.warn(`Primary model load failed (${cfg.modelUrl}); falling back to ${cfg.fallbackModelUrl}:`, err && err.message ? err.message : err);
+    return await loadModelFromUrl(cfg, cfg.fallbackModelUrl);
+  }
 }
 
 async function init(cfg) {
