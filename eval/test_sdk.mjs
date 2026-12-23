@@ -467,3 +467,61 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   pVoice.dispose();
   console.log('PASS: streaming progress, Roman forwarding, norm payload, and inline playback controls');
 }
+
+// ---- Regression tests: English Laya guard against Devanagari / empty / non-English inputs ----
+{
+  const devaVo = SK.vocaSymbolsEn('नमस्ते! म सखिया हुँ।');
+  assert.equal(devaVo.words.length, 0, 'vocaSymbolsEn should produce zero words for Devanagari text');
+  assert.equal(devaVo.hasSpeech, false, 'vocaSymbolsEn should report hasSpeech=false for Devanagari text');
+  const symVo = SK.vocaSymbolsEn('+ = !!! ... ???');
+  assert.equal(symVo.words.length, 0);
+  assert.equal(symVo.hasSpeech, false);
+  const enVo = SK.vocaSymbolsEn('Hello in 2026!');
+  assert.ok(enVo.words.length > 0, 'vocaSymbolsEn should produce words for English text');
+  assert.equal(enVo.hasSpeech, true);
+
+  let encCalls = 0, decCalls = 0;
+  const ttsEnv = vm.createContext({
+    console, URL, Promise, Map, Set, Float32Array, BigInt, BigInt64Array, Math, performance,
+    ort: {
+      Tensor: class Tensor {
+        constructor(type, data, dims) { this.type = type; this.data = data; this.dims = dims; }
+      }
+    },
+    SK: {
+      normalizeEn: SK.normalizeEn,
+      vocaSymbolsEn: SK.vocaSymbolsEn,
+      splitText: t => [[[t, 0]]],
+    },
+    LayaSF: { synthesize() { throw new Error('synthesize must not run on non-English input'); } },
+  });
+  ttsEnv.window = ttsEnv;
+  ttsEnv.self = ttsEnv;
+  vm.runInContext(source('tts.js'), ttsEnv, { filename: 'tts.js' });
+
+  const engine = new ttsEnv.SakhiyaWeb();
+  engine.laya = true;
+  engine.cfg = {
+    lang: 'en',
+    sample_rate: 24000,
+    symbols: SK.EN76_SYMBOLS,
+    phone_ids: [],
+    edge_ids: [1, 2],
+    vowel_ids: [],
+  };
+  engine.sess = {
+    c_enc: { inputNames: ['tokens', 'stress'], async run() { encCalls++; throw new Error('c_enc must not run'); } },
+    c_dec: { async run() { decCalls++; throw new Error('c_dec must not run'); } },
+  };
+  for (const badInput of ['नमस्ते! म सखिया हुँ।', 'नमस्ते म सखिया हुँ', '!!!', '   ']) {
+    await assert.rejects(
+      engine.say(badInput, { lang: 'en' }),
+      err => err && err.code === 'NO_SPEAKABLE_ENGLISH' && /speaks English text/i.test(err.message),
+      `Expected NO_SPEAKABLE_ENGLISH for input: ${JSON.stringify(badInput)}`
+    );
+  }
+  assert.equal(encCalls, 0, 'c_enc must not be invoked when vocaSymbolsEn yields zero words');
+  assert.equal(decCalls, 0, 'c_dec must not be invoked when vocaSymbolsEn yields zero words');
+  console.log('PASS: English Laya guard aborts inference on Devanagari/empty inputs without running ONNX');
+}
+

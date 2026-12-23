@@ -561,7 +561,7 @@
       prevWasWord = true;
     }
     sym.push("<eos>"); st.push(0);
-    return { sym, stress: st, words, norm };
+    return { sym, stress: st, words, norm, hasSpeech: words.length > 0 };
   }
   SK.v4Word = v4; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
   SK.normalizeEn = normalizeEn; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
