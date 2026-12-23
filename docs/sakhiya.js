@@ -12,7 +12,7 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "122";
+  var DEFAULT_V = "123";
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   // The smaller Sakhiya 2 voices keep their original asset directories.
   var HF_MODEL_URLS = {
@@ -34,6 +34,13 @@
       case "sakhiya-2-femto": return "femto";
       default: return id;
     }
+  }
+  // Same probe as gguf_session.js: picks which build of the GGUF engine to fetch ahead of time.
+  function hasRelaxedSimd() {
+    try {
+      return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15,
+        1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11]));
+    } catch (e) { return false; }
   }
   function normalizeBase(base) {
     var b = base || HOME;
@@ -589,12 +596,13 @@
       };
       var go = function () {
         var q = "?v=" + encodeURIComponent(DEFAULT_V);
+        var layaWasm = hasRelaxedSimd() ? "sakhiya_laya_wasm_relaxed" : "sakhiya_laya_wasm";
         var staticUrls = [
           base + "sakhiya-worker.js" + q,
-          base + "wasm/sakhiya_voca_wasm.js",
-          base + "wasm/sakhiya_voca_wasm.wasm",
-          base + "wasm/sakhiya_laya_wasm.js",
-          base + "wasm/sakhiya_laya_wasm.wasm",
+          base + "wasm/sakhiya_voca_wasm.js" + q,
+          base + "wasm/sakhiya_voca_wasm.wasm" + q,
+          base + "wasm/" + layaWasm + ".js" + q,
+          base + "wasm/" + layaWasm + ".wasm" + q,
           base + "data/frontend.json"
         ].concat(WORKER_SCRIPTS.map(function (f) { return base + f + q; }));
         staticUrls.forEach(lowFetch);

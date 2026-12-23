@@ -139,7 +139,11 @@ Copy the runtime and each required model from the same revision of `docs/`.
   data/frontend.json
   wasm/sakhiya_voca_wasm.js
   wasm/sakhiya_voca_wasm.wasm
-  models/sakhiya-laya/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  wasm/sakhiya_laya_wasm.js
+  wasm/sakhiya_laya_wasm.wasm
+  wasm/sakhiya_laya_wasm_relaxed.js    (optional, faster in newer browsers)
+  wasm/sakhiya_laya_wasm_relaxed.wasm
+  models/sakhiya-laya/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   translit/  (complete directory for Roman input)
 ```

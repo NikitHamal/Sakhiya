@@ -195,6 +195,25 @@
 
   let layaWasmPromise = null;
   let layaWasmCacheKey = null;
+  let layaGlueLoaded = false;
+
+  // Smallest module that uses a relaxed-SIMD instruction: valid only where the browser supports them.
+  const RELAXED_SIMD_PROBE = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0,
+    65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11];
+
+  function hasRelaxedSimd() {
+    try {
+      return typeof WebAssembly === "object" && WebAssembly.validate(new Uint8Array(RELAXED_SIMD_PROBE));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function startLayaModule(base, version, name) {
+    await loadScript(appendVersion(base + name + ".js", version));
+    layaGlueLoaded = true;
+    return root.SakhiyaLayaWasm({ locateFile: (p) => appendVersion(base + p, version) });
+  }
 
   async function getLayaModule(wasmBaseOrOpts, versionArg) {
     const { base, version } = resolveConfig(wasmBaseOrOpts, versionArg);
@@ -202,12 +221,19 @@
     if (!layaWasmPromise || layaWasmCacheKey !== key) {
       layaWasmCacheKey = key;
       layaWasmPromise = (async () => {
-        if (typeof root.SakhiyaLayaWasm !== "function") {
-          await loadScript(appendVersion(base + "sakhiya_laya_wasm.js", version));
+        if (typeof root.SakhiyaLayaWasm === "function" && !layaGlueLoaded) {
+          // The page brought its own copy of the engine.
+          return await root.SakhiyaLayaWasm({ locateFile: (p) => appendVersion(base + p, version) });
         }
-        return await root.SakhiyaLayaWasm({
-          locateFile: (p) => appendVersion(base + p, version),
-        });
+        if (hasRelaxedSimd()) {
+          // Same engine built with fused multiply-add: about a third faster on the large voices.
+          try {
+            return await startLayaModule(base, version, "sakhiya_laya_wasm_relaxed");
+          } catch (err) {
+            console.warn("Relaxed-SIMD engine unavailable, using the standard one:", err && err.message ? err.message : err);
+          }
+        }
+        return await startLayaModule(base, version, "sakhiya_laya_wasm");
       })().catch((err) => {
         layaWasmPromise = null;
         layaWasmCacheKey = null;
@@ -386,5 +412,5 @@
     return getModule(wasmBaseOrOpts, versionArg);
   }
 
-  root.SakhiyaGGUF = { createSession, getModule, preload, createLayaSession, getLayaModule, preloadLaya };
+  root.SakhiyaGGUF = { createSession, getModule, preload, createLayaSession, getLayaModule, preloadLaya, hasRelaxedSimd };
 })(typeof self !== "undefined" ? self : globalThis);

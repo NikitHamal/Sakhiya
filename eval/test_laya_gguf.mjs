@@ -9,7 +9,7 @@
  *   4. Input length validation throws RangeError before calling _malloc.
  *   5. OOM protection: _malloc returning 0 throws without corrupting heap address 0 and frees prior allocs.
  *   6. Malformed/truncated GGUF buffers fail cleanly (throw, never crash or leak).
- *   7. ?v=<version> cache busting is appended to sakhiya_laya_wasm.js and locateFile(.wasm).
+ *   7. Engine choice: relaxed-SIMD build where supported, plain build otherwise or when it will not start, ?v= on all URLs.
  *   8. SakhiyaWeb.init + _sayLaya skips _ensureOrt() when Laya GGUF succeeds and falls back to ONNX on 404.
  */
 import assert from "node:assert/strict";
@@ -188,23 +188,81 @@ async function testValidationOomAndVersioning() {
   assert.equal(freed.length, 1, "First allocation must be freed when second _malloc returns 0");
   sess.dispose();
 
-  const loadedScripts = [];
-  let locatedUrl = null;
-  const sbVer = makeSandbox({
-    SAKHIYA_BASE: "https://cdn.example/sakhiya/",
-    SAKHIYA_VERSION: "110",
-    importScripts(url) {
-      loadedScripts.push(url);
-      sbVer.SakhiyaLayaWasm = async (opts) => {
-        locatedUrl = opts.locateFile("sakhiya_laya_wasm.wasm");
-        return { HEAPU8: new Uint8Array(64), _malloc: () => 8, _free: () => {}, _sl_create_from_buffer: () => 1, _sl_destroy: () => {} };
-      };
-    },
+  // Bad controls must fail cleanly instead of reading outside the engine's tables, and must not poison later calls.
+  const real = createWasmFactory();
+  const sbReal = makeSandbox({ SakhiyaLayaWasm: () => real({ wasmBinary: WASM_BIN }) });
+  const s2 = await sbReal.SakhiyaGGUF.createLayaSession(GGUF_BYTES["nano"]);
+  const before = s2.synthesizeChunk({ tokens: NE_TOKENS, seed: 42 }).wav.slice();
+  const mod = await sbReal.SakhiyaGGUF.getLayaModule();
+  const pTok = mod._malloc(NE_TOKENS.length * 4);
+  mod.HEAP32.set(Int32Array.from(NE_TOKENS), pTok >> 2);
+  for (const [speed, pause, pitch] of [[NaN, 1, 1], [1, NaN, 1], [1, 1, NaN], [1, 1, Infinity]]) {
+    const r = mod._sl_synthesize_chunk(s2._handle, pTok, 0, NE_TOKENS.length, speed, pause, pitch, 42, -1, -1, 0);
+    assert.ok(r < 0, `speed=${speed} pause=${pause} pitch=${pitch} must be rejected`);
+  }
+  mod._free(pTok);
+  assert.deepEqual(s2.synthesizeChunk({ tokens: NE_TOKENS, seed: 42 }).wav, before);
+  s2.dispose();
+}
+
+// Relaxed-SIMD browsers get the relaxed build, others the plain one, and a relaxed build that will not start falls back.
+async function testEngineSelection() {
+  const BASE = "https://cdn.example/sakhiya/wasm/";
+  const run = async (relaxed, relaxedStarts) => {
+    const loaded = [], located = [];
+    const sb = makeSandbox({
+      SAKHIYA_BASE: "https://cdn.example/sakhiya/",
+      SAKHIYA_VERSION: "110",
+      WebAssembly: { validate: () => relaxed },
+      console: { ...console, warn() {} },
+      importScripts(url) {
+        loaded.push(url);
+        const name = url.match(/([a-z_]+)\.js/)[1];
+        sb.SakhiyaLayaWasm = async (opts) => {
+          located.push(opts.locateFile(name + ".wasm"));
+          if (name.endsWith("_relaxed") && !relaxedStarts) throw new Error("compile failed");
+          return { HEAPU8: new Uint8Array(64), _malloc: () => 8, _free: () => {}, _sl_create_from_buffer: () => 1, _sl_destroy: () => {} };
+        };
+      },
+    });
+    await sb.SakhiyaGGUF.preloadLaya();
+    (await sb.SakhiyaGGUF.createLayaSession(new Uint8Array([1, 2, 3, 4]))).dispose();
+    return { loaded, located };
+  };
+  const files = (name) => ({ loaded: [`${BASE}${name}.js?v=110`], located: [`${BASE}${name}.wasm?v=110`] });
+  const plain = files("sakhiya_laya_wasm"), fast = files("sakhiya_laya_wasm_relaxed");
+  assert.deepEqual(await run(false, true), plain);
+  assert.deepEqual(await run(true, true), fast);
+  assert.deepEqual(await run(true, false), {
+    loaded: [...fast.loaded, ...plain.loaded],
+    located: [...fast.located, ...plain.located],
   });
-  const sv = await sbVer.SakhiyaGGUF.createLayaSession(new Uint8Array([1, 2, 3, 4]));
-  assert.deepEqual(loadedScripts, ["https://cdn.example/sakhiya/wasm/sakhiya_laya_wasm.js?v=110"]);
-  assert.equal(locatedUrl, "https://cdn.example/sakhiya/wasm/sakhiya_laya_wasm.wasm?v=110");
-  sv.dispose();
+}
+
+// The relaxed build speaks the same audio as the plain one, up to float rounding.
+async function testRelaxedBuildMatchesPlain() {
+  if (!makeSandbox({ WebAssembly }).SakhiyaGGUF.hasRelaxedSimd()) return;
+  const src = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_relaxed.js"), "utf-8");
+  const bin = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_relaxed.wasm"));
+  const relaxed = new Function("require", "__dirname", "__filename", src + "\nreturn SakhiyaLayaWasm;")(
+    require, path.join(DOCS, "wasm"), path.join(DOCS, "wasm", "sakhiya_laya_wasm_relaxed.js"));
+  const plain = createWasmFactory();
+  for (const tier of TIERS) {
+    const toks = tier === "sakhiya-laya-en" ? EN_TOKENS : NE_TOKENS;
+    const outs = [];
+    for (const make of [() => plain({ wasmBinary: WASM_BIN }), () => relaxed({ wasmBinary: bin })]) {
+      const sess = await makeSandbox({ SakhiyaLayaWasm: make }).SakhiyaGGUF.createLayaSession(GGUF_BYTES[tier]);
+      outs.push(sess.synthesizeChunk({ tokens: toks, seed: 42 }));
+      sess.dispose();
+    }
+    assert.deepEqual([...outs[1].durations], [...outs[0].durations], `${tier}: durations`);
+    let sig = 0, err = 0;
+    for (let i = 0; i < outs[0].wav.length; i++) {
+      sig += outs[0].wav[i] ** 2;
+      err += (outs[0].wav[i] - outs[1].wav[i]) ** 2;
+    }
+    assert.ok(10 * Math.log10(sig / Math.max(err, 1e-30)) > 50, `${tier}: relaxed build differs`);
+  }
 }
 
 async function testTtsJsGgufFirstAndOnnxFallback() {
@@ -275,5 +333,7 @@ async function testTtsJsGgufFirstAndOnnxFallback() {
 
 await testAllFiveTiersAndIsolation();
 await testValidationOomAndVersioning();
+await testEngineSelection();
+await testRelaxedBuildMatchesPlain();
 await testTtsJsGgufFirstAndOnnxFallback();
 console.log("PASS: All 5 Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, and tts.js GGUF-first/ONNX-fallback tests succeeded.");
