@@ -1,8 +1,0 @@
-{
-  "bytes": 13410921,
-  "int8_bytes": 13410921,
-  "fp16_bytes": 13410921,
-  "mb": 13.41,
-  "onnx_mb": 13.41,
-  "model_rev": "1bf91ca59f39fcb1"
-}

@@ -185,5 +185,6 @@
   "sharpen": 1.08,
   "sharpen_from": 8,
   "sharpen_to": 44,
-  "noise_scale": 0.85
+  "noise_scale": 0.85,
+  "gguf_file": "model.q8_0.gguf"
 }

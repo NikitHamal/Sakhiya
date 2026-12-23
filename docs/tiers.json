@@ -1,29 +1,6 @@
 {
   "tiers": [
     {
-      "id": "sakhiya-studio-mini",
-      "label": "Sakhiya Studio Mini",
-      "dir": "models/sakhiya-studio-mini/",
-      "variant": "tiny",
-      "ready": true,
-      "params": 7868000,
-      "int8_bytes": 13410921,
-      "fp16_bytes": 13410921,
-      "mb": 13.41,
-      "onnx_mb": 13.41,
-      "rtf": 0.055,
-      "rtf_onnx": 0.055,
-      "closed_loop_wer": 0.1378,
-      "closed_loop_cer": 0.0288,
-      "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
-      "precision": "int8+fp16",
-      "supported_controls": [
-        "speed",
-        "pause",
-        "energy"
-      ]
-    },
-    {
       "id": "sakhiya-laya",
       "label": "Sakhiya Laya",
       "dir": "models/sakhiya-laya/",
@@ -32,20 +9,25 @@
       "params": 4534987,
       "int8_bytes": 5096502,
       "fp16_bytes": 5096502,
-      "mb": 5.1,
-      "onnx_mb": 5.1,
-      "rtf": 0.025,
+      "mb": 4.716,
+      "onnx_mb": 5.097,
+      "rtf": 0.0889,
       "rtf_onnx": 0.025,
       "closed_loop_wer": 0.0978,
       "closed_loop_cer": 0.0244,
-      "desc": "Compact & expressive. Clean, natural 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
+      "desc": "Default. Clean, natural and expressive 4.5M source-filter voice (4.7 MB).",
       "precision": "int8",
       "supported_controls": [
         "speed",
         "pause",
         "expression",
         "energy"
-      ]
+      ],
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_bytes": 4715712,
+      "gguf_exact_mb": 4.716,
+      "rtf_ggml_mt": 0.0114,
+      "ggml_min_cosine_exact": 1.0
     },
     {
       "id": "sakhiya-laya-en",
@@ -57,18 +39,52 @@
       "params": 4539979,
       "int8_bytes": 5183685,
       "fp16_bytes": 5183685,
-      "mb": 5.18,
-      "onnx_mb": 5.18,
-      "rtf": 0.052,
+      "mb": 4.844,
+      "onnx_mb": 5.184,
+      "rtf": 0.0986,
       "rtf_onnx": 0.052,
-      "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (5.2 MB).",
+      "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.8 MB).",
+      "precision": "int8+fp16",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ],
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_bytes": 4843520,
+      "gguf_exact_mb": 4.844,
+      "rtf_ggml_mt": 0.014,
+      "ggml_min_cosine_exact": 1.0
+    },
+    {
+      "id": "sakhiya-2-lite",
+      "label": "Sakhiya 2 Lite",
+      "dir": "models/micro-am2/",
+      "variant": "tiny",
+      "ready": true,
+      "params": 990587,
+      "int8_bytes": 1100076,
+      "fp16_bytes": 1100076,
+      "mb": 1.063,
+      "onnx_mb": 1.1,
+      "rtf": 0.0212,
+      "rtf_onnx": 0.104,
+      "closed_loop_wer": 0.0933,
+      "closed_loop_cer": 0.0229,
+      "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
       "precision": "int8",
       "supported_controls": [
         "speed",
         "pause",
         "expression",
         "energy"
-      ]
+      ],
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_bytes": 1063360,
+      "gguf_exact_mb": 1.063,
+      "rtf_ggml_mt": 0.0066,
+      "ggml_min_cosine_exact": 1.0
     },
     {
       "id": "sakhiya-2",
@@ -91,36 +107,12 @@
       "ggml_min_cosine_exact": 0.999569,
       "closed_loop_wer": 0.1289,
       "closed_loop_cer": 0.0273,
-      "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants.",
+      "desc": "Larger 9.7M voice from the earlier generation (10.5 MB).",
       "supported_controls": [
         "speed",
         "pause",
         "expression",
         "pitch",
-        "energy"
-      ]
-    },
-    {
-      "id": "sakhiya-2-lite",
-      "label": "Sakhiya 2 Lite",
-      "dir": "models/micro-am2/",
-      "variant": "tiny",
-      "ready": true,
-      "params": 990587,
-      "int8_bytes": 1100076,
-      "fp16_bytes": 1100076,
-      "mb": 1.1,
-      "onnx_mb": 1.1,
-      "rtf": 0.104,
-      "rtf_onnx": 0.104,
-      "closed_loop_wer": 0.0933,
-      "closed_loop_cer": 0.0229,
-      "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
-      "precision": "int8",
-      "supported_controls": [
-        "speed",
-        "pause",
-        "expression",
         "energy"
       ]
     },
@@ -133,20 +125,25 @@
       "params": 178187,
       "int8_bytes": 236856,
       "fp16_bytes": 236856,
-      "mb": 0.237,
+      "mb": 0.211,
       "onnx_mb": 0.237,
-      "rtf": 0.1,
+      "rtf": 0.0116,
       "rtf_onnx": 0.1,
       "closed_loop_wer": 0.1067,
       "closed_loop_cer": 0.0266,
-      "desc": "Compact 178K source-filter voice for slow connections (237 KB).",
+      "desc": "Compact 178K source-filter voice for slow connections (211 KB).",
       "precision": "int8",
       "supported_controls": [
         "speed",
         "pause",
         "expression",
         "energy"
-      ]
+      ],
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_bytes": 210624,
+      "gguf_exact_mb": 0.211,
+      "rtf_ggml_mt": 0.0052,
+      "ggml_min_cosine_exact": 1.0
     },
     {
       "id": "sakhiya-2-femto",
@@ -157,20 +154,25 @@
       "params": 36379,
       "int8_bytes": 56647,
       "fp16_bytes": 56647,
-      "mb": 0.057,
+      "mb": 0.055,
       "onnx_mb": 0.057,
-      "rtf": 0.098,
+      "rtf": 0.0098,
       "rtf_onnx": 0.098,
       "closed_loop_wer": 0.1867,
       "closed_loop_cer": 0.0502,
-      "desc": "The smallest Nepali voice we ship (57 KB).",
+      "desc": "The smallest Nepali voice we ship (55 KB).",
       "precision": "int8",
       "supported_controls": [
         "speed",
         "pause",
         "expression",
         "energy"
-      ]
+      ],
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_bytes": 55200,
+      "gguf_exact_mb": 0.055,
+      "rtf_ggml_mt": 0.0053,
+      "ggml_min_cosine_exact": 1.0
     }
   ],
   "schema_version": "model-manifest.v1",
@@ -178,67 +180,9 @@
   "manifest_v1": {
     "schema_version": "model-manifest.v1",
     "modality": "tts",
-    "default_model": "sakhiya-studio-mini",
+    "default_model": "sakhiya-laya",
     "note": "Measured model sizes, CPU real-time factors, and 32-prompt closed-loop Nepali WER/CER.",
     "models": [
-      {
-        "id": "sakhiya-studio-mini",
-        "label": "Sakhiya Studio Mini",
-        "modality": "tts",
-        "dir": "models/sakhiya-studio-mini/",
-        "precision": "mixed",
-        "ready": true,
-        "desc": "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB).",
-        "size": {
-          "bytes": 13410921,
-          "int8_bytes": 13410921,
-          "fp16_bytes": 13410921,
-          "mb": 13.41,
-          "onnx_mb": 13.41
-        },
-        "latency": {
-          "rtf": 0.055,
-          "rtf_onnx": 0.055
-        },
-        "metrics": {
-          "closed_loop_wer": 0.1378,
-          "closed_loop_cer": 0.0288
-        },
-        "voices": [
-          {
-            "id": "sakhiya",
-            "label": "Sakhiya",
-            "gender": "f",
-            "language": "ne"
-          }
-        ],
-        "artifacts": {
-          "variant": "tiny",
-          "params": 7868000,
-          "gguf_file": null,
-          "parts": [
-            "mini_backbone.int8.onnx",
-            "mini_cfm_4step.fp16.onnx",
-            "mini_vocos.fp16.onnx"
-          ]
-        },
-        "audio_contract": {
-          "sample_rate_hz": 24000,
-          "channels": 1,
-          "amplitude_range": [
-            -1.0,
-            1.0
-          ],
-          "amplitude_scale": 1.0,
-          "mastering": "peak_0.90",
-          "eval_clean_supported": true
-        },
-        "supported_controls": [
-          "speed",
-          "pause",
-          "energy"
-        ]
-      },
       {
         "id": "sakhiya-laya",
         "label": "Sakhiya Laya",
@@ -246,21 +190,24 @@
         "dir": "models/sakhiya-laya/",
         "precision": "int8",
         "ready": true,
-        "desc": "Compact & expressive. Clean, natural 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB).",
+        "desc": "Default. Clean, natural and expressive 4.5M source-filter voice (4.7 MB).",
         "size": {
-          "bytes": 5096502,
+          "bytes": 4715712,
           "int8_bytes": 5096502,
           "fp16_bytes": 5096502,
-          "mb": 5.1,
-          "onnx_mb": 5.1
+          "mb": 4.716,
+          "onnx_mb": 5.097,
+          "gguf_exact_mb": 4.716
         },
         "latency": {
-          "rtf": 0.025,
-          "rtf_onnx": 0.025
+          "rtf": 0.0889,
+          "rtf_onnx": 0.025,
+          "rtf_ggml_mt": 0.0114
         },
         "metrics": {
           "closed_loop_wer": 0.0978,
-          "closed_loop_cer": 0.0244
+          "closed_loop_cer": 0.0244,
+          "ggml_min_cosine_exact": 1.0
         },
         "voices": [
           {
@@ -273,7 +220,7 @@
         "artifacts": {
           "variant": "tiny",
           "params": 4534987,
-          "gguf_file": null,
+          "gguf_file": "model.q8_0.gguf",
           "parts": [
             "laya_enc.int8.onnx",
             "laya_dec.int8.onnx"
@@ -302,23 +249,26 @@
         "label": "Sakhiya Laya EN",
         "modality": "tts",
         "dir": "models/sakhiya-laya-en/",
-        "precision": "int8",
+        "precision": "int8+fp16",
         "ready": true,
-        "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (5.2 MB).",
+        "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.8 MB).",
         "size": {
-          "bytes": 5183685,
+          "bytes": 4843520,
           "int8_bytes": 5183685,
           "fp16_bytes": 5183685,
-          "mb": 5.18,
-          "onnx_mb": 5.18
+          "mb": 4.844,
+          "onnx_mb": 5.184,
+          "gguf_exact_mb": 4.844
         },
         "latency": {
-          "rtf": 0.052,
-          "rtf_onnx": 0.052
+          "rtf": 0.0986,
+          "rtf_onnx": 0.052,
+          "rtf_ggml_mt": 0.014
         },
         "metrics": {
           "closed_loop_wer": null,
-          "closed_loop_cer": null
+          "closed_loop_cer": null,
+          "ggml_min_cosine_exact": 1.0
         },
         "voices": [
           {
@@ -331,7 +281,68 @@
         "artifacts": {
           "variant": "tiny",
           "params": 4539979,
-          "gguf_file": null,
+          "gguf_file": "model.q8_0.gguf",
+          "parts": [
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
+          ]
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.90",
+          "eval_clean_supported": true
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ]
+      },
+      {
+        "id": "sakhiya-2-lite",
+        "label": "Sakhiya 2 Lite",
+        "modality": "tts",
+        "dir": "models/micro-am2/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
+        "size": {
+          "bytes": 1063360,
+          "int8_bytes": 1100076,
+          "fp16_bytes": 1100076,
+          "mb": 1.063,
+          "onnx_mb": 1.1,
+          "gguf_exact_mb": 1.063
+        },
+        "latency": {
+          "rtf": 0.0212,
+          "rtf_onnx": 0.104,
+          "rtf_ggml_mt": 0.0066
+        },
+        "metrics": {
+          "closed_loop_wer": 0.0933,
+          "closed_loop_cer": 0.0229,
+          "ggml_min_cosine_exact": 1.0
+        },
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya",
+            "gender": "f",
+            "language": "ne"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 990587,
+          "gguf_file": "model.q8_0.gguf",
           "parts": [
             "laya_enc.int8.onnx",
             "laya_dec.int8.onnx"
@@ -362,7 +373,7 @@
         "dir": "models/sakhiya-2/",
         "precision": "q8_0",
         "ready": true,
-        "desc": "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants.",
+        "desc": "Larger 9.7M voice from the earlier generation (10.5 MB).",
         "size": {
           "bytes": 10517568,
           "int8_bytes": 10108658,
@@ -422,85 +433,30 @@
         ]
       },
       {
-        "id": "sakhiya-2-lite",
-        "label": "Sakhiya 2 Lite",
-        "modality": "tts",
-        "dir": "models/micro-am2/",
-        "precision": "int8",
-        "ready": true,
-        "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
-        "size": {
-          "bytes": 1100076,
-          "int8_bytes": 1100076,
-          "fp16_bytes": 1100076,
-          "mb": 1.1,
-          "onnx_mb": 1.1
-        },
-        "latency": {
-          "rtf": 0.104,
-          "rtf_onnx": 0.104
-        },
-        "metrics": {
-          "closed_loop_wer": 0.0933,
-          "closed_loop_cer": 0.0229
-        },
-        "voices": [
-          {
-            "id": "sakhiya",
-            "label": "Sakhiya",
-            "gender": "f",
-            "language": "ne"
-          }
-        ],
-        "artifacts": {
-          "variant": "tiny",
-          "params": 990587,
-          "gguf_file": null,
-          "parts": [
-            "laya_enc.int8.onnx",
-            "laya_dec.int8.onnx"
-          ]
-        },
-        "audio_contract": {
-          "sample_rate_hz": 24000,
-          "channels": 1,
-          "amplitude_range": [
-            -1.0,
-            1.0
-          ],
-          "amplitude_scale": 1.0,
-          "mastering": "peak_0.90",
-          "eval_clean_supported": true
-        },
-        "supported_controls": [
-          "speed",
-          "pause",
-          "expression",
-          "energy"
-        ]
-      },
-      {
         "id": "sakhiya-2-nano",
         "label": "Sakhiya 2 Nano",
         "modality": "tts",
         "dir": "models/nano/",
         "precision": "int8",
         "ready": true,
-        "desc": "Compact 178K source-filter voice for slow connections (237 KB).",
+        "desc": "Compact 178K source-filter voice for slow connections (211 KB).",
         "size": {
-          "bytes": 236856,
+          "bytes": 210624,
           "int8_bytes": 236856,
           "fp16_bytes": 236856,
-          "mb": 0.237,
-          "onnx_mb": 0.237
+          "mb": 0.211,
+          "onnx_mb": 0.237,
+          "gguf_exact_mb": 0.211
         },
         "latency": {
-          "rtf": 0.1,
-          "rtf_onnx": 0.1
+          "rtf": 0.0116,
+          "rtf_onnx": 0.1,
+          "rtf_ggml_mt": 0.0052
         },
         "metrics": {
           "closed_loop_wer": 0.1067,
-          "closed_loop_cer": 0.0266
+          "closed_loop_cer": 0.0266,
+          "ggml_min_cosine_exact": 1.0
         },
         "voices": [
           {
@@ -513,7 +469,7 @@
         "artifacts": {
           "variant": "tiny",
           "params": 178187,
-          "gguf_file": null,
+          "gguf_file": "model.q8_0.gguf",
           "parts": [
             "laya_enc.int8.onnx",
             "laya_dec.int8.onnx"
@@ -544,21 +500,24 @@
         "dir": "models/femto/",
         "precision": "int8",
         "ready": true,
-        "desc": "The smallest Nepali voice we ship (57 KB).",
+        "desc": "The smallest Nepali voice we ship (55 KB).",
         "size": {
-          "bytes": 56647,
+          "bytes": 55200,
           "int8_bytes": 56647,
           "fp16_bytes": 56647,
-          "mb": 0.057,
-          "onnx_mb": 0.057
+          "mb": 0.055,
+          "onnx_mb": 0.057,
+          "gguf_exact_mb": 0.055
         },
         "latency": {
-          "rtf": 0.098,
-          "rtf_onnx": 0.098
+          "rtf": 0.0098,
+          "rtf_onnx": 0.098,
+          "rtf_ggml_mt": 0.0053
         },
         "metrics": {
           "closed_loop_wer": 0.1867,
-          "closed_loop_cer": 0.0502
+          "closed_loop_cer": 0.0502,
+          "ggml_min_cosine_exact": 1.0
         },
         "voices": [
           {
@@ -571,7 +530,7 @@
         "artifacts": {
           "variant": "tiny",
           "params": 36379,
-          "gguf_file": null,
+          "gguf_file": "model.q8_0.gguf",
           "parts": [
             "laya_enc.int8.onnx",
             "laya_dec.int8.onnx"

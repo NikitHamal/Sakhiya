@@ -280,7 +280,7 @@ function createTtsSandbox({ fetchImpl, ggufImpl = null, ortCreateImpl = null, sk
   };
 
   const studioProd = await studio.say("नमस्ते", { eval_clean: false, lang: "sa" });
-  const studioTier = TIERS_JSON.manifest_v1.models.find(m => m.id === "sakhiya-studio-mini").audio_contract;
+  const studioTier = {"sample_rate_hz": 24000, "channels": 1, "amplitude_range": [-1.0, 1.0]};
   assert.equal(trimCalls, 1, "Production _sayStudio should trim edges");
   assert.ok(studioProd.wav.length < rawStudioSignal.length, "Production _sayStudio should shorten trimmed silence");
   let prodPeak = 0;

@@ -193,9 +193,224 @@
     };
   }
 
+  let layaWasmPromise = null;
+  let layaWasmCacheKey = null;
+  let layaGlueLoaded = false;
+
+  // Smallest module that uses a relaxed-SIMD instruction: valid only where the browser supports them.
+  const RELAXED_SIMD_PROBE = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0,
+    65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11];
+
+  function hasRelaxedSimd() {
+    try {
+      return typeof WebAssembly === "object" && WebAssembly.validate(new Uint8Array(RELAXED_SIMD_PROBE));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function startLayaModule(base, version, name) {
+    await loadScript(appendVersion(base + name + ".js", version));
+    layaGlueLoaded = true;
+    return root.SakhiyaLayaWasm({ locateFile: (p) => appendVersion(base + p, version) });
+  }
+
+  async function getLayaModule(wasmBaseOrOpts, versionArg) {
+    const { base, version } = resolveConfig(wasmBaseOrOpts, versionArg);
+    const key = base + "|laya|" + version;
+    if (!layaWasmPromise || layaWasmCacheKey !== key) {
+      layaWasmCacheKey = key;
+      layaWasmPromise = (async () => {
+        if (typeof root.SakhiyaLayaWasm === "function" && !layaGlueLoaded) {
+          // The page brought its own copy of the engine.
+          return await root.SakhiyaLayaWasm({ locateFile: (p) => appendVersion(base + p, version) });
+        }
+        if (hasRelaxedSimd()) {
+          // Same engine built with fused multiply-add: about a third faster on the large voices.
+          try {
+            return await startLayaModule(base, version, "sakhiya_laya_wasm_relaxed");
+          } catch (err) {
+            console.warn("Relaxed-SIMD engine unavailable, using the standard one:", err && err.message ? err.message : err);
+          }
+        }
+        return await startLayaModule(base, version, "sakhiya_laya_wasm");
+      })().catch((err) => {
+        layaWasmPromise = null;
+        layaWasmCacheKey = null;
+        throw err;
+      });
+    }
+    return layaWasmPromise;
+  }
+
+  function preloadLaya(wasmBaseOrOpts, versionArg) {
+    return getLayaModule(wasmBaseOrOpts, versionArg);
+  }
+
+  async function createLayaSession(bytes, wasmBaseOrOpts, versionArg) {
+    const mod = await getLayaModule(wasmBaseOrOpts, versionArg);
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (u8.length === 0) throw new RangeError("Laya GGUF model buffer is empty");
+
+    const ptr = allocChecked(mod, u8.length, "laya model buffer");
+    let handle = 0;
+    try {
+      mod.HEAPU8.set(u8, ptr);
+      handle = mod._sl_create_from_buffer(ptr, u8.length);
+    } finally {
+      mod._free(ptr);
+    }
+    if (!handle) throw new Error("Failed to parse Sakhiya Laya GGUF model");
+
+    return {
+      _isGGUF: true,
+      _isLayaGGUF: true,
+      _handle: handle,
+      get disposed() {
+        return handle === 0;
+      },
+      dispose() {
+        if (handle) {
+          mod._sl_destroy(handle);
+          handle = 0;
+          this._handle = 0;
+        }
+      },
+      getSampleRate() {
+        return handle ? mod._sl_get_sample_rate(handle) : 24000;
+      },
+      getChannels() {
+        return handle ? mod._sl_get_channels(handle) : 0;
+      },
+      synthesizeChunk(opts) {
+        if (!handle) throw new Error("Laya GGUF session has been disposed");
+        if (!opts || !opts.tokens) throw new RangeError('Laya GGUF "tokens" is required');
+        const tok = toInt32(opts.tokens);
+        const n = tok.length;
+        if (n <= 0) throw new RangeError('Laya GGUF "tokens" must be non-empty');
+        const str = opts.stress ? toInt32(opts.stress) : new Int32Array(n);
+        assertLengthMatch("stress", str, n);
+
+        const speed = Number.isFinite(opts.speed) ? opts.speed : 1.0;
+        const pauseScale = Number.isFinite(opts.pauseScale) ? opts.pauseScale : 1.0;
+        const pitchRange = Number.isFinite(opts.pitchRange) ? opts.pitchRange : 1.0;
+        const seed = (opts.seed >>> 0) || 42;
+        const hidFrom = Number.isInteger(opts.hidFrom) ? opts.hidFrom : -1;
+        const hidTo = Number.isInteger(opts.hidTo) ? opts.hidTo : -1;
+        const hidLeast = Number.isInteger(opts.hidLeast) ? opts.hidLeast : 0;
+
+        const byteLen = n * 4;
+        let pTok = 0, pStr = 0;
+        try {
+          pTok = allocChecked(mod, byteLen, "tokens");
+          pStr = allocChecked(mod, byteLen, "stress");
+          mod.HEAP32.set(tok, pTok >> 2);
+          mod.HEAP32.set(str, pStr >> 2);
+
+          const nSamp = mod._sl_synthesize_chunk(
+            handle, pTok, pStr, n, speed, pauseScale, pitchRange, seed, hidFrom, hidTo, hidLeast
+          );
+          if (nSamp < 0) throw new Error("Laya GGUF synthesis failed");
+
+          const aPtr = mod._sl_get_audio_ptr(handle);
+          const wav = new Float32Array(nSamp);
+          if (nSamp > 0 && aPtr) wav.set(mod.HEAPF32.subarray(aPtr >> 2, (aPtr >> 2) + nSamp));
+
+          const dLen = mod._sl_get_durations_len(handle);
+          const dPtr = mod._sl_get_durations_ptr(handle);
+          const durations = new Int32Array(dLen);
+          if (dLen > 0 && dPtr) durations.set(mod.HEAP32.subarray(dPtr >> 2, (dPtr >> 2) + dLen));
+
+          const hLen = mod._sl_get_hiss_len(handle);
+          const hPtr = mod._sl_get_hiss_ptr(handle);
+          const hiss = new Uint8Array(hLen);
+          if (hLen > 0 && hPtr) hiss.set(mod.HEAPU8.subarray(hPtr, hPtr + hLen));
+
+          return { wav, durations, hiss };
+        } finally {
+          if (pTok) mod._free(pTok);
+          if (pStr) mod._free(pStr);
+        }
+      },
+      encode(opts) {
+        if (!handle) throw new Error("Laya GGUF session has been disposed");
+        if (!opts || !opts.tokens) throw new RangeError('Laya GGUF "tokens" is required');
+        const tok = toInt32(opts.tokens);
+        const n = tok.length;
+        if (n <= 0) throw new RangeError('Laya GGUF "tokens" must be non-empty');
+        const str = opts.stress ? toInt32(opts.stress) : new Int32Array(n);
+        assertLengthMatch("stress", str, n);
+        const byteLen = n * 4;
+        let pTok = 0, pStr = 0;
+        try {
+          pTok = allocChecked(mod, byteLen, "tokens");
+          pStr = allocChecked(mod, byteLen, "stress");
+          mod.HEAP32.set(tok, pTok >> 2);
+          mod.HEAP32.set(str, pStr >> 2);
+          const ret = mod._sl_encode(handle, pTok, pStr, n);
+          if (ret < 0) throw new Error("Laya GGUF encode failed");
+          const C = mod._sl_get_channels(handle);
+          const hPtr = mod._sl_get_hidden_ptr(handle);
+          const dPtr = mod._sl_get_dur_log_ptr(handle);
+          const pPtr = mod._sl_get_pause_logit_ptr(handle);
+          const hidden = new Float32Array(n * C);
+          hidden.set(mod.HEAPF32.subarray(hPtr >> 2, (hPtr >> 2) + n * C));
+          const dur_log = new Float32Array(n);
+          dur_log.set(mod.HEAPF32.subarray(dPtr >> 2, (dPtr >> 2) + n));
+          const pause_logit = new Float32Array(n);
+          pause_logit.set(mod.HEAPF32.subarray(pPtr >> 2, (pPtr >> 2) + n));
+          return { hidden, dur_log, pause_logit, channels: C };
+        } finally {
+          if (pTok) mod._free(pTok);
+          if (pStr) mod._free(pStr);
+        }
+      },
+      decode(opts) {
+        if (!handle) throw new Error("Laya GGUF session has been disposed");
+        if (!opts || !opts.expandedHidden || !opts.frameFeat || !opts.vowelMask) {
+          throw new RangeError('Laya GGUF decode requires expandedHidden, frameFeat, and vowelMask');
+        }
+        const C = mod._sl_get_channels(handle);
+        const vm = toFloat32(opts.vowelMask, 0, 0);
+        const T = vm.length;
+        if (T <= 0) throw new RangeError('Laya GGUF decode "vowelMask" must be non-empty');
+        const eh = toFloat32(opts.expandedHidden, T * C, 0);
+        const ff = toFloat32(opts.frameFeat, T * 3, 0);
+        assertLengthMatch("expandedHidden", eh, T * C);
+        assertLengthMatch("frameFeat", ff, T * 3);
+        const pr = Number.isFinite(opts.pitchRange) ? opts.pitchRange : 1.0;
+        let pEh = 0, pFf = 0, pVm = 0;
+        try {
+          pEh = allocChecked(mod, eh.length * 4, "expandedHidden");
+          pFf = allocChecked(mod, ff.length * 4, "frameFeat");
+          pVm = allocChecked(mod, vm.length * 4, "vowelMask");
+          mod.HEAPF32.set(eh, pEh >> 2);
+          mod.HEAPF32.set(ff, pFf >> 2);
+          mod.HEAPF32.set(vm, pVm >> 2);
+          const ret = mod._sl_decode(handle, pEh, pFf, pVm, T, pr);
+          if (ret < 0) throw new Error("Laya GGUF decode failed");
+          const hw = mod._sl_get_hw(handle), nw = mod._sl_get_nw(handle);
+          const hOut = new Float32Array(T * hw);
+          hOut.set(mod.HEAPF32.subarray(mod._sl_get_h_ptr(handle) >> 2, (mod._sl_get_h_ptr(handle) >> 2) + T * hw));
+          const nOut = new Float32Array(T * nw);
+          nOut.set(mod.HEAPF32.subarray(mod._sl_get_n_ptr(handle) >> 2, (mod._sl_get_n_ptr(handle) >> 2) + T * nw));
+          const f0Out = new Float32Array(T);
+          f0Out.set(mod.HEAPF32.subarray(mod._sl_get_f0_ptr(handle) >> 2, (mod._sl_get_f0_ptr(handle) >> 2) + T));
+          const vOut = new Float32Array(T);
+          vOut.set(mod.HEAPF32.subarray(mod._sl_get_voiced_ptr(handle) >> 2, (mod._sl_get_voiced_ptr(handle) >> 2) + T));
+          return { h_coeffs: hOut, n_coeffs: nOut, f0_hz: f0Out, voiced_f: vOut, hw, nw };
+        } finally {
+          if (pEh) mod._free(pEh);
+          if (pFf) mod._free(pFf);
+          if (pVm) mod._free(pVm);
+        }
+      },
+    };
+  }
+
   function preload(wasmBaseOrOpts, versionArg) {
     return getModule(wasmBaseOrOpts, versionArg);
   }
 
-  root.SakhiyaGGUF = { createSession, getModule, preload };
+  root.SakhiyaGGUF = { createSession, getModule, preload, createLayaSession, getLayaModule, preloadLaya, hasRelaxedSimd };
 })(typeof self !== "undefined" ? self : globalThis);

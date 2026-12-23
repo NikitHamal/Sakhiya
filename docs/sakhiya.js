@@ -2,7 +2,7 @@
  *  Research preview. Code: MIT. Model weights: Sakhiya Preview Model License (see LICENSE-MODELS.md).
  *
  *    <script src="https://nikithamal.github.io/Sakhiya/sakhiya.js"></script>
- *    const voice = await Sakhiya.load({ model: "v2b" });
+ *    const voice = await Sakhiya.load({ model: "sakhiya-laya" });
  *    voice.play("नमस्ते, म सखिया हुँ।");
  *
  *  Synthesis runs in a Web Worker, so the page never blocks. Nothing is uploaded.
@@ -12,11 +12,10 @@
   var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "121";
+  var DEFAULT_V = "123";
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   // The smaller Sakhiya 2 voices keep their original asset directories.
   var HF_MODEL_URLS = {
-    "sakhiya-studio-mini": "https://huggingface.co/NikitHamal/sakhiya-studio-mini/resolve/main/",
     "sakhiya-laya": "https://huggingface.co/NikitHamal/sakhiya-laya/resolve/main/",
     "sakhiya-laya-en": "https://huggingface.co/NikitHamal/sakhiya-laya-en/resolve/main/",
     "sakhiya-2": "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/",
@@ -35,6 +34,13 @@
       case "sakhiya-2-femto": return "femto";
       default: return id;
     }
+  }
+  // Same probe as gguf_session.js: picks which build of the GGUF engine to fetch ahead of time.
+  function hasRelaxedSimd() {
+    try {
+      return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15,
+        1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11]));
+    } catch (e) { return false; }
   }
   function normalizeBase(base) {
     var b = base || HOME;
@@ -58,18 +64,19 @@
   }
 
   var MODELS = {
-    "sakhiya-studio-mini": { label: "Sakhiya Studio Mini", bytes: 13410921, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder." },
-    "sakhiya-laya": { label: "Sakhiya Laya", bytes: 5096502, note: "Compact & expressive. Clean, natural 4.5M source-filter voice (5.1 MB)." },
-    "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 5183685, lang: "en", note: "Compact English 4.54M source-filter voice (5.2 MB)." },
-    "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Flagship. Natural pacing, pauses and cleaner consonants." },
-    "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1100076, note: "1M parameters. Clean Laya source-filter voice, small download." },
-    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 236856, note: "Compact source-filter model for slow connections." },
-    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 56647, note: "Smallest download (57 KB)." },
+    "sakhiya-laya": { label: "Sakhiya Laya", bytes: 4715712, note: "Default. Clean, natural and expressive 4.5M source-filter voice." },
+    "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 4843520, lang: "en", note: "Compact English 4.54M source-filter voice (4.8 MB)." },
+    "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1063360, note: "1M parameters. Clean Laya source-filter voice, small download." },
+    "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Larger voice from the earlier generation." },
+    "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 210624, note: "Compact source-filter model for slow connections." },
+    "sakhiya-2-femto": { label: "Sakhiya 2 Femto", bytes: 55200, note: "Smallest download (55 KB)." },
     v2b: { label: "Sakhiya 2", bytes: 10517568, note: "Alias for sakhiya-2." },
-    "micro-am2": { label: "Sakhiya 2 Lite", bytes: 1100076, note: "Alias for sakhiya-2-lite." },
-    nano: { label: "Sakhiya Nano", bytes: 236856, note: "237 KB." },
-    femto: { label: "Sakhiya Femto", bytes: 56647, note: "57 KB." }
+    "micro-am2": { label: "Sakhiya 2 Lite", bytes: 1063360, note: "Alias for sakhiya-2-lite." },
+    nano: { label: "Sakhiya Nano", bytes: 210624, note: "211 KB." },
+    femto: { label: "Sakhiya Femto", bytes: 55200, note: "55 KB." }
   };
+  // Studio Mini was withdrawn; pages that still ask for it get the default voice.
+  function currentModel(id) { return id === "sakhiya-studio-mini" ? "sakhiya-laya" : id; }
   var SR_DEFAULT = 24000;
 
   // a "." that ends an abbreviation (डा. प्र.म. नं. बि. सं. p.m. Dec. ...) is not a sentence end
@@ -486,7 +493,7 @@
   Voice.prototype.switchModel = function (opts) {
     if (this._disposed) return Promise.reject(new Error('Voice disposed'));
     opts = typeof opts === "string" ? { model: opts } : Object.assign({}, opts);
-    var model = opts.model || this.model;
+    var model = currentModel(opts.model || this.model);
     if (!opts.modelUrl && !MODELS[model]) return Promise.reject(new Error("Unknown model: " + model));
     var urls = opts.modelUrl
       ? [new URL(opts.modelUrl.replace(/\/?$/, "/"), location.href).href]
@@ -531,10 +538,11 @@
     chunkText: chunkText,
     wavBlob: wavBlob,
     wavFromParts: wavFromParts,
-    /** Load a model. Options: model ("v2b" | "micro-am2" | "nano" | "femto"), base (folder that holds the runtime and models/),
+    /** Load a model. Options: model (an id from Sakhiya.models, default "sakhiya-laya"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {
-      opts = Object.assign({ model: "sakhiya-studio-mini", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
+      opts = Object.assign({ model: "sakhiya-laya", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
+      opts.model = currentModel(opts.model);
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
       if (!/\/$/.test(opts.base)) opts.base += "/";
       opts.base = new URL(opts.base, location.href).href;
@@ -546,7 +554,8 @@
     },
     /** Fetch the runtime and a model into the HTTP / Cache Storage caches while the page is idle. */
     warm: function (model, base) {
-      base = base || HOME; model = model || "sakhiya-studio-mini";
+      base = base || HOME; model = model || "sakhiya-laya";
+      model = currentModel(model);
       if (!/\/$/.test(base)) base += "/";
       var CACHE_NAME = "sakhiya-models-v2";
       var lowFetch = function (u) {
@@ -587,10 +596,13 @@
       };
       var go = function () {
         var q = "?v=" + encodeURIComponent(DEFAULT_V);
+        var layaWasm = hasRelaxedSimd() ? "sakhiya_laya_wasm_relaxed" : "sakhiya_laya_wasm";
         var staticUrls = [
           base + "sakhiya-worker.js" + q,
-          base + "wasm/sakhiya_voca_wasm.js",
-          base + "wasm/sakhiya_voca_wasm.wasm",
+          base + "wasm/sakhiya_voca_wasm.js" + q,
+          base + "wasm/sakhiya_voca_wasm.wasm" + q,
+          base + "wasm/" + layaWasm + ".js" + q,
+          base + "wasm/" + layaWasm + ".wasm" + q,
           base + "data/frontend.json"
         ].concat(WORKER_SCRIPTS.map(function (f) { return base + f + q; }));
         staticUrls.forEach(lowFetch);
@@ -604,10 +616,14 @@
             var weights;
             if (cfg.laya_sf) {
               var crev = cfg.model_rev ? ("?rev=" + encodeURIComponent(cfg.model_rev)) : "";
-              weights = [
-                modelBase + (cfg.enc_file || "laya_enc.int8.onnx") + crev,
-                modelBase + (cfg.dec_file || "laya_dec.int8.onnx") + crev
-              ];
+              if (cfg.gguf_file) {
+                weights = [modelBase + cfg.gguf_file + crev];
+              } else {
+                weights = [
+                  modelBase + (cfg.enc_file || "laya_enc.int8.onnx") + crev,
+                  modelBase + (cfg.dec_file || "laya_dec.int8.onnx") + crev
+                ];
+              }
             } else if (cfg.studio_flow) {
               var srev = cfg.model_rev ? ("?rev=" + encodeURIComponent(cfg.model_rev)) : "";
               weights = [

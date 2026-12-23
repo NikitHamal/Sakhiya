@@ -299,8 +299,8 @@ process.on("unhandledRejection", err => unhandled.push(err));
     ORIGIN + "roman.js?v=" + assetV,
     ORIGIN + "modelcache.js?v=" + assetV,
     ORIGIN + "tts.js?v=" + assetV,
-    ORIGIN + "wasm/sakhiya_voca_wasm.js",
-    ORIGIN + "wasm/sakhiya_voca_wasm.wasm",
+    ORIGIN + "wasm/sakhiya_voca_wasm.js?v=" + assetV,
+    ORIGIN + "wasm/sakhiya_voca_wasm.wasm?v=" + assetV,
     ORIGIN + "data/frontend.json",
   ];
   for (const url of expectedStatic) {

@@ -192,9 +192,10 @@
 
   var LUT_N = 8192;
   var INV_2PI = 0.5 / Math.PI;
-  var SIN_LUT = new Float32Array(LUT_N + 1);
-  var COS_LUT = new Float32Array(LUT_N + 1);
-  for (var li = 0; li <= LUT_N; li++) {
+  // Two extra entries: a tiny negative phase rounds up to exactly one full cycle.
+  var SIN_LUT = new Float32Array(LUT_N + 2);
+  var COS_LUT = new Float32Array(LUT_N + 2);
+  for (var li = 0; li <= LUT_N + 1; li++) {
     var la = 2.0 * Math.PI * li / LUT_N;
     SIN_LUT[li] = Math.sin(la);
     COS_LUT[li] = Math.cos(la);

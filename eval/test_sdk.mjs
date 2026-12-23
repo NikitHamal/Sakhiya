@@ -705,13 +705,19 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   enVoice.dispose();
 
   const tiersDoc = JSON.parse(source('tiers.json'));
-  assert.equal(tiersDoc.manifest_v1.default_model, 'sakhiya-studio-mini');
+  assert.equal(tiersDoc.manifest_v1.default_model, 'sakhiya-laya');
+  assert.equal(tiersDoc.manifest_v1.models[0].id, 'sakhiya-laya');
+  workerLog.length = 0;
+  const withdrawn = await Sakhiya.load({ model: 'sakhiya-studio-mini' });
+  assert.equal(workerLog.find(m => m.type === 'init').modelUrl, 'https://huggingface.co/NikitHamal/sakhiya-laya/resolve/main/', 'the withdrawn voice must load Laya');
+  withdrawn.dispose();
   const enTier = tiersDoc.tiers.find(t => t.id === 'sakhiya-laya-en');
   const enModel = tiersDoc.manifest_v1.models.find(m => m.id === 'sakhiya-laya-en');
-  assert.equal(enTier.mb, 5.18);
-  assert.equal(enModel.size.mb, 5.18);
-  assert.equal(enTier.rtf, 0.052);
-  assert.equal(enModel.latency.rtf, 0.052);
+  assert.equal(enTier.gguf_file, 'model.q8_0.gguf');
+  assert.equal(enTier.mb, 4.844);
+  assert.equal(enModel.size.mb, 4.844);
+  assert.equal(enTier.rtf, 0.0986);
+  assert.equal(enModel.latency.rtf, 0.0986);
   console.log('PASS: English G2P parity, lexicon caching, and sakhiya-laya-en manifest/CDN checks');
 }
 

@@ -52,7 +52,7 @@
 &lt;script&gt;
   let voice;
   document.getElementById(&quot;listen&quot;).onclick = async () =&gt; {
-    voice ||= await Sakhiya.load({ model: &quot;sakhiya-studio-mini&quot; }); // downloads once, then cached on the device
+    voice ||= await Sakhiya.load({ model: &quot;sakhiya-laya&quot; }); // downloads once, then cached on the device
     voice.play(&quot;नमस्ते, म सखिया हुँ।&quot;);                  // call from a click or tap
   };
 &lt;/script&gt;
@@ -73,22 +73,13 @@
 </tr>
 </thead>
 <tbody><tr>
-<td><code>sakhiya-studio-mini</code></td>
-<td>Sakhiya Studio Mini</td>
-<td>13.4 MB</td>
-<td>ONNX (3 parts)</td>
-<td>7.9 M</td>
-<td>13.78% / 2.88%</td>
-<td>Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder.</td>
-</tr>
-<tr>
 <td><code>sakhiya-laya</code></td>
 <td>Sakhiya Laya</td>
 <td>5.1 MB</td>
 <td>ONNX (2 parts)</td>
 <td>4.5 M</td>
 <td>9.78% / 2.44%</td>
-<td>Compact &amp; expressive source-filter voice with sub-10% closed-loop WER.</td>
+<td>Default. Clean, natural and expressive.</td>
 </tr>
 <tr>
 <td><code>sakhiya-laya-en</code></td>
@@ -100,15 +91,6 @@
 <td>Compact English source-filter voice running in the browser.</td>
 </tr>
 <tr>
-<td><code>sakhiya-2</code></td>
-<td>Sakhiya 2</td>
-<td>10.5 MB</td>
-<td>GGUF</td>
-<td>9.7 M</td>
-<td>12.89% / 2.73%</td>
-<td>Clear, natural Nepali speech for news and long text.</td>
-</tr>
-<tr>
 <td><code>sakhiya-2-lite</code></td>
 <td>Sakhiya 2 Lite</td>
 <td>1.1 MB</td>
@@ -116,6 +98,15 @@
 <td>991 K</td>
 <td>9.33% / 2.29%</td>
 <td>Clean Laya source-filter voice with sub-10% WER.</td>
+</tr>
+<tr>
+<td><code>sakhiya-2</code></td>
+<td>Sakhiya 2</td>
+<td>10.5 MB</td>
+<td>GGUF</td>
+<td>9.7 M</td>
+<td>12.89% / 2.73%</td>
+<td>Larger voice from the earlier generation.</td>
 </tr>
 <tr>
 <td><code>sakhiya-2-nano</code></td>
@@ -136,7 +127,7 @@
 <td>The smallest Nepali voice we ship.</td>
 </tr>
 </tbody></table></div>
-<p>All seven run at 24 kHz on CPU (six Nepali voices and one English voice, <code>sakhiya-laya-en</code>). Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-studio-mini</code> (the default) or <code>sakhiya-laya</code> for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
+<p>All six run at 24 kHz on CPU (five Nepali voices and one English voice, <code>sakhiya-laya-en</code>). Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-laya</code> (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
 <h2 id="javascript-sdk-reference">JavaScript SDK reference</h2>
 <h3 id="sakhiyaloadoptions-promise"><code>Sakhiya.load(options) → Promise&lt;Voice&gt;</code></h3>
 <div class="tbl"><table>
@@ -149,7 +140,7 @@
 </thead>
 <tbody><tr>
 <td><code>model</code></td>
-<td><code>&quot;sakhiya-studio-mini&quot;</code></td>
+<td><code>&quot;sakhiya-laya&quot;</code></td>
 <td>One of the model ids above.</td>
 </tr>
 <tr>
@@ -234,7 +225,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 <ul>
 <li><code>voice.stop()</code>: stop the current playback.</li>
 <li><code>voice.dispose()</code>: terminate the worker and free memory. Call it when you are done with a voice.</li>
-<li><code>Sakhiya.warm(model, base)</code>: fetch the runtime and model (defaults to <code>&quot;sakhiya-studio-mini&quot;</code>) into the browser cache when the browser is idle, without starting a worker. Call it on page load so the first tap is fast.</li>
+<li><code>Sakhiya.warm(model, base)</code>: fetch the runtime and model (defaults to <code>&quot;sakhiya-laya&quot;</code>) into the browser cache when the browser is idle, without starting a worker. Call it on page load so the first tap is fast.</li>
 <li><code>Sakhiya.models</code>: id → <code>{ label, bytes, note }</code>.</li>
 <li><code>Sakhiya.chunkText(text)</code>: the sentence splitter used by <code>play</code>.</li>
 </ul>
@@ -244,12 +235,12 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 &lt;script&gt;
   const btn = document.getElementById(&quot;listen&quot;);
   let voice, playing;
-  Sakhiya.warm(&quot;sakhiya-studio-mini&quot;);                         // prefetch while the reader scrolls
+  Sakhiya.warm(&quot;sakhiya-laya&quot;);                         // prefetch while the reader scrolls
   btn.onclick = async () =&gt; {
     if (playing &amp;&amp; playing.playing) { playing.stop(); return; }
     btn.disabled = true; btn.textContent = &quot;Loading…&quot;;
     try {
-      voice ||= await Sakhiya.load({ model: &quot;sakhiya-studio-mini&quot; });
+      voice ||= await Sakhiya.load({ model: &quot;sakhiya-laya&quot; });
       const article = document.querySelector(&quot;article&quot;).innerText;
       playing = voice.play(article);
       playing.on(&quot;start&quot;, () =&gt; { btn.disabled = false; btn.textContent = &quot;■ रोक्नुहोस्&quot;; });
@@ -267,17 +258,20 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
   data/frontend.json
   wasm/sakhiya_voca_wasm.js
   wasm/sakhiya_voca_wasm.wasm
-  models/sakhiya-studio-mini/{config.json, mini_backbone.int8.onnx, mini_cfm_4step.fp16.onnx, mini_vocos.fp16.onnx}
-  models/sakhiya-laya/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
-  models/sakhiya-laya-en/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  wasm/sakhiya_laya_wasm.js
+  wasm/sakhiya_laya_wasm.wasm
+  wasm/sakhiya_laya_wasm_relaxed.js    (optional, faster in newer browsers)
+  wasm/sakhiya_laya_wasm_relaxed.wasm
+  models/sakhiya-laya/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/sakhiya-laya-en/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
-  models/micro-am2/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
-  models/nano/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
-  models/femto/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/micro-am2/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/nano/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/femto/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   translit/  (complete directory for Romanized input)
 </code></pre>
 <pre><code class="language-html">&lt;script src=&quot;/sakhiya/sakhiya.js&quot;&gt;&lt;/script&gt;
-&lt;script&gt;Sakhiya.load({ model: &quot;sakhiya-studio-mini&quot; }).then(v =&gt; v.play(&quot;...&quot;));&lt;/script&gt;
+&lt;script&gt;Sakhiya.load({ model: &quot;sakhiya-laya&quot; }).then(v =&gt; v.play(&quot;...&quot;));&lt;/script&gt;
 </code></pre>
 <ul>
 <li><code>sakhiya.js</code> derives <code>base</code> from its own URL, so no further configuration is needed when the files sit together. If you serve the files from a different origin than your page (a CDN), enable CORS (<code>Access-Control-Allow-Origin: *</code>) on them. GitHub Pages already does.</li>
@@ -290,7 +284,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 <ul>
 <li><strong>Nothing blocks the page.</strong> Text processing, inference and waveform synthesis all run in a worker.</li>
 <li><strong>First audio in about a second</strong> once the model is cached, because <code>play</code> starts with a single sentence.</li>
-<li><strong>One download.</strong> The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start offline-fast. Model weights range from 58 KB to 13.4 MB, plus the shared WASM runtime.</li>
+<li><strong>One download.</strong> The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start offline-fast. Model weights range from 57 KB to 10.5 MB, plus the shared WASM runtime.</li>
 <li><strong>Warm early.</strong> <code>Sakhiya.warm()</code> uses idle time and low priority, so it does not compete with your page.</li>
 <li><strong>Low-end devices.</strong> Prefer <code>sakhiya-2-lite</code> where memory is tight. Load a voice only when the user asks for audio, and <code>dispose()</code> it when the player closes.</li>
 <li><strong>Threads.</strong> The synthesis worker runs on one thread.</li>
