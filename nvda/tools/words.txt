@@ -1,0 +1,136 @@
+# Words the English voice needs that no dictionary had, or had wrong: word, tab, phonemes. Read by build_words.py.
+caret	k ˈæ ɹ ə t
+carets	k ˈæ ɹ ə t s
+emoji	ɪ m ˈoʊ dʒ i
+emojis	ɪ m ˈoʊ dʒ i z
+mathml	m ˌæ θ ˌɛ m ˈɛ l
+strikethrough	s t ɹ ˈaɪ k θ ɹ ˌuː
+placeholder	p l ˈeɪ s h ˌoʊ l d ɚ
+placeholders	p l ˈeɪ s h ˌoʊ l d ɚ z
+callout	k ˈɔː l ˌaʊ t
+callouts	k ˈɔː l ˌaʊ t s
+trapezoid	t ɹ ˈæ p ə z ˌɔɪ d
+hexadecimal	h ˌɛ k s ə d ˈɛ s ɪ m əl
+hiragana	h ˌɪɹ ə ɡ ˈɑː n ə
+katakana	k ˌɑː t ə k ˈɑː n ə
+wildcard	w ˈaɪ l d k ˌɑːɹ d
+wildcards	w ˈaɪ l d k ˌɑːɹ d z
+numpad	n ˈʌ m p ˌæ d
+wasapi	w ə s ˈɑː p i
+sapi	s ˈɑː p i
+synth	s ˈɪ n θ
+synths	s ˈɪ n θ s
+unicode	j ˈuː n ɪ k ˌoʊ d
+nvda	ˌɛ n v ˌiː d ˌiː ˈeɪ
+parallelogram	p ˌæ ɹ ə l ˈɛ l ə ɡ ɹ ˌæ m
+heptagon	h ˈɛ p t ə ɡ ˌɑː n
+decagon	d ˈɛ k ə ɡ ˌɑː n
+dodecagon	d oʊ d ˈɛ k ə ɡ ˌɑː n
+gujarati	ɡ ˌuː dʒ ə ɹ ˈɑː t i
+kannada	k ˈɑː n ə d ə
+malayalam	m ˌæ l ə j ˈɑː l ə m
+punjabi	p ʌ n dʒ ˈɑː b i
+marathi	m ə ɹ ˈɑː t i
+assamese	ˌæ s ə m ˈiː z
+oriya	ɔ ɹ ˈiː ə
+odia	oʊ d ˈiː ə
+manipuri	m ˌʌ n ɪ p ˈʊɹ i
+kyrgyz	k ˈɪɹ ɡ ɪ z
+belarusian	b ˌɛ l ə ɹ ˈʌ ʃ ə n
+ethiopic	ˌiː θ i ˈɑː p ɪ k
+aragonese	ˌæ ɹ ə ɡ ə n ˈiː z
+transliterated	t ɹ æ n s l ˈɪ t ə ɹ ˌeɪ t ɪ d
+nonprinting	n ˌɑː n p ɹ ˈɪ n t ɪ ŋ
+redaction	ɹ ɪ d ˈæ k ʃ ə n
+untitled	ʌ n t ˈaɪ t əl d
+restarts	ɹ iː s t ˈɑːɹ t s
+browseable	b ɹ ˈaʊ z ə b əl
+liblouis	l ˈɪ b l uː ˌiː
+taskbar	t ˈæ s k b ˌɑːɹ
+scratchpad	s k ɹ ˈæ tʃ p ˌæ d
+autocomplete	ˌɔː t oʊ k ə m p l ˈiː t
+autocompletion	ˌɔː t oʊ k ə m p l ˈiː ʃ ə n
+endnote	ˈɛ n d n ˌoʊ t
+outputting	ˈaʊ t p ˌʊ t ɪ ŋ
+tooltip	t ˈuː l t ˌɪ p
+wifi	w ˈaɪ f ˌaɪ
+huawei	w ˈɑː w eɪ
+xiaomi	ʃ ˈaʊ m i
+samsung	s ˈæ m s ʌ ŋ
+oppo	ˈɑː p oʊ
+vivo	v ˈiː v oʊ
+realme	ɹ ˈiː l m iː
+redmi	ɹ ˈɛ d m iː
+logitech	l ˈɑː dʒ ɪ t ˌɛ k
+lenovo	l ə n ˈoʊ v oʊ
+asus	ə s ˈuː s
+acer	ˈeɪ s ɚ
+telegram	t ˈɛ l ə ɡ ɹ ˌæ m
+imo	ˈiː m oʊ
+chatgpt	tʃ ˌæ t dʒ ˌiː p ˌiː t ˈiː
+gemini	dʒ ˈɛ m ɪ n ˌaɪ
+cloudflare	k l ˈaʊ d f l ˌɛɹ
+mediawiki	m ˈiː d i ə w ˌɪ k i
+youtuber	j ˈuː t ˌuː b ɚ
+youtubers	j ˈuː t ˌuː b ɚ z
+vlog	v l ˈɑː ɡ
+vlogs	v l ˈɑː ɡ z
+vlogger	v l ˈɑː ɡ ɚ
+expat	ˈɛ k s p ˌæ t
+expats	ˈɛ k s p ˌæ t s
+covid	k ˈoʊ v ɪ d
+biogas	b ˈaɪ oʊ ɡ ˌæ s
+bimstec	b ˈɪ m s t ɛ k
+microfinance	m ˈaɪ k ɹ oʊ f ˌaɪ n æ n s
+centric	s ˈɛ n t ɹ ɪ k
+impactful	ɪ m p ˈæ k t f əl
+inclusivity	ˌɪ n k l uː s ˈɪ v ɪ t i
+malpractices	m æ l p ɹ ˈæ k t ɪ s ɪ z
+prof	p ɹ ˈɑː f
+pvt	p ɹ ˈaɪ v ə t
+ltd	l ˈɪ m ɪ t ɪ d
+crore	k ɹ ˈɔːɹ
+crores	k ɹ ˈɔːɹ z
+lakhs	l ˈɑː k s
+litre	l ˈiː t ɚ
+litres	l ˈiː t ɚ z
+millilitre	m ˈɪ l ɪ l ˌiː t ɚ
+millilitres	m ˈɪ l ɪ l ˌiː t ɚ z
+programme	p ɹ ˈoʊ ɡ ɹ æ m
+programmes	p ɹ ˈoʊ ɡ ɹ æ m z
+programmed	p ɹ ˈoʊ ɡ ɹ æ m d
+behaviour	b ɪ h ˈeɪ v j ɚ
+behavioural	b ɪ h ˈeɪ v j ɚ ə l
+cheque	tʃ ˈɛ k
+cheques	tʃ ˈɛ k s
+manoeuvre	m ə n ˈuː v ɚ
+manoeuvres	m ə n ˈuː v ɚ z
+faeces	f ˈiː s iː z
+faecal	f ˈiː k əl
+epicentre	ˈɛ p ɪ s ˌɛ n t ɚ
+analyse	ˈæ n ə l ˌaɪ z
+analysed	ˈæ n ə l ˌaɪ z d
+analysing	ˈæ n ə l ˌaɪ z ɪ ŋ
+paralyse	p ˈæ ɹ ə l ˌaɪ z
+paralysed	p ˈæ ɹ ə l ˌaɪ z d
+catalyse	k ˈæ t ə l ˌaɪ z
+scepticism	s k ˈɛ p t ɪ s ˌɪ z ə m
+sceptical	s k ˈɛ p t ɪ k əl
+sceptic	s k ˈɛ p t ɪ k
+ageing	ˈeɪ dʒ ɪ ŋ
+enrol	ɛ n ɹ ˈoʊ l
+enrolment	ɛ n ɹ ˈoʊ l m ə n t
+fulfil	f ʊ l f ˈɪ l
+fulfilment	f ʊ l f ˈɪ l m ə n t
+ncell	ˈɛ n s ɛ l
+sah	s ˈɑː
+bhatt	b ˈʌ t
+viber	v ˈaɪ b ɚ
+ereader	ˈiː ɹ iː d ɚ
+ereaders	ˈiː ɹ iː d ɚ z
+re-enable	ɹ iː ɪ n ˈeɪ b əl
+re-enabled	ɹ iː ɪ n ˈeɪ b əl d
+re-read	ɹ iː ɹ ˈiː d
+re-enter	ɹ iː ˈɛ n t ɚ
+re-open	ɹ iː ˈoʊ p ə n
+re-send	ɹ iː s ˈɛ n d

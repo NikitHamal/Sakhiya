@@ -1,6 +1,9 @@
 """English text -> phonemes, for the English voice and, mapped to Nepali sounds, for English words inside Nepali text."""
+import bisect
 import os
 import re
+
+from . import names
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -144,40 +147,43 @@ EXTRA = {k: _spec(v) for k, v in {
 _CAPITAL_WORDS = frozenset("RAM ROM GIF JPEG NASA NATO WIFI UNESCO UNICEF COVID SIM PIN LAN WAN SAARC PABSON".split())
 _COMMON_CAPS = frozenset("IT US UN AM PM ID TV PC CD AI UI OS IP HR PR VP EU UK IE ALT DEL ESC".split()) - {"ALT", "DEL", "ESC"}
 
-_lexicon = None
+_PAGE = 4096
+_lexicon = None  # file, the first word of every page, what the letters of a pronunciation stand for
 
 
 def _load():
     global _lexicon
-    with open(os.path.join(_HERE, "data", "english.lex"), "rb") as f:
-        data = f.read()
-    head, _, body = data.partition(b"\n")
-    phones = head.decode("utf-8").split()
-    _lexicon = (b"\n" + body, {0x21 + i + s * len(phones): (p, s) for s in range(3) for i, p in enumerate(phones)})
+    f = open(os.path.join(_HERE, "data", "english.lex"), "rb", 0)
+    phones = f.read(_PAGE).partition(b"\n")[0].decode("utf-8").split()
+    first, at = [], 0
+    while True:
+        f.seek(at)
+        page = f.read(_PAGE)
+        if not page:
+            break
+        first.append(page[page.find(b"\n") + 1:].partition(b"\t")[0])
+        at += _PAGE
+    _lexicon = (f, first, {0x21 + i + s * len(phones): (p, s) for s in range(3) for i, p in enumerate(phones)})
 
 
 def look_up(word):
-    """Pronunciation from the lexicon (a sorted file searched in place, so nothing is unpacked at start), or None."""
+    """Pronunciation from the lexicon, or None. The file is sorted, and only the page a word is on is read, so the 2 MB are never in memory."""
     if word in EXTRA:
         return EXTRA[word]
-    if _lexicon is None:
-        _load()
-    body, codes = _lexicon
     try:
-        key = word.encode("ascii") + b"\t"
+        key = word.encode("ascii")
     except UnicodeEncodeError:
         return None
-    lo, hi = 0, len(body) - 1  # both at line breaks
-    while lo < hi:
-        mid = body.rfind(b"\n", lo, (lo + hi) // 2 + 1)
-        end = body.index(b"\n", mid + 1)
-        if body.startswith(key, mid + 1):
-            return tuple(codes[c] for c in body[mid + 1 + len(key):end])
-        if body[mid + 1:body.index(b"\t", mid + 1)] < key[:-1]:
-            lo = end
-        else:
-            hi = mid
-    return None
+    if _lexicon is None:
+        _load()
+    f, first, codes = _lexicon
+    f.seek(max(0, bisect.bisect_right(first, key) - 1) * _PAGE)
+    page = f.read(_PAGE + 256)  # the last word of a page may end in the next
+    at = page.find(b"\n" + key + b"\t")
+    if at < 0:
+        return None
+    at += len(key) + 2
+    return tuple(codes[c] for c in page[at:page.index(b"\n", at)])
 
 
 _HISS = ("s", "z", "ʃ", "ʒ", "tʃ", "dʒ")
@@ -204,7 +210,7 @@ def _derived(w):
         if base:
             return _plural(base)
     if n > 3 and w.endswith("s") and not w.endswith("ss"):
-        base = look_up(w[:-1]) or _compound(w[:-1])
+        base = look_up(w[:-1]) or _derived(w[:-1])
         if base:
             return _plural(base)
     if n > 5 and w.endswith("ing"):
@@ -221,7 +227,7 @@ def _derived(w):
             base = stem(len(end))
             if base:
                 return base + _spec(add)
-    return _compound(w)
+    return None
 
 
 _PREFIXES = {k: _spec(v) for k, v in {"un": "ʌ n", "re": "ɹ iː", "sub": "s ˈʌ b", "non": "n ˈɑː n", "pre": "p ɹ iː", "dis": "d ɪ s", "multi": "m ˈʌ l t i", "auto": "ˈɔː t oʊ"}.items()}
@@ -252,6 +258,10 @@ def spell(w):
     return tuple((p, 2 if s == 1 and i != last else s) for i, (p, s) in enumerate(out))
 
 
+def known(w):
+    return bool(look_up(w) or _derived(w))
+
+
 _cache = {}
 
 
@@ -274,6 +284,8 @@ def _word(raw):
     if "-" in w:
         return look_up(w) or tuple(x for p in raw.split("-") if p for x in word(p))
     letters = raw.strip("'")
+    if letters == "RAM":  # the name is said otherwise
+        return _spec("ɹ ˈæ m")
     if letters.endswith("s") and letters[:-1].isupper() and 2 <= len(letters) - 1 <= 5 and letters[:-1] not in _CAPITAL_WORDS:
         return _plural(spell(letters[:-1]))
     if letters.isupper() and 2 <= len(letters) <= 5 and letters not in _CAPITAL_WORDS:
@@ -284,7 +296,12 @@ def _word(raw):
         return hit
     if len(w) <= 5 and not re.search("[aeiouy]", w):
         return spell(w)
-    return _derived(w) or _by_rule(w)
+    hit = _derived(w)
+    if hit:
+        return hit
+    if names.looks_nepali(w):
+        return names.english(w)
+    return _compound(w) or _by_rule(w)
 
 
 # ---- letter-to-sound rules, for names and words nobody listed ----

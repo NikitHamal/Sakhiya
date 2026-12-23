@@ -2,7 +2,7 @@
 import os
 import re
 
-from . import english
+from . import english, names
 
 _CONS = {"chh": "छ", "ch": "च", "kh": "ख", "gh": "घ", "jh": "झ", "th": "थ", "dh": "ध", "ph": "फ", "bh": "भ", "sh": "श", "k": "क", "g": "ग", "c": "क", "j": "ज",
          "t": "त", "d": "द", "n": "न", "p": "प", "b": "ब", "m": "म", "y": "य", "r": "र", "l": "ल", "w": "व", "v": "भ", "s": "स", "h": "ह", "f": "फ", "z": "ज", "q": "क", "x": "छ"}
@@ -76,6 +76,9 @@ def to_devanagari(word):
     w = re.sub("[^a-z]", "", word.lower())
     if w in _words:
         return _words[w]
+    name = names.devanagari(w)
+    if name:
+        return name
     cha = _cha_word(w)
     if cha:
         return cha

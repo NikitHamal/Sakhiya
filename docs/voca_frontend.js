@@ -187,10 +187,10 @@
   // Where one written word is really two (नेपालबीच, राजनीतिको, मोटरसाइकल): cut at the seam and say each half the way it is said alone.
   // The tables come from the NVDA add-on's text/joints.py, copied here by nvda/tools/build_text.py; nvda/tests/test_text.py checks that both agree.
   const J_LOAN_ROOTS = new Set(["आवश्यक", "आवाज", "किवर्ड", "कुवा", "जवाफ", "जुवा", "तिवारी", "देवर", "धुवा", "नवाब", "नेटवर्क", "पासवर्ड", "फायरवाल", "बुवा", "मेवा", "वर्क", "वर्ल्ड", "वाइफाइ", "वाइल्ड", "वाक्य", "वाच", "वाचक", "वाणी", "वातावरण", "वान", "वायु", "वार", "वार्ता", "वालमार्ट", "वालेट", "वाशिंगटन", "वाह", "वाहवाही", "विकिपिडिया", "विकी", "विन्डोज", "वेब", "वेबसाइट", "सफ्टवेयर", "सवाल", "सेवा", "हवाइ", "हवाई", "हार्डवेयर"]);
-  const JOINTS = {"cases": ["को", "का", "की", "कै", "ले", "लाई", "लाइ", "मा", "मै", "बाट", "बाटै", "सँग", "संग", "सँगै", "संगै", "हरू", "हरु", "सम्म", "सम्मै", "देखि", "देखी", "पछि", "पछी", "भन्दा", "द्वारा", "भित्र", "भित्रै", "बाहिर", "तिर", "तिरै", "तर्फ", "नजिक", "पनि", "नै", "समेत", "जस्तो", "जस्ता", "जस्ती", "जस्तै", "चाहिँ", "चाहिं"], "after": ["अनुसार", "अन्तर्गत", "अनुरूप", "अनुकूल", "अघि", "अगाडि", "पछाडि", "बिच", "बीच", "मध्ये", "बिना", "विना", "मुनि", "माथि", "सामु", "समक्ष", "बाहेक", "बमोजिम", "बारे", "विपरीत", "विरुद्ध", "विरूद्ध", "बिरुद्ध", "मार्फत", "लगायत", "सम्बन्धी", "सहित", "रहित", "साथ", "सित", "वश", "निकट", "लगत्तै", "भरि", "भरी", "भर", "पटक", "पल्ट", "वटा", "वटै", "ओटा", "ओटै", "जना", "जनै", "दिने", "दिवसीय", "वर्षीय", "वर्षे", "पन"], "names": ["बहादुर", "प्रसाद", "कुमार", "कुमारी", "सिंह", "शमशेर", "शम्शेर", "सम्शेर", "समशेर", "नारायण", "नाथ", "देवी", "देव", "राज", "लाल", "चन्द्र", "चन्द", "कृष्ण", "मणि", "माया", "मोहन", "दास", "दत्त", "राम", "वीर", "बीर", "जङ्ग", "जंग", "गोपाल"], "nouns": ["वाद", "वादी", "वाचक", "विहीन", "हीन", "शास्त्र", "शास्त्री", "शास्त्रीय", "मुक्त", "योग्य", "मय", "बद्ध", "मैत्री", "कर्मी", "विरोधी", "क्षेत्र", "विद्", "विज्ञान", "काल", "कालीन", "कालिन", "स्तर", "स्तरीय", "स्वरूप", "शक्ति", "शैली", "प्रधान", "सेवा", "सेवी", "जीवन", "यात्रा", "वर्ष", "भूमि", "रेखा", "कार", "कथा", "गीत", "चित्र", "माला", "पानी", "डाँडा", "गाउँ", "पोखरी", "टार", "गृह", "मार्ग", "खण्ड", "प्रिय", "भक्त", "भक्ति", "गञ्ज", "परिवार", "दरबार", "दरवार", "पत्र", "पत्रिका", "दूत", "संस्था", "स्थित", "झगडा", "धनी", "धुरी", "पालुवा", "खर्च", "काम", "बारी", "बजार", "बास", "मैदान", "सम्पन्न", "सम्बद्ध", "प्रेमी", "नायक", "धारा", "दाता", "धारी", "ध्वज", "पालिका", "बालिका", "समय"], "loans": ["ल्यान्ड", "ल्याण्ड", "साइकल", "वर्क", "वर्ड", "फाइनल", "नेसनल", "नेशनल", "टबल", "कप", "कम", "होम", "लेट", "सिप", "शिप", "अप", "आउट", "अफ", "पोर्ट", "टाइम", "वेयर", "बोर्ड", "कार्ड", "बक्स", "रुम", "सेट", "लिस्ट"], "break": ["अनुसार", "अन्तर्गत", "बिरुद्ध", "मार्फत", "लगायत", "विरुद्ध", "विरूद्ध", "सम्बन्धी", "सहित"], "native": ["एक", "घर", "छ"], "stays": ["गुण"], "keeps": ["अप", "अव", "उप", "नर", "नव", "रण"], "bareWords": ["अजमेर", "आमेर", "कुबेर", "कुलडाउन", "कुवेर", "केपटाउन", "क्राउन", "चित्तल", "जाहेर", "टाउन", "डाउन", "डाउनटाउन", "नर्थ", "पित्तल", "प्लेलिष्ट", "ब्राउन", "मित्तल", "मुंगेर", "लकडाउन", "लिष्ट", "शटडाउन", "शाकुन्तल", "शेर", "सत्तल", "सन्तल", "सफ्टवेर", "साउन", "सेर", "स्म्याकडाउन", "हेरफेर"], "whole": "^(?:.*विकसित|.*[पव]स्थित|.*पकार|गणतन्त्र|ज[बव]रजस्ती|.*[ािीुूेो]समय)$", "open": "^.+?[क-ह](?=[अआ].)", "short": "^(?:[क-ह]्)*(?:[क-ह]|[अइउ])[क-ह]?$", "bare": "(?:शेर|(?:[ीिूो]|रा|पा|सम|्)तल|खातिर|(?:्या|े|उ|ब्रा|फ|ग्रा|ो)ण्ड|(?:[^घ]ण्ट)|(?:म्युनि|ग|पो|टे|ट्र|रे|गे|बे|ओइ|फा|को)ष्ट|[^त]्स|(?:ट|मेलब|य|पो|ड)र्न|(?:फ|फा|ला|आ|टो|ट)र्म|[म्सनटडज]बर्ग|[^प]ल्ट|(?:ा|ो|ह|ज)र्ज|[^क]म्प|(?:ि|ह|ो|फ)ल्क|(?:हे|प)ल्प|फिल्द|(?:शा|को|क)र्प|स्टर्ब|(?:ले|ना|सि)न्थ|(?:फो|ब)र्थ|(?:ल|इ|फ्रे|लि|ब्रा|बे)ञ्च|ट्च)$", "notBare": "^(?:तलतल)$", "full": "(?:न्दर्भ|गर्भ|^तर्क|वितर्क|कुतर्क|म्पर्क|(?:^अ|या|ा|ल|ट|स|श|प)ङ्क)$", "notFull": "(?:बै|बैं|^ब्या|^ट्या|^थ्या|फ्रा|फ्रया|फ्र्या|ब्ला|प्ला)ङ्क$", "spell": [["ऱ", "र"], ["^(आइत|आईत|सोम|मङ्गल|मंगल|बुध|बिही|शुक्र|शनि|दर|तर)वार", "$1बार"], ["गञ्ज$", "गन्ज"], ["(.[रटनकसचडमपगवभय]ि)ङ्ग$", "$1ङ"], ["गुरुङ्ग", "गुरुङ"], ["^संग्राम", "सङ्ग्राम"]]};
+  const JOINTS = {"cases": ["को", "का", "की", "कै", "ले", "लाई", "लाइ", "मा", "मै", "बाट", "बाटै", "सँग", "संग", "सँगै", "संगै", "हरू", "हरु", "सम्म", "सम्मै", "देखि", "देखी", "पछि", "पछी", "भन्दा", "द्वारा", "भित्र", "भित्रै", "बाहिर", "तिर", "तिरै", "तर्फ", "नजिक", "पनि", "नै", "समेत", "जस्तो", "जस्ता", "जस्ती", "जस्तै", "चाहिँ", "चाहिं"], "after": ["आमा", "अनुसार", "अन्तर्गत", "अनुरूप", "अनुकूल", "अघि", "अगाडि", "पछाडि", "बिच", "बीच", "मध्ये", "बिना", "विना", "मुनि", "माथि", "सामु", "समक्ष", "बाहेक", "बमोजिम", "बारे", "विपरीत", "विरुद्ध", "विरूद्ध", "बिरुद्ध", "मार्फत", "लगायत", "सम्बन्धी", "सहित", "रहित", "साथ", "सित", "वश", "निकट", "लगत्तै", "भरि", "भरी", "भर", "पटक", "पल्ट", "वटा", "वटै", "ओटा", "ओटै", "जना", "जनै", "दिने", "दिवसीय", "वर्षीय", "वर्षे", "पन"], "names": ["बहादुर", "प्रसाद", "कुमार", "कुमारी", "सिंह", "शमशेर", "शम्शेर", "सम्शेर", "समशेर", "नारायण", "नाथ", "देवी", "देव", "राज", "लाल", "चन्द्र", "चन्द", "कृष्ण", "मणि", "माया", "मोहन", "दास", "दत्त", "राम", "वीर", "बीर", "जङ्ग", "जंग", "गोपाल"], "nouns": ["वाद", "वादी", "वाचक", "विहीन", "हीन", "शास्त्र", "शास्त्री", "शास्त्रीय", "मुक्त", "योग्य", "मय", "बद्ध", "मैत्री", "कर्मी", "विरोधी", "क्षेत्र", "विद्", "विज्ञान", "काल", "कालीन", "कालिन", "स्तर", "स्तरीय", "स्वरूप", "शक्ति", "शैली", "प्रधान", "सेवा", "सेवी", "जीवन", "यात्रा", "वर्ष", "भूमि", "रेखा", "कार", "कथा", "गीत", "चित्र", "माला", "पानी", "डाँडा", "गाउँ", "पोखरी", "टार", "गृह", "मार्ग", "खण्ड", "प्रिय", "भक्त", "भक्ति", "गञ्ज", "परिवार", "दरबार", "दरवार", "पत्र", "पत्रिका", "दूत", "संस्था", "स्थित", "झगडा", "धनी", "धुरी", "पालुवा", "खर्च", "काम", "बारी", "बजार", "बास", "मैदान", "सम्पन्न", "सम्बद्ध", "प्रेमी", "नायक", "धारा", "दाता", "धारी", "ध्वज", "पालिका", "बालिका", "समय"], "loans": ["ल्यान्ड", "ल्याण्ड", "साइकल", "वर्क", "वर्ड", "फाइनल", "नेसनल", "नेशनल", "टबल", "कप", "कम", "होम", "लेट", "सिप", "शिप", "अप", "आउट", "अफ", "पोर्ट", "टाइम", "वेयर", "बोर्ड", "कार्ड", "बक्स", "रुम", "सेट", "लिस्ट"], "break": ["अगाडि", "अघि", "अनुकूल", "अनुरूप", "अनुसार", "अन्तर्गत", "बिरुद्ध", "मार्फत", "लगायत", "विरुद्ध", "विरूद्ध", "सम्बन्धी", "सहित"], "native": ["एक", "घर", "छ"], "stays": ["गुण"], "keeps": ["अप", "अव", "उप", "नर", "नव", "रण"], "bareWords": ["अजमेर", "आमेर", "कुबेर", "कुलडाउन", "कुवेर", "केपटाउन", "क्राउन", "चित्तल", "जाहेर", "टाउन", "डाउन", "डाउनटाउन", "नर्थ", "पित्तल", "प्लेलिष्ट", "ब्राउन", "मित्तल", "मुंगेर", "लकडाउन", "लिष्ट", "शटडाउन", "शाकुन्तल", "शेर", "सत्तल", "सन्तल", "सफ्टवेर", "साउन", "सेर", "स्म्याकडाउन", "हेरफेर"], "whole": "^(?:.*विकसित|.*[पव]स्थित|.*पकार|गणतन्त्र|ज[बव]रजस्ती|.*[ािीुूेो]समय)$", "open": "^(?:.+?[क-ह](?=[अआ].)|.{2,}?[क-हा-ौँं](?=औषध|आमा|आए|आइरह|आइस|आवासीय|अधिकार|अध्यक्ष|अधिवेशन|अभियान|अभिभावक|अर्थी|अल्पत|अन्तर|अगावै|अलि|आलोचना|आयोग|आयोजना|आयाम|आस्था|आधुनिक|आजा|आधी|अवरोध|अनुदान))", "long": "^(ते|सो)ह्र", "short": "^(?:[क-ह]्)*(?:[क-ह]|[अइउ])[क-ह]?$", "bare": "(?:शेर|(?:[ीिूो]|रा|पा|सम|्)तल|खातिर|(?:्या|े|उ|ब्रा|फ|ग्रा|ो)ण्ड|(?:[^घ]ण्ट)|(?:म्युनि|ग|पो|टे|ट्र|रे|गे|बे|ओइ|फा|को)ष्ट|[^त]्स|(?:ट|मेलब|य|पो|ड)र्न|(?:फ|फा|ला|आ|टो|ट)र्म|[म्सनटडज]बर्ग|[^प]ल्ट|(?:ा|ो|ह|ज)र्ज|[^क]म्प|(?:ि|ह|ो|फ)ल्क|(?:हे|प)ल्प|फिल्द|(?:शा|को|क)र्प|स्टर्ब|(?:ले|ना|सि)न्थ|(?:फो|ब)र्थ|(?:ल|इ|फ्रे|लि|ब्रा|बे)ञ्च|ट्च)$", "notBare": "^(?:तलतल)$", "full": "(?:न्दर्भ|गर्भ|^तर्क|वितर्क|कुतर्क|म्पर्क|(?:^अ|या|ा|ल|ट|स|श|प)ङ्क)$", "notFull": "(?:बै|बैं|^ब्या|^ट्या|^थ्या|फ्रा|फ्रया|फ्र्या|ब्ला|प्ला)ङ्क$", "spell": [["ऱ", "र"], ["^(आइत|आईत|सोम|मङ्गल|मंगल|बुध|बिही|शुक्र|शनि|दर|तर)वार", "$1बार"], ["गञ्ज$", "गन्ज"], ["(.[रटनकसचडमपगवभय]ि)ङ्ग$", "$1ङ"], ["गुरुङ्ग", "गुरुङ"], ["^संग्राम", "सङ्ग्राम"]]};
   const J_KIND = {}; for (const k of ["nouns", "loans", "names", "after", "cases"]) for (const w of JOINTS[k]) J_KIND[w] = k;
   const J_LONGEST = Math.max(...Object.keys(J_KIND).map(w => w.length));
-  const J_RX = {}; for (const k of ["whole", "open", "short", "bare", "notBare", "full", "notFull"]) J_RX[k] = new RegExp(JOINTS[k]);
+  const J_RX = {}; for (const k of ["whole", "open", "long", "short", "bare", "notBare", "full", "notFull"]) J_RX[k] = new RegExp(JOINTS[k]);
   const J_SPELL = JOINTS.spell.map(([p, by]) => [new RegExp(p, "g"), by]);
   const isCons = c => c >= "क" && c <= "ह";
   function seam(w) {
@@ -204,7 +204,7 @@
         return [stem, end];
       }
       if (!isCons(last)) {
-        if (JOINTS.break.includes(end) && end[0] === "अ" && last !== "्") return [stem, end];
+        if (kind === "after" && "अआऔ".includes(end[0]) && last !== "्") return [stem, end];
         continue;
       }
       if (kind === "names" && JOINTS.keeps.includes(stem)) continue;
@@ -222,9 +222,10 @@
     if (cut) {
       let a = sayWord(cut[0]), b = sayWord(cut[1]);
       if (J_KIND[cut[1]] === "loans") { a = loanW(cut[0], a); b = loanW(cut[1], b); }
-      return a.concat(JOINTS.break.includes(cut[1]) ? ["|"] : [], b);
+      return a.concat(JOINTS.break.includes(cut[1]) || ("अआऔ".includes(cut[1][0]) && J_KIND[cut[1]] !== "loans") ? ["|"] : [], b);
     }
     const ph = v4(w).slice(), end = ph[ph.length - 1];
+    if (J_RX.long.test(w)) ph.splice(1, 0, ph[1]);
     if (end === "ʌ" && ph.length > 2 && (JOINTS.bareWords.includes(w) || (J_RX.bare.test(w) && !J_RX.notBare.test(w)))) ph.pop();
     else if (ph.length && isCons(w[w.length - 1]) && end !== "ʌ" && J_RX.full.test(w) && !J_RX.notFull.test(w)) ph.push("ʌ");
     return ph;
@@ -242,7 +243,7 @@
     const effLang = lang || "ne";
     let raw = String(text || "").normalize("NFC");
     if (TAG_RE.test(raw)) raw = raw.replace(TAG_RE_G, " ");
-    if (effLang === "ne") raw = expandNepaliAbbreviations(raw);
+    if (effLang === "ne") raw = expandNepaliAbbreviations(SK.tidy(raw));
     let t = SK.normalize(raw, effLang);
     t = t.replace(/[।॥]/g, " . ").replace(/,/g, " , ").replace(/;/g, " ; ").replace(/\?/g, " ? ").replace(/!/g, " ! ").replace(/[—–]/g, " , ");
     const known = new Set(SK.F.symbols);
@@ -739,6 +740,60 @@
     }
     return out;
   }
+  // Nepali names in English letters that no dictionary lists (Bhaisepati, Prasiddha), read the way Nepali is romanised.
+  // The same rules as the NVDA add-on's text/names.py; nvda/tests/test_text.py checks that both agree.
+  const NM_CONS = { "t̪": "t", "t̪ʰ": "t", "d̪": "d", "d̪ʱ": "d", "k": "k", "kʰ": "k", "g": "ɡ", "gʱ": "ɡ", "p": "p", "pʰ": "f", "b": "b", "bʱ": "b", "ts": "tʃ", "tsʰ": "tʃ", "dz": "dʒ", "dzʱ": "dʒ", "ŋ": "ŋ", "n": "n", "m": "m", "j": "j", "r": "ɹ", "l": "l", "w": "w", "v": "v", "ʃ": "ʃ", "s": "s", "z": "z", "h": "h" };
+  const NM_BEFORE_R = { a: "ɑːɹ", i: "ɪɹ", u: "ʊɹ", e: "ɛɹ", o: "ɔːɹ" };
+  const NM_V = new Set(["a", "ʌ", "i", "u", "e", "o"]);
+  const NM_ALIKE = [[/bh|b|v|w/g, { b: "b", "bʱ": "b", w: "w" }, { bh: "b" }], [/sh|s/g, { s: "s", "ʃ": "ʃ" }, { sh: "ʃ" }], [/jh|j|z/g, { dz: "dz", "dzʱ": "dz" }, { jh: "dz", j: "dz" }]];
+  const NM_LOOKS = /bh|dh|jh|kh|chh|gh(?=[aeiou])|aa|shr|[aiu]$|(?:pur|nagar|ganj|gunj|gaun|wal|esh|nath|raj|dev|kot|gadh)$/;
+  const NM_LETTERS = /chh|ch|sh|th|dh|bh|kh|gh|jh|ph|ck|aa|ee|oo|ng(?![aeiou])|[a-z]/g;
+  const NM_SOUNDS = { chh: "tsʰ", ch: "ts", sh: "ʃ", th: "t̪ʰ", dh: "d̪ʱ", bh: "bʱ", kh: "kʰ", gh: "gʱ", jh: "dzʱ", ph: "pʰ", ck: "k", aa: "a", ee: "i", oo: "u", ng: "ŋ", b: "b", c: "k", d: "d̪", f: "pʰ", g: "g", h: "h", j: "dz", k: "k", l: "l", m: "m", n: "n", p: "p", q: "k", r: "r", s: "s", t: "t̪", v: "w", w: "w", z: "dz", a: "ʌ", e: "e", i: "i", o: "o", u: "u" };
+  const looksNepali = w => w.length > 3 && /^[a-z]+$/.test(w) && NM_LOOKS.test(w);
+  function nameByLetters(w) {
+    const ps = [], ts = w.match(NM_LETTERS) || [];
+    ts.forEach((t, i) => { if (t === "y") ps.push(i + 1 < ts.length && "aeiou".includes(ts[i + 1][0]) ? "j" : "i"); else if (t === "x") ps.push("k", "s"); else ps.push(NM_SOUNDS[t]); });
+    const at = ps.map((p, i) => NM_V.has(p) ? i : -1).filter(i => i >= 0), a = at[at.length - 2];
+    if (at.length > 1 && ps[a] === "ʌ" && at[at.length - 1] === a + 2) ps[a] = "a";
+    return ps;
+  }
+  function anglicise(phones, spelling) {
+    const ps = [];
+    for (const p of phones) if (!(ps.length && ps[ps.length - 1] === p) && !(p === "n" && ps[ps.length - 1] === "ŋ")) ps.push(p);
+    const lastCh = spelling[spelling.length - 1];
+    if (lastCh === "a" && !NM_V.has(ps[ps.length - 1])) ps.push("ʌ");
+    else if (!"aeiouy".includes(lastCh) && ps.length > 3 && ps[ps.length - 1] === "ʌ") ps.pop();
+    for (const [rx, sounds, letters] of NM_ALIKE) {
+      const at = ps.map((p, i) => p in sounds ? i : -1).filter(i => i >= 0), written = spelling.match(rx) || [];
+      if (at.length === written.length) at.forEach((i, k) => { ps[i] = letters[written[k]] || written[k]; });
+    }
+    const out = [];
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i], nxt = ps[i + 1] || "", after = ps[i + 2] || "", long = +"aeo".includes(p);
+      if (p in NM_CONS) out.push([NM_CONS[p], 0, 0]);
+      else if ((p === "a" || p === "ʌ") && (nxt === "i" || nxt === "u")) { out.push([nxt === "i" ? "aɪ" : "aʊ", 1, 1]); i++; }
+      else if (p === "ʌ" && nxt === "j" && !after) { out.push(["eɪ", 1, 0]); i++; }
+      else if (nxt === "r" && !NM_V.has(after)) { out.push([NM_BEFORE_R[p] || "ʌɹ", 1, long]); i++; }
+      else out.push([p + (nxt in NM_CONS && !NM_V.has(after) && after !== "j" && after !== "r" ? "c" : "o"), 1, long]);
+    }
+    const vs = out.map((x, i) => x[1] ? i : -1).filter(i => i >= 0);
+    if (!vs.length) return [];
+    const last = vs[vs.length - 1], before = vs[vs.length - 2];
+    let strong = last;
+    if (vs.length > 1 && !((last < out.length - 1 || out[last][0] === "aɪ" || out[last][0] === "aʊ") && out[last][2] && !out[before][2])) {
+      strong = before;
+      if (vs.length > 2 && ["ʌo", "io", "uo"].includes(out[strong][0]) && out[vs[vs.length - 3]][2]) strong = vs[vs.length - 3];
+    }
+    return out.map(([p, vowel], k) => {
+      const hit = k === strong, end = k === out.length - 1;
+      if (p === "ʌɹ") p = hit ? "ɑːɹ" : "ɚ";
+      else if (vowel && NM_V.has(p[0]) && p.length === 2 && "co".includes(p[1])) {
+        const shut = p[1] === "c";
+        p = { a: end && !hit ? "ə" : "ɑː", "ʌ": hit ? "ʌ" : "ə", i: hit ? (shut ? "ɪ" : "iː") : end ? "i" : "ɪ", u: (hit && !shut) || end ? "uː" : "ʊ", e: shut ? "ɛ" : "eɪ", o: "oʊ" }[p[0]];
+      }
+      return [p, hit ? 1 : 0];
+    });
+  }
   function en76Word(word) {
     const orig = String(word || "").replace(/^'+|'+$/g, "");
     const raw = String(word || "").toLowerCase();
@@ -789,6 +844,8 @@
       const base = lookupEn76(w.slice(0, -2));
       if (base) return base.concat([["l",0],["i",0]]);
     }
+    // the endings enLtsWord knows (-ing, -ness, -er ...) come first; the add-on does the same
+    if (looksNepali(w) && !/^[A-Z]{2,5}$/.test(orig) && !["ing", "ness", "ment", "ly", "er", "ed"].some(x => w.endsWith(x) && w.length > x.length + 2 && [w.slice(0, -x.length), w.slice(0, -x.length) + "e"].some(b => lookupEn76(b)))) return anglicise(nameByLetters(w), w);
     return biSeqToEn76(enLtsWord(orig));
   }
   function vocaSymbolsEn(text, vocabSymbols = null) {
@@ -810,26 +867,34 @@
       const prevTok = ti > 0 ? toks[ti - 1] : "";
       const nextTok = ti + 1 < toks.length ? toks[ti + 1] : "";
       const prevCapLet = /^[A-Z]$/.test(prevTok);
+      const curCapLet = /^[A-Z](?:'s)?$/.test(tok);
       const nextCapLet = /^[A-Z](?:'s)?$/.test(nextTok);
+      const isAmPmCont = (prevTok.toLowerCase() === "a" || prevTok.toLowerCase() === "p") && tok.toLowerCase() === "m";
+      const isAcronymCont = prevWasWord && ((prevCapLet && curCapLet) || isAmPmCont);
       let rawSeq;
       if (tok === "A" && (prevCapLet || nextCapLet)) {
         rawSeq = [["eɪ", nextCapLet ? 2 : 1]];
       } else if (tok === "A's" && prevCapLet) {
         rawSeq = [["eɪ", 1], ["z", 0]];
-      } else if (tok === "a" && nextTok === "m") {
+      } else if (tok.toLowerCase() === "a" && nextTok.toLowerCase() === "m") {
         rawSeq = [["eɪ", 2]];
       } else {
         rawSeq = en76Word(tok);
       }
       const seq = rawSeq.filter(([p]) => known.has(p));
       if (!seq.length) continue;
-      if (prevWasWord) { sym.push("<sp>"); st.push(0); }
+      if (prevWasWord && !isAcronymCont) { sym.push("<sp>"); st.push(0); }
       const spanA = sym.length;
       for (const [ph, vst] of seq) {
         sym.push(ph);
         st.push(vst === 1 || vst === 2 ? vst : 0);
       }
-      words.push([tok, spanA, sym.length]);
+      if (isAcronymCont && words.length) {
+        words[words.length - 1][0] += tok;
+        words[words.length - 1][2] = sym.length;
+      } else {
+        words.push([tok, spanA, sym.length]);
+      }
       prevWasWord = true;
     }
     sym.push("<eos>"); st.push(0);

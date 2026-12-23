@@ -30,8 +30,11 @@ typedef struct {
 	float expression;  /* how much the pitch moves, 1 = as trained, 0 = flat */
 	float gain;        /* output level, 1 = normal */
 	float pause;       /* length of the pauses at punctuation, 1 = as trained */
-	int32_t max_lead;  /* keep at most this many 10.7 ms frames of silence before the first sound (-1 = all) */
-	int32_t max_trail; /* the same after the last sound */
+	float onset;       /* the opening is said this much slower than the rest, but no slower than normal: 0 or 1 = not at all */
+	int32_t opening;   /* how many vowels the opening has */
+	int32_t max_lead;  /* keep at most this many 10.7 ms frames of silence, or of punctuation, before the first sound (-1 = all) */
+	int32_t max_trail; /* the same after the last sound; punctuation there is a pause and stays */
+	int32_t bare_end;  /* 1 = punctuation at the end is only there for the tone, and counts as silence too */
 	uint32_t seed;     /* breath noise */
 	int32_t raw;       /* 1 = no levelling or limiting, for tests */
 } sk_params;

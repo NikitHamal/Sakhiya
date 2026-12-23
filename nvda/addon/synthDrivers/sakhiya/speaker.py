@@ -14,9 +14,12 @@ GAPS = {text.NONE: 0, text.CLAUSE: 75, text.SENTENCE: 170}  # ms after a piece, 
 FIRST_BLOCK, BLOCK = 480, 2400  # samples: the first is small so that sound starts at once
 FADE = 480  # samples, where a piece is cut short
 LETTER = {"ne": 0.8, "en": 0.65}  # a letter on its own is said this much slower than words
+# so many vowels at the start of a piece are not hurried. These two voices slur the first word otherwise; Laya does not, and is better left alone
+OPENING = {"lite": 2, "english": 1}
+SHORT = 1.18  # one or two English words on their own are said this much slower
 LETTER_LEAST = 0.33  # seconds, at normal speed
 QUIET = 160  # below this nothing is heard
-KEEP_BYTES = 6000000  # short things said again (letters, "button") are kept
+KEEP_BYTES = 3000000  # short things said again (letters, "button") are kept
 
 
 class Settings(object):
@@ -73,8 +76,8 @@ class Speaker(object):
     def cancel(self):
         with self._lock:
             self._turn += 1
-        for v in list(self._voices.values()):
-            v.cancel()
+            for v in self._voices.values():
+                v.cancel()
         self._player.stop()
 
     def pause(self, switch):
@@ -110,7 +113,12 @@ class Speaker(object):
     def _voice(self, name):
         v = self._voices.get(name)
         if v is None:
-            v = self._voices[name] = Voice(self._lib, name, "en" if name == "english" else "ne")
+            v = Voice(self._lib, name, "en" if name == "english" else "ne")
+            with self._lock:  # cancel() goes through the voices from another thread
+                if name != "english":  # the Nepali voice spoken with before is no longer needed
+                    for old in [o for o in self._voices if o != "english"]:
+                        self._voices.pop(old).close()
+                self._voices[name] = v
         return v
 
     def _feed(self, turn, data, index=None):
@@ -170,14 +178,19 @@ class Speaker(object):
         name = "english" if piece.lang == "en" else how.voice
         key = None
         if len(piece.phones) <= 14 or piece.keep:
-            key = (name, tuple(piece.phones), tuple(piece.stress), piece.keep, how.speed, how.pitch, how.expression, how.gain)
+            key = (name, tuple(piece.phones), tuple(piece.stress), piece.keep, piece.close, how.speed, how.pitch, how.expression, how.gain)
             hit = self._kept.pop(key, None)
             if hit:
                 self._kept[key] = hit
                 return self._play(turn, piece, hit[0], iter([hit[1]]))
         voice = self._voice(name)
-        speed = how.speed * (LETTER[piece.lang] if piece.keep else 1.0)
-        ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain)
+        if piece.keep:
+            speed = how.speed * LETTER[piece.lang]
+            ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain)
+        else:
+            opening, short = OPENING.get(name, 0), piece.phones.count("<sp>") + piece.phones.count("|") < 2
+            speed = how.speed / (SHORT if piece.lang == "en" and short else 1.0)
+            ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain, opening, opening > 0 and (piece.lang == "en" or not short), piece.close and short, 2 if opening else 1)
         if piece.keep and ends:  # e and o can be over before they are heard
             short = ends[piece.keep - 1] / (SAMPLE_RATE * LETTER_LEAST / how.speed)
             if short < 1:

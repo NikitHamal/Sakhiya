@@ -24,7 +24,8 @@ const sk_kernels *sk_kern(void) {
 
 typedef struct {
 	char name[80];
-	int dims[3], nd, size;
+	int dims[3], nd, size, type;
+	const uint8_t *raw; /* in the file, until taken */
 	float *data;
 } tensor;
 
@@ -64,33 +65,44 @@ static int read_tensor(reader *r, tensor *t) {
 	int rows = t->dims[0], cols = t->size / rows;
 	size_t left = (size_t)(r->end - r->p), n = (size_t)t->size;
 	size_t need = type == 0 ? n * 4 : type == 1 ? n + (size_t)rows * 8 : type == 2 ? n * 2 : type == 3 ? n + (size_t)cols * 4 : left + 1;
-	if (left < need || !(t->data = malloc(n * 4))) return 0;
-	if (type == 0) {
-		memcpy(t->data, r->p, n * 4);
-	} else if (type == 2) {
+	if (left < need) return 0;
+	t->type = type;
+	t->raw = r->p;
+	r->p += need;
+	return 1;
+}
+
+/* the numbers of a tensor as floats, made when first asked for: most weights never are */
+static float *floats(tensor *t) {
+	if (t->data) return t->data;
+	int rows = t->dims[0], cols = t->size / rows;
+	size_t n = (size_t)t->size;
+	if (!t->raw || !(t->data = malloc(n * 4))) return NULL;
+	if (t->type == 0) {
+		memcpy(t->data, t->raw, n * 4);
+	} else if (t->type == 2) {
 		for (size_t i = 0; i < n; i++) {
 			uint16_t h;
-			memcpy(&h, r->p + i * 2, 2);
+			memcpy(&h, t->raw + i * 2, 2);
 			t->data[i] = half_to_float(h);
 		}
-	} else if (type == 1) { /* one scale and zero point per row */
-		const int8_t *q = (const int8_t *)r->p + (size_t)rows * 8;
+	} else if (t->type == 1) { /* one scale and zero point per row */
+		const int8_t *q = (const int8_t *)t->raw + (size_t)rows * 8;
 		for (int i = 0; i < rows; i++) {
 			float s, z;
-			memcpy(&s, r->p + i * 4, 4);
-			memcpy(&z, r->p + ((size_t)rows + i) * 4, 4);
+			memcpy(&s, t->raw + i * 4, 4);
+			memcpy(&z, t->raw + ((size_t)rows + i) * 4, 4);
 			for (int j = 0; j < cols; j++) t->data[(size_t)i * cols + j] = (q[(size_t)i * cols + j] - z) * s;
 		}
 	} else { /* one scale per column */
-		const int8_t *q = (const int8_t *)r->p + (size_t)cols * 4;
+		const int8_t *q = (const int8_t *)t->raw + (size_t)cols * 4;
 		for (int j = 0; j < cols; j++) {
 			float s;
-			memcpy(&s, r->p + j * 4, 4);
+			memcpy(&s, t->raw + j * 4, 4);
 			for (int i = 0; i < rows; i++) t->data[(size_t)i * cols + j] = q[(size_t)i * cols + j] * s;
 		}
 	}
-	r->p += need;
-	return 1;
+	return t->data;
 }
 
 typedef struct {
@@ -108,18 +120,19 @@ static tensor *find(bag *b, const char *prefix, const char *name) {
 
 static float *steal(bag *b, const char *prefix, const char *name, int size) {
 	tensor *t = find(b, prefix, name);
-	if (!t || !t->data || t->size != size) {
+	float *d = t && t->size == size ? floats(t) : NULL;
+	if (!d) {
 		b->missing++;
 		return NULL;
 	}
-	float *d = t->data;
 	t->data = NULL;
+	t->raw = NULL;
 	return d;
 }
 
 static float cfg(bag *b, const char *name) {
 	tensor *t = find(b, "cfg.", name);
-	return t && t->data ? t->data[0] : 0.0f;
+	return t && floats(t) ? t->data[0] : 0.0f;
 }
 
 /* ---- layers ---- */
@@ -133,10 +146,43 @@ static void pack_into(float *dst, const float *w, int in, int out) {
 
 static size_t packed_size(int in, int out) { return (size_t)in * ((out + SK_PANEL - 1) / SK_PANEL * SK_PANEL); }
 
+/* keeps 8-bit weights as they are; 0 if these are not such */
+static int load_small(bag *b, linear *l, const char *prefix, const char *name) {
+	tensor *t = find(b, prefix, name);
+	int in = l->in, out = l->out, wide = (out + SK_PANEL - 1) / SK_PANEL * SK_PANEL;
+	if (!t || !t->raw || t->data || (t->type != 1 && t->type != 3) || t->nd != 2 || t->dims[0] != in || t->dims[1] != out || in > 4096) return 0;
+	int scales = t->type == 1 ? in : out;
+	const int8_t *q = (const int8_t *)t->raw + (size_t)scales * (t->type == 1 ? 8 : 4);
+	if (t->type == 1)
+		for (int i = 0; i < in; i++) {
+			float z;
+			memcpy(&z, t->raw + ((size_t)in + i) * 4, 4);
+			if (z != 0.0f) return 0;
+		}
+	float *s = calloc((size_t)(t->type == 1 ? in : wide), 4);
+	l->q = calloc((size_t)in * wide, 1);
+	if (t->type == 1) l->by_in = s;
+	else l->by_out = s;
+	if (!s || !l->q) {
+		b->missing++;
+		return 1;
+	}
+	memcpy(s, t->raw, (size_t)scales * 4);
+	signed char *d = l->q;
+	for (int c = 0; c < out; c += SK_PANEL)
+		for (int k = 0; k < in; k++, d += SK_PANEL) memcpy(d, q + (size_t)k * out + c, (size_t)(c + SK_PANEL <= out ? SK_PANEL : out - c));
+	return 1;
+}
+
 static linear load_linear(bag *b, const char *prefix, const char *name, int in, int out) {
 	char s[96];
-	linear l = {in, out, NULL, NULL};
+	linear l = {.in = in, .out = out};
 	snprintf(s, sizeof s, "%s.weight", name);
+	if (load_small(b, &l, prefix, s)) {
+		snprintf(s, sizeof s, "%s.bias", name);
+		l.b = steal(b, prefix, s, out);
+		return l;
+	}
 	float *w = steal(b, prefix, s, in * out);
 	snprintf(s, sizeof s, "%s.bias", name);
 	l.b = steal(b, prefix, s, out);
@@ -150,7 +196,7 @@ static linear load_linear(bag *b, const char *prefix, const char *name, int in, 
 /* a kernel-3 convolution is a matrix product over three neighbouring rows; ONNX order is [out][in][3] */
 static linear load_conv3(bag *b, const char *prefix, const char *name, int in, int out) {
 	char s[96];
-	linear l = {in * 3, out, NULL, NULL};
+	linear l = {.in = in * 3, .out = out};
 	snprintf(s, sizeof s, "%s.weight", name);
 	float *w = steal(b, prefix, s, in * out * 3);
 	snprintf(s, sizeof s, "%s.bias", name);
@@ -189,7 +235,7 @@ static dwconv load_dw(bag *b, const char *prefix, const char *name, int ch) {
 	l.b = steal(b, prefix, s, ch);
 	snprintf(s, sizeof s, "%s.dilation", name);
 	tensor *d = find(b, prefix, s);
-	if (d && d->data) l.dil = (int)d->data[0];
+	if (d && floats(d)) l.dil = (int)d->data[0];
 	l.w = malloc((size_t)ch * 7 * 4);
 	if (w && l.w) {
 		for (int c = 0; c < ch; c++)
@@ -326,7 +372,7 @@ sk_voice *sk_load(const void *data, size_t size) {
 		/* minimum-phase voices add the anti-causal outputs to the causal ones; the same sum on the weights costs nothing later */
 		tensor *w[2] = {find(&b, "dec.", "harmonic.weight"), find(&b, "dec.", "harmonic.bias")};
 		for (int k = 0; k < 2; k++)
-			for (int i = 0; w[k] && w[k]->size % H == 0 && i < w[k]->size; i += H)
+			for (int i = 0; w[k] && w[k]->size % H == 0 && floats(w[k]) && i < w[k]->size; i += H)
 				for (int j = 0; j < c->anti; j++) {
 					w[k]->data[i + 1 + j] += w[k]->data[i + c->causal + j];
 					w[k]->data[i + c->causal + j] = 0.0f;
@@ -347,6 +393,9 @@ fail:
 }
 
 static void free_linear(linear *l) {
+	free(l->q);
+	free(l->by_in);
+	free(l->by_out);
 	free(l->w);
 	free(l->b);
 }
@@ -400,7 +449,19 @@ void sk_free(sk_voice *v) {
 
 /* ---- running the network ---- */
 
-static void apply(const linear *l, const float *x, float *y, int rows) { sk_kern()->gemm(x, l->in, l->w, l->b, l->in, l->out, y, l->out, rows); }
+static void apply(const linear *l, const float *x, float *y, int rows) {
+	const sk_kernels *K = sk_kern();
+	if (!l->q) {
+		K->gemm(x, l->in, l->w, l->b, l->in, l->out, y, l->out, rows);
+		return;
+	}
+	/* one panel at a time becomes floats, in the processor's cache; as floats all of them would take four times the memory */
+	float panel[(size_t)l->in * SK_PANEL];
+	for (int c = 0; c < l->out; c += SK_PANEL) {
+		K->expand(l->q + (size_t)c * l->in, l->by_in, l->by_out ? l->by_out + c : NULL, l->in, panel);
+		K->gemm(x, l->in, panel, l->b + c, l->in, l->out - c < SK_PANEL ? l->out - c : SK_PANEL, y + c, l->out, rows);
+	}
+}
 
 /* Work is split by rows (time). TILE rows go through a whole group of layers before the next ones, so they stay in cache. */
 #define TILE 24
@@ -614,13 +675,15 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 	if (!dur) return -2;
 	v->plan = dur;
 	v->plan_n = n;
-	int T = 0;
-	float maxlog = log1pf(400.0f);
+	int T = 0, vowels = 0;
+	float maxlog = log1pf(400.0f), gentle = speed;
+	if (p->onset > 1.0f && speed > 1.0f) gentle = speed > p->onset ? speed / p->onset : 1.0f;
 	for (int i = 0; i < n; i++) {
 		int id = ids[i] >= 0 && ids[i] < v->symbols ? ids[i] : 0;
 		const float *tab = v->table + id * 4;
 		int sound = tab[0] > 0.5f, edge = tab[1] > 0.5f;
-		float frames = expm1f(clampf(out[i * 2], 0.0f, maxlog)) / speed;
+		float frames = expm1f(clampf(out[i * 2], 0.0f, maxlog)) / (sound && vowels < p->opening ? gentle : speed);
+		vowels += sound && tab[2] > 0.5f;
 		if (!sound && !edge) frames *= p->pause;
 		int fr = (int)floorf(frames + 0.5f);
 		fr = fr < 1 ? 1 : fr;
@@ -692,9 +755,12 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 	apply(&v->noise, x, voc->n, T);
 
 	/* drop the silence nobody wants to wait for */
-	int lead = v->table[(ids[0] >= 0 && ids[0] < v->symbols ? ids[0] : 0) * 4 + 1] > 0.5f ? dur[0] : 0;
-	int last = ids[n - 1] >= 0 && ids[n - 1] < v->symbols ? ids[n - 1] : 0;
-	int trail = n > 1 && v->table[last * 4 + 1] > 0.5f ? dur[n - 1] : 0;
+	int lead = 0, trail = 0, from = 0, to = n - 1;
+	for (; from < n && !(v->table[(ids[from] >= 0 && ids[from] < v->symbols ? ids[from] : 0) * 4] > 0.5f); from++) lead += dur[from];
+	for (; to > from && !(v->table[(ids[to] >= 0 && ids[to] < v->symbols ? ids[to] : 0) * 4] > 0.5f); to--) {
+		if (to < n - 1 && !p->bare_end) break;
+		trail += dur[to];
+	}
 	int cut0 = p->max_lead >= 0 && lead > p->max_lead ? lead - p->max_lead : 0;
 	int cut1 = p->max_trail >= 0 && trail > p->max_trail ? trail - p->max_trail : 0;
 	if (cut0 + cut1 >= T) return 0;
