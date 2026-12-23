@@ -701,26 +701,34 @@
       const prevTok = ti > 0 ? toks[ti - 1] : "";
       const nextTok = ti + 1 < toks.length ? toks[ti + 1] : "";
       const prevCapLet = /^[A-Z]$/.test(prevTok);
+      const curCapLet = /^[A-Z](?:'s)?$/.test(tok);
       const nextCapLet = /^[A-Z](?:'s)?$/.test(nextTok);
+      const isAmPmCont = (prevTok.toLowerCase() === "a" || prevTok.toLowerCase() === "p") && tok.toLowerCase() === "m";
+      const isAcronymCont = prevWasWord && ((prevCapLet && curCapLet) || isAmPmCont);
       let rawSeq;
       if (tok === "A" && (prevCapLet || nextCapLet)) {
         rawSeq = [["eɪ", nextCapLet ? 2 : 1]];
       } else if (tok === "A's" && prevCapLet) {
         rawSeq = [["eɪ", 1], ["z", 0]];
-      } else if (tok === "a" && nextTok === "m") {
+      } else if (tok.toLowerCase() === "a" && nextTok.toLowerCase() === "m") {
         rawSeq = [["eɪ", 2]];
       } else {
         rawSeq = en76Word(tok);
       }
       const seq = rawSeq.filter(([p]) => known.has(p));
       if (!seq.length) continue;
-      if (prevWasWord) { sym.push("<sp>"); st.push(0); }
+      if (prevWasWord && !isAcronymCont) { sym.push("<sp>"); st.push(0); }
       const spanA = sym.length;
       for (const [ph, vst] of seq) {
         sym.push(ph);
         st.push(vst === 1 || vst === 2 ? vst : 0);
       }
-      words.push([tok, spanA, sym.length]);
+      if (isAcronymCont && words.length) {
+        words[words.length - 1][0] += tok;
+        words[words.length - 1][2] = sym.length;
+      } else {
+        words.push([tok, spanA, sym.length]);
+      }
       prevWasWord = true;
     }
     sym.push("<eos>"); st.push(0);
