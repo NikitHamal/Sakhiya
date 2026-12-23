@@ -91,7 +91,7 @@
       "rtf_onnx": 0.104,
       "closed_loop_wer": 0.0933,
       "closed_loop_cer": 0.0229,
-      "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.10 MB).",
+      "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
       "precision": "int8"
     },
     {
@@ -362,7 +362,7 @@
         "dir": "models/micro-am2/",
         "precision": "int8",
         "ready": true,
-        "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.10 MB).",
+        "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
         "size": {
           "bytes": 1100076,
           "int8_bytes": 1100076,

@@ -24,8 +24,8 @@ const DOCS = path.resolve(__dirname, "..", "docs");
 const GGUF_SESSION_SRC = fs.readFileSync(path.join(DOCS, "gguf_session.js"), "utf-8");
 const WASM_JS_SRC = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_voca_wasm.js"), "utf-8");
 const WASM_BIN = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_voca_wasm.wasm"));
-const NANO_BYTES = fs.readFileSync(path.join(DOCS, "models", "sakhiya-2", "model.q8_0.gguf"));
-const FEMTO_BYTES = fs.readFileSync(path.join(DOCS, "models", "v2b", "model.q8_0.gguf"));
+const PRIMARY_GGUF_BYTES = fs.readFileSync(path.join(DOCS, "models", "sakhiya-2", "model.q8_0.gguf"));
+const SECONDARY_GGUF_BYTES = fs.readFileSync(path.join(DOCS, "models", "v2b", "model.q8_0.gguf"));
 
 function createWasmFactory() {
   return new Function("require", "__dirname", "__filename", WASM_JS_SRC + "\nreturn SakhiyaVocaWasm;")(
@@ -65,18 +65,18 @@ async function testConcurrentSessionsAndDispose() {
   const sb1 = makeSandbox({
     SakhiyaVocaWasm: () => factory1({ wasmBinary: WASM_BIN }),
   });
-  const nanoAlone = await sb1.SakhiyaGGUF.createSession(NANO_BYTES);
+  const nanoAlone = await sb1.SakhiyaGGUF.createSession(PRIMARY_GGUF_BYTES);
   const aloneOut = await nanoAlone.run({ tokens: SAMPLE_TOKENS });
-  assert.ok(aloneOut.audio.data.length > 0, "Expected non-empty nano audio");
+  assert.ok(aloneOut.audio.data.length > 0, "Expected non-empty primary GGUF audio");
   nanoAlone.dispose();
 
-  // Multi-session test: create nano, THEN create femto in the same WASM instance
+  // Multi-session test: create primary, THEN create secondary in the same WASM instance
   const factory2 = createWasmFactory();
   const sb2 = makeSandbox({
     SakhiyaVocaWasm: () => factory2({ wasmBinary: WASM_BIN }),
   });
-  const nanoSess = await sb2.SakhiyaGGUF.createSession(NANO_BYTES);
-  const femtoSess = await sb2.SakhiyaGGUF.createSession(FEMTO_BYTES);
+  const nanoSess = await sb2.SakhiyaGGUF.createSession(PRIMARY_GGUF_BYTES);
+  const femtoSess = await sb2.SakhiyaGGUF.createSession(SECONDARY_GGUF_BYTES);
   assert.notEqual(nanoSess._handle, femtoSess._handle, "Expected distinct C++ handles");
 
   const femtoOut = await femtoSess.run({ tokens: SAMPLE_TOKENS });

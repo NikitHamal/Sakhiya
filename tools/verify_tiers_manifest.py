@@ -57,6 +57,20 @@ def count_q8_tensors(gguf_path: Path) -> int:
     return q8_count
 
 
+def fmt_size(n_bytes: int) -> str:
+    if n_bytes < 1_000_000:
+        return f"{round(n_bytes / 1000)} KB"
+    if n_bytes < 100_000_000:
+        return f"{n_bytes / 1e6:.1f} MB"
+    return f"{n_bytes / 1e6:.0f} MB"
+
+
+COUNT_WORDS = {
+    1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
+    6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
+}
+
+
 def verify(docs_dir: Path) -> list[str]:
     errors: list[str] = []
     tiers_path = docs_dir / "tiers.json"
@@ -67,23 +81,35 @@ def verify(docs_dir: Path) -> list[str]:
     errors.extend(validate_manifest(doc))
 
     legacy_by_id = {t["id"]: t for t in doc.get("tiers", [])}
-    models = doc.get("manifest_v1", {}).get("models", [])
+    manifest_v1 = doc.get("manifest_v1", {})
+    models = manifest_v1.get("models", [])
+    default_model = manifest_v1.get("default_model")
     if len(models) != len(legacy_by_id):
         errors.append(f"tiers count ({len(legacy_by_id)}) != manifest_v1.models count ({len(models)})")
 
-    sakhiya_js = (docs_dir / "sakhiya.js").read_text(encoding="utf-8")
+    sakhiya_js_path = docs_dir / "sakhiya.js"
+    if not sakhiya_js_path.is_file():
+        errors.append(f"Missing {sakhiya_js_path}")
+        return errors
+    sakhiya_js = sakhiya_js_path.read_text(encoding="utf-8")
+
+    canonical_sizes: list[int] = []
+    multipart_models: list[tuple[str, str, list[str]]] = []
 
     for m in models:
         mid = m["id"]
         mdir = docs_dir / m["dir"]
-        artifacts = m.get("artifacts") or {}
-        gguf_name = artifacts.get("gguf_file")
-        parts = artifacts.get("parts")
+        art = m.get("artifacts") or {}
+        gguf_name = art.get("gguf_file")
+        parts = art.get("parts")
         sz = m["size"]
         lat = m.get("latency") or {}
         met = m.get("metrics") or {}
         leg = legacy_by_id.get(mid)
 
+        cfg_path = mdir / "config.json"
+        if not cfg_path.is_file():
+            errors.append(f"{mid}: missing config.json at {cfg_path}")
         if gguf_name:
             gguf_path = mdir / gguf_name
             onnx_path = mdir / "model.int8.onnx"
@@ -99,6 +125,7 @@ def verify(docs_dir: Path) -> list[str]:
             actual_onnx = onnx_path.stat().st_size
             expected_gguf_mb = round(actual_gguf / 1e6, 3)
             expected_onnx_mb = round(actual_onnx / 1e6, 3)
+            canonical_bytes = actual_gguf
 
             if sz.get("bytes") != actual_gguf:
                 errors.append(f"{mid}: manifest size.bytes ({sz.get('bytes')}) != {gguf_name} ({actual_gguf})")
@@ -137,48 +164,128 @@ def verify(docs_dir: Path) -> list[str]:
                     errors.append(f"{mid}: legacy tiers.mb ({leg.get('mb')}) != {expected_gguf_mb}")
                 if leg.get("gguf_exact_mb") != expected_gguf_mb:
                     errors.append(f"{mid}: legacy tiers.gguf_exact_mb ({leg.get('gguf_exact_mb')}) != {expected_gguf_mb}")
-
-            expected_sdk_bytes = actual_gguf
-            expected_sdk_label = gguf_name
         elif isinstance(parts, list) and parts:
-            missing_part = False
-            actual_onnx = 0
-            for part in parts:
-                part_path = mdir / part
-                if not part_path.is_file():
-                    errors.append(f"{mid}: missing ONNX part file {part_path}")
-                    missing_part = True
-                else:
-                    actual_onnx += part_path.stat().st_size
-            if missing_part:
+            missing_parts = [p for p in parts if not (mdir / p).is_file()]
+            if missing_parts:
+                for p in missing_parts:
+                    errors.append(f"{mid}: missing ONNX part file {mdir / p}")
                 continue
 
-            if sz.get("bytes") != actual_onnx:
-                errors.append(f"{mid}: manifest size.bytes ({sz.get('bytes')}) != sum(parts) ({actual_onnx})")
-            if sz.get("int8_bytes") != actual_onnx:
-                errors.append(f"{mid}: manifest size.int8_bytes ({sz.get('int8_bytes')}) != sum(parts) ({actual_onnx})")
+            multipart_models.append((mid, m["dir"], parts))
+            actual_total = sum((mdir / p).stat().st_size for p in parts)
+            expected_mb = round(actual_total / 1e6, 2)
+            canonical_bytes = actual_total
+
+            if sz.get("bytes") != actual_total:
+                errors.append(f"{mid}: manifest size.bytes ({sz.get('bytes')}) != sum(parts) ({actual_total})")
+            if sz.get("int8_bytes") != actual_total:
+                errors.append(f"{mid}: manifest size.int8_bytes ({sz.get('int8_bytes')}) != sum(parts) ({actual_total})")
+            if round(sz.get("mb", -1), 2) != expected_mb:
+                errors.append(f"{mid}: manifest size.mb ({sz.get('mb')}) != {expected_mb}")
+            if sz.get("onnx_mb") is None or round(sz["onnx_mb"], 2) != expected_mb:
+                errors.append(f"{mid}: manifest size.onnx_mb ({sz.get('onnx_mb')}) != {expected_mb}")
             if lat.get("rtf") is None or lat["rtf"] <= 0:
                 errors.append(f"{mid}: manifest latency.rtf must be a positive number")
-            if mid in ("nano", "sakhiya-2-nano") and actual_onnx >= 250_000:
-                errors.append(f"{mid}: ONNX parts ({actual_onnx} B) must be under 250,000 B")
+            if mid in ("nano", "sakhiya-2-nano") and actual_total >= 250_000:
+                errors.append(f"{mid}: ONNX parts ({actual_total} B) must be under 250,000 B")
 
             if leg:
-                if leg.get("int8_bytes") != actual_onnx:
-                    errors.append(f"{mid}: legacy tiers.int8_bytes ({leg.get('int8_bytes')}) != {actual_onnx}")
-
-            expected_sdk_bytes = actual_onnx
-            expected_sdk_label = "+".join(parts)
+                if leg.get("int8_bytes") != actual_total:
+                    errors.append(f"{mid}: legacy tiers.int8_bytes ({leg.get('int8_bytes')}) != {actual_total}")
+                if round(leg.get("mb", -1), 2) != expected_mb:
+                    errors.append(f"{mid}: legacy tiers.mb ({leg.get('mb')}) != {expected_mb}")
         else:
-            errors.append(f"{mid}: must specify artifacts.gguf_file or non-empty artifacts.parts")
+            errors.append(f"{mid}: artifacts must specify either gguf_file or a non-empty parts list")
             continue
 
-        # Verify docs/sakhiya.js MODELS table matches on-disk model byte size
+        canonical_sizes.append(canonical_bytes)
+
+        # Verify manifest_v1 desc agrees with size.mb and legacy tiers[].desc
+        desc = m.get("desc") or ""
+        size_in_desc = re.search(r"\((\d+(?:\.\d+)?)\s*(MB|KB)\)", desc)
+        if size_in_desc:
+            expected_label = fmt_size(canonical_bytes)
+            found_label = f"{size_in_desc.group(1)} {size_in_desc.group(2)}"
+            if found_label != expected_label:
+                errors.append(f"{mid}: manifest_v1 desc size ({found_label}) != {expected_label} (from size.mb={sz.get('mb')})")
+        if leg and (leg.get("desc") or "") != desc:
+            errors.append(f"{mid}: manifest_v1 desc disagrees with legacy tiers[].desc")
+
+        # Verify docs/sakhiya.js MODELS table matches on-disk canonical byte size
         pat = re.compile(rf'(?:["\']?{re.escape(mid)}["\']?)\s*:\s*\{{[^}}]*bytes\s*:\s*(\d+)')
         match = pat.search(sakhiya_js)
         if not match:
             errors.append(f"{mid}: missing from MODELS table in docs/sakhiya.js")
-        elif int(match.group(1)) != expected_sdk_bytes:
-            errors.append(f"{mid}: docs/sakhiya.js bytes ({match.group(1)}) != {expected_sdk_label} ({expected_sdk_bytes})")
+        elif int(match.group(1)) != canonical_bytes:
+            errors.append(f"{mid}: docs/sakhiya.js bytes ({match.group(1)}) != on-disk ({canonical_bytes})")
+
+    # Verify docs/sakhiya.js default model matches manifest_v1.default_model
+    if default_model:
+        load_def = re.search(r'Object\.assign\(\{\s*model:\s*["\']([^"\']+)["\']', sakhiya_js)
+        warm_def = re.search(r'model\s*=\s*model\s*\|\|\s*["\']([^"\']+)["\']', sakhiya_js)
+        if not load_def or load_def.group(1) != default_model:
+            errors.append(f"docs/sakhiya.js Sakhiya.load default ({load_def.group(1) if load_def else None}) != manifest_v1.default_model ({default_model})")
+        if not warm_def or warm_def.group(1) != default_model:
+            errors.append(f"docs/sakhiya.js Sakhiya.warm default ({warm_def.group(1) if warm_def else None}) != manifest_v1.default_model ({default_model})")
+
+    # Verify docs/index.html metadata and #models subtitle agree with tiers.json
+    index_path = docs_dir / "index.html"
+    if index_path.is_file() and canonical_sizes:
+        index_html = index_path.read_text(encoding="utf-8")
+        min_sz = fmt_size(min(canonical_sizes))
+        max_sz = fmt_size(max(canonical_sizes))
+        count_word = COUNT_WORDS.get(len(models), str(len(models)))
+        for label, pattern in (
+            ("meta description", r'<meta\s+name="description"\s+content="([^"]+)"'),
+            ("og:description", r'<meta\s+property="og:description"\s+content="([^"]+)"'),
+            ("#models subtitle", r'<section\s+id="models">[\s\S]*?<p>([^<]+)</p>'),
+        ):
+            m_html = re.search(pattern, index_html)
+            if not m_html:
+                errors.append(f"docs/index.html: could not find {label}")
+            else:
+                text = m_html.group(1)
+                if count_word not in text.lower() and str(len(models)) not in text:
+                    errors.append(f"docs/index.html {label} does not mention {count_word}/{len(models)} models: {text!r}")
+                if min_sz not in text or max_sz not in text:
+                    errors.append(f"docs/index.html {label} must state size range {min_sz} to {max_sz}: {text!r}")
+
+    # Verify docs/integrate.html agrees with tiers.json and sakhiya-worker.js
+    integrate_path = docs_dir / "integrate.html"
+    if integrate_path.is_file():
+        integrate_html = integrate_path.read_text(encoding="utf-8")
+        for m in models:
+            mid = m["id"]
+            if f"<code>{mid}</code>" not in integrate_html:
+                errors.append(f"docs/integrate.html: missing model id <code>{mid}</code>")
+        if default_model:
+            default_row = re.search(
+                r'<td><code>model</code></td>\s*<td><code>(?:&quot;|")([^"&]+)(?:&quot;|")</code></td>',
+                integrate_html,
+            )
+            if not default_row or default_row.group(1) != default_model:
+                errors.append(
+                    f"docs/integrate.html: Sakhiya.load default model ({default_row.group(1) if default_row else None}) != {default_model}"
+                )
+        self_host = re.search(r'<h2\s+id="self-hosting">[\s\S]*?<pre><code>([\s\S]*?)</code></pre>', integrate_html)
+        if not self_host:
+            errors.append("docs/integrate.html: missing #self-hosting file tree")
+        else:
+            tree = self_host.group(1)
+            worker_path = docs_dir / "sakhiya-worker.js"
+            if worker_path.is_file():
+                worker_js = worker_path.read_text(encoding="utf-8")
+                ws_match = re.search(r'WORKER_SCRIPTS\s*=\s*\[([^\]]+)\]', worker_js)
+                if ws_match:
+                    for script in re.findall(r'["\']([^"\']+)["\']', ws_match.group(1)):
+                        if script not in tree:
+                            errors.append(f"docs/integrate.html #self-hosting tree missing worker script {script}")
+            for mid, mdir_rel, parts in multipart_models:
+                if mdir_rel not in tree:
+                    errors.append(f"docs/integrate.html #self-hosting tree missing multi-part model folder {mdir_rel}")
+                for part in parts:
+                    if part not in tree:
+                        errors.append(f"docs/integrate.html #self-hosting tree missing {mid} part {part}")
 
     return errors
 
@@ -194,8 +301,8 @@ def main() -> int:
             print(f"  - {e}", file=sys.stderr)
         return 1
     doc = json.loads((args.docs_dir / "tiers.json").read_text(encoding="utf-8"))
-    n_models = len(doc.get("manifest_v1", {}).get("models", []))
-    print(f"OK   {args.docs_dir / 'tiers.json'} matches docs/models/ (all {n_models} tiers verified)")
+    n_tiers = len(doc.get("manifest_v1", {}).get("models", []))
+    print(f"OK   {args.docs_dir / 'tiers.json'} matches docs/models/ and web surfaces (all {n_tiers} tiers verified)")
     return 0
 
 
