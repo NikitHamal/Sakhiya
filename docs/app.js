@@ -1,6 +1,9 @@
 /* Sakhiya Studio. UI only: synthesis runs in a Web Worker through sakhiya.js. */
 const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 const st = { tier: "sakhiya-studio-mini" };
+const lastTierByLang = { ne: "sakhiya-studio-mini", en: "sakhiya-laya-en" };
+const DEVA_RE = /[\u0900-\u097F]/;
+const EN_TOKEN_RE = /[A-Za-z0-9]/;
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
 const PRESETS = [
 ["Greeting", "नमस्ते! म सखिया हुँ। आज तपाईंको दिन कस्तो बित्यो? आफ्नो मनपर्ने कथा यहाँ लेख्नुहोस् र मेरो आवाजमा सुन्नुहोस्।", "ne"],
@@ -12,7 +15,7 @@ const PRESETS = [
 ["समाचार · बैंकिङ","नेपाल राष्ट्र बैंकका अनुसार पछिल्लो एक वर्षमा मोबाइल बैंकिङ र क्यूआर कोडमार्फत हुने डिजिटल कारोबारमा उल्लेखनीय वृद्धि भएसँगै साइबर सुरक्षामा विशेष सतर्कता अपनाइएको छ।","ne"],
 ["समाचार · मौसम","पश्चिमी वायुको सामान्य प्रभावका कारण आज काठमाडौँ उपत्यका लगायत पहाडी भूभागमा मौसम आंशिक बदली रहे पनि आन्तरिक तथा अन्तर्राष्ट्रिय हवाई उडानहरू नियमित रूपमा सञ्चालन भइरहेका छन्।","ne"],
 ["English · Greeting","Hello! I'm Sakhiya Laya, a compact English voice running right in your browser. Type any sentence here and press Speak to hear it.","en"],
-["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 4.94 megabyte model can speak naturally right on your laptop or phone!","en"]];
+["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 5.2 megabyte model can speak naturally right on your laptop or phone!","en"]];
 // Multipliers on each model's recommended delivery (1.00 = recommended).
 const SLIDERS = [["speed", "Speed", .7, 1.5, .01, 1, "×"], ["pause", "Pauses", .3, 2.5, .01, 1, "×"], ["expression", "Expressiveness", .5, 1.8, .01, 1, "×"], ["pitch", "Pitch", -.6, .6, .01, 0, ""], ["energy", "Loudness", .6, 1.5, .01, 1, "×"]];
 const put = (id, t) => { const e = $(id), n = e.lastElementChild; if (n) n.textContent = t; e.hidden = !t; };
@@ -23,7 +26,19 @@ const sliderValues = () => { const v = {}; SLIDERS.forEach(([k]) => v[k] = +$("#
 const resetSliders = () => SLIDERS.forEach(([k, , , , , d, u]) => { const r = $("#r_" + k); r.value = d; $("#v_" + k).textContent = (+r.value).toFixed(2) + u; });
 
 /* ---- models kept on this device ---- */
-const tierForUrl = url => TIERS.find(x => url.includes("/" + x.dir.replace(/\/$/, "") + "/")) || null;
+const tierPrefixes = t => {
+  const out = [];
+  if (window.Sakhiya && typeof Sakhiya.resolveModelUrls === "function") {
+    const base = typeof location !== "undefined" && location.href ? new URL("./", location.href).href : Sakhiya.base;
+    for (const u of Sakhiya.resolveModelUrls(base, t.id)) {
+      if (u && !out.includes(u)) out.push(u);
+    }
+  }
+  const local = "/" + t.dir.replace(/\/$/, "") + "/";
+  if (!out.includes(local)) out.push(local);
+  return out;
+};
+const tierForUrl = url => TIERS.find(x => tierPrefixes(x).some(p => url.includes(p))) || null;
 async function renderStorage() {
   const box = $("#storage"), tot = $("#storageTotal"); if (!box) return;
   if (!window.MC || !MC.supported) { box.innerHTML = '<p class="muted">This browser cannot keep models between visits.</p>'; tot.textContent = ""; return; }
@@ -43,22 +58,71 @@ async function renderStorage() {
   }
 }
 
-function syncTierLang(t) {
+function lastTierForLang(lang) {
+  const want = lang === "en" ? "en" : "ne";
+  const remembered = lastTierByLang[want];
+  if (remembered && TIERS.some(t => t.id === remembered && (t.lang || "ne") === want)) return remembered;
+  const fallbackId = want === "en" ? "sakhiya-laya-en" : "sakhiya-studio-mini";
+  if (TIERS.some(t => t.id === fallbackId)) return fallbackId;
+  const firstMatch = TIERS.find(t => (t.lang || "ne") === want);
+  return firstMatch ? firstMatch.id : (TIERS[0] ? TIERS[0].id : fallbackId);
+}
+
+function updateLangNotice(forceNoEnglish = false) {
+  const notice = $("#langNotice"), noticeTx = $("#langNoticeText"), ta = $("#text");
+  if (!notice || !ta) return;
+  const t = tier();
+  const lang = (t && t.lang) || "ne";
+  const cur = ta.value.trim();
+  const hasDeva = DEVA_RE.test(cur);
+  const noEnTokens = cur.length > 0 && !EN_TOKEN_RE.test(cur);
+  if (lang === "en" && (hasDeva || (forceNoEnglish && noEnTokens))) {
+    if (noticeTx) {
+      const label = (t && t.label) || "Sakhiya Laya EN";
+      noticeTx.textContent = hasDeva
+        ? `${label} speaks English text. Your Nepali draft is preserved.`
+        : `${label} speaks English text. Switch to a Nepali voice or enter English text.`;
+    }
+    notice.hidden = false;
+  } else {
+    notice.hidden = true;
+  }
+}
+
+function syncTierLang(t, opts = {}) {
   const ta = $("#text");
   if (!ta || !t) return;
   const lang = t.lang || "ne";
+  lastTierByLang[lang] = t.id;
   ta.lang = lang;
   ta.placeholder = lang === "en" ? "Type or paste English text here…" : "यहाँ नेपाली लेख्नुहोस्…";
-  const cur = ta.value.trim();
-  const isNePreset = PRESETS.some(p => p[2] !== "en" && p[1].trim() === cur);
-  const isEnPreset = PRESETS.some(p => p[2] === "en" && p[1].trim() === cur);
-  if (lang === "en" && (!cur || isNePreset || /[\u0900-\u097F]/.test(cur))) {
-    const enSample = PRESETS.find(p => p[2] === "en");
-    if (enSample) { ta.value = enSample[1]; ta.dispatchEvent(new Event("input")); }
-  } else if (lang !== "en" && (!cur || isEnPreset)) {
-    ta.value = PRESETS[0][1];
-    ta.dispatchEvent(new Event("input"));
+  if (!opts.preserveText) {
+    const cur = ta.value.trim();
+    const isNePreset = PRESETS.some(p => p[2] !== "en" && p[1].trim() === cur);
+    const isEnPreset = PRESETS.some(p => p[2] === "en" && p[1].trim() === cur);
+    if (lang === "en" && (!cur || isNePreset)) {
+      const enSample = PRESETS.find(p => p[2] === "en");
+      if (enSample) { ta.value = enSample[1]; ta.dispatchEvent(new Event("input")); }
+    } else if (lang !== "en" && (!cur || isEnPreset)) {
+      ta.value = PRESETS[0][1];
+      ta.dispatchEvent(new Event("input"));
+    }
   }
+  updateLangNotice();
+}
+
+function selectTier(id, opts = {}) {
+  const t = TIERS.find(x => x.id === id);
+  if (!t) return null;
+  stopPlayback();
+  st.tier = t.id;
+  const box = $("#tiers");
+  if (box) {
+    [...box.children].forEach(c => c.setAttribute("aria-checked", String(c.dataset.id === t.id)));
+  }
+  put("#mdl", voiceTier === t.id ? t.label + " ready" : "Ready to load " + t.label);
+  syncTierLang(t, opts);
+  return t;
 }
 
 /* ---- model picker and model list ---- */
@@ -67,7 +131,7 @@ function renderTiers() {
   TIERS.forEach(t => {
     const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)}</small></span>`);
     b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
-    b.onclick = () => { stopPlayback(); st.tier = t.id; [...box.children].forEach(c => c.setAttribute("aria-checked", String(c === b))); put("#mdl", voiceTier === t.id ? t.label + " ready" : "Ready to load " + t.label); syncTierLang(t); };
+    b.onclick = () => selectTier(t.id);
     box.appendChild(b);
   });
   const list = $("#modelList"); if (!list) return; list.innerHTML = "";
@@ -76,7 +140,7 @@ function renderTiers() {
     const c = el("div", "card", `<div class="card-h"><span class="ms i-memory" aria-hidden="true"></span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
       <p>${t.desc}</p><p class="muted">${(t.params / 1e6).toFixed(t.params < 1e6 ? 2 : 1)} M parameters · 24 kHz · runs on CPU in the browser</p>
       <div class="actions"><button class="btn tonal" data-try="${t.id}"><span class="ms i-play_arrow" aria-hidden="true"></span>Try it</button><span class="grow"></span>${ggufLink}</div>`);
-    c.querySelector("[data-try]").onclick = () => { st.tier = t.id; renderTiers(); renderStorage(); syncTierLang(t); location.hash = "#studio"; };
+    c.querySelector("[data-try]").onclick = () => { selectTier(t.id); renderStorage(); location.hash = "#studio"; };
     list.appendChild(c);
   });
 }
@@ -88,7 +152,7 @@ async function getVoice() {
   if (voice && voiceTier === t.id) return voice;
   if (loading && loading.id === t.id) return loading.p;
   stopPlayback();
-  const cached = window.MC && MC.supported ? await MC.cachedBytes("/" + t.dir.replace(/\/$/, "") + "/") : 0;
+  const cached = window.MC && MC.supported ? await MC.cachedBytes(tierPrefixes(t)) : 0;
   status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
   const onStatus = (s, d) => {
@@ -154,20 +218,46 @@ function stopPlayback() { if (playback) { playback.stop(); playback = null; } }
 async function speak() {
   const text = $("#text").value.trim(); if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
   if (playback && playback.playing) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; return; }
+  const activeLang = (tier() && tier().lang) || "ne";
+  if (activeLang === "en" && !EN_TOKEN_RE.test(text)) {
+    $("#msg").textContent = "";
+    updateLangNotice(true);
+    return;
+  }
   $("#msg").textContent = ""; $("#dl").hidden = true; setBusy(true, "Starting…");
   try {
     const v = await getVoice();
-    const t0 = performance.now(), opts = Object.assign({ lang: (tier() && tier().lang) || "ne" }, sliderValues());
+    const t0 = performance.now(), opts = Object.assign({ lang: activeLang }, sliderValues());
     const pb = playback = v.play(text, opts);
     pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").className = "ms i-stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
     pb.on("chunk", e => { $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : ""; });
     pb.on("end", () => { if (playback === pb) playback = null; setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; $("#msg").textContent = ""; });
-    pb.on("error", e => { $("#msg").textContent = "Error: " + e.message; setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; });
-  } catch (e) { $("#msg").textContent = "Error: " + e.message; console.error(e); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; }
+    pb.on("error", e => {
+      if (activeLang === "en" && e && /speaks English text/i.test(String(e.message || ""))) {
+        $("#msg").textContent = "";
+        updateLangNotice(true);
+      } else {
+        $("#msg").textContent = "Error: " + e.message;
+      }
+      setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow";
+    });
+  } catch (e) {
+    if (activeLang === "en" && e && /speaks English text/i.test(String(e.message || ""))) {
+      $("#msg").textContent = "";
+      updateLangNotice(true);
+    } else {
+      $("#msg").textContent = "Error: " + e.message;
+    }
+    console.error(e); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow";
+  }
 }
 async function download() {   // full-length WAV, rendered in the worker
-  const a = $("#dl"); if (a.dataset.busy) return; a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
-  try { const v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: (tier() && tier().lang) || "ne" }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
+  const a = $("#dl"); if (a.dataset.busy) return;
+  const text = $("#text").value.trim();
+  const activeLang = (tier() && tier().lang) || "ne";
+  if (activeLang === "en" && !EN_TOKEN_RE.test(text)) { updateLangNotice(true); return; }
+  a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
+  try { const v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: activeLang }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
   catch (e) { $("#msg").textContent = "Error: " + e.message; }
   lab.textContent = old; delete a.dataset.busy;
 }
@@ -184,11 +274,36 @@ function init() {
     ta.focus();
   };
   const P = $('#presets');
-  PRESETS.forEach(([name, text]) => {
+  PRESETS.forEach(([name, text, presetLang]) => {
     const button = el('button', 'chip', name);
-    button.onclick = () => replaceText(text);
+    button.onclick = () => {
+      const targetLang = presetLang === 'en' ? 'en' : 'ne';
+      const curTier = tier();
+      if (curTier && (curTier.lang || 'ne') !== targetLang) {
+        selectTier(lastTierForLang(targetLang), { preserveText: true });
+      }
+      replaceText(text);
+    };
     P.appendChild(button);
   });
+  const switchNeBtn = $('#switchNeVoice');
+  if (switchNeBtn) {
+    switchNeBtn.onclick = () => {
+      $('#msg').textContent = '';
+      selectTier(lastTierForLang('ne'), { preserveText: true });
+      ta.focus();
+    };
+  }
+  const tryEnBtn = $('#tryEnExample');
+  if (tryEnBtn) {
+    tryEnBtn.onclick = () => {
+      const enSample = PRESETS.find(p => p[2] === 'en');
+      if (enSample) {
+        $('#msg').textContent = '';
+        replaceText(enSample[1]);
+      }
+    };
+  }
   document.addEventListener('click', e => {
     if (!examples.contains(e.target)) examples.open = false;
   });
@@ -202,7 +317,7 @@ function init() {
       $('#go').click();
     }
   });
-  ta.addEventListener('input', () => { $('#msg').textContent = ''; });
+  ta.addEventListener('input', () => { $('#msg').textContent = ''; updateLangNotice(); });
   $('#clearText').onclick = () => replaceText('');
   $('#tiers').onkeydown = e => {
     const step = { ArrowDown: 1, ArrowUp: -1, ArrowLeft: -1, ArrowRight: 1 }[e.key];
