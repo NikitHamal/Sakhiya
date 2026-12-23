@@ -773,6 +773,11 @@ class SakhiyaWeb {
     const isLong = sentChunks.length > 1;
     const scope = isLong ? "long_form" : "chunk";
     if (!sentChunks.length) {
+      if (isEn) {
+        const err = new Error("Sakhiya Laya EN speaks English text. Switch to a Nepali voice or enter English text.");
+        err.code = "NO_SPEAKABLE_ENGLISH";
+        throw err;
+      }
       const ms = performance.now() - t0;
       return { wav: new Float32Array(0), sr, ms, rtf: 0, norm, phones: "", mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
     }
@@ -827,11 +832,15 @@ class SakhiyaWeb {
     const encHasStress = !!(this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const maxLog = Math.log1p(400);
     const pieces = [], phs = [];
-    let gPrev = null;
+    let gPrev = null, enWordCount = 0;
     for (let ci = 0; ci < chunks.length; ci++) {
       const { text: chunk, gapMs, rateMult } = chunks[ci];
       const speed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
       const vo = isEn ? SK.vocaSymbolsEn(chunk, c.symbols) : SK.vocaSymbols(chunk, lang);
+      if (isEn) {
+        if (!vo.words || vo.words.length === 0) continue;
+        enWordCount += vo.words.length;
+      }
       const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = vo.stress || new Array(ids.length).fill(0);
       phs.push(vo.sym.join(" "));
@@ -922,6 +931,11 @@ class SakhiyaWeb {
       pieces.push(w);
       const effGap = Math.round(gapMs * pauseScale * sr / 1000);
       if (effGap > 0) pieces.push(new Float32Array(effGap));
+    }
+    if (isEn && enWordCount === 0) {
+      const err = new Error("Sakhiya Laya EN speaks English text. Switch to a Nepali voice or enter English text.");
+      err.code = "NO_SPEAKABLE_ENGLISH";
+      throw err;
     }
     let total = 0; for (const p of pieces) total += p.length;
     const wav = new Float32Array(total);

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Sakhiya · सखिया — Nepali text-to-speech in the browser</title>
-<meta name="description" content="Sakhiya is a family of small Nepali text-to-speech models that run entirely in the browser. Research preview: six models from 57 KB to 13.4 MB, free to use.">
+<title>Sakhiya · सखिया — Nepali and English text-to-speech in the browser</title>
+<meta name="description" content="Sakhiya is a family of small Nepali and English text-to-speech models that run entirely in the browser. Research preview: seven models from 57 KB to 13.4 MB, free to use.">
 <meta name="theme-color" content="#faf9f5">
-<meta property="og:title" content="Sakhiya · Nepali text-to-speech in the browser">
-<meta property="og:description" content="Six small Nepali voices, 57 KB to 13.4 MB. Runs on the device, nothing is uploaded.">
+<meta property="og:title" content="Sakhiya · Nepali and English text-to-speech in the browser">
+<meta property="og:description" content="Seven small Nepali and English voices, 57 KB to 13.4 MB. Runs on the device, nothing is uploaded.">
 <meta property="og:type" content="website">
 <script src="styles/theme.js?v=112"></script>
 <link rel="icon" href="styles/mark.svg">
@@ -38,7 +38,7 @@
 </div></header>
 <main tabindex="-1" id="content">
 <section id="studio" class="on">
-  <div class="lead"><div><h1>Speech studio</h1><p>Turn Nepali text into speech, right in your browser.</p></div></div>
+  <div class="lead"><div><h1>Speech studio</h1><p>Turn Nepali and English text into speech, right in your browser.</p></div></div>
   <div class="split">
     <div class="card editor">
       <div class="toolbar">
@@ -55,10 +55,17 @@
         <kbd>Ctrl ↵</kbd>
         <a class="btn tonal" id="dl" hidden><span class="ms i-download" aria-hidden="true"></span><span>Save WAV</span></a>
       </div>
+      <div class="lang-notice" id="langNotice" role="status" aria-live="polite" hidden>
+        <p class="lang-notice-tx" id="langNoticeText">Sakhiya Laya EN speaks English text. Your Nepali draft is preserved.</p>
+        <div class="lang-notice-actions">
+          <button class="lang-notice-btn primary" id="switchNeVoice" type="button">Switch to Nepali voice</button>
+          <button class="lang-notice-btn" id="tryEnExample" type="button">Try English example</button>
+        </div>
+      </div>
       <div class="status" aria-live="polite"><span id="mdl" hidden><i></i></span><span id="rtf" hidden><i></i></span></div>
       <p id="msg" role="status"></p>
       <div class="deva-preview" id="devaPreview" hidden>
-        <span class="deva-preview-lbl">Devanagari preview</span>
+        <span class="deva-preview-lbl" id="devaPreviewLabel">Devanagari preview</span>
         <p class="deva-preview-tx" id="devaPreviewText" lang="ne"></p>
       </div>
       <div class="player" id="player" hidden>
@@ -89,7 +96,7 @@
 </section>
 
 <section id="models">
-  <div class="lead"><div><h1>Voice models</h1><p>Four sizes of the same Nepali voice. Choose a model to try in Studio.</p></div></div>
+  <div class="lead"><div><h1>Voice models</h1><p>Seven on-device models spanning Nepali and English voices. Choose a model to try in Studio.</p></div></div>
   <div class="gallery" id="modelList"></div>
   <div class="card" ><div class="card-h"><span class="ms i-code" aria-hidden="true"></span><h2>Use them in your own app</h2></div>
   <p class="muted">Weights are published as ONNX files on the <a href="https://github.com/NikitHamal/Sakhiya/releases/latest" rel="noopener">releases page</a>. The <a href="integrate.html">integration guide</a> covers the JavaScript SDK, self-hosting and model options.</p></div>
