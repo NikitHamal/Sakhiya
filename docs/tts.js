@@ -34,50 +34,6 @@ async function createSessionWithFallback(bytes, label) {
     return await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "basic" });
   }
 }
-function createProgressAggregator(count, onProgress) {
-  if (typeof onProgress !== "function") {
-    return { forFile: () => null, finishFile: () => {} };
-  }
-  const files = Array.from({ length: count }, () => ({ loaded: 0, total: 0, cached: false, done: false }));
-  let lastLoaded = -1, lastTotal = -1, lastCached = false;
-  const emit = () => {
-    let loaded = 0, total = 0, knownTotals = true, allCached = true;
-    for (const f of files) {
-      loaded += f.loaded;
-      if (f.total > 0) total += f.total;
-      else if (f.done) total += f.loaded;
-      else knownTotals = false;
-      if (!f.cached) allCached = false;
-    }
-    const outTotal = knownTotals ? total : 0;
-    if (loaded < lastLoaded) loaded = lastLoaded;
-    if (loaded === lastLoaded && outTotal === lastTotal && allCached === lastCached) return;
-    lastLoaded = loaded;
-    lastTotal = outTotal;
-    lastCached = allCached;
-    try { onProgress({ loaded, total: outTotal, cached: allCached }); } catch (_) {}
-  };
-  return {
-    forFile(i) {
-      return p => {
-        if (!p) return;
-        const f = files[i];
-        if (typeof p.loaded === "number" && p.loaded > f.loaded) f.loaded = p.loaded;
-        if (typeof p.total === "number" && p.total > 0) f.total = Math.max(f.total, p.total);
-        if (f.total > 0 && f.loaded > f.total) f.total = f.loaded;
-        if (p.cached) f.cached = true;
-        emit();
-      };
-    },
-    finishFile(i, byteLength) {
-      const f = files[i];
-      f.done = true;
-      if (typeof byteLength === "number" && byteLength > f.loaded) f.loaded = byteLength;
-      if (f.total < f.loaded) f.total = f.loaded;
-      emit();
-    },
-  };
-}
 function resolveUrl(base, rel) {
   if (/^https?:\/\//i.test(base)) return new URL(rel, base).href;
   if (typeof location !== "undefined" && location.href) return new URL(rel, new URL(base, location.href)).href;
@@ -190,7 +146,74 @@ class SakhiyaWeb {
     this._ortP = p;
     return p;
   }
-  async init(variant = "fp16", base = "models/", onProgress = null) {
+  async _loadParts(urls, onProgress, expectedTotal = 0) {
+    const parts = urls.length;
+    if (typeof onProgress !== "function") {
+      return Promise.all(urls.map(u => modelBytes(u, null)));
+    }
+    const files = urls.map(() => ({ loaded: 0, total: 0, cached: false, done: false }));
+    let maxLoaded = 0;
+    let lastLoaded = -1, lastTotal = -1, lastCached = false, lastPhase = "";
+    const emit = (payload) => {
+      try { onProgress(payload); } catch (_) {}
+    };
+    const emitProgress = (url, phase) => {
+      let loaded = 0, knownSum = 0, allKnown = true, allCached = true, doneCount = 0;
+      for (const f of files) {
+        loaded += f.loaded;
+        if (f.total > 0) knownSum += f.total;
+        else if (f.done) knownSum += f.loaded;
+        else allKnown = false;
+        if (!f.cached) allCached = false;
+        if (f.done) doneCount++;
+      }
+      if (loaded > maxLoaded) maxLoaded = loaded;
+      else loaded = maxLoaded;
+      const total = phase === "initializing"
+        ? Math.max(knownSum, loaded)
+        : (expectedTotal > 0
+          ? Math.max(expectedTotal, knownSum, loaded)
+          : (allKnown ? Math.max(knownSum, loaded) : 0));
+      const cached = phase === "initializing" ? allCached : false;
+      if (loaded === lastLoaded && total === lastTotal && cached === lastCached && phase === lastPhase) return;
+      lastLoaded = loaded;
+      lastTotal = total;
+      lastCached = cached;
+      lastPhase = phase;
+      const payload = {
+        loaded,
+        total,
+        cached,
+        part: phase === "initializing" ? parts : Math.min(parts, doneCount + 1),
+        parts,
+        phase,
+      };
+      if (url) payload.url = url;
+      emit(payload);
+    };
+    const out = await Promise.all(urls.map((url, i) =>
+      modelBytes(url, p => {
+        if (!p) return;
+        const f = files[i];
+        const pLoaded = Math.max(0, Number(p.loaded) || 0);
+        const pTotal = Math.max(0, Number(p.total) || 0);
+        if (pLoaded > f.loaded) f.loaded = pLoaded;
+        if (pTotal > f.total) f.total = pTotal;
+        if (f.total > 0 && f.loaded > f.total) f.total = f.loaded;
+        if (p.cached) f.cached = true;
+        emitProgress(p.url || url, "downloading");
+      }).then(bytes => {
+        const f = files[i];
+        f.done = true;
+        if (bytes.byteLength > f.loaded) f.loaded = bytes.byteLength;
+        if (f.total < f.loaded) f.total = f.loaded;
+        return bytes;
+      })
+    ));
+    emitProgress(null, "initializing");
+    return out;
+  }
+  async init(variant = "fp16", base = "models/", onProgress = null, expectedTotal = 0) {
     const prevVoc = this.sess.vocoder, prevVocUrl = this._vocoderUrl;
     if (this.base !== base) { this.base = base; this.cfg = null; this.variant = null; this.sess = {}; this._vocoderUrl = null; }
     this.cfg = this.cfg || await (await fetch(base + "config.json", { cache: "no-cache" })).json();
@@ -208,11 +231,9 @@ class SakhiyaWeb {
           : resolveUrl(base, "../../data/en_lexicon.tsv");
         lexP = SK.loadEnLexicon(lexUrl);
       }
-      const prog = createProgressAggregator(2, onProgress);
-      const [, encBytes, decBytes] = await Promise.all([
+      const [, [encBytes, decBytes]] = await Promise.all([
         this._ensureOrt(),
-        modelBytes(encUrl, prog.forFile(0)).then(b => { prog.finishFile(0, b.byteLength); return b; }),
-        modelBytes(decUrl, prog.forFile(1)).then(b => { prog.finishFile(1, b.byteLength); return b; }),
+        this._loadParts([encUrl, decUrl], onProgress, expectedTotal),
       ]);
       this.sess.c_enc = await createSessionWithFallback(encBytes, encUrl);
       this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
@@ -230,12 +251,9 @@ class SakhiyaWeb {
       const vocF = this.cfg.vocos_file || "mini_vocos.fp16.onnx";
       const sv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=101";
       const bbUrl = base + bbF + sv, cfmUrl = base + cfmF + sv, vocUrl = base + vocF + sv;
-      const prog = createProgressAggregator(3, onProgress);
-      const [, bbBytes, cfmBytes, vocBytes] = await Promise.all([
+      const [, [bbBytes, cfmBytes, vocBytes]] = await Promise.all([
         this._ensureOrt(),
-        modelBytes(bbUrl, prog.forFile(0)).then(b => { prog.finishFile(0, b.byteLength); return b; }),
-        modelBytes(cfmUrl, prog.forFile(1)).then(b => { prog.finishFile(1, b.byteLength); return b; }),
-        modelBytes(vocUrl, prog.forFile(2)).then(b => { prog.finishFile(2, b.byteLength); return b; }),
+        this._loadParts([bbUrl, cfmUrl, vocUrl], onProgress, expectedTotal),
       ]);
       this.sess.s_bb = await createSessionWithFallback(bbBytes, bbUrl);
       this.sess.s_cfm = await createSessionWithFallback(cfmBytes, cfmUrl);
@@ -848,6 +866,11 @@ class SakhiyaWeb {
     const isLong = sentChunks.length > 1;
     const scope = isLong ? "long_form" : "chunk";
     if (!sentChunks.length) {
+      if (isEn) {
+        const err = new Error("Sakhiya Laya EN speaks English text. Switch to a Nepali voice or enter English text.");
+        err.code = "NO_SPEAKABLE_ENGLISH";
+        throw err;
+      }
       const ms = performance.now() - t0;
       return { wav: new Float32Array(0), sr, ms, rtf: 0, norm, phones: "", mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
     }
@@ -902,11 +925,15 @@ class SakhiyaWeb {
     const encHasStress = !!(this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const maxLog = Math.log1p(400);
     const pieces = [], phs = [];
-    let gPrev = null;
+    let gPrev = null, enWordCount = 0;
     for (let ci = 0; ci < chunks.length; ci++) {
       const { text: chunk, gapMs, rateMult } = chunks[ci];
       const speed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
       const vo = isEn ? SK.vocaSymbolsEn(chunk, c.symbols) : SK.vocaSymbols(chunk, lang);
+      if (isEn) {
+        if (!vo.words || vo.words.length === 0) continue;
+        enWordCount += vo.words.length;
+      }
       const ids = vo.sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = vo.stress || new Array(ids.length).fill(0);
       phs.push(vo.sym.join(" "));
@@ -931,20 +958,21 @@ class SakhiyaWeb {
         T += fr;
       }
       if (T < 1) continue;
-      const useSplit = !!(c.split_band && Array.isArray(c.sound_kinds) && c.sound_kinds.length > 0);
-      const openLim = Number(c.open_limit || 7800.0);
-      const consLim = Number(c.consonant_limit || 2600.0);
+      const soundKinds = Array.isArray(c.sound_kind) ? c.sound_kind
+        : (Array.isArray(c.sound_kinds) ? c.sound_kinds : null);
+      const useSplit = !!(soundKinds && soundKinds.length > 0 && c.split_band !== false);
+      const openLim = Number(typeof c.open_limit === "number" ? c.open_limit : 7800.0);
+      const consLim = Number(typeof c.consonant_limit === "number" ? c.consonant_limit : 2600.0);
       const expH = new Float32Array(T * C);
       const ff = new Float32Array(T * 3);
       const vm = new Float32Array(T);
-      const mvf = useSplit ? new Float32Array(T) : null;
+      const frameKind = useSplit ? new Uint8Array(T) : null;
       let pos = 0;
       for (let i = 0; i < ids.length; i++) {
         const d = durs[i]; if (d <= 0) continue;
         const logd = Math.log1p(d) / 4.0;
         const isV = vowelSet.has(ids[i]) ? 1.0 : 0.0;
-        const kind = useSplit ? (c.sound_kinds[ids[i]] || 0) : 0;
-        const mvfVal = (kind === 1) ? openLim : ((kind === 2 || kind === 4) ? consLim : 0.0);
+        const kind = useSplit ? (soundKinds[ids[i]] || 0) : 0;
         const hOff = i * C;
         for (let o = 0; o < d; o++) {
           const rel = (o + 0.5) / d;
@@ -952,7 +980,7 @@ class SakhiyaWeb {
           for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
           ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
           vm[pos] = isV;
-          if (mvf) mvf[pos] = mvfVal;
+          if (frameKind) frameKind[pos] = kind;
           pos++;
         }
       }
@@ -962,6 +990,24 @@ class SakhiyaWeb {
         vowel_mask: new ort.Tensor("float32", vm, [1, T]),
         pitch_range: new ort.Tensor("float32", Float32Array.of(pitchRange), []),
       });
+      let mvf = null;
+      if (useSplit) {
+        const voicedF = decOut.voiced_f ? decOut.voiced_f.data : null;
+        mvf = new Float32Array(T);
+        for (let t = 0; t < T; t++) {
+          const kind = frameKind[t];
+          if (kind === 0 || kind === 3) {
+            mvf[t] = 0.0;
+          } else if (kind === 1) {
+            mvf[t] = openLim;
+          } else if (kind === 2 || kind === 4) {
+            const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
+            mvf[t] = isVoiced ? consLim : 0.0;
+          } else {
+            mvf[t] = 12000.0;
+          }
+        }
+      }
       const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
       const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
       const w = self.LayaSF.synthesize(
@@ -978,6 +1024,11 @@ class SakhiyaWeb {
       pieces.push(w);
       const effGap = Math.round(gapMs * pauseScale * sr / 1000);
       if (effGap > 0) pieces.push(new Float32Array(effGap));
+    }
+    if (isEn && enWordCount === 0) {
+      const err = new Error("Sakhiya Laya EN speaks English text. Switch to a Nepali voice or enter English text.");
+      err.code = "NO_SPEAKABLE_ENGLISH";
+      throw err;
     }
     let total = 0; for (const p of pieces) total += p.length;
     const wav = new Float32Array(total);

@@ -209,7 +209,14 @@ process.on("unhandledRejection", err => unhandled.push(err));
   assert.equal(tts.studio, false);
   assert.equal(tts.variant, "tiny");
   assert.ok(typeof tts.loadMs === "number" && tts.loadMs >= 0);
-  assert.deepEqual(progress[progress.length - 1], { loaded: 5000, total: 5000, cached: false });
+  assert.deepEqual(progress[progress.length - 1], {
+    loaded: 5000,
+    total: 5000,
+    cached: false,
+    part: 2,
+    parts: 2,
+    phase: "initializing",
+  });
 }
 
 // ---- Test 2: studio_flow starts _ensureOrt() and all 3 ONNX downloads concurrently, compiles sequentially ----
@@ -409,13 +416,20 @@ process.on("unhandledRejection", err => unhandled.push(err));
   steps.voc[1].resolve();
   await initP;
 
-  // Verify monotonic loaded and no premature loaded >= total with total > 0
+  // Verify monotonic loaded and only final initializing event signals completion
   for (let i = 1; i < events.length; i++) {
     assert.ok(events[i].loaded >= events[i - 1].loaded, `loaded must be monotonic: ${JSON.stringify(events)}`);
   }
-  const doneEvents = events.filter(e => e.total > 0 && e.loaded >= e.total);
-  assert.equal(doneEvents.length, 1, "Only final event should report loaded >= total with total > 0");
-  assert.deepEqual(doneEvents[0], { loaded: 6000, total: 6000, cached: false });
+  const initEvents = events.filter(e => e.phase === "initializing");
+  assert.equal(initEvents.length, 1, "Only final event should report phase='initializing'");
+  assert.deepEqual(initEvents[0], {
+    loaded: 6000,
+    total: 6000,
+    cached: false,
+    part: 3,
+    parts: 3,
+    phase: "initializing",
+  });
 }
 
 // 4b. Missing Content-Length on one file: total remains 0 while streaming, resolves to sum when done
@@ -462,7 +476,14 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   decDone.resolve();
   await initP;
-  assert.deepEqual(events[events.length - 1], { loaded: 2500, total: 2500, cached: false });
+  assert.deepEqual(events[events.length - 1], {
+    loaded: 2500,
+    total: 2500,
+    cached: false,
+    part: 2,
+    parts: 2,
+    phase: "initializing",
+  });
 }
 
 // 4c. All files cached -> cached: true only once all files report cached
@@ -501,7 +522,14 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
   f1.resolve();
   await initP;
-  assert.deepEqual(events[events.length - 1], { loaded: 3000, total: 3000, cached: true });
+  assert.deepEqual(events[events.length - 1], {
+    loaded: 3000,
+    total: 3000,
+    cached: true,
+    part: 2,
+    parts: 2,
+    phase: "initializing",
+  });
 }
 
 // 4d. Mixed cached + network -> cached stays false
@@ -526,7 +554,59 @@ process.on("unhandledRejection", err => unhandled.push(err));
   const tts = new sandbox.SakhiyaWeb();
   await tts.init("tiny", "models/sakhiya-laya/", p => events.push({ ...p }));
   assert.ok(events.every(e => e.cached === false), "cached must be false if any file was fetched over network");
-  assert.deepEqual(events[events.length - 1], { loaded: 3000, total: 3000, cached: false });
+  assert.deepEqual(events[events.length - 1], {
+    loaded: 3000,
+    total: 3000,
+    cached: false,
+    part: 2,
+    parts: 2,
+    phase: "initializing",
+  });
+}
+
+// 4e. expectedTotal > 0 provides immediate total while parallel downloads stream
+{
+  const f0 = deferred(), f1 = deferred();
+  const { sandbox } = createWorkerSandbox({
+    async fetch(url) {
+      if (url === ORT_SCRIPT_URL) return makeMockResponse("/* ort */");
+      if (url.endsWith("config.json")) return makeMockResponse(LAYA_CFG);
+      throw new Error("Unexpected fetch: " + url);
+    },
+    async mcGet(url, _warming, onProgress) {
+      if (url.includes("laya_enc")) {
+        onProgress({ loaded: 500, total: 1000, cached: false, url });
+        await f0.promise;
+        onProgress({ loaded: 1000, total: 1000, cached: false, url });
+        return new ArrayBuffer(1000);
+      }
+      await f1.promise;
+      onProgress({ loaded: 2000, total: 2000, cached: false, url });
+      return new ArrayBuffer(2000);
+    },
+    ortFactory() {
+      return { env: { wasm: {} }, InferenceSession: { create: async () => ({}) } };
+    },
+  });
+
+  const events = [];
+  const tts = new sandbox.SakhiyaWeb();
+  const initP = tts.init("tiny", "models/sakhiya-laya/", p => events.push({ ...p }), 3000);
+  await flushAsync(4);
+  assert.equal(events[events.length - 1].loaded, 500);
+  assert.equal(events[events.length - 1].total, 3000);
+  assert.equal(events[events.length - 1].phase, "downloading");
+  f0.resolve();
+  f1.resolve();
+  await initP;
+  assert.deepEqual(events[events.length - 1], {
+    loaded: 3000,
+    total: 3000,
+    cached: false,
+    part: 2,
+    parts: 2,
+    phase: "initializing",
+  });
 }
 
 // ---- Test 5: Error propagation on failed parallel fetch ----
