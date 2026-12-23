@@ -4,14 +4,57 @@
   const $ = s => document.querySelector(s);
   const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 
-  const MODELS = [
-    { id: "sakhiya-studio-mini", label: "Sakhiya Studio Mini", badge: "Default", badgeCls: "top", size: "13.4 MB", params: "7.9M", featured: true, note: "Near-Studio quality at 13.4 MB. 4-step Flow Matching + compact neural vocoder." },
-    { id: "sakhiya-laya", label: "Sakhiya Laya", badge: "5.1 MB", badgeCls: "top", size: "5.1 MB", params: "4.5M", featured: true, note: "Clean, expressive 4.5M source-filter voice with lively prosody and 9.8% closed-loop WER." },
-    { id: "v2b", label: "Sakhiya v2b", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Natural pacing, pauses, and emphasis." },
-    { id: "micro-am2", label: "Sakhiya 2 Lite", badge: "1.1 MB", badgeCls: "", size: "1.1 MB", params: "991K", note: "1M-param Laya source-filter voice with 9.3% closed-loop WER." },
-    { id: "nano", label: "Sakhiya 2 Nano", badge: "237 KB", badgeCls: "", size: "237 KB", params: "178K", note: "Compact 178K source-filter voice for slow connections." },
-    { id: "femto", label: "Sakhiya 2 Femto", badge: "57 KB", badgeCls: "", size: "57 KB", params: "36K", note: "Smallest Nepali voice we ship." },
+  const CLIP_KEY_BY_TIER = {
+    "sakhiya-studio-mini": "sakhiya-studio-mini",
+    "sakhiya-laya": "sakhiya-laya",
+    "sakhiya-2": "v2b",
+    "sakhiya-2-lite": "micro-am2",
+    "sakhiya-2-nano": "nano",
+    "sakhiya-2-femto": "femto",
+  };
+  const fmtSize = b => b < 1e6 ? Math.round(b / 1000) + " KB" : (b / 1e6).toFixed(b < 1e8 ? 1 : 0) + " MB";
+  const fmtParams = n => n >= 995e3 ? (n / 1e6).toFixed(1) + "M" : Math.round(n / 1e3) + "K";
+
+  let MODELS = [
+    { id: "sakhiya-studio-mini", tierId: "sakhiya-studio-mini", label: "Sakhiya Studio Mini", badge: "Default", badgeCls: "top", size: "13.4 MB", params: "7.9M", featured: true, note: "Default. Near-Studio quality with 4-step Flow Matching + compact neural vocoder (13.4 MB)." },
+    { id: "sakhiya-laya", tierId: "sakhiya-laya", label: "Sakhiya Laya", badge: "5.1 MB", badgeCls: "top", size: "5.1 MB", params: "4.5M", featured: true, note: "Compact & expressive. Clean, natural 4.5M source-filter voice with sub-10% closed-loop WER (5.1 MB)." },
+    { id: "v2b", tierId: "sakhiya-2", label: "Sakhiya 2", badge: "Flagship", badgeCls: "top", size: "10.5 MB", params: "9.7M", featured: true, note: "Best quality. Clear, natural Nepali speech with improved pacing, pauses and cleaner consonants." },
+    { id: "micro-am2", tierId: "sakhiya-2-lite", label: "Sakhiya 2 Lite", badge: "1.1 MB", badgeCls: "", size: "1.1 MB", params: "991K", note: "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB)." },
+    { id: "nano", tierId: "sakhiya-2-nano", label: "Sakhiya 2 Nano", badge: "237 KB", badgeCls: "", size: "237 KB", params: "178K", note: "Compact 178K source-filter voice for slow connections (237 KB)." },
+    { id: "femto", tierId: "sakhiya-2-femto", label: "Sakhiya 2 Femto", badge: "57 KB", badgeCls: "", size: "57 KB", params: "36K", note: "The smallest Nepali voice we ship (57 KB)." },
   ];
+
+  function modelsFromTiers(doc, manifest) {
+    const canonical = doc && doc.manifest_v1 && Array.isArray(doc.manifest_v1.models) ? doc.manifest_v1.models : null;
+    const raw = canonical || (doc && Array.isArray(doc.tiers) ? doc.tiers : null);
+    if (!raw || !raw.length) return MODELS;
+    const defaultId = (doc.manifest_v1 && doc.manifest_v1.default_model) || raw[0].id;
+    const clips = manifest && manifest.clips ? manifest.clips : null;
+    const filtered = clips ? raw.filter(m => Boolean(clips[CLIP_KEY_BY_TIER[m.id] || m.id])) : raw;
+    if (!filtered.length) return MODELS;
+    return filtered.map(m => {
+      const clipId = CLIP_KEY_BY_TIER[m.id] || m.id;
+      const bytes = (m.size && (m.size.bytes ?? m.size.int8_bytes)) ?? m.gguf_bytes ?? m.int8_bytes ?? 0;
+      const paramsNum = (m.artifacts && m.artifacts.params) ?? m.params ?? 0;
+      const size = bytes ? fmtSize(bytes) : "";
+      const params = paramsNum ? fmtParams(paramsNum) : "";
+      const isDefault = m.id === defaultId;
+      const isFlagship = m.id === "sakhiya-2";
+      const isFeatured = isDefault || m.id === "sakhiya-laya" || isFlagship;
+      const badge = isDefault ? "Default" : (isFlagship ? "Flagship" : size);
+      return {
+        id: clipId,
+        tierId: m.id,
+        label: m.label || m.id,
+        badge,
+        badgeCls: isFeatured ? "top" : "",
+        size,
+        params,
+        featured: isFeatured,
+        note: m.desc || "",
+      };
+    });
+  }
 
   let MANIFEST = null;
   const st = {
@@ -395,7 +438,7 @@
     if (kbdPlay) {
       kbdPlay.innerHTML = st.mode === "duel"
         ? "<code>A</code> / <code>B</code> Play candidate"
-        : "<code>1</code>–<code>4</code> Play model";
+        : `<code>1</code>–<code>${MODELS.length}</code> Play model`;
     }
     updateSeqBtn();
     if (st.mode === "all") renderGrid(); else renderDuel();
@@ -466,7 +509,7 @@
         $("#nextSent").click();
       } else if (e.key === "ArrowLeft") {
         $("#prevSent").click();
-      } else if (/^[1-4]$/.test(e.key) && st.mode === "all") {
+      } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= MODELS.length && st.mode === "all") {
         const cards = document.querySelectorAll("#grid .mcard[data-key]");
         const c = cards[Number(e.key) - 1];
         if (c) { st.seqPlaying = false; updateSeqBtn(); playKey(c.dataset.key, c.dataset.url); }
@@ -478,10 +521,13 @@
     });
   }
 
-  fetch("compare/manifest.json", { cache: "no-cache" })
-    .then(r => r.json())
-    .then(j => {
-      MANIFEST = j;
+  Promise.all([
+    fetch("compare/manifest.json", { cache: "no-cache" }).then(r => r.json()),
+    fetch("tiers.json", { cache: "no-cache" }).then(r => r.json()).catch(() => null),
+  ])
+    .then(([manifestDoc, tiersDoc]) => {
+      MANIFEST = manifestDoc;
+      if (tiersDoc) MODELS = modelsFromTiers(tiersDoc, manifestDoc);
       populatePickers();
       wire();
       renderAll();

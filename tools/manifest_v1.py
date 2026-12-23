@@ -19,11 +19,12 @@ from typing import Any
 
 SCHEMA_VERSION = "model-manifest.v1"
 VALID_MODALITIES = ("asr", "tts")
-VALID_PRECISIONS = ("int8", "fp16", "fp32", "q8_0", "mixed")
+VALID_PRECISIONS = ("int8", "fp16", "fp32", "q8_0", "mixed", "int8+fp16")
 
 ALLOWED_MANIFEST_KEYS = {"schema_version", "modality", "default_model", "note", "models"}
 ALLOWED_MODEL_KEYS = {
     "id", "label", "modality", "dir", "precision", "ready", "desc",
+    "supported_controls",
     "size", "latency", "metrics", "voices", "artifacts", "audio_contract",
 }
 ALLOWED_SIZE_KEYS = {
@@ -202,7 +203,7 @@ def upgrade_tts_manifest(legacy: dict[str, Any]) -> dict[str, Any]:
         if prec not in VALID_PRECISIONS:
             prec = "int8"
 
-        canonical_models.append({
+        entry: dict[str, Any] = {
             "id": str(t["id"]),
             "label": t.get("label") or str(t["id"]),
             "modality": "tts",
@@ -250,7 +251,10 @@ def upgrade_tts_manifest(legacy: dict[str, Any]) -> dict[str, Any]:
                 "mastering": "peak_0.89_rms_0.085_roomtone_-62db",
                 "eval_clean_supported": True,
             },
-        })
+        }
+        if isinstance(t.get("supported_controls"), list):
+            entry["supported_controls"] = list(t["supported_controls"])
+        canonical_models.append(entry)
 
     manifest_v1 = {
         "schema_version": SCHEMA_VERSION,
@@ -327,6 +331,10 @@ def validate_manifest(doc: Any) -> list[str]:
             errors.append(f"{pfx}.precision must be one of {VALID_PRECISIONS}")
         if "ready" in entry and not isinstance(entry["ready"], bool):
             errors.append(f"{pfx}.ready must be a boolean")
+        if "supported_controls" in entry:
+            sc = entry["supported_controls"]
+            if not isinstance(sc, list) or not all(isinstance(c, str) and c for c in sc):
+                errors.append(f"{pfx}.supported_controls must be an array of non-empty strings")
 
         sz = entry.get("size")
         if not isinstance(sz, dict):

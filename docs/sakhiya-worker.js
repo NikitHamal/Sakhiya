@@ -7,7 +7,7 @@ self.window = self;
 const WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
 let tts = null, ready = null, queue = Promise.resolve();
 let cancelledThrough = 0;
-let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false;
+let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false;
 const post = (m, t) => self.postMessage(m, t || []);
 
 function load(cfg) {
@@ -83,26 +83,39 @@ async function loadModelFromUrl(cfg, modelUrl) {
     const lexUrl = (self.SAKHIYA_BASE || cfg.base || "") + lexRel;
     enLexP = self.SK.loadEnLexicon(lexUrl).catch(() => false);
   }
+  let wasmP = Promise.resolve();
+  if (!ggufPreloaded && parsed && parsed.single_graph && !parsed.studio_flow && !parsed.laya_sf && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function") {
+    ggufPreloaded = true;
+    const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
+    wasmP = self.SakhiyaGGUF.preload(wasmBase).catch(() => { ggufPreloaded = false; return null; });
+  }
   let lastModelPost = 0;
   try {
     const expectedBytes = Number(cfg.expectedBytes) || 0;
-    await engine.init('tiny', modelUrl, p => {
-      const now = performance.now();
-      const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
-      if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
-      lastModelPost = now;
-      const msg = {
-        type: "status", id: cfg.id, stage: "model",
-        loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
-      };
-      if (p.phase) msg.phase = p.phase;
-      if (typeof p.part === "number") msg.part = p.part;
-      if (typeof p.parts === "number") msg.parts = p.parts;
-      post(msg);
-    }, expectedBytes);
+    await Promise.all([
+      wasmP,
+      engine.init('tiny', modelUrl, p => {
+        const now = performance.now();
+        const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
+        if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
+        lastModelPost = now;
+        const msg = {
+          type: "status", id: cfg.id, stage: "model",
+          loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
+        };
+        if (p.phase) msg.phase = p.phase;
+        if (typeof p.part === "number") msg.part = p.part;
+        if (typeof p.parts === "number") msg.parts = p.parts;
+        post(msg);
+      }, expectedBytes),
+    ]);
   } catch (err) {
-    await releaseSessions(engine.sess);
-    engine.sess = {};
+    if (typeof engine.disposeSessions === "function") {
+      try { await engine.disposeSessions(); } catch (_) {}
+    } else {
+      await releaseSessions(engine.sess);
+      engine.sess = {};
+    }
     throw err;
   }
   if (enLexP) await enLexP;
@@ -132,11 +145,7 @@ async function init(cfg) {
       throw err;
     });
   }
-  const modelP = loadModel(cfg);
-  const wasmP = (self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function")
-    ? self.SakhiyaGGUF.preload(cfg.base + "wasm/").catch(() => null)
-    : Promise.resolve();
-  const [, , info] = await Promise.all([frontendReady, wasmP, modelP]);
+  const [, info] = await Promise.all([frontendReady, loadModel(cfg)]);
   installNormalizeWrapper();
   return info;
 }
@@ -148,10 +157,10 @@ function engineOptions(o) {
   const spk = (tts.cfg.spk2id || {})[tts.cfg.default_speaker || "sakhiya"] ?? Number(tts.cfg.default_spk || 0);
   return {
     lang: (tts.cfg && tts.cfg.lang) || o.lang || "ne", spk, style: "neutral",
-    rate: (tts.cfg.base_rate ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),
+    rate: (tts.cfg.base_rate ?? tts.cfg.default_speed ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),
     pause_scale: base.pause_scale * n(o.pause, 1),
-    expression: n(o.expression, 1),
     pitch_scale: base.pitch_scale * n(o.expression, 1),
+    expression: n(o.expression, tts.cfg.default_pitch_range ?? 1),
     pitch_shift: (ctl ? -0.02 : base.pitch_shift) + n(o.pitch, 0),
     energy_scale: base.energy_scale,
     eval_clean: !!o.eval_clean
@@ -195,7 +204,9 @@ self.onmessage = e => {
   } else if (m.type === "switchModel") {
     queue = queue.then(async () => {
       if (ready) { try { await ready; } catch (_) {} }
-      if (tts && tts.sess) {
+      if (tts && typeof tts.disposeSessions === "function") {
+        try { await tts.disposeSessions(); } catch (_) {}
+      } else if (tts && tts.sess) {
         for (const s of Object.values(tts.sess)) {
           if (!s) continue;
           try {

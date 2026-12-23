@@ -184,6 +184,53 @@
     if (w.endsWith("ह") && w !== "वाह" && ph.length && ph[ph.length - 1] === "h") ph.push("ʌ");
     return ph;
   }
+  // Where one written word is really two (नेपालबीच, राजनीतिको, मोटरसाइकल): cut at the seam and say each half the way it is said alone.
+  // The tables come from the NVDA add-on's text/joints.py, copied here by nvda/tools/build_text.py; nvda/tests/test_text.py checks that both agree.
+  const J_LOAN_ROOTS = new Set(["आवश्यक", "आवाज", "किवर्ड", "कुवा", "जवाफ", "जुवा", "तिवारी", "देवर", "धुवा", "नवाब", "नेटवर्क", "पासवर्ड", "फायरवाल", "बुवा", "मेवा", "वर्क", "वर्ल्ड", "वाइफाइ", "वाइल्ड", "वाक्य", "वाच", "वाचक", "वाणी", "वातावरण", "वान", "वायु", "वार", "वार्ता", "वालमार्ट", "वालेट", "वाशिंगटन", "वाह", "वाहवाही", "विकिपिडिया", "विकी", "विन्डोज", "वेब", "वेबसाइट", "सफ्टवेयर", "सवाल", "सेवा", "हवाइ", "हवाई", "हार्डवेयर"]);
+  const JOINTS = {"cases": ["को", "का", "की", "कै", "ले", "लाई", "लाइ", "मा", "मै", "बाट", "बाटै", "सँग", "संग", "सँगै", "संगै", "हरू", "हरु", "सम्म", "सम्मै", "देखि", "देखी", "पछि", "पछी", "भन्दा", "द्वारा", "भित्र", "भित्रै", "बाहिर", "तिर", "तिरै", "तर्फ", "नजिक", "पनि", "नै", "समेत", "जस्तो", "जस्ता", "जस्ती", "जस्तै", "चाहिँ", "चाहिं"], "after": ["अनुसार", "अन्तर्गत", "अनुरूप", "अनुकूल", "अघि", "अगाडि", "पछाडि", "बिच", "बीच", "मध्ये", "बिना", "विना", "मुनि", "माथि", "सामु", "समक्ष", "बाहेक", "बमोजिम", "बारे", "विपरीत", "विरुद्ध", "विरूद्ध", "बिरुद्ध", "मार्फत", "लगायत", "सम्बन्धी", "सहित", "रहित", "साथ", "सित", "वश", "निकट", "लगत्तै", "भरि", "भरी", "भर", "पटक", "पल्ट", "वटा", "वटै", "ओटा", "ओटै", "जना", "जनै", "दिने", "दिवसीय", "वर्षीय", "वर्षे", "पन"], "names": ["बहादुर", "प्रसाद", "कुमार", "कुमारी", "सिंह", "शमशेर", "शम्शेर", "सम्शेर", "समशेर", "नारायण", "नाथ", "देवी", "देव", "राज", "लाल", "चन्द्र", "चन्द", "कृष्ण", "मणि", "माया", "मोहन", "दास", "दत्त", "राम", "वीर", "बीर", "जङ्ग", "जंग", "गोपाल"], "nouns": ["वाद", "वादी", "वाचक", "विहीन", "हीन", "शास्त्र", "शास्त्री", "शास्त्रीय", "मुक्त", "योग्य", "मय", "बद्ध", "मैत्री", "कर्मी", "विरोधी", "क्षेत्र", "विद्", "विज्ञान", "काल", "कालीन", "कालिन", "स्तर", "स्तरीय", "स्वरूप", "शक्ति", "शैली", "प्रधान", "सेवा", "सेवी", "जीवन", "यात्रा", "वर्ष", "भूमि", "रेखा", "कार", "कथा", "गीत", "चित्र", "माला", "पानी", "डाँडा", "गाउँ", "पोखरी", "टार", "गृह", "मार्ग", "खण्ड", "प्रिय", "भक्त", "भक्ति", "गञ्ज", "परिवार", "दरबार", "दरवार", "पत्र", "पत्रिका", "दूत", "संस्था", "स्थित", "झगडा", "धनी", "धुरी", "पालुवा", "खर्च", "काम", "बारी", "बजार", "बास", "मैदान", "सम्पन्न", "सम्बद्ध", "प्रेमी", "नायक", "धारा", "दाता", "धारी", "ध्वज", "पालिका", "बालिका", "समय"], "loans": ["ल्यान्ड", "ल्याण्ड", "साइकल", "वर्क", "वर्ड", "फाइनल", "नेसनल", "नेशनल", "टबल", "कप", "कम", "होम", "लेट", "सिप", "शिप", "अप", "आउट", "अफ", "पोर्ट", "टाइम", "वेयर", "बोर्ड", "कार्ड", "बक्स", "रुम", "सेट", "लिस्ट"], "break": ["अनुसार", "अन्तर्गत", "बिरुद्ध", "मार्फत", "लगायत", "विरुद्ध", "विरूद्ध", "सम्बन्धी", "सहित"], "native": ["एक", "घर", "छ"], "stays": ["गुण"], "keeps": ["अप", "अव", "उप", "नर", "नव", "रण"], "bareWords": ["अजमेर", "आमेर", "कुबेर", "कुलडाउन", "कुवेर", "केपटाउन", "क्राउन", "चित्तल", "जाहेर", "टाउन", "डाउन", "डाउनटाउन", "नर्थ", "पित्तल", "प्लेलिष्ट", "ब्राउन", "मित्तल", "मुंगेर", "लकडाउन", "लिष्ट", "शटडाउन", "शाकुन्तल", "शेर", "सत्तल", "सन्तल", "सफ्टवेर", "साउन", "सेर", "स्म्याकडाउन", "हेरफेर"], "whole": "^(?:.*विकसित|.*[पव]स्थित|.*पकार|गणतन्त्र|ज[बव]रजस्ती|.*[ािीुूेो]समय)$", "open": "^.+?[क-ह](?=[अआ].)", "short": "^(?:[क-ह]्)*(?:[क-ह]|[अइउ])[क-ह]?$", "bare": "(?:शेर|(?:[ीिूो]|रा|पा|सम|्)तल|खातिर|(?:्या|े|उ|ब्रा|फ|ग्रा|ो)ण्ड|(?:[^घ]ण्ट)|(?:म्युनि|ग|पो|टे|ट्र|रे|गे|बे|ओइ|फा|को)ष्ट|[^त]्स|(?:ट|मेलब|य|पो|ड)र्न|(?:फ|फा|ला|आ|टो|ट)र्म|[म्सनटडज]बर्ग|[^प]ल्ट|(?:ा|ो|ह|ज)र्ज|[^क]म्प|(?:ि|ह|ो|फ)ल्क|(?:हे|प)ल्प|फिल्द|(?:शा|को|क)र्प|स्टर्ब|(?:ले|ना|सि)न्थ|(?:फो|ब)र्थ|(?:ल|इ|फ्रे|लि|ब्रा|बे)ञ्च|ट्च)$", "notBare": "^(?:तलतल)$", "full": "(?:न्दर्भ|गर्भ|^तर्क|वितर्क|कुतर्क|म्पर्क|(?:^अ|या|ा|ल|ट|स|श|प)ङ्क)$", "notFull": "(?:बै|बैं|^ब्या|^ट्या|^थ्या|फ्रा|फ्रया|फ्र्या|ब्ला|प्ला)ङ्क$", "spell": [["ऱ", "र"], ["^(आइत|आईत|सोम|मङ्गल|मंगल|बुध|बिही|शुक्र|शनि|दर|तर)वार", "$1बार"], ["गञ्ज$", "गन्ज"], ["(.[रटनकसचडमपगवभय]ि)ङ्ग$", "$1ङ"], ["गुरुङ्ग", "गुरुङ"], ["^संग्राम", "सङ्ग्राम"]]};
+  const J_KIND = {}; for (const k of ["nouns", "loans", "names", "after", "cases"]) for (const w of JOINTS[k]) J_KIND[w] = k;
+  const J_LONGEST = Math.max(...Object.keys(J_KIND).map(w => w.length));
+  const J_RX = {}; for (const k of ["whole", "open", "short", "bare", "notBare", "full", "notFull"]) J_RX[k] = new RegExp(JOINTS[k]);
+  const J_SPELL = JOINTS.spell.map(([p, by]) => [new RegExp(p, "g"), by]);
+  const isCons = c => c >= "क" && c <= "ह";
+  function seam(w) {
+    if ((SK.inLexicon && SK.inLexicon(w)) || J_LOAN_ROOTS.has(w) || J_RX.whole.test(w)) return null;
+    for (let n = Math.min(J_LONGEST, w.length - 2); n > 1; n--) {
+      const end = w.slice(-n), kind = Object.prototype.hasOwnProperty.call(J_KIND, end) ? J_KIND[end] : null;
+      if (!kind) continue;
+      const stem = w.slice(0, -n), last = stem[stem.length - 1];
+      if (kind === "cases") {
+        if (last === "ं" && isCons(stem[stem.length - 2])) return null;   // कलंकी, शंका
+        return [stem, end];
+      }
+      if (!isCons(last)) {
+        if (JOINTS.break.includes(end) && end[0] === "अ" && last !== "्") return [stem, end];
+        continue;
+      }
+      if (kind === "names" && JOINTS.keeps.includes(stem)) continue;
+      if (kind === "nouns" && (JOINTS.stays.includes(stem) || (J_RX.short.test(stem) && !JOINTS.native.includes(stem)))) continue;
+      return [stem, end];
+    }
+    const m = w.match(J_RX.open);   // मानवअधिकार
+    return m && !(SK.splitAcronymWord && SK.splitAcronymWord(w)) ? [m[0], w.slice(m[0].length)] : null;
+  }
+  const loanW = (w, ph) => w[0] === "व" && ph[0] === "b" ? ["w"].concat(ph.slice(1)) : ph;
+  function sayWord(w) {
+    w = w.normalize("NFC").trim();
+    for (const [rx, by] of J_SPELL) w = w.replace(rx, by);
+    const cut = seam(w);
+    if (cut) {
+      let a = sayWord(cut[0]), b = sayWord(cut[1]);
+      if (J_KIND[cut[1]] === "loans") { a = loanW(cut[0], a); b = loanW(cut[1], b); }
+      return a.concat(JOINTS.break.includes(cut[1]) ? ["|"] : [], b);
+    }
+    const ph = v4(w).slice(), end = ph[ph.length - 1];
+    if (end === "ʌ" && ph.length > 2 && (JOINTS.bareWords.includes(w) || (J_RX.bare.test(w) && !J_RX.notBare.test(w)))) ph.pop();
+    else if (ph.length && isCons(w[w.length - 1]) && end !== "ʌ" && J_RX.full.test(w) && !J_RX.notFull.test(w)) ph.push("ʌ");
+    return ph;
+  }
+  // The vowel before प्ट or फ्ट is stressed too (हेलिकप्टर, इजिप्ट): without it the voices lose the p.
+  const beforePT = (phs, i) => phs[i + 2] === "ʈ" && (phs[i + 1] === "p" || phs[i + 1] === "pʰ");
   // Sentence-context pronunciation (g2p.context_phones / SK.contextPhones): infinitive दिन -> 'dina', bare एघार/अठार keep final schwa.
   function ctxFix(phs, ctx, i, on) {
     if (!on || !SK.contextPhones) return phs;
@@ -210,11 +257,11 @@
       }
       const wc = p.replace(/[^\u0900-\u097F]/g, ""); if (!wc) continue;
       if (!PAUSE.has(sym[sym.length - 1])) { sym.push("|"); st.push(0); }
-      const phs = ctxFix(v4(wc), ctx, pi, effLang === "ne"); let seen = false; const spanA = sym.length;
+      const phs = ctxFix(sayWord(wc), ctx, pi, effLang === "ne"); let seen = false; const spanA = sym.length;
       for (let i = 0; i < phs.length; i++) {
         const ph = phs[i]; if (!known.has(ph)) continue;
         sym.push(ph);
-        if (VOWELS.has(ph)) { if (ph.includes(T)) st.push(2); else if (!seen) { st.push(1); seen = true; } else st.push(0); }
+        if (VOWELS.has(ph)) { if (ph.includes(T)) st.push(2); else if (!seen || beforePT(phs, i)) { st.push(1); seen = true; } else st.push(0); }
         else if (i + 1 < phs.length && phs[i + 1] === ph) st.push(2); else st.push(0);
       }
       words.push([wc, spanA, sym.length]);
@@ -376,11 +423,11 @@
         for (const sub of normPiece.split(/\s+/).filter(Boolean)) {
           const wc = sub.replace(/[^\u0900-\u097F]/g, ""); if (!wc) continue;
           if (!PAUSE.has(sym[sym.length - 1])) { sym.push("|"); st.push(0); }
-          const phs = ctxFix(v4(wc), ctx, pi, lang !== "sa" && wc === ctx[pi]); let seen = false; const spanA = sym.length;
+          const phs = ctxFix(sayWord(wc), ctx, pi, lang !== "sa" && wc === ctx[pi]); let seen = false; const spanA = sym.length;
           for (let i = 0; i < phs.length; i++) {
             const ph = phs[i]; if (!known.has(ph)) continue;
             sym.push(ph);
-            if (VOWELS.has(ph)) { if (ph.includes(T)) st.push(2); else if (!seen) { st.push(1); seen = true; } else st.push(0); }
+            if (VOWELS.has(ph)) { if (ph.includes(T)) st.push(2); else if (!seen || beforePT(phs, i)) { st.push(1); seen = true; } else st.push(0); }
             else if (i + 1 < phs.length && phs[i + 1] === ph) st.push(2); else st.push(0);
           }
           words.push([wc, spanA, sym.length]);
@@ -788,7 +835,7 @@
     sym.push("<eos>"); st.push(0);
     return { sym, stress: st, words, norm, hasSpeech: words.length > 0 };
   }
-  SK.v4Word = v4; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
+  SK.v4Word = sayWord; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
   SK.setBiEnLexicon = setBiEnLexicon; SK.loadBiEnLexicon = loadBiEnLexicon; SK.hasBiEnLexicon = () => _biEnLexLoaded;
   SK.normalizeEn = normalizeEn; SK.en76Word = en76Word; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
   SK.EN_LEXICON_URL = EN_LEXICON_URL; SK.setEnLexicon = setEnLexicon; SK.loadEnLexicon = loadEnLexicon;

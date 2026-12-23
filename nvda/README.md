@@ -1,0 +1,58 @@
+# Sakhiya for NVDA
+
+An add-on that gives the [NVDA](https://www.nvaccess.org/) screen reader fast, natural Nepali voices: **Sakhiya Laya** and the tiny **Sakhiya 2 Lite**, with Sakhiya Laya EN for English. The help for users is in [addon/doc/en/readme.html](addon/doc/en/readme.html) and [addon/doc/ne/readme.html](addon/doc/ne/readme.html).
+
+**Status:** 0.9, not yet tried in a real NVDA. It is tested with NVDA's own driver classes, a pretend sound card and the real DLLs on Windows Python 3.7, 3.11, 3.13 and 3.14 under Wine.
+
+## Build
+
+```sh
+python3 build.py          # -> build/sakhiya-0.9.0.nvda-addon
+python3 build.py --clean  # the same, from nothing
+```
+
+It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. The DLLs, voices and English lexicon are made from this repository and are not checked in.
+
+## How it works
+
+| Part | What it does |
+|---|---|
+| `engine/` | The speech engine in plain C, about 150 KB with nothing to install. It runs the int8 weights directly, uses AVX2 when the processor has it and SSE2 when not, shares work between cores, and hands out sound while it is still being made. |
+| `addon/synthDrivers/sakhiya/__init__.py` | The NVDA driver: settings, and NVDA's speech commands. |
+| `addon/synthDrivers/sakhiya/speaker.py` | The speaking thread: cancelling, index marks, pauses, and a store of short things said often. |
+| `addon/synthDrivers/sakhiya/text/` | Text to phonemes: Nepali, English, numbers, Nepali in English letters, single characters. |
+| `tools/convert_voice.py` | ONNX voice to `.skv`, the engine's format. |
+| `tools/build_text.py` | `text/nepali.py` from the training repository's rules, and the English lexicon. |
+
+A phrase with any Devanagari goes to the Nepali voice, English words included. A phrase only in Latin letters goes to the English voice, unless it looks like Nepali typed in English letters.
+
+Above 1.25 times normal speed the engine makes speech at 1.25 and shortens the finished frames. At 2 times this gave 15% character errors when read back by Shrota ASR, against 40% when the network itself was asked to speak that fast.
+
+## Speed
+
+Time from NVDA's `speak` to the first sound handed to the player, on a 4 core 2.1 GHz Xeon, 64 bit:
+
+| | short word | sentence of ten words | said before |
+|---|---|---|---|
+| Sakhiya 2 Lite | 5 ms | 9 ms | under 1 ms |
+| Sakhiya Laya | 11 ms | 33 ms | under 1 ms |
+
+NVDA's own sound buffer comes on top. On one core without AVX2, a long Laya sentence takes about 110 ms, so Lite is the one for old computers.
+
+## Test
+
+```sh
+./engine/build.sh linux
+python3 tests/test_engine.py            # the engine against ONNX Runtime and the website's vocoder
+python3 tests/test_text.py [TTS_REPO]   # pronunciation against the website, odd text, index marks
+SAKHIYA_LIB=$PWD/build/libsakhiya.so python3 tests/test_driver.py [NVDA/source]
+python3 tests/speed.py
+```
+
+With Python 3.14 and NVDA's source, `test_driver.py` uses NVDA's own driver classes; otherwise it uses small stand-ins.
+
+## Licence
+
+The code in this folder is free software: you can redistribute it and change it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2 or (at your option) any later version. It comes without any warranty. See [LICENSE](LICENSE). Copyright (C) 2026 Nikit Hamal.
+
+The voices are separate components under the [Sakhiya Preview Model License](../LICENSE-MODELS.md).

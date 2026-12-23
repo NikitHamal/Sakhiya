@@ -1,0 +1,173 @@
+"""Drives the add-on as NVDA does: python test_driver.py [NVDA's source folder]
+
+On Linux set SAKHIYA_LIB to build/libsakhiya.so; on Windows the add-on's DLL is used.
+"""
+import os
+import random
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import fake_nvda  # noqa: E402
+
+source = sys.argv[1] if len(sys.argv) > 1 and sys.version_info >= (3, 14) else None
+log = fake_nvda.install(source)
+sys.path.insert(0, os.path.join(os.environ.get("SAKHIYA_ADDON") or os.path.join(HERE, "..", "addon"), "synthDrivers"))
+import sakhiya  # noqa: E402
+import synthDriverHandler as H  # noqa: E402
+from speech.commands import BreakCommand, CharacterModeCommand, IndexCommand, LangChangeCommand, PitchCommand  # noqa: E402
+
+bad, events, done = 0, [], threading.Event()
+
+
+def check(name, ok, note=""):
+    global bad
+    bad += not ok
+    print("ok  " if ok else "FAIL", name, note)
+    sys.stdout.flush()
+
+
+def on_index(synth=None, index=None):
+    events.append(index)
+
+
+def on_done(synth=None):
+    events.append("done")
+    done.set()
+
+
+H.synthIndexReached.register(on_index)
+H.synthDoneSpeaking.register(on_done)
+player_type = fake_nvda.WavePlayer
+player_type.SPEED = 8.0
+
+
+def speak(seq, wait=20):
+    """-> (events, seconds of sound heard, ms to the first sound)"""
+    p = player_type.last
+    del events[:]
+    del p.heard[:]
+    done.clear()
+    p.first_fed = None
+    t = time.perf_counter()
+    synth.speak(seq)
+    if wait:
+        assert done.wait(wait), "never finished"
+    return list(events), sum(map(len, p.heard)) / 48000.0, 1e3 * ((p.first_fed or t) - t)
+
+
+check("available", sakhiya.SynthDriver.check())
+t = time.perf_counter()
+synth = sakhiya.SynthDriver()
+print("     started in %.0f ms, Python %s" % (1e3 * (time.perf_counter() - t), sys.version.split()[0]))
+H._curSynth = synth
+synth.initSettings()
+if source:
+    import config
+
+    c = config.conf["speech"]["sakhiya"]
+    check("settings saved", c.get("voice") == "laya" and c.get("rate") == 50 and c.get("englishVoice") is True, dict(c))
+speak(["नमस्ते hello"])
+
+got, secs, ms = speak([IndexCommand(1), "नमस्ते, म सखिया हुँ।", IndexCommand(2), "Settings button", IndexCommand(3)])
+check("index marks in order, then done", got == [1, 2, 3, "done"], got)
+check("sound", 1.5 < secs < 6, "%.2f s" % secs)
+for seq in ([], [""], ["  "], [IndexCommand(5)], ["😀", IndexCommand(6)], [IndexCommand(7), "..."]):
+    got, _, _ = speak(seq)
+    check("nothing to say still finishes: %r" % (seq,), got == [i.index for i in seq if isinstance(i, IndexCommand)] + ["done"], got)
+got, _, _ = speak([CharacterModeCommand(True), "क", IndexCommand(1), "a", IndexCommand(2), "ि", CharacterModeCommand(False), IndexCommand(3)])
+check("characters", got == [1, 2, 3, "done"], got)
+for c in "कठnews":  # typed letters: heard at once, long enough to tell, and not said three times
+    secs = speak([CharacterModeCommand(True), c])[1]
+    x = memoryview(b"".join(player_type.last.heard)).cast("h")
+    quiet = next(i for i, v in enumerate(x) if abs(v) > 160) / 24.0
+    check("letter " + c, 0.15 < secs < 0.95 and quiet < 10, "%.2f s, %.0f ms of silence first" % (secs, quiet))
+a = speak(["घर"])[1]
+b = speak(["घर", BreakCommand(500), "घर"])[1]
+check("break", 0.45 < b - 2 * a < 0.7, "%.2f s" % (b - 2 * a))
+
+
+def pitch_of(data):
+    import array
+
+    x = array.array("h")
+    x.frombytes(b"".join(data))
+    x = [float(v) for v in x[len(x) // 3: len(x) // 3 + 2400]]
+    best = max(range(50, 200), key=lambda k: sum(x[i] * x[i + k] for i in range(0, 2000, 2)))
+    return 24000.0 / best
+
+
+speak([CharacterModeCommand(True), "a"])
+low = pitch_of(player_type.last.heard)
+speak([CharacterModeCommand(True), PitchCommand(offset=30), "a"])
+high = pitch_of(player_type.last.heard)
+check("capitals are said higher", 1.1 < high / low < 1.6, "%.0f Hz, %.0f Hz" % (low, high))
+
+for voice in ("lite", "laya"):
+    synth.voice = voice
+    text = "आज मौसम निकै रमाइलो र शान्त छ"
+    lengths = []
+    for rate, boost in ((0, False), (50, False), (100, False), (100, True)):
+        synth.rate, synth.rateBoost = rate, boost
+        lengths.append(speak([text])[1])
+    synth.rate, synth.rateBoost = 50, False
+    check("%s: faster is shorter" % voice, all(x > 1.25 * y for x, y in zip(lengths, lengths[1:])), " ".join("%.2f s" % x for x in lengths))
+    words = "घर फाइल सेटिङ पानी बत्ती स्कुल किताब कलम ढोका झ्याल Desktop Settings Chrome Volume Network Printer".split()
+    for w in words:  # each once, so nothing comes from the store
+        time.sleep(0.01)
+    ms = sorted(speak([w + " " + voice[0]])[2] for w in words)
+    print("     %s: first sound after %.0f ms (middle), %.0f ms (slowest) for short words" % (voice, ms[len(ms) // 2], ms[-1]))
+    long_ = speak(["नेपालको राजधानी काठमाडौँ हिमालको काखमा रहेको एउटा ऐतिहासिक सहर हो।"])[2]
+    again = [speak(["घर"])[2] for _ in range(3)][-1]
+    print("     %s: %.0f ms for a sentence of ten words, %.1f ms for a word said before" % (voice, long_, again))
+synth.englishVoice = False
+check("Nepali voice reads English", speak(["Save file"])[0] == ["done"])
+synth.englishVoice = True
+try:
+    synth.voice = "nobody"
+    check("unknown voice refused", False)
+except ValueError:
+    check("unknown voice refused", True)
+
+# cancel: silence at once, nothing from before is heard afterwards, no late index or done
+player = player_type.last
+player_type.SPEED = 1.0
+long_text = ["नेपालको राजधानी काठमाडौँ हिमालको काखमा रहेको एउटा ऐतिहासिक सहर हो। " * 6, IndexCommand(99)]
+rnd, worst, late = random.Random(1), 0.0, 0
+for n in range(60):
+    speak(long_text, wait=0)
+    time.sleep(rnd.random() * 0.06)
+    t = time.perf_counter()
+    synth.cancel()
+    worst = max(worst, time.perf_counter() - t)
+    del events[:]
+    time.sleep(0.03)
+    fed = player.fed
+    time.sleep(0.02)
+    late += bool(player.playing) or player.fed != fed or bool(events)
+check("cancel is instant", worst < 0.05, "%.1f ms at worst" % (worst * 1e3))
+check("nothing is heard after cancel", late <= 0, "%d of 60" % late)
+player_type.SPEED = 8.0
+for n in range(150):  # arrowing quickly through a list
+    synth.speak([rnd.choice(["Settings", "फाइल", "घर जाऔँ", "Volume 50", "x"]), IndexCommand(n)])
+    if rnd.random() < 0.9:
+        synth.cancel()
+got = speak(["अन्तिम", IndexCommand(1000)])[0]
+check("still speaking after 150 quick cancels", got[-2:] == [1000, "done"], got[-3:])
+synth.speak(long_text)
+time.sleep(0.1)
+synth.pause(True)
+time.sleep(0.1)
+held = len(player.heard)
+time.sleep(0.2)
+check("pause holds", len(player.heard) == held)
+synth.pause(False)
+time.sleep(0.2)
+check("resume goes on", len(player.heard) > held)
+t = time.perf_counter()
+synth.terminate()
+check("closes quickly while speaking", time.perf_counter() - t < 1.0 and not synth._speaker._thread.is_alive(), "%.0f ms" % (1e3 * (time.perf_counter() - t)))
+check("nothing in NVDA's log", not log.errors, "\n".join(log.errors[:3]))
+os._exit(1 if bad else 0)
