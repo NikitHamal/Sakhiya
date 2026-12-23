@@ -12,7 +12,7 @@ from .nepali import C, G2P_LEX, LOAN_W_ROOTS, _split_acronym_word, g2p_v4_word
 CASES = """को का की कै ले लाई लाइ मा मै बाट बाटै सँग संग सँगै संगै हरू हरु सम्म सम्मै देखि देखी पछि पछी भन्दा द्वारा भित्र भित्रै बाहिर तिर तिरै
 तर्फ नजिक पनि नै समेत जस्तो जस्ता जस्ती जस्तै चाहिँ चाहिं""".split()
 # words written onto the noun before them
-AFTER = """अनुसार अन्तर्गत अनुरूप अनुकूल अघि अगाडि पछाडि बिच बीच मध्ये बिना विना मुनि माथि सामु समक्ष बाहेक बमोजिम बारे विपरीत विरुद्ध विरूद्ध बिरुद्ध
+AFTER = """आमा अनुसार अन्तर्गत अनुरूप अनुकूल अघि अगाडि पछाडि बिच बीच मध्ये बिना विना मुनि माथि सामु समक्ष बाहेक बमोजिम बारे विपरीत विरुद्ध विरूद्ध बिरुद्ध
 मार्फत लगायत सम्बन्धी सहित रहित साथ सित वश निकट लगत्तै भरि भरी भर पटक पल्ट वटा वटै ओटा ओटै जना जनै दिने दिवसीय वर्षीय वर्षे पन""".split()
 # second halves of names
 NAMES = """बहादुर प्रसाद कुमार कुमारी सिंह शमशेर शम्शेर सम्शेर समशेर नारायण नाथ देवी देव राज लाल चन्द्र चन्द कृष्ण मणि माया मोहन दास दत्त राम वीर बीर जङ्ग जंग गोपाल""".split()
@@ -22,7 +22,7 @@ NOUNS = """वाद वादी वाचक विहीन हीन शा�
 परिवार दरबार दरवार पत्र पत्रिका दूत संस्था स्थित झगडा धनी धुरी पालुवा खर्च काम बारी बजार बास मैदान सम्पन्न सम्बद्ध प्रेमी नायक धारा दाता धारी ध्वज पालिका बालिका समय""".split()
 # second halves of borrowed words
 LOANS = """ल्यान्ड ल्याण्ड साइकल वर्क वर्ड फाइनल नेसनल नेशनल टबल कप कम होम लेट सिप शिप अप आउट अफ पोर्ट टाइम वेयर बोर्ड कार्ड बक्स रुम सेट लिस्ट""".split()
-BREAK = frozenset("अनुसार अन्तर्गत मार्फत विरुद्ध विरूद्ध बिरुद्ध सम्बन्धी लगायत सहित".split())  # said as a word of its own
+BREAK = frozenset("अनुसार अन्तर्गत अनुरूप अनुकूल अघि अगाडि मार्फत विरुद्ध विरूद्ध बिरुद्ध सम्बन्धी लगायत सहित".split())  # said as a word of its own
 NATIVE = frozenset("घर एक छ".split())  # short, and still loses the vowel
 STAYS = frozenset("गुण".split())
 KEEPS = frozenset("रण नर नव अप उप अव".split())  # keeps it before a name too
@@ -51,7 +51,9 @@ for _kind, _list in (("n", NOUNS), ("l", LOANS), ("m", NAMES), ("a", AFTER), ("c
     for _w in _list:
         _ALL[_w] = _kind
 _LONGEST = max(map(len, _ALL))
-OPEN = re.compile("^.+?[क-ह](?=[अआ].)")
+# two vowels meet at the seam: without a break between the halves the voices run them together, and यसअघि comes out as यसरी
+OPEN = re.compile("^(?:.+?[क-ह](?=[अआ].)|.{2,}?[क-हा-ौँं](?=औषध|आमा|आए|आइरह|आइस|आवासीय|अधिकार|अध्यक्ष|अधिवेशन|अभियान|अभिभावक|अर्थी|अल्पत|अन्तर|अगावै|अलि|आलोचना|आयोग|आयोजना|आयाम|आस्था|आधुनिक|आजा|आधी|अवरोध|अनुदान))")
+LONG = re.compile("^(ते|सो)ह्र")  # the h is not said, the vowel is long instead
 SHORT = re.compile("^(?:[क-ह]्)*(?:[क-ह]|[अइउ])[क-ह]?$")
 
 
@@ -71,7 +73,7 @@ def seam(w):
                 return None
             return len(stem), end
         if last not in C:
-            if end in BREAK and end[0] == "अ" and last != "्":
+            if kind == "a" and end[0] in "अआऔ" and last != "्":
                 return len(stem), end
             continue
         if kind == "m" and stem in KEEPS or kind == "n" and (stem in STAYS or SHORT.match(stem) and stem not in NATIVE):
@@ -95,8 +97,10 @@ def say(w):
         a, b = say(stem), say(end)
         if _ALL.get(end) == "l":
             a, b = _loan(stem, a), _loan(end, b)
-        return a + (["|"] if end in BREAK else []) + b
+        return a + (["|"] if end in BREAK or end[0] in "अआऔ" and _ALL.get(end) != "l" else []) + b
     ph = list(g2p_v4_word(w))
+    if LONG.match(w):
+        ph.insert(1, ph[1])
     if ph and ph[-1] == "ʌ" and len(ph) > 2 and (w in BARE_WORDS or BARE.search(w) and not NOT_BARE.match(w)):
         ph.pop()
     elif ph and w[-1] in C and ph[-1] != "ʌ" and FULL.search(w) and not NOT_FULL.search(w):

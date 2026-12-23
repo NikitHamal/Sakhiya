@@ -22,7 +22,8 @@ It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. Th
 | `addon/synthDrivers/sakhiya/speaker.py` | The speaking thread: cancelling, index marks, pauses, and a store of short things said often. |
 | `addon/synthDrivers/sakhiya/text/` | Text to phonemes: Nepali, English, numbers, Nepali in English letters, single characters. |
 | `tools/convert_voice.py` | ONNX voice to `.skv`, the engine's format. |
-| `tools/build_text.py` | `text/nepali.py` from the training repository's rules, and the English lexicon. |
+| `tools/build_text.py` | `text/nepali.py` from the training repository's rules, the English lexicon, and the tables the website shares. |
+| `tools/build_words.py` | Puts `names.txt` (Nepali names in English letters), `words.txt` and British spellings into the English lexicon. To fix how a name is said, add it to `names.txt`, then run this and `build_text.py`. |
 
 A phrase with any Devanagari goes to the Nepali voice, English words included. A phrase only in Latin letters goes to the English voice, unless it looks like Nepali typed in English letters.
 
@@ -47,7 +48,10 @@ python3 tests/test_engine.py            # the engine against ONNX Runtime and th
 python3 tests/test_text.py [TTS_REPO]   # pronunciation against the website, odd text, index marks
 SAKHIYA_LIB=$PWD/build/libsakhiya.so python3 tests/test_driver.py [NVDA/source]
 python3 tests/speed.py
+python3 tests/listen.py NEPALI_MODEL ENGLISH_MODEL
 ```
+
+`listen.py` is the one that listens: the add-on speaks, speech recognisers write down what they hear, and it fails when more words are misheard than before. Run it before every release.
 
 With Python 3.14 and NVDA's source, `test_driver.py` uses NVDA's own driver classes; otherwise it uses small stand-ins.
 

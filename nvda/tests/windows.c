@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
 		if (pass) p_sk_force_cpu("sse2");
 		sk_voice *v = p_sk_load(data, n);
 		if (!v) return 4;
-		sk_params p = {1, 0, 1, 1, 1, 1, 2, 3, 42, 1};
+		sk_params p = {.speed = 1, .pitch = 1, .expression = 1, .gain = 1, .pause = 1, .max_lead = 2, .max_trail = 3, .seed = 42, .raw = 1};
 		LARGE_INTEGER a, b, c, q;
 		QueryPerformanceFrequency(&q);
 		int16_t buf[1024];

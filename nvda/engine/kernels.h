@@ -8,6 +8,8 @@
 typedef struct {
 	/* y[t][0..out) = x[t][0..in) * W + bias. W is packed in panels of SK_PANEL columns (see sk_pack). ldx / ldy are row strides. */
 	void (*gemm)(const float *x, int ldx, const float *packed, const float *bias, int in, int out, float *y, int ldy, int rows);
+	/* one packed panel of 8-bit weights to floats: rows of SK_PANEL, times one number per row or (if by_row is NULL) one per column */
+	void (*expand)(const signed char *q, const float *by_row, const float *by_column, int in, float *out);
 	void (*layernorm)(const float *x, const float *w, const float *b, int n, float *y);
 	void (*gelu)(float *x, int n);
 	void (*silu)(float *x, int n);

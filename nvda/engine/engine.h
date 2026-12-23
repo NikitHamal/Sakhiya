@@ -66,9 +66,12 @@ void sk_vocoder_free(sk_vocoder *v);
 
 #define SK_MAX_BLOCKS 8
 
+/* the weights are floats (w), or as in the file 8-bit numbers (q) with a scale for each input or each output; either way packed in panels */
 typedef struct {
 	int in, out;
 	float *w, *b;
+	signed char *q;
+	float *by_in, *by_out;
 } linear;
 
 typedef struct {

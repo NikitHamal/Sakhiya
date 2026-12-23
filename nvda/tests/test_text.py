@@ -47,9 +47,9 @@ def website():
         (Path(d) / "in.json").write_text(json.dumps([words, en]))
         subprocess.run(["node", str(HERE / "site_text.cjs"), d + "/in.json", d + "/out.json"], check=True)
         ne_site, en_site, stress = json.loads((Path(d) / "out.json").read_text())
-    diff = [(w, s) for w, s in zip(words, ne_site) if " ".join(p for p, _ in T._nepali_phones(w)) != s]
+    diff = [(w, s) for w, s in zip(words, ne_site) if w[-1] != "ः" and " ".join(p for p, _ in T._nepali_phones(T.tidy(w))) != s]
     check("Nepali words say what the website says", len(diff) <= 6, "%d words, different: %s" % (len(words), diff[:5]))
-    diff = [w for w, p, s in zip(words, ne_site, stress) if " ".join(q for q, _ in T._nepali_phones(w)) == p and "".join(str(q) for _, q in T._nepali_phones(w)) != s]
+    diff = [w for w, p, s in zip(words, ne_site, stress) if " ".join(q for q, _ in T._nepali_phones(T.tidy(w))) == p and "".join(str(q) for _, q in T._nepali_phones(T.tidy(w))) != s]
     check("and stress them alike", not diff, "different: %s" % diff[:5])
     diff = [(w, s) for w, s in zip(en, en_site) if w not in english.EXTRA and len(w) > 1 and " ".join(p for p, _ in english.word(w)) != s.rstrip(" '")]
     check("English words say what the website says", not diff, "%d words, different: %s" % (len(en), diff[:5]))
@@ -73,12 +73,63 @@ SAYS = [
 
 
 # words written together are said as their parts are; (joined, the parts, what stands between them)
-JOINED = [("हेलिकप्टरमार्फत", "हेलिकप्टर", "मार्फत", "|"), ("राजनीतिको", "राजनीति", "को", ""), ("नगरपालिकाको", "नगरपालिका", "को", ""), ("मोटरसाइकल", "मोटर", "साइकल", "")]
+JOINED = [("हेलिकप्टरमार्फत", "हेलिकप्टर", "मार्फत", "|"), ("राजनीतिको", "राजनीति", "को", ""), ("नगरपालिकाको", "नगरपालिका", "को", ""), ("मोटरसाइकल", "मोटर", "साइकल", ""),
+          ("यसअघि", "यस", "अघि", "|"), ("वर्षअघिको", "वर्ष", "अघिको", "|"), ("लागुऔषध", "लागु", "औषध", "|"), ("बाबुआमाले", "बाबु", "आमाले", "|"), ("मानवअधिकार", "मानव", "अधिकार", "|")]
 SAME = [("५ कि.मि.", "५ किलोमिटर"), ("९ः३० बजे", "९:३० बजे"), ("९.३० बजे", "९:३० बजे"), ("₹५०", "रु ५०"), ("एस.एल.सी.", "एसएलसी")]
+# what is typed, and how it is meant; the website and the add-on must both know
+MEANT = [
+    ("नेपाल प्रा.लि.ले", "नेपाल प्राइभेट लिमिटेडले"),
+    ("नेपाल प्रा. लि. को", "नेपाल प्राइभेट लिमिटेडको"),
+    ("बैंक लि.", "बैंक लिमिटेड"),
+    ("दर्ता ग¥यो", "दर्ता गर्‍यो"),
+    ("पु¥याउने", "पुर्‍याउने"),
+    ("माेबाइल अाज अाेली", "मोबाइल आज ओली"),
+    ("नेपाल-कोरिया सम्बन्ध", "नेपाल कोरिया सम्बन्ध"),
+    ("बाँकी रहेन ।", "बाँकी रहेन"),
+    ("१हजार", "१ हजार"),
+    ("पुस९ गते", "पुस ९ गते"),
+    ("आईपी६८", "आईपी ६८"),
+    ("६०देखी ७० जना", "६० देखी ७० जना"),
+    ("२-१ ले", "२ १ ले"),
+    ("१५–१६ जना", "१५ १६ जना"),
+    ("१०–२० जना", "१० देखि २० जना"),
+    ("८:०० बजेदेखि", "८ बजेदेखि"),
+    ("०८१÷८२ मा", "शून्य ८१ ८२ मा"),
+    ("२०८१/०८२", "२०८१ ८२"),
+    ("०७४ को", "शून्य ७४ को"),
+    ("२०८२।९।८", "२०८२-०९-०८"),
+    ("आ.व. २०८१", "आर्थिक वर्ष २०८१"),
+    ("नं. ९८४१ ३८७१७६", "नं. ९८४१३८७१७६"),
+    ("सम्पर्क न. ५", "सम्पर्क नम्बर ५"),
+    ("मा.वि. बन्द", "माध्यमिक विद्यालय बन्द"),
+    ("जी. पी. शाह", "जी पी शाह"),
+    ("न. - ९८४१३८७१७६", "नम्बर ९८४१३८७१७६"),
+    ("डा.राम", "डा. राम"),
+    ("5G सेवा", "फाइभ जी सेवा"),
+    ("४x४", "४ गुणा ४"),
+]
+COLON = [("एसिया कपः नेपालको जित", 2), ("मन्त्री भन्छन्ः हामी", 2), ("पुनः शुरु भयो", 1), ("पूर्णतः ठीक", 1)]
+
+
+def sounds(phones):
+    return [p for p in phones if p[0].isalpha()]
+
+
+def meant():
+    lines = [x for pair in MEANT for x in pair]
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "in.json").write_text(json.dumps([lines, []]))
+        subprocess.run(["node", str(HERE / "site_text.cjs"), d + "/in.json", d + "/out.json"], check=True)
+        site = [sounds(x.split()) for x in json.loads((Path(d) / "out.json").read_text())[0]]
+    ours = [sounds([p for piece in T.pieces([x])[0] for p in piece.phones]) for x in lines]
+    for i in range(0, len(lines), 2):
+        check("%s is %s" % (lines[i], lines[i + 1]), ours[i] == ours[i + 1] == site[i] == site[i + 1], "%s / %s" % ("".join(ours[i]), "".join(site[i])))
+    for x, n in COLON:
+        check(x, len(T.pieces([x])[0]) == n, said(x))
 
 
 def joined():
-    say = lambda w: "".join(p for p, _ in T._nepali_phones(w))
+    say = lambda w: "".join(p for p, _ in T._nepali_phones(T.tidy(w)))
     for w, a, b, gap in JOINED:
         check(w, say(w) == say(a) + gap + say(b), "%s, %s + %s" % (say(w), say(a), say(b)))
     for w in "हटाउन जानकारी जबरजस्ती परोपकार व्यवस्थित".split():
@@ -86,7 +137,33 @@ def joined():
     for a, b in SAME:
         check("%s is %s" % (a, b), said(a + " छ") == said(b + " छ"), said(a + " छ"))
     for w, n in (("हेलिकप्टरबाट", 5), ("इजिप्ट", 2), ("माइक्रोसफ्ट", 7)):
-        check("the vowel before the p of %s is stressed" % w, T._nepali_phones(w)[n][1] == 1, T._nepali_phones(w))
+        check("the vowel before the p of %s is stressed" % w, T._nepali_phones(T.tidy(w))[n][1] == 1, T._nepali_phones(T.tidy(w)))
+
+
+# Nepali names, British spellings and what NVDA itself says, in the English voice
+ENGLISH = {
+    "Shrestha": "ʃɹɛstə", "Adhikari": "ədɪkɑːɹi", "Thapa": "tɑːpə", "Chitwan": "tʃɪtwən", "Rajbhandari": "ɹɑːdʒbəndɑːɹi", "Ram": "ɹɑːm", "RAM": "ɹæm", "Thamserku": "təmsɛɹkuː", "Prasiddha": "pɹəsɪddə",
+    "organised": "ɔːɹɡənaɪzd", "colours": "kʌlɚz", "litres": "liːtɚz", "travelling": "tɹævəlɪŋ", "trekkers": "tɹɛkɚz", "Ncell": "ɛnsɛl",
+}
+
+
+def names():
+    for w, want in ENGLISH.items():
+        got = "".join(p for p, _ in english.word(w))
+        check("%s in English" % w, got == want, "" if got == want else "said %s, not %s" % (got, want))
+    listed = [l.split("\t") for l in (HERE.parent / "tools/names.txt").read_text(encoding="utf-8").splitlines() if l and l[0] != "#"]
+    more = "Thamserku Jhilmil Ujjwal Dhangra Rajmarga Barahakshetra Subekshya Prasiddha Yamuna Chhaling Tansenpur Bandipur Sukhadi Baneshworma Nagoya".split()
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "in.json").write_text(json.dumps([[w for w, _ in listed], more]))
+        subprocess.run(["node", str(HERE / "site_text.cjs"), d + "/in.json", d + "/out.json"], check=True)
+        ne, en, _ = json.loads((Path(d) / "out.json").read_text())
+    diff = [w for (w, _), s in zip(listed, ne) if " ".join(p for p, _ in T._nepali_phones(T.roman.to_devanagari(w))) != s]
+    check("names in English letters say what the website says", not diff, "%d names, different: %s" % (len(listed), diff[:5]))
+    diff = [w for w, s in zip(more, en) if " ".join(p for p, _ in english.word(w)) != s]
+    check("and those nobody listed", not diff, "different: %s" % diff)
+    check("a name in a Nepali sentence", said("Shrestha ले भने") == said("श्रेष्ठ ले भने"), said("Shrestha ले भने"))
+    # the letter rules are for words nobody listed; no dictionary word may go through them
+    check("listed words keep their dictionary sound", all(english.known(w) for w in "pizza banana china russia india menu umbrella".split()))
 
 
 def letters():
@@ -156,6 +233,8 @@ if len(sys.argv) > 1:
     gold()
 website()
 joined()
+names()
+meant()
 letters()
 behaviour()
 marks_and_noise()

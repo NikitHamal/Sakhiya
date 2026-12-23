@@ -2,10 +2,11 @@
 import re
 import unicodedata
 
-from . import english, roman
+from . import english, names, roman
 from .joints import say
 from .nepali import NASV, VOW, context_phones
 from .numbers import expand_numbers
+from .tidy import tidy
 
 _VOWELS = frozenset(VOW) | frozenset(NASV)
 MAX_WORDS = 24
@@ -13,13 +14,14 @@ SENTENCE, CLAUSE, NONE = 2, 1, 0  # what follows a piece, for the pause after it
 
 
 class Piece(object):
-    """phones and stress for one voice; marks are (index, number of phones said before it). keep: only this many phones are to be heard."""
+    """phones and stress for one voice; marks are (index, number of phones said before it). keep: only this many phones are to be heard.
+    close: the text ends here without a full stop, but is to sound finished."""
 
-    __slots__ = ("lang", "phones", "stress", "marks", "end", "keep")
+    __slots__ = ("lang", "phones", "stress", "marks", "end", "keep", "close")
 
     def __init__(self, lang, end):
         self.lang, self.end = lang, end
-        self.phones, self.stress, self.marks, self.keep = [], [], [], None
+        self.phones, self.stress, self.marks, self.keep, self.close = [], [], [], None, False
 
     def __repr__(self):
         return "<%s %s %s %s>" % (self.lang, " ".join(self.phones), self.marks, self.end)
@@ -86,6 +88,17 @@ def nepali_text(text):
     return _JOIN.sub(" ", t).replace("%", " प्रतिशत ").replace("&", " र ").replace("+", " प्लस ").replace("=", " बराबर ")
 
 
+def _latin_name(w):
+    """Shrestha, Chitwan in a Nepali sentence: said as the Nepali words they are."""
+    low = w.lower()
+    if w.isupper() or not low.isalpha():
+        return None
+    deva = names.devanagari(low)
+    if deva:
+        return _stressed(list(_nepali_word(deva)))
+    return _stressed(names.by_letters(low)) if names.looks_nepali(low) and not english.known(low) else None
+
+
 def _nepali_phones(text, latin_is_nepali=False):
     """[(phone, stress)] of a clause in the Nepali voice, words joined with |."""
     text = nepali_text(text)
@@ -100,7 +113,7 @@ def _nepali_phones(text, latin_is_nepali=False):
         elif latin_is_nepali and not roman.is_english(w):
             seq = _stressed(list(_nepali_word(roman.to_devanagari(w))))
         else:
-            seq = english.nepali_word(w)
+            seq = _latin_name(w) or english.nepali_word(w)
         if not seq:
             continue
         if out and not glued:
@@ -180,7 +193,7 @@ def pieces(parts, english_voice=True, fallback="ne"):
         if isinstance(p, int):
             marks.append((p, len(text)))
         else:
-            p = unicodedata.normalize("NFC", p)
+            p = tidy(unicodedata.normalize("NFC", p))
             text += " " if text and not text[-1].isspace() else ""
             now = "ne" if _DEVA.search(p) else "en" if _LATIN.search(p) else None
             if now and script and now != script:
@@ -243,6 +256,9 @@ def pieces(parts, english_voice=True, fallback="ne"):
         piece.marks = [(i, 0) for i in waiting] + piece.marks
         waiting = []
         out.append(piece)
+    for i, piece in enumerate(out):
+        # short things on their own ("Settings") trail off otherwise
+        piece.close = piece.lang == "en" and piece.phones[-1] not in english.PUNCTUATION and (i == len(out) - 1 or out[i + 1].lang != "en")
     return out, waiting
 
 

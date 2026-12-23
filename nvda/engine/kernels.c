@@ -3,6 +3,7 @@
  * Written with GCC vector extensions, so both builds share one source and there is no assembly to maintain. */
 #include "kernels.h"
 
+#include <immintrin.h>
 #include <string.h>
 
 #ifdef SK_AVX2
@@ -88,6 +89,23 @@ static void gemm(const float *x, int ldx, const float *packed, const float *bias
 		int r = 0;
 		for (; r + MR <= rows; r += MR) MICRO_FULL(x + (size_t)r * ldx, ldx, w, in, bias ? bias + c : 0, y + (size_t)r * ldy + c, ldy, cols);
 		for (; r < rows; r++) micro1(x + (size_t)r * ldx, ldx, w, in, bias ? bias + c : 0, y + (size_t)r * ldy + c, ldy, cols);
+	}
+}
+
+static void expand(const signed char *q, const float *by_row, const float *by_column, int in, float *out) {
+	for (int k = 0; k < in; k++, q += SK_PANEL, out += SK_PANEL) {
+#ifdef SK_AVX2
+		__m256 a = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadl_epi64((const __m128i *)q)));
+		__m256 b = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadl_epi64((const __m128i *)(q + 8))));
+		__m256 s = by_row ? _mm256_set1_ps(by_row[k]) : _mm256_loadu_ps(by_column), t = by_row ? s : _mm256_loadu_ps(by_column + 8);
+		_mm256_storeu_ps(out, _mm256_mul_ps(a, s));
+		_mm256_storeu_ps(out + 8, _mm256_mul_ps(b, t));
+#else
+		__m128i v = _mm_loadu_si128((const __m128i *)q), lo = _mm_unpacklo_epi8(v, v), hi = _mm_unpackhi_epi8(v, v);
+		__m128i w[4] = {_mm_unpacklo_epi16(lo, lo), _mm_unpackhi_epi16(lo, lo), _mm_unpacklo_epi16(hi, hi), _mm_unpackhi_epi16(hi, hi)};
+		for (int i = 0; i < 4; i++)
+			_mm_storeu_ps(out + i * 4, _mm_mul_ps(_mm_cvtepi32_ps(_mm_srai_epi32(w[i], 24)), by_row ? _mm_set1_ps(by_row[k]) : _mm_loadu_ps(by_column + i * 4)));
+#endif
 	}
 }
 
@@ -270,4 +288,4 @@ static void cfft(float *re, float *im, int m, const unsigned short *rev, const f
 	}
 }
 
-const sk_kernels KERNELS = {gemm, layernorm, gelu, silu, softmax, depthwise, cexp_split, cfft, NAME};
+const sk_kernels KERNELS = {gemm, expand, layernorm, gelu, silu, softmax, depthwise, cexp_split, cfft, NAME};

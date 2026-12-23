@@ -42,6 +42,8 @@ def _number(tok):
     if "." in tok:
         a, b = tok.split(".", 1)
         return num_words(int(a or 0)) + " दशमलव " + digits_words(b)
+    if len(tok) == 3 and tok[0] == "0" and tok[1] != "0":  # the year ०८१
+        return _U[0] + " " + num_words(int(tok))
     if len(tok) > 1 and tok[0] == "0":
         return digits_words(tok)
     if len(tok) > 13:
@@ -85,6 +87,11 @@ def _ordinal(num, suffix):
     return w + suffix
 
 
+def _range(m):
+    a, b = (float(x.replace(",", "") or 0) for x in m.group(2, 3))
+    return m[1] + _number(m[2]) + (" देखि " if b > a + 1 else " ") + _number(m[3])
+
+
 UNITS = {
     "km/h": "किलोमिटर प्रति घण्टा", "kmph": "किलोमिटर प्रति घण्टा", "m/s": "मिटर प्रति सेकेन्ड", "mg": "मिलिग्राम", "g": "ग्राम", "gm": "ग्राम",
     "kg": "किलोग्राम", "µg": "माइक्रोग्राम", "mcg": "माइक्रोग्राम", "l": "लिटर", "ml": "मिलिलिटर", "cm": "सेन्टिमिटर", "mm": "मिलिमिटर",
@@ -104,9 +111,9 @@ def expand_numbers(text):
     t = re.sub(r"₹\s*(?=\d)", "रु ", t)
     # ९ः३० typed with a visarga, and ९.३० बजे
     t = re.sub(r"(^|[^\d.:])(\d{1,2})ः([0-5]\d)(?!\d)", r"\1\2:\3", t)
-    t = re.sub(r"(^|[^\d.:])(\d{1,2})\.([0-5]\d)(?=\s*बजे(?![\u0900-\u0963\u0966-\u097F]))", r"\1\2:\3", t)
+    t = re.sub(r"(^|[^\d.:])(\d{1,2})\.([0-5]\d)(?=\s*बजे)", r"\1\2:\3", t)
     # a sign, but not the dash of a date, a range or a phone number
-    t = re.sub(r"(^|[\s(=:])[-−]\s*(?=\d)", r"\1माइनस ", t)
+    t = re.sub(r"(^|[\s(=:])[-−](?=\d)", r"\1माइनस ", t)
     t = re.sub(r"(^|[\s(+\-])\.(\d+)", r"\g<1>0.\2", t)
     # dates: YYYY-MM-DD or YYYY/MM/DD (Bikram Sambat style)
     def date(m):
@@ -116,7 +123,7 @@ def expand_numbers(text):
         return m[0]
     t = re.sub(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b", date, t)
     # 8:30 / 8:30 बजे -> "आठ बजेर तिस मिनेट" (a following बजे is absorbed, never doubled)
-    t = re.sub(r"\b(\d{1,2}):(\d{2})\b(?:\s*(?:बजे(?![\u0900-\u0963\u0966-\u097F])|baje\b))?", lambda m: num_words(int(m[1])) + " बजेर " + num_words(int(m[2])) + " मिनेट"
+    t = re.sub(r"\b(\d{1,2}):(\d{2})\b(?:\s*(?:बजे|baje\b))?", lambda m: num_words(int(m[1])) + " बजेर " + num_words(int(m[2])) + " मिनेट"
                if int(m[2]) else num_words(int(m[1])) + " बजे", t)
     _num = r"\d[\d,]*(?:\.\d+)?"
     t = re.sub(rf"(^|[^\u0900-\u097FA-Za-z])ने\.\s*(?:रु|रू)\.?\s*({_num})", lambda m: m[1] + _number(m[2]) + " नेपाली रुपैयाँ", t)
@@ -139,8 +146,10 @@ def expand_numbers(text):
     t = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*°", lambda m: _number(m[1]) + " डिग्री", t)
     # ordinals: २६औँ / २६औं -> छब्बिसौँ
     t = re.sub(r"(\d[\d,]*)\s*(औँ|औं)", lambda m: _ordinal(m[1], m[2]), t)
-    # ranges: २८-३० -> अट्ठाइस देखि तिस
-    t = re.sub(r"(^|[^\d/\-.,:])([1-9]\d{0,3})\s*[-–]\s*([1-9]\d{0,3})(?![\d/\-])", lambda m: m[1] + _number(m[2]) + " देखि " + _number(m[3]), t)
+    # the second half of a year: २०८१/०८२
+    t = re.sub(r"(\d{2})[/÷\\](0)([1-9]\d)(?!\d)", r"\1/\3", t)
+    # ranges: २८-३० -> अट्ठाइस देखि तिस; but not in a score (३-१), a year (२०३५-३६) or a guess (१५-१६ जना)
+    t = re.sub(rf"(^|[^\d/\-.,:])([1-9][\d,]*(?:\.\d+)?)\s*[-–]\s*([1-9][\d,]*(?:\.\d+)?)(?![\d/\-–])", _range, t)
     t = re.sub(r"\d[\d,]*(?:\.\d+)?", lambda m: _number(m[0].rstrip(",")), t)
     return t
 
