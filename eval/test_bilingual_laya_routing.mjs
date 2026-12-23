@@ -214,6 +214,11 @@ function makeBi79Config(biSyms, overrides = {}) {
     ['<s>', 'm', 'aɪ', 'k', 'ɹ', 'ə', 'f', 'oʊ', 'n', '</s>'],
     'Loaded bi79 lexicon entry must be used'
   );
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('AI', 'auto', biSyms).sym), ['<s>', 'eɪ', 'aɪ', '</s>']);
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('A.I.', 'auto', biSyms).sym), ['<s>', 'eɪ', 'aɪ', '</s>']);
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi("AI's", 'auto', biSyms).sym), ['<s>', 'eɪ', 'aɪ', 'z', '</s>']);
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('AIs', 'auto', biSyms).sym), ['<s>', 'eɪ', 'aɪ', 'z', '</s>']);
+  assert.deepEqual(Array.from(env.SK.vocaSymbolsBi('GenAI', 'auto', biSyms).sym), ['<s>', 'dʒ', 'ɛ', 'n', 'eɪ', 'aɪ', '</s>']);
 }
 
 // 3. Test offline / slow-network resilience: init() never blocks or fails, playback works with fallback,

@@ -63,7 +63,11 @@ function expandNumbersOnly(text) {
   return t.replace(new RegExp(NUM, "g"), m => numTok(m.replace(/,+$/, "")));
 }
 function expandNumbers(text) {
-  return expandNumbersOnly(text).replace(/\b([A-Z]{2,5})\b/g, (m, a) => [...a.toLowerCase()].map(c => F.letters[c]).join(" "));
+  return expandNumbersOnly(text)
+    .replace(/\bA\.I\.(?!\w)/gi, "ए आई")
+    .replace(/\bOpenAI\b/gi, "ओपनएआई")
+    .replace(/\bAI(?:'s|s)\b/g, "ए आईज")
+    .replace(/\b([A-Z]{2,5})\b/g, (m, a) => [...a.toLowerCase()].map(c => F.letters[c]).join(" "));
 }
 
 // ---------- roman -> devanagari
