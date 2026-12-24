@@ -1,13 +1,37 @@
 {
   "name": "sakhiya",
   "version": "1.0.0",
-  "private": true,
-  "description": "Sakhiya Nepali TTS web demo and contract tests",
+  "description": "Nepali and English text-to-speech SDK that runs in the browser",
+  "license": "MIT",
+  "homepage": "https://nikithamal.github.io/Sakhiya/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NikitHamal/Sakhiya.git"
+  },
+  "main": "./index.mjs",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "default": "./index.mjs"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "docs/sakhiya.js",
+    "README.md",
+    "INTEGRATION.md",
+    "LICENSE",
+    "LICENSE-MODELS.md"
+  ],
   "engines": {
     "node": ">=22.0.0"
   },
   "scripts": {
-    "test": "node eval/test_audio_bridge.mjs && node eval/test_warm_cache.mjs && node eval/test_sdk.mjs && node eval/test_onnx_parallel_load.mjs && node eval/test_onnx_lifecycle.mjs && node eval/test_controls.mjs && node eval/test_compare_preload.mjs"
+    "test": "node eval/test_audio_bridge.mjs && node eval/test_warm_cache.mjs && node eval/test_sdk.mjs && node eval/test_onnx_parallel_load.mjs && node eval/test_onnx_lifecycle.mjs && node eval/test_controls.mjs && node eval/test_compare_preload.mjs && node eval/test_package_docs_contract.mjs"
   },
   "dependencies": {},
   "devDependencies": {}
