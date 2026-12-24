@@ -613,8 +613,8 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   assert.equal(enTier.gguf_file, 'model.q8_0.gguf');
   assert.equal(enTier.mb, 4.844);
   assert.equal(enModel.size.mb, 4.844);
-  assert.equal(enTier.rtf, 0.0986);
-  assert.equal(enModel.latency.rtf, 0.0986);
+  assert.equal(enTier.rtf, 0.0672);
+  assert.equal(enModel.latency.rtf, 0.0672);
   console.log('PASS: English G2P parity, lexicon caching, and sakhiya-laya-en manifest/CDN checks');
 }
 
