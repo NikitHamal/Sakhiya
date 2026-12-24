@@ -258,8 +258,8 @@
     if (this._current) this._current.stop();
     const group = ++this._group, chunks = chunkText(text), total = chunks.length;
     const nodes = new Set(), listeners = new Map(), rendered = [], t0 = performance.now();
-    let synthIndex = 0, playIndex = 0, next = 0, bufferedDuration = 0;
-    let rendering = false, settled = false, started = false, cancelled = false;
+    let synthIndex = 0, completedChunks = 0, playIndex = 0, next = 0, bufferedDuration = 0;
+    let rendering = false, settled = false, started = false, cancelled = false, synthComplete = false;
     let state = 'playing', playOffset = 0, playStartCtxTime = null;
     let resolve, reject;
     const done = new Promise((res, rej) => { resolve = res; reject = rej; });
@@ -289,6 +289,7 @@
       duration: bufferedDuration,
       bufferedChunks: rendered.length,
       totalChunks: total,
+      buffered: synthComplete,
       currentChunkIndex: getCurrentChunkIndex()
     });
     const stopNodes = () => {
@@ -332,7 +333,7 @@
         playStartCtxTime = null;
         state = 'stopped';
         cancelled = true;
-        if (rendering && !this._disposed) this._worker.postMessage({ type: 'cancel', group });
+        if (!this._disposed) this._worker.postMessage({ type: 'cancel', group });
         stopNodes();
         if (this._current === pb) this._current = null;
         emitState();
@@ -447,7 +448,10 @@
         }, err => finish(false, err));
       },
       get playing() { return started && state === 'playing'; },
+      get active() { return !cancelled && state === 'playing'; },
       get paused() { return state === 'paused'; },
+      get state() { return state; },
+      get buffered() { return synthComplete; },
       get currentTime() { return getCurrentTime(); },
       get duration() { return bufferedDuration; },
       get bufferedChunks() { return rendered.length; },
@@ -465,10 +469,18 @@
           const i = synthIndex++, chunk = chunks[i];
           const m = await this._call({ type: 'speak', text: chunk.text, opts: o, group });
           if (cancelled) return;
+          completedChunks++;
           const sr = m.sr, samples = trimSilence(m.wav, sr);
           const pause = Number.isFinite(o.pause) ? Math.max(0, o.pause) : 1;
           const gap = i + 1 === total ? 0 : Math.round(sr * (chunk.para ? 0.42 : 0.2) * pause);
-          if (!samples.length) continue;
+          if (!samples.length) {
+            if (!cancelled && completedChunks >= total && !synthComplete) {
+              synthComplete = true;
+              emit('buffered', { total, bufferedChunks: rendered.length, duration: bufferedDuration });
+              if (state === 'playing') emitState();
+            }
+            continue;
+          }
           const buffer = ctx.createBuffer(1, samples.length + gap, sr);
           buffer.copyToChannel(samples, 0);
           const entry = { index: i, buffer, startTime: bufferedDuration, duration: buffer.duration, text: chunk.text, norm: m.norm };
@@ -478,6 +490,10 @@
             scheduleChunk(rendered[playIndex++], 0);
           }
           if (!cancelled) emit('chunk', { index: i, total, text: chunk.text, norm: m.norm, buffer, duration: bufferedDuration });
+          if (!cancelled && completedChunks >= total && !synthComplete) {
+            synthComplete = true;
+            emit('buffered', { total, bufferedChunks: rendered.length, duration: bufferedDuration });
+          }
           if (state === 'playing') emitState();
         }
       } catch (err) {

@@ -675,3 +675,441 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   console.log('PASS: English Laya guard aborts inference on Devanagari/empty inputs without running ONNX');
 }
 
+// ---- Regression tests: Studio decoupled WAV export, buffered completion, pre-start cancellation, and reset hook ----
+{
+  // 1. SDK Playback active/state/buffered getters and empty final chunk handling
+  const sdkNodes = new Set();
+  const sdkWorkerMsgs = [];
+  let speakHandler = null;
+  class DeferredClock {
+    currentTime = 0;
+    createBuffer(_, length, rate) {
+      const data = new Float32Array(length);
+      return {
+        duration: length / rate,
+        sampleRate: rate,
+        copyToChannel(src) { data.set(src.subarray(0, length)); },
+        getChannelData() { return data; },
+      };
+    }
+    createBufferSource() {
+      return {
+        connect() {},
+        start() { sdkNodes.add(this); },
+        stop() {},
+        disconnect() { sdkNodes.delete(this); },
+      };
+    }
+    async close() {}
+  }
+  class DeferredWorker {
+    postMessage(msg) {
+      sdkWorkerMsgs.push(msg);
+      if (msg.type === 'cancel') return;
+      if (msg.type === 'init') {
+        queueMicrotask(() => this.onmessage({ data: { id: msg.id, type: 'ready', info: { sampleRate: 24000, loadMs: 5 } } }));
+        return;
+      }
+      if (msg.type === 'speak') {
+        if (speakHandler) speakHandler(msg, data => this.onmessage({ data }));
+      }
+    }
+    terminate() {}
+  }
+  const sdkEnv = vm.createContext({
+    Worker: DeferredWorker, URL, Blob, AudioContext: DeferredClock, performance, console, document: {},
+    location: new URL('https://example.org/'), setTimeout: queueMicrotask,
+  });
+  sdkEnv.window = sdkEnv;
+  vm.runInContext(source('sakhiya.js'), sdkEnv, { filename: 'sakhiya.js' });
+  const sdkVoice = await sdkEnv.Sakhiya.load();
+
+  // Pre-start active state and pre-start stop cancellation
+  const heldSpeak = [];
+  speakHandler = (msg, reply) => heldSpeak.push({ msg, reply });
+  const prePb = sdkVoice.play('पहिलो वाक्य। दोस्रो वाक्य।');
+  assert.equal(prePb.playing, false, 'playing must be false before first chunk schedules');
+  assert.equal(prePb.active, true, 'active must be true before first chunk schedules');
+  assert.equal(prePb.state, 'playing');
+  assert.equal(prePb.buffered, false);
+  let preStarted = false, preBuffered = false;
+  prePb.on('start', () => { preStarted = true; });
+  prePb.on('buffered', () => { preBuffered = true; });
+  await flush();
+  sdkWorkerMsgs.length = 0;
+  prePb.stop();
+  assert.equal(prePb.active, false, 'active must be false after pre-start stop');
+  assert.equal(prePb.state, 'stopped');
+  assert.ok(sdkWorkerMsgs.some(m => m.type === 'cancel'), 'pre-start stop must post cancel to worker');
+  for (const h of heldSpeak) h.reply({ id: h.msg.id, type: 'audio', sr: 24000, wav: Float32Array.of(0.3, 0.2), norm: 'पहिलो' });
+  await flush();
+  assert.equal(preStarted, false, 'cancelled pre-start playback must never emit start');
+  assert.equal(preBuffered, false, 'cancelled pre-start playback must never emit buffered');
+
+  // Final chunk trimming to zero samples still emits buffered and sets pb.buffered = true
+  let emptyCallIdx = 0;
+  speakHandler = (msg, reply) => {
+    const idx = emptyCallIdx++;
+    const wav = idx === 0 ? new Float32Array(2400).fill(0.3) : new Float32Array(0); // second chunk yields zero samples after trimSilence
+    queueMicrotask(() => reply({ id: msg.id, type: 'audio', sr: 24000, wav, norm: msg.text }));
+  };
+  const emptyEvents = [];
+  const emptyPb = sdkVoice.play('पहिलो वाक्य। दोस्रो वाक्य।');
+  emptyPb.on('chunk', e => emptyEvents.push(`chunk:${e.index}`));
+  emptyPb.on('buffered', e => emptyEvents.push(`buffered:${e.bufferedChunks}/${e.total}`));
+  await flush();
+  await flush();
+  assert.equal(emptyPb.buffered, true, 'pb.buffered must become true even when final chunk trims to zero samples');
+  assert.deepEqual(emptyEvents, ['chunk:0', 'buffered:1/2']);
+  emptyPb.stop();
+  sdkVoice.dispose();
+
+  // 2. Full Studio DOM integration (sakhiya.js + app.js + studio.js)
+  const domNodes = new Map();
+  const docListeners = new Map();
+  const createdUrls = [];
+  const revokedUrls = [];
+  let urlSeq = 0;
+  const mockUrl = {
+    createObjectURL(blob) {
+      const u = `blob:studio-${++urlSeq}`;
+      createdUrls.push({ url: u, size: blob.size });
+      return u;
+    },
+    revokeObjectURL(u) { revokedUrls.push(u); },
+  };
+  const clickedDownloads = [];
+  class StudioEl {
+    constructor(tag = 'div', id = '') {
+      this.tag = tag;
+      this.id = id;
+      this.className = '';
+      this._innerHTML = '';
+      this.textContent = '';
+      this.value = '';
+      this.hidden = false;
+      this.disabled = false;
+      this.open = false;
+      this.dataset = {};
+      this.children = [];
+      this.attributes = {};
+      this.style = { setProperty() {} };
+      this._listeners = new Map();
+      this.classList = {
+        _set: new Set(),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, f) {
+          if (f === undefined) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); }
+          else if (f) this._set.add(c);
+          else this._set.delete(c);
+        },
+        contains(c) { return this._set.has(c); },
+      };
+    }
+    get innerHTML() { return this._innerHTML; }
+    set innerHTML(v) { this._innerHTML = String(v); if (!v) this.children = []; }
+    get lastElementChild() { return this.children[this.children.length - 1] || null; }
+    get lastChild() { return this.children[this.children.length - 1] || this; }
+    set href(v) { this.attributes.href = String(v); }
+    get href() { return this.attributes.href || ''; }
+    set title(v) { this.attributes.title = String(v); }
+    get title() { return this.attributes.title || ''; }
+    setAttribute(k, v) { this.attributes[k] = String(v); }
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null; }
+    removeAttribute(k) { delete this.attributes[k]; }
+    appendChild(c) { this.children.push(c); return c; }
+    remove() {}
+    closest() { return null; }
+    contains() { return false; }
+    focus() {}
+    querySelector(sel) {
+      if (sel === '.ms') {
+        if (!this._ms) this._ms = new StudioEl('span');
+        return this._ms;
+      }
+      if (sel === 'input' || sel === 'button' || sel === 'summary' || sel === '[data-try]') {
+        if (!this._child) this._child = new StudioEl(sel === 'input' ? 'input' : 'button');
+        return this._child;
+      }
+      return null;
+    }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, []);
+      this._listeners.get(type).push(fn);
+    }
+    dispatchEvent(ev) {
+      if (ev.type === 'input' && this.oninput) this.oninput(ev);
+      for (const fn of this._listeners.get(ev.type) || []) fn(ev);
+    }
+    click(ev) {
+      const dlName = this.download || this.attributes.download;
+      if (this.tag === 'a' && dlName && this.attributes.href) {
+        clickedDownloads.push({ href: this.attributes.href, download: dlName });
+      }
+      if (this.onclick) return this.onclick(ev || { preventDefault() {} });
+    }
+  }
+  const getStudioEl = sel => {
+    if (!domNodes.has(sel)) {
+      const e = new StudioEl(sel === '#dl' ? 'a' : 'div', sel);
+      if (sel === '#mdl' || sel === '#rtf') e.appendChild(new StudioEl('i'));
+      if (sel === '#dl') {
+        e.hidden = true;
+        e.appendChild(new StudioEl('span'));
+        const lbl = new StudioEl('span');
+        lbl.textContent = 'Save WAV';
+        e.appendChild(lbl);
+      }
+      if (sel === '#player' || sel === '#devaPreview' || sel === '#langNotice') e.hidden = true;
+      if (sel === '#studio') e.classList.add('on');
+      if (sel.startsWith('#r_')) e.value = '1';
+      domNodes.set(sel, e);
+    }
+    return domNodes.get(sel);
+  };
+  const studioBody = new StudioEl('body');
+  const studioNodes = new Set();
+  class StudioClock {
+    currentTime = 0;
+    createBuffer(_, length, rate) {
+      const data = new Float32Array(length);
+      return {
+        duration: length / rate,
+        sampleRate: rate,
+        copyToChannel(src) { data.set(src.subarray(0, length)); },
+        getChannelData() { return data; },
+      };
+    }
+    createBufferSource() {
+      return {
+        connect() {},
+        start() { studioNodes.add(this); },
+        stop() {},
+        disconnect() { studioNodes.delete(this); },
+      };
+    }
+    async close() {}
+  }
+  let studioSpeakBehavior = 'immediate';
+  const heldStudioSpeaks = [];
+  let heldStudioLoad = null;
+  let studioDirectSpeakCalls = 0;
+  let studioZeroFinalChunk = false;
+  class StudioWorker {
+    postMessage(msg) {
+      if (msg.type === 'cancel') return;
+      if (msg.type === 'init' || msg.type === 'switchModel') {
+        const finish = () => this.onmessage({ data: { id: msg.id, type: 'ready', info: { sampleRate: 24000, loadMs: 25 } } });
+        if (heldStudioLoad === 'hold') {
+          heldStudioLoad = finish;
+        } else {
+          queueMicrotask(finish);
+        }
+        return;
+      }
+      if (msg.type === 'speak') {
+        if (msg.group === -1) studioDirectSpeakCalls++;
+        const send = () => {
+          const isZero = studioZeroFinalChunk && msg.text.includes('दोस्रो');
+          const wav = isZero ? new Float32Array(0) : new Float32Array(2400).fill(0.25);
+          this.onmessage({ data: { id: msg.id, type: 'audio', sr: 24000, wav, norm: msg.text, ms: 10 } });
+        };
+        if (studioSpeakBehavior === 'hold' && msg.group > 0) {
+          heldStudioSpeaks.push(send);
+        } else {
+          queueMicrotask(send);
+        }
+      }
+    }
+    terminate() {}
+  }
+  const tiersJson = source('tiers.json');
+  const studioEnv = vm.createContext({
+    Worker: StudioWorker,
+    URL: Object.assign(function (...a) { return new URL(...a); }, mockUrl),
+    Blob,
+    AudioContext: StudioClock,
+    performance,
+    console,
+    setTimeout: fn => { queueMicrotask(fn); return 1; },
+    clearTimeout() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    Event: class Event { constructor(type) { this.type = type; } },
+    location: new URL('https://example.org/'),
+    document: {
+      currentScript: { src: 'https://example.org/sakhiya.js?v=128' },
+      body: studioBody,
+      querySelector: getStudioEl,
+      createElement: tag => new StudioEl(tag),
+      addEventListener(type, fn) {
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      },
+    },
+    fetch: async url => {
+      if (String(url) === 'tiers.json') return { ok: true, json: async () => JSON.parse(tiersJson) };
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+  studioEnv.window = studioEnv;
+  studioEnv.self = studioEnv;
+  studioEnv.globalThis = studioEnv;
+  vm.runInContext(source('sakhiya.js'), studioEnv, { filename: 'sakhiya.js' });
+  vm.runInContext(source('app.js'), studioEnv, { filename: 'app.js' });
+  vm.runInContext(source('studio.js'), studioEnv, { filename: 'studio.js' });
+  for (let i = 0; i < 6; i++) await flush();
+
+  const goBtn = getStudioEl('#go');
+  const goLbl = getStudioEl('#golbl');
+  const dlEl = getStudioEl('#dl');
+  const playerEl = getStudioEl('#player');
+  const playerMeta = getStudioEl('#playerMeta');
+  const toggleEl = getStudioEl('#playerToggle');
+  const previewEl = getStudioEl('#devaPreview');
+  const textEl = getStudioEl('#text');
+  const clearBtn = getStudioEl('#clearText');
+  const tiersEl = getStudioEl('#tiers');
+  const presetsEl = getStudioEl('#presets');
+
+  const dispatchCtrlEnter = () => {
+    const ev = { ctrlKey: true, metaKey: false, key: 'Enter', preventDefault() {} };
+    for (const fn of docListeners.get('keydown') || []) fn(ev);
+  };
+
+  // AC 4a: Cancel during in-flight model download via #go click
+  heldStudioLoad = 'hold';
+  textEl.value = 'पहिलो वाक्य। दोस्रो वाक्य। तेस्रो वाक्य।';
+  const loadClickP = goBtn.click();
+  await flush();
+  assert.equal(goBtn.classList.contains('busy'), true, '#go must have .busy during model download');
+  await goBtn.click(); // cancel while downloading
+  assert.equal(goBtn.classList.contains('busy'), false, 'clicking #go during download must clear .busy');
+  assert.equal(goLbl.textContent, 'Speak', 'clicking #go during download must restore Speak label');
+  heldStudioLoad(); // resolve old download silently
+  await loadClickP;
+  await flush();
+  assert.equal(studioNodes.size, 0, 'resolved cancelled download must never start audio playback');
+  assert.equal(playerEl.hidden, true);
+  assert.equal(dlEl.hidden, true);
+
+  // AC 5: Switching voice in #tiers mid-download never plays old model and keeps controls hidden
+  const enTierBtn = tiersEl.children.find(c => c.dataset.id === 'sakhiya-laya-en');
+  assert.ok(enTierBtn, 'Expected sakhiya-laya-en radio button');
+  heldStudioLoad = 'hold';
+  textEl.value = 'पहिलो वाक्य। दोस्रो वाक्य।';
+  const switchClickP = goBtn.click(); // starts downloading/switching for current tier
+  await flush();
+  enTierBtn.click(); // switch voice mid-download
+  assert.equal(goBtn.classList.contains('busy'), false, 'selectTier must clear .busy');
+  assert.equal(goLbl.textContent, 'Speak', 'selectTier must reset #go to Speak');
+  assert.equal(playerEl.hidden, true);
+  assert.equal(dlEl.hidden, true);
+  assert.equal(previewEl.hidden, true);
+  if (typeof heldStudioLoad === 'function') heldStudioLoad();
+  await switchClickP;
+  await flush();
+  assert.equal(studioNodes.size, 0, 'old model resolving after selectTier must never play');
+  assert.equal(playerEl.hidden, true);
+  assert.equal(dlEl.hidden, true);
+  assert.equal(previewEl.hidden, true);
+
+  // Switch back to Nepali tier for playback tests
+  tiersEl.children.find(c => c.dataset.id === 'sakhiya-laya').click();
+  heldStudioLoad = null;
+
+  // AC 4b: Cancel during pre-start synthesis via Ctrl+Enter
+  studioSpeakBehavior = 'hold';
+  textEl.value = 'पहिलो वाक्य। दोस्रो वाक्य।';
+  await goBtn.click();
+  await flush();
+  assert.equal(goBtn.classList.contains('busy'), true, '#go must remain .busy before first chunk plays');
+  dispatchCtrlEnter();
+  await flush();
+  assert.equal(goBtn.classList.contains('busy'), false, 'Ctrl+Enter during pre-start synthesis must clear .busy');
+  assert.equal(goLbl.textContent, 'Speak', 'Ctrl+Enter during pre-start synthesis must reset #go to Speak');
+  while (heldStudioSpeaks.length) heldStudioSpeaks.shift()();
+  await flush();
+  assert.equal(studioNodes.size, 0, 'cancelled pre-start synthesis must never start playback');
+  assert.equal(playerEl.hidden, true);
+
+  // AC 1 & AC 2: Decoupled Save WAV mid-passage (delegates to download()), cached Blob after buffering, and Paused/Stopped meta
+  studioSpeakBehavior = 'immediate';
+  const threeSentenceText = 'पहिलो वाक्य यहाँ छ।\n\nदोस्रो वाक्य यहाँ छ।\n\nतेस्रो वाक्य अन्तिम खण्डको रूपमा रहनेछ।';
+  assert.ok(studioEnv.Sakhiya.chunkText(threeSentenceText).length >= 3, 'Expected at least 3 chunks');
+  textEl.value = threeSentenceText;
+  await goBtn.click();
+  for (let i = 0; i < 6; i++) await flush();
+  assert.equal(playerEl.hidden, false, '#player must be visible after start');
+  assert.equal(dlEl.hidden, false, '#dl must be visible immediately on start before wavReady');
+  assert.equal(dlEl.getAttribute('href'), null, '#dl must not have cached blob href before all chunks buffer');
+  assert.match(playerMeta.textContent, /Buffering \(2\//, 'expected buffering text while actively buffering');
+
+  // Click #dl mid-passage -> must preventDefault and delegate to on-demand download()
+  let prevented = false;
+  clickedDownloads.length = 0;
+  studioDirectSpeakCalls = 0;
+  dlEl.click({ preventDefault() { prevented = true; } });
+  for (let i = 0; i < 6; i++) await flush();
+  assert.equal(prevented, true, 'clicking #dl before wavReady must preventDefault and delegate to download()');
+  assert.equal(studioDirectSpeakCalls, 1, 'on-demand download() must invoke voice.speak() once');
+  assert.equal(clickedDownloads.length, 1, 'on-demand download() must trigger sakhiya.wav download');
+  assert.equal(clickedDownloads[0].download, 'sakhiya.wav');
+
+  // AC 2: Pause mid-passage updates #playerMeta away from Buffering
+  toggleEl.click();
+  assert.match(playerMeta.textContent, /Paused/, 'pausing mid-passage must show Paused');
+  assert.doesNotMatch(playerMeta.textContent, /Buffering/, 'pausing mid-passage must not show Buffering');
+
+  // Resume and let remaining chunk buffer -> wavReady becomes true, #dl uses cached Blob without calling download()
+  toggleEl.click();
+  for (let i = 0; i < 4; i++) await flush();
+  while (studioNodes.size) {
+    const n = studioNodes.values().next().value;
+    n.onended();
+    for (let i = 0; i < 4; i++) await flush();
+  }
+  assert.ok(dlEl.getAttribute('href')?.startsWith('blob:studio-'), 'cached WAV blob URL must be set after all chunks buffer');
+  assert.match(playerMeta.textContent, /Buffered for instant WAV/);
+  prevented = false;
+  studioDirectSpeakCalls = 0;
+  dlEl.click({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, false, 'clicking #dl after wavReady must use native cached Blob download');
+  assert.equal(studioDirectSpeakCalls, 0, 'cached Blob download must not re-run voice.speak()');
+
+  // AC 6a: #clearText stops playback, revokes cached WAV URL, and hides #player, #dl, #devaPreview
+  const cachedUrlBeforeClear = dlEl.getAttribute('href');
+  clearBtn.click();
+  assert.ok(revokedUrls.includes(cachedUrlBeforeClear), '#clearText must revoke cached WAV URL');
+  assert.equal(playerEl.hidden, true);
+  assert.equal(dlEl.hidden, true);
+  assert.equal(dlEl.getAttribute('href'), null);
+  assert.equal(previewEl.hidden, true);
+
+  // AC 3: Empty final chunk still transitions wavReady to true in Studio
+  studioZeroFinalChunk = true;
+  textEl.value = 'पहिलो वाक्य। दोस्रो वाक्य।';
+  await goBtn.click();
+  for (let i = 0; i < 6; i++) await flush();
+  assert.ok(dlEl.getAttribute('href')?.startsWith('blob:studio-'), 'empty final chunk must still produce cached WAV URL');
+  assert.equal(dlEl.hidden, false);
+  assert.match(playerMeta.textContent, /Buffered for instant WAV/);
+  studioZeroFinalChunk = false;
+  clearBtn.click();
+
+  // AC 2b (Stopped status) & AC 6b (Preset load hides stale controls)
+  textEl.value = threeSentenceText;
+  await goBtn.click();
+  for (let i = 0; i < 6; i++) await flush();
+  await goBtn.click(); // stop mid-passage
+  assert.match(playerMeta.textContent, /Stopped/, 'stopping mid-passage must show Stopped');
+  assert.doesNotMatch(playerMeta.textContent, /Buffering/, 'stopping mid-passage must not show Buffering');
+  presetsEl.children[0].click(); // load preset
+  assert.equal(playerEl.hidden, true, 'loading preset must hide #player');
+  assert.equal(dlEl.hidden, true, 'loading preset must hide #dl');
+  assert.equal(dlEl.getAttribute('href'), null, 'loading preset must clear stale WAV href');
+  assert.equal(previewEl.hidden, true, 'loading preset must hide #devaPreview');
+
+  console.log('PASS: Studio decoupled WAV export, buffered completion, pre-start cancellation, and reset hook');
+}

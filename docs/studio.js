@@ -43,7 +43,12 @@
     toggleBtn.setAttribute('aria-label', playing ? 'Pause' : (activePb.paused ? 'Resume' : 'Play'));
     const total = activePb.totalChunks || 1;
     const sent = Math.min(total, (activePb.currentChunkIndex || 0) + 1);
-    const suffix = wavReady ? 'Buffered for instant WAV' : `Buffering (${activePb.bufferedChunks}/${total})…`;
+    let suffix;
+    if (activePb.paused) suffix = wavReady ? 'Paused · Instant WAV ready' : 'Paused';
+    else if (activePb.state === 'stopped') suffix = wavReady ? 'Stopped · Instant WAV ready' : 'Stopped';
+    else if (activePb.state === 'ended') suffix = wavReady ? 'Buffered for instant WAV' : 'Ready';
+    else if (wavReady) suffix = 'Buffered for instant WAV';
+    else suffix = `Buffering (${activePb.bufferedChunks}/${total})…`;
     metaEl.textContent = total > 1 ? `Sentence ${sent} of ${total} · ${suffix}` : suffix;
   };
   const startTick = () => {
@@ -79,39 +84,70 @@
     renderPlayer();
   };
 
-  dl.onclick = null;
-  dl.download = 'sakhiya.wav';
-  dl.title = 'Download the last complete preview';
-  go.onclick = async () => {
-    // Stop must work even after the user has emptied the text area.
-    if (playback && playback.playing) { stopPlayback(); return; }
-    if (go.classList.contains('busy')) return;
-    if (activePb) { activePb.stop(); activePb = null; stopTick(); }
+  const resetStudioUi = () => {
+    if (activePb) { activePb.stop(); activePb = null; }
+    stopTick();
+    scrubbing = false;
     if (url) { URL.revokeObjectURL(url); url = null; }
     wavReady = false;
     dl.hidden = true;
     dl.removeAttribute('href');
-    if (preview) { preview.hidden = true; previewText.textContent = ''; previewText.removeAttribute('title'); }
+    if (preview) {
+      preview.hidden = true;
+      if (previewText) {
+        previewText.textContent = '';
+        previewText.removeAttribute('title');
+      }
+    }
     if (player) player.hidden = true;
+  };
+  studioResetHook = resetStudioUi;
+
+  dl.download = 'sakhiya.wav';
+  dl.title = 'Save audio as WAV';
+  dl.onclick = e => {
+    if (wavReady && url) return;
+    e.preventDefault();
+    download();
+  };
+  go.onclick = async () => {
+    // Stop or cancel must work even during model download, pre-start synthesis, or empty text.
+    if (isPlaybackActive(playback) || go.classList.contains('busy')) {
+      cancelPendingSpeak();
+      return;
+    }
+    resetStudioUi();
     const activeLang = (tier() && tier().lang) || 'ne';
     const rawInput = ($('#text')?.value || '').trim().replace(/\s+/g, ' ');
     if (previewLabel) previewLabel.textContent = activeLang === 'en' ? 'Normalized text' : 'Devanagari preview';
     if (previewText) previewText.lang = activeLang;
-    await speak();
-    const pb = playback;
+    const pb = await speak();
     if (!pb) return;
     activePb = pb;
     // Encode each scheduled buffer once. Blob parts retain PCM16, not live
     // Web Audio nodes, and include the exact pauses heard in the preview.
     const parts = [], norms = [];
-    let count = 0;
+    let count = 0, lastSampleRate = 0;
+    const finalizeWav = () => {
+      if (activePb !== pb || wavReady) return;
+      if (count > 0 && lastSampleRate > 0) {
+        wavReady = true;
+        if (url) URL.revokeObjectURL(url);
+        url = URL.createObjectURL(Sakhiya.wavFromParts(parts, count, lastSampleRate));
+        dl.href = url;
+        dl.hidden = false;
+      }
+      renderPlayer();
+    };
     pb.on('start', () => {
-      dl.hidden = !wavReady;
+      if (activePb !== pb) return;
+      dl.hidden = false;
       if (player) player.hidden = false;
       renderPlayer();
       startTick();
     });
     pb.on('chunk', ({ index, total, norm, buffer }) => {
+      if (activePb !== pb) return;
       if (norm && preview && previewText) {
         norms[index] = String(norm).trim();
         const joined = norms.filter(Boolean).join(' ');
@@ -126,19 +162,18 @@
         }
       }
       const pcm = buffer.getChannelData(0);
+      lastSampleRate = buffer.sampleRate;
       parts.push(Sakhiya.wavBlob(pcm, buffer.sampleRate).slice(44));
       count += pcm.length;
-      if (index + 1 === total) {
-        wavReady = true;
-        url = URL.createObjectURL(Sakhiya.wavFromParts(parts, count, buffer.sampleRate));
-        dl.href = url;
-        dl.hidden = false;
-      }
+      dl.hidden = false;
+      if (index + 1 === total) finalizeWav();
       if (player && player.hidden) player.hidden = false;
       const msg = $('#msg');
       if (msg) msg.textContent = '';
       renderPlayer();
     });
+    pb.on('buffered', finalizeWav);
+    if (pb.buffered) finalizeWav();
     pb.on('state', ({ state }) => {
       if (activePb !== pb) return;
       if (state === 'playing') {

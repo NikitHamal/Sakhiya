@@ -4,7 +4,7 @@ const st = { tier: "sakhiya-laya" };
 const lastTierByLang = { ne: "sakhiya-laya", en: "sakhiya-laya-en" };
 const DEVA_RE = /[\u0900-\u097F]/;
 const EN_TOKEN_RE = /[A-Za-z0-9]/;
-let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
+let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null, speakGen = 0, studioResetHook = null;
 const PRESETS = [
 ["Greeting", "नमस्ते! म सखिया हुँ। आज तपाईंको दिन कस्तो बित्यो? आफ्नो मनपर्ने कथा यहाँ लेख्नुहोस् र मेरो आवाजमा सुन्नुहोस्।", "ne"],
 ["Romanized Nepali", "namaste, tapai lai kasto chha? ma aaja ghar jadai chhu.", "ne"],
@@ -163,7 +163,7 @@ function syncTierLang(t, opts = {}) {
 function selectTier(id, opts = {}) {
   const t = TIERS.find(x => x.id === id);
   if (!t) return null;
-  stopPlayback();
+  resetStudio();
   st.tier = t.id;
   const box = $("#tiers");
   if (box) {
@@ -217,15 +217,22 @@ function renderTiers() {
 
 /* ---- loading and speaking ---- */
 function status(t) { put("#mdl", t); }
-async function getVoice() {
+async function getVoice(opts = {}) {
   const t = tier();
   if (voice && voiceTier === t.id) return voice;
   if (loading && loading.id === t.id) return loading.p;
   stopPlayback();
+  const reqGen = opts && typeof opts.gen === "number" ? opts.gen : null;
+  const allowGoLabel = !opts || opts.updateGo !== false;
+  const isCurrentTier = () => st.tier === t.id;
+  const canUpdateGo = () => allowGoLabel && isCurrentTier() && (reqGen === null || (reqGen === speakGen && $("#go").classList.contains("busy")));
   const cached = window.MC && MC.supported ? await MC.cachedBytes(tierPrefixes(t)) : 0;
-  status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
-  $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
+  if (isCurrentTier()) {
+    status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
+    if (canUpdateGo()) $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
+  }
   const onStatus = (s, d) => {
+    if (!isCurrentTier()) return;
     if (s === "runtime") {
       status("starting engine…");
     } else if (s === "model") {
@@ -236,7 +243,7 @@ async function getVoice() {
       );
       if (initializing) {
         status(`${t.label} · initializing…`);
-        $("#golbl").textContent = "Loading model…";
+        if (canUpdateGo()) $("#golbl").textContent = "Loading model…";
       } else if (d && d.loaded > 0) {
         if (d.total > 0) {
           status(`${t.label} · ${fmtSize(d.loaded)} / ${fmtSize(d.total)}`);
@@ -270,11 +277,15 @@ async function getVoice() {
     : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, expectedBytes: t.int8_bytes, onStatus });
   const p = req
     .then(v => {
-      voice = v;
       if (!loading || loading.p === p) {
+        voice = v;
         voiceTier = t.id;
         loading = null;
-        status(`${t.label} · ready` + (v.info && v.info.loadMs ? ` · ${(v.info.loadMs / 1000).toFixed(1)} s` : ""));
+        if (isCurrentTier()) {
+          status(`${t.label} · ready` + (v.info && v.info.loadMs ? ` · ${(v.info.loadMs / 1000).toFixed(1)} s` : ""));
+        }
+      } else if (!canSwitch && v !== voice && typeof v.dispose === "function") {
+        v.dispose();
       }
       renderStorage();
       return v;
@@ -285,26 +296,79 @@ async function getVoice() {
   loading = { id: t.id, p };
   return p;
 }
-function setBusy(on, label) { const b = $("#go"); b.classList.toggle("busy", on); $("#golbl").textContent = label; $("#go").setAttribute("aria-label", label); }
+function isPlaybackActive(pb) { return !!(pb && (pb.active || pb.playing)); }
+function setBusy(on, label) {
+  const b = $("#go");
+  b.classList.toggle("busy", on);
+  $("#golbl").textContent = label;
+  b.setAttribute("aria-label", on ? `${label} (click to cancel)` : label);
+  if (on) b.title = "Click or press Ctrl+Enter to cancel";
+  else b.removeAttribute("title");
+}
 function stopPlayback() { if (playback) { playback.stop(); playback = null; } }
+function cancelPendingSpeak() {
+  speakGen++;
+  stopPlayback();
+  setBusy(false, "Speak");
+  const icon = $("#go .ms");
+  if (icon) icon.className = "ms i-play_arrow";
+}
+function resetStudio() {
+  cancelPendingSpeak();
+  const dl = $("#dl");
+  if (dl) { dl.hidden = true; dl.removeAttribute("href"); }
+  const player = $("#player");
+  if (player) player.hidden = true;
+  const preview = $("#devaPreview");
+  if (preview) {
+    preview.hidden = true;
+    const pt = $("#devaPreviewText");
+    if (pt) { pt.textContent = ""; pt.removeAttribute("title"); }
+  }
+  if (typeof studioResetHook === "function") studioResetHook();
+}
 async function speak() {
-  const text = $("#text").value.trim(); if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
-  if (playback && playback.playing) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; return; }
+  if (isPlaybackActive(playback) || $("#go").classList.contains("busy")) {
+    cancelPendingSpeak();
+    return null;
+  }
+  const text = $("#text").value.trim(); if (!text) { $("#msg").textContent = "Type or paste some text first."; return null; }
   const activeLang = (tier() && tier().lang) || "ne";
   if (activeLang === "en" && !EN_TOKEN_RE.test(text)) {
     $("#msg").textContent = "";
     updateLangNotice(true);
-    return;
+    return null;
   }
+  const gen = ++speakGen, reqTier = st.tier;
   $("#msg").textContent = ""; $("#dl").hidden = true; setBusy(true, "Starting…");
+  const icon = $("#go .ms");
+  if (icon) icon.className = "ms i-stop";
   try {
-    const v = await getVoice();
+    const v = await getVoice({ gen });
+    if (gen !== speakGen || st.tier !== reqTier) return null;
     const t0 = performance.now(), opts = Object.assign({ lang: activeLang }, sliderValues());
     const pb = playback = v.play(text, opts);
-    pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").className = "ms i-stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
-    pb.on("chunk", e => { $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : ""; });
-    pb.on("end", () => { if (playback === pb) playback = null; setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; $("#msg").textContent = ""; });
+    pb.on("start", () => {
+      if (gen !== speakGen || st.tier !== reqTier) return;
+      setBusy(false, "Stop");
+      $("#go .ms").className = "ms i-stop";
+      put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s");
+      $("#dl").hidden = false;
+    });
+    pb.on("chunk", e => {
+      if (gen !== speakGen || st.tier !== reqTier) return;
+      $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : "";
+    });
+    pb.on("end", () => {
+      if (playback === pb) playback = null;
+      if (gen !== speakGen) return;
+      setBusy(false, "Speak");
+      $("#go .ms").className = "ms i-play_arrow";
+      $("#msg").textContent = "";
+    });
     pb.on("error", e => {
+      if (playback === pb) playback = null;
+      if (gen !== speakGen) return;
       if (activeLang === "en" && e && /speaks English text/i.test(String(e.message || ""))) {
         $("#msg").textContent = "";
         updateLangNotice(true);
@@ -313,7 +377,9 @@ async function speak() {
       }
       setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow";
     });
+    return pb;
   } catch (e) {
+    if (gen !== speakGen || st.tier !== reqTier) return null;
     if (activeLang === "en" && e && /speaks English text/i.test(String(e.message || ""))) {
       $("#msg").textContent = "";
       updateLangNotice(true);
@@ -321,17 +387,19 @@ async function speak() {
       $("#msg").textContent = "Error: " + e.message;
     }
     console.error(e); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow";
+    return null;
   }
 }
 async function download() {   // full-length WAV, rendered in the worker
   const a = $("#dl"); if (a.dataset.busy) return;
   const text = $("#text").value.trim();
+  if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
   const activeLang = (tier() && tier().lang) || "ne";
   if (activeLang === "en" && !EN_TOKEN_RE.test(text)) { updateLangNotice(true); return; }
   a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
-  try { const v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: activeLang }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
+  try { const v = await getVoice({ updateGo: false }), r = await v.speak($("#text").value, Object.assign({ lang: activeLang }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
   catch (e) { $("#msg").textContent = "Error: " + e.message; }
-  lab.textContent = old; delete a.dataset.busy;
+  finally { lab.textContent = old; delete a.dataset.busy; }
 }
 
 function init() {
@@ -339,7 +407,7 @@ function init() {
   ta.value = PRESETS[0][1]; count(); ta.oninput = count;
   const examples = $('.examples');
   const replaceText = text => {
-    stopPlayback();
+    resetStudio();
     ta.value = text;
     ta.dispatchEvent(new Event('input'));
     examples.open = false;
