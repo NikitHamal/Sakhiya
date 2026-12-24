@@ -204,6 +204,28 @@ def behaviour():
         ch_pieces = T.characters(ch, True, "en", bilingual=True)
         ok_ch = bool(ch_pieces) and all(p.lang == "bi81" and set(p.phones) <= bi_syms for p in ch_pieces)
         check("bi81 char: " + ch, ok_ch, repr(ch_pieces))
+    ne_sym = {s: "".join(p for p, _ in T._nepali_phones(w)) for s, w in (("@", "एट"), ("#", "ह्यास"), ("\\", "ब्याकस्ल्याश"), ("/", "स्ल्याश"), (".", "डट"))}
+    en_sym = {s: "".join(p for p, _ in english.phonemize(w)) for s, w in (("\\", "backslash"), ("/", "slash"), (".", "dot"))}
+    bi_en_sym = {s: "".join(p for p, _ in english.bi81_phones(english.phonemize(w))) for s, w in (("\\", "backslash"), ("/", "slash"), (".", "dot"))}
+    for bi in (False, True):
+        mode = "bi81" if bi else "ne"
+        email_pieces, _ = T.pieces(["मेरो email user@gmail.com हो"], bilingual=bi)
+        email_str = "".join(p for piece in email_pieces for p in piece.phones)
+        check("inline email symbols (%s)" % mode, ne_sym["@"] in email_str and ne_sym["."] in email_str and (not bi or all(set(p.phones) <= bi_syms for p in email_pieces)), email_str)
+        tags_pieces, _ = T.pieces(["१२३ @ # %"], bilingual=bi)
+        tags_str = "".join(p for piece in tags_pieces for p in piece.phones)
+        check("inline @ and # (%s)" % mode, ne_sym["@"] in tags_str and ne_sym["#"] in tags_str and (not bi or all(set(p.phones) <= bi_syms for p in tags_pieces)), tags_str)
+    for ev, bi, want_sym, label in (
+        (False, False, ne_sym, "ne"),
+        (True, False, en_sym, "ne+en"),
+        (True, True, bi_en_sym, "bi81"),
+    ):
+        path_pieces, _ = T.pieces(["फाइल C:\\Users\\test/file.txt मा छ"], english_voice=ev, bilingual=bi)
+        path_str = "".join(p for piece in path_pieces for p in piece.phones)
+        ok_path = all(want_sym[s] in path_str for s in ("\\", "/", ".")) and (not bi or all(set(p.phones) <= bi_syms for p in path_pieces))
+        check("inline path symbols (%s)" % label, ok_path, path_str)
+    check("Nepali compound slash stays clean", said("नेपाल/भारत") == said("नेपाल भारत"), said("नेपाल/भारत"))
+    check("5 km/h in Nepali voice", said("5 km/h", english_voice=False) == said("५ किलोमिटर प्रति घण्टा", english_voice=False), said("5 km/h", english_voice=False))
 
 
 def numbers():

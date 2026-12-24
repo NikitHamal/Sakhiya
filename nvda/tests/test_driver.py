@@ -17,7 +17,7 @@ log = fake_nvda.install(source)
 sys.path.insert(0, os.path.join(os.environ.get("SAKHIYA_ADDON") or os.path.join(HERE, "..", "addon"), "synthDrivers"))
 import sakhiya  # noqa: E402
 import synthDriverHandler as H  # noqa: E402
-from speech.commands import BreakCommand, CharacterModeCommand, IndexCommand, LangChangeCommand, PitchCommand  # noqa: E402
+from speech.commands import BreakCommand, CharacterModeCommand, IndexCommand, LangChangeCommand, PitchCommand, RateCommand, VolumeCommand  # noqa: E402
 
 bad, events, done = 0, [], threading.Event()
 
@@ -79,6 +79,36 @@ for seq in ([], [""], ["  "], [IndexCommand(5)], ["😀", IndexCommand(6)], [Ind
     check("nothing to say still finishes: %r" % (seq,), got == [i.index for i in seq if isinstance(i, IndexCommand)] + ["done"], got)
 got, _, _ = speak([CharacterModeCommand(True), "क", IndexCommand(1), "a", IndexCommand(2), "ि", CharacterModeCommand(False), IndexCommand(3)])
 check("characters", got == [1, 2, 3, "done"], got)
+dispatched = []
+_orig_speak = synth._speaker.speak
+synth._speaker.speak = lambda items: (dispatched.append(list(items)), _orig_speak(items))
+try:
+    for seq in (
+        [LangChangeCommand("en"), "Settings", LangChangeCommand("ne"), "."],
+        ["Click here", BreakCommand(100), "."],
+        [PitchCommand(offset=30), "Settings", PitchCommand(), "?"],
+        [RateCommand(offset=10), "Settings", RateCommand(), "!"],
+        [VolumeCommand(offset=-10), "Settings", VolumeCommand(), ","],
+    ):
+        dispatched.clear()
+        got, _, _ = speak(seq)
+        kinds = [it[0] for it in dispatched[-1]]
+        check("no character-mode flush for trailing punctuation: %r" % (seq,), "characters" not in kinds and got == ["done"], (kinds, got))
+    for sym in (".", "?"):
+        dispatched.clear()
+        got, secs, _ = speak([CharacterModeCommand(True), sym])
+        kinds = [it[0] for it in dispatched[-1]]
+        check("explicit character mode speaks %r" % (sym,), kinds == ["characters"] and secs > 0 and got == ["done"], (kinds, secs, got))
+    dispatched.clear()
+    got, secs, _ = speak(["."])
+    kinds = [it[0] for it in dispatched[-1]]
+    check("standalone punctuation stays silent in text mode", kinds == ["text"] and secs == 0 and got == ["done"], (kinds, secs, got))
+    dispatched.clear()
+    got, secs, _ = speak(["a"])
+    kinds = [it[0] for it in dispatched[-1]]
+    check("standalone letter routes to characters", kinds == ["characters"] and secs > 0 and got == ["done"], (kinds, secs, got))
+finally:
+    synth._speaker.speak = _orig_speak
 for c in "कठnews":  # typed letters: heard at once, long enough to tell, and not said three times
     secs = speak([CharacterModeCommand(True), c])[1]
     x = memoryview(b"".join(player_type.last.heard)).cast("h")
