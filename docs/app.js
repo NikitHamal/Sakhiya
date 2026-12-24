@@ -323,13 +323,23 @@ async function speak() {
     console.error(e); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow";
   }
 }
+function makeWavFilename(modelId, dateInput) {
+  if (window.SakhiyaHistory && typeof SakhiyaHistory.makeFilename === "function") {
+    return SakhiyaHistory.makeFilename(modelId, dateInput);
+  }
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput || Date.now());
+  const pad = n => String(n).padStart(2, "0");
+  const slug = String(modelId || "").trim().toLowerCase().replace(/^sakhiya-/, "").replace(/[^a-z0-9-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "") || "voice";
+  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  return `sakhiya-${slug}-${stamp}.wav`;
+}
 async function download() {   // full-length WAV, rendered in the worker
   const a = $("#dl"); if (a.dataset.busy) return;
   const text = $("#text").value.trim();
   const activeLang = (tier() && tier().lang) || "ne";
   if (activeLang === "en" && !EN_TOKEN_RE.test(text)) { updateLangNotice(true); return; }
   a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
-  try { const v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: activeLang }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = "sakhiya.wav"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
+  try { const t = tier(), v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: activeLang }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = makeWavFilename(t && t.id); document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
   catch (e) { $("#msg").textContent = "Error: " + e.message; }
   lab.textContent = old; delete a.dataset.busy;
 }

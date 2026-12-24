@@ -46,3 +46,5 @@ jobs:
         run: python3 -c "import sys; sys.path.insert(0, 'nvda/tools'); import build_text; build_text.english()"
       - name: Run NVDA text front-end tests
         run: python3 nvda/tests/test_text.py
+      - name: Run ESM package, TypeScript types, and docs parity contract tests
+        run: node eval/test_package_docs_contract.mjs

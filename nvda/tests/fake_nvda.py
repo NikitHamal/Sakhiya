@@ -39,7 +39,7 @@ class WavePlayer(object):
     def __init__(self, channels, samplesPerSec, bitsPerSample, outputDevice=""):
         assert (channels, bitsPerSample) == (1, 16)
         self.rate, self.lock, self.playing, self.heard = samplesPerSec, threading.Condition(), [], []
-        self.stops, self.closed, self.paused, self.fed = 0, False, False, 0
+        self.stops, self.idles, self.closed, self.paused, self.fed = 0, 0, False, False, 0
         self.first_fed = None
         WavePlayer.last = self
         threading.Thread(target=self._run, daemon=True).start()
@@ -76,6 +76,7 @@ class WavePlayer(object):
 
     def idle(self):
         with self.lock:
+            self.idles += 1
             stops = self.stops
             while self.playing and stops == self.stops and not self.closed:
                 self.lock.wait(0.5)

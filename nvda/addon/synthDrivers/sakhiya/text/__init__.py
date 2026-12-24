@@ -104,7 +104,18 @@ def nepali_text(text):
         for rx, by in _ABBREVIATIONS:
             t = rx.sub(by + " ", t)
         t = _DOTTED.sub(lambda m: m.group(0).replace(".", ""), t)
-    return _JOIN.sub(" ", t).replace("%", " प्रतिशत ").replace("&", " र ").replace("+", " प्लस ").replace("=", " बराबर ")
+        t = english._INNER_DOT.sub(" डट ", t)
+    t = _JOIN.sub(" ", t)
+    return (
+        t.replace("%", " प्रतिशत ")
+        .replace("&", " र ")
+        .replace("+", " प्लस ")
+        .replace("=", " बराबर ")
+        .replace("@", " एट ")
+        .replace("#", " ह्यास ")
+        .replace("\\", " ब्याकस्ल्याश ")
+        .replace("/", " स्ल्याश ")
+    )
 
 
 def _latin_name(w):

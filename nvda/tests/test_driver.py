@@ -17,7 +17,7 @@ log = fake_nvda.install(source)
 sys.path.insert(0, os.path.join(os.environ.get("SAKHIYA_ADDON") or os.path.join(HERE, "..", "addon"), "synthDrivers"))
 import sakhiya  # noqa: E402
 import synthDriverHandler as H  # noqa: E402
-from speech.commands import BreakCommand, CharacterModeCommand, IndexCommand, LangChangeCommand, PitchCommand  # noqa: E402
+from speech.commands import BreakCommand, CharacterModeCommand, IndexCommand, LangChangeCommand, PitchCommand, RateCommand, VolumeCommand  # noqa: E402
 
 bad, events, done = 0, [], threading.Event()
 
@@ -74,11 +74,64 @@ speak(["नमस्ते hello"])
 got, secs, ms = speak([IndexCommand(1), "नमस्ते, म सखिया हुँ।", IndexCommand(2), "Settings button", IndexCommand(3)])
 check("index marks in order, then done", got == [1, 2, 3, "done"], got)
 check("sound", 1.5 < secs < 6, "%.2f s" % secs)
+# Say-All: back-to-back queued speak() calls share one idle() and one trailing done
+p = player_type.last
+del events[:]
+del p.heard[:]
+done.clear()
+idles = p.idles
+synth.speak([IndexCommand(10), "नमस्ते, म सखिया हुँ।", IndexCommand(11)])
+synth.speak([IndexCommand(12), "Settings button", IndexCommand(13)])
+synth.speak([IndexCommand(14), "आज मौसम रमाइलो छ।", IndexCommand(15)])
+assert done.wait(20), "queued say-all never finished"
+check("say-all index marks in order, one done", events == [10, 11, 12, 13, 14, 15, "done"], list(events))
+check("say-all single idle", p.idles - idles == 1, "%d idles" % (p.idles - idles))
+# Trailing empty and index-only utterances queued behind spoken audio still drain once and finish
+del events[:]
+del p.heard[:]
+done.clear()
+idles = p.idles
+synth.speak([IndexCommand(20), "नमस्ते", IndexCommand(21)])
+synth.speak([IndexCommand(22)])
+synth.speak([])
+assert done.wait(20), "trailing empty queued utterances never finished"
+check("trailing empty queued utterances finish cleanly", events == [20, 21, 22, "done"] and not p.playing, list(events))
+check("trailing empty queued utterances single idle", p.idles - idles == 1, "%d idles" % (p.idles - idles))
 for seq in ([], [""], ["  "], [IndexCommand(5)], ["😀", IndexCommand(6)], [IndexCommand(7), "..."]):
     got, _, _ = speak(seq)
     check("nothing to say still finishes: %r" % (seq,), got == [i.index for i in seq if isinstance(i, IndexCommand)] + ["done"], got)
 got, _, _ = speak([CharacterModeCommand(True), "क", IndexCommand(1), "a", IndexCommand(2), "ि", CharacterModeCommand(False), IndexCommand(3)])
 check("characters", got == [1, 2, 3, "done"], got)
+dispatched = []
+_orig_speak = synth._speaker.speak
+synth._speaker.speak = lambda items: (dispatched.append(list(items)), _orig_speak(items))
+try:
+    for seq in (
+        [LangChangeCommand("en"), "Settings", LangChangeCommand("ne"), "."],
+        ["Click here", BreakCommand(100), "."],
+        [PitchCommand(offset=30), "Settings", PitchCommand(), "?"],
+        [RateCommand(offset=10), "Settings", RateCommand(), "!"],
+        [VolumeCommand(offset=-10), "Settings", VolumeCommand(), ","],
+    ):
+        dispatched.clear()
+        got, _, _ = speak(seq)
+        kinds = [it[0] for it in dispatched[-1]]
+        check("no character-mode flush for trailing punctuation: %r" % (seq,), "characters" not in kinds and got == ["done"], (kinds, got))
+    for sym in (".", "?"):
+        dispatched.clear()
+        got, secs, _ = speak([CharacterModeCommand(True), sym])
+        kinds = [it[0] for it in dispatched[-1]]
+        check("explicit character mode speaks %r" % (sym,), kinds == ["characters"] and secs > 0 and got == ["done"], (kinds, secs, got))
+    dispatched.clear()
+    got, secs, _ = speak(["."])
+    kinds = [it[0] for it in dispatched[-1]]
+    check("standalone punctuation stays silent in text mode", kinds == ["text"] and secs == 0 and got == ["done"], (kinds, secs, got))
+    dispatched.clear()
+    got, secs, _ = speak(["a"])
+    kinds = [it[0] for it in dispatched[-1]]
+    check("standalone letter routes to characters", kinds == ["characters"] and secs > 0 and got == ["done"], (kinds, secs, got))
+finally:
+    synth._speaker.speak = _orig_speak
 for c in "कठnews":  # typed letters: heard at once, long enough to tell, and not said three times
     secs = speak([CharacterModeCommand(True), c])[1]
     x = memoryview(b"".join(player_type.last.heard)).cast("h")
@@ -149,6 +202,19 @@ for n in range(60):
     late += bool(player.playing) or player.fed != fed or bool(events)
 check("cancel is instant", worst < 0.05, "%.1f ms at worst" % (worst * 1e3))
 check("nothing is heard after cancel", late <= 0, "%d of 60" % late)
+# Cancelling back-to-back queued utterances drops all queued chunks cleanly
+del events[:]
+done.clear()
+synth.speak(long_text)
+synth.speak(long_text)
+synth.speak([IndexCommand(101), "अन्तिम", IndexCommand(102)])
+time.sleep(0.05)
+synth.cancel()
+del events[:]
+time.sleep(0.03)
+fed = player.fed
+time.sleep(0.02)
+check("queued say-all cancels cleanly", not player.playing and player.fed == fed and not events, list(events))
 player_type.SPEED = 8.0
 for n in range(150):  # arrowing quickly through a list
     synth.speak([rnd.choice(["Settings", "फाइल", "घर जाऔँ", "Volume 50", "x"]), IndexCommand(n)])

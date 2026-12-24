@@ -175,7 +175,7 @@ def expand_numbers(text):
     t = re.sub(r"(सन्\s*)(1[1-9]\d\d)(?!\d)", lambda m: m[1] + _year(int(m[2])), t)
     t = re.sub(r"(^|\D)(1[1-9]\d\d)(?=\s*(?:साल|ई\.|मा(?![\u0900-\u097F])|को\s+दशक))", lambda m: m[1] + _year(int(m[2])), t)
     t = re.sub(rf"({_num})\s*%", lambda m: _number(m[1]) + " प्रतिशत", t)
-    t = re.sub(rf"({_num})\s*(?:कि\.?\s*मि\.?|किमी(?![\u0900-\u097F])|km(?![\u0900-\u097FA-Za-z]))", lambda m: _number(m[1]) + " किलोमिटर", t, flags=re.IGNORECASE)
+    t = re.sub(rf"({_num})\s*(?:कि\.?\s*मि\.?|किमी(?![\u0900-\u097F])|km(?![\u0900-\u097FA-Za-z/]))", lambda m: _number(m[1]) + " किलोमिटर", t, flags=re.IGNORECASE)
     t = _UNIT_RE.sub(lambda m: _number(m[1]) + " " + UNITS[m[2].lower().replace("μ", "µ")], t)
     t = re.sub(rf"({_num})\s*(?:°\s*[Cc]|℃)", lambda m: _number(m[1]) + " डिग्री सेल्सियस", t)
     t = re.sub(rf"({_num})\s*(?:°\s*[Ff]|℉)", lambda m: _number(m[1]) + " डिग्री फरेनहाइट", t)

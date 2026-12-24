@@ -115,7 +115,7 @@ class Speaker(object):
                     self._speak(turn, items)
             except Exception:
                 self._on_error()
-                if what == "speak" and turn == self._turn:
+                if what == "speak" and turn == self._turn and self._jobs.empty():
                     self._on_done()  # or "say all" would wait for ever
 
     def _voice(self, name):
@@ -180,10 +180,10 @@ class Speaker(object):
                     return
         if gap >= 1 and items[-1][0] == "break" and not self._feed(turn, silence(gap)):
             return
-        if turn == self._turn:
+        if turn == self._turn and self._jobs.empty():
             self._player.idle()  # waits until everything has been heard
-        if turn == self._turn:
-            self._on_done()
+            if turn == self._turn and self._jobs.empty():
+                self._on_done()
 
     def _say(self, turn, piece, how):
         name = "english" if piece.lang == "en" else how.voice
