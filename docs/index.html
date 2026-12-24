@@ -13,7 +13,7 @@
 <link rel="icon" href="styles/mark.svg">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="m3e.css?v=112">
-<link rel="stylesheet" href="styles/workspace.css?v=124">
+<link rel="stylesheet" href="styles/workspace.css?v=125">
 </head>
 <body class="studio">
 <button class="skip" onclick="document.getElementById('content').focus()">Skip to content</button>
@@ -83,12 +83,26 @@
       </div>
     </div>
     <aside class="card settings">
-      <div class="toolbar"><h2>Voice model</h2><a href="#models">Details ↗</a></div>
-      <div id="tiers" role="radiogroup" aria-label="Voice model"></div>
-      <div class="toolbar"><h2>Voice settings</h2><button id="reset"><span class="ms i-restart_alt" aria-hidden="true"></span>Reset</button></div>
-      <div id="primarySliders"></div>
-      <details class="fold" id="prosody"><summary>More controls<span class="ms i-expand_more" aria-hidden="true"></span></summary><div id="sliders"></div></details>
-      <p class="control-hint" id="controlHint" aria-live="polite" hidden></p>
+      <div class="sidebar-tabs seg" role="tablist" aria-label="Studio sidebar">
+        <button type="button" id="tabSettings" class="on" role="tab" aria-selected="true" aria-controls="settingsPanel">Settings</button>
+        <button type="button" id="tabHistory" role="tab" aria-selected="false" aria-controls="historyPanel">History <span class="tab-badge" id="historyCount" hidden>0</span></button>
+      </div>
+      <div id="settingsPanel" class="sidebar-panel" role="tabpanel" aria-labelledby="tabSettings">
+        <div class="toolbar"><h2>Voice model</h2><a href="#models">Details ↗</a></div>
+        <div id="tiers" role="radiogroup" aria-label="Voice model"></div>
+        <div class="toolbar"><h2>Voice settings</h2><button id="reset"><span class="ms i-restart_alt" aria-hidden="true"></span>Reset</button></div>
+        <div id="primarySliders"></div>
+        <details class="fold" id="prosody"><summary>More controls<span class="ms i-expand_more" aria-hidden="true"></span></summary><div id="sliders"></div></details>
+        <p class="control-hint" id="controlHint" aria-live="polite" hidden></p>
+      </div>
+      <div id="historyPanel" class="sidebar-panel" role="tabpanel" aria-labelledby="tabHistory" hidden>
+        <p class="history-notice" id="historyNotice" role="status" aria-live="polite" hidden></p>
+        <div id="historyList" class="history-list" aria-live="polite"></div>
+        <div class="history-footer" id="historyFooter">
+          <span class="history-usage" id="historyUsage">0 takes · 0 B</span>
+          <button type="button" class="btn text" id="clearHistory" hidden>Clear history</button>
+        </div>
+      </div>
     </aside>
   </div>
   <details class="fold" id="storagecard"><summary><span class="ms i-download_done" aria-hidden="true"></span>Device storage <span id="storageTotal"></span><span class="ms i-expand_more" aria-hidden="true"></span></summary>
@@ -114,6 +128,6 @@
 </main>
 <footer><span><span class="ms i-lock" aria-hidden="true"></span>Text stays on your device</span><a href="#about">About Sakhiya</a><a href="integrate.html#license">License</a></footer>
 <noscript><p style="padding:24px">Sakhiya needs JavaScript to run the speech models in your browser.</p></noscript>
-<script src="nav.js?v=94"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=128"></script><script src="app.js?v=124"></script><script src="studio.js?v=112"></script>
+<script src="nav.js?v=94"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=128"></script><script src="history.js?v=1"></script><script src="app.js?v=125"></script><script src="studio.js?v=113"></script>
 </body>
 </html>
