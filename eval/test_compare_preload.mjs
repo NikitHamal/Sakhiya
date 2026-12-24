@@ -126,6 +126,13 @@ class MockElement {
   }
   setAttribute(k, v) { this.attributes[k] = String(v); }
   getAttribute(k) { return this.attributes[k] ?? null; }
+  removeAttribute(k) { delete this.attributes[k]; }
+  focus() {}
+  contains(node) {
+    if (!node) return false;
+    if (node === this) return true;
+    return this.children.some(c => c.contains(node)) || [...this._parts.values()].some(p => p.contains(node));
+  }
   appendChild(child) {
     child.parentElement = this;
     this.children.push(child);
@@ -136,6 +143,12 @@ class MockElement {
     if (sel === ".on") return this.children.find(c => c.classList.contains("on")) || null;
     if (sel === ".ms") return this.children.find(c => c.classList.contains("ms")) || null;
     return null;
+  }
+  querySelectorAll(sel) {
+    if (sel === 'button[role="tab"]' || sel === '[role="tab"]') {
+      return this.children.filter(c => c.getAttribute("role") === "tab");
+    }
+    return [];
   }
   click() {
     if (typeof this.onclick === "function") this.onclick({ target: this });
@@ -215,6 +228,7 @@ function createCompareEnv() {
     "prevSent", "nextSent", "sentCounter", "loopBtn", "viewAll", "grid",
     "viewDuel", "pickerGroup", "pickA", "pickB", "blindBanner", "shuffleBtn",
     "duelCards", "voteA", "voteTie", "voteB", "scoreBox", "kbdPlayHint",
+    "compareStatus",
   ];
   for (const id of ids) {
     const el = new MockElement(id.startsWith("pick") ? "select" : "div");
@@ -225,7 +239,7 @@ function createCompareEnv() {
   byId.set("#blindBtn", makeButtonWithIcon("blindBtn", "Blind Test"));
 
   const document = {
-    activeElement: { tagName: "BODY" },
+    activeElement: { tagName: "BODY", closest: () => null },
     createElement: tag => new MockElement(tag),
     querySelector(sel) {
       if (byId.has(sel)) return byId.get(sel);
@@ -256,7 +270,7 @@ function createCompareEnv() {
     fetchedUrls.push(u);
     if (u === "compare/manifest.json") return { ok: true, async json() { return structuredClone(MANIFEST_JSON); } };
     if (u === "tiers.json") return { ok: true, async json() { return structuredClone(TIERS_JSON); } };
-    if (u === "compare/peaks.json") return { ok: true, async json() { return structuredClone(PEAKS_JSON); } };
+    if (u === "compare/peaks.json" || u.startsWith("compare/peaks.json?")) return { ok: true, async json() { return structuredClone(PEAKS_JSON); } };
     throw new Error(`Unexpected fetch URL: ${u}`);
   }
 
