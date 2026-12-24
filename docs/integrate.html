@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Integrate Sakhiya · Nepali text-to-speech SDK</title>
-<meta name="description" content="Add Nepali and English text-to-speech to any website with one script tag. Seven models, runs in the browser, free during the research preview.">
+<meta name="description" content="Add Nepali and English text-to-speech to any website with one script tag. Eight models, runs in the browser, free during the research preview.">
 <meta name="theme-color" content="#faf9f5">
 <script src="styles/theme.js?v=98"></script>
 <link rel="icon" href="styles/mark.svg">
 <link rel="stylesheet" href="m3e.css?v=98">
-<link rel="stylesheet" href="styles/workspace.css?v=98">
+<link rel="stylesheet" href="styles/workspace.css?v=99">
 </head>
 <body class="guide">
 <button class="skip" onclick="document.getElementById('content').focus()">Skip to content</button>
@@ -32,7 +32,7 @@
     </button>
   </div>
 </div></header>
-<main tabindex="-1" id="content"><div class="lead"><div><h1>Developer guide</h1><p>Add Nepali speech to your site with the JavaScript SDK.</p></div></div>
+<main tabindex="-1" id="content"><div class="lead"><div><h1>Developer guide</h1><p>Add Nepali and English speech to your site with the JavaScript SDK.</p></div></div>
 <div class="manual"><nav aria-label="On this page"><h2>On this page</h2>
 <ul>
 <li><a href="#quick-start">Quick start</a></li>
@@ -47,6 +47,20 @@
 </ul></nav>
 <article class="doc">
 <h2 id="quick-start">Quick start</h2>
+<h3 id="npm-esm">npm / ES Module (TypeScript included)</h3>
+<pre><code class="language-sh">npm install sakhiya
+</code></pre>
+<pre><code class="language-ts">import Sakhiya, { type Voice } from &quot;sakhiya&quot;;
+
+let voice: Voice | undefined;
+document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;, async () =&gt; {
+  voice ||= await Sakhiya.load({ model: &quot;sakhiya-laya&quot; });
+  const pb = voice.play(&quot;नमस्ते, म सखिया हुँ।&quot;);
+  pb.on(&quot;state&quot;, (s) =&gt; console.log(s.state, s.currentTime, s.duration));
+});
+</code></pre>
+<p>The npm package ships an ES Module wrapper and bundled TypeScript declarations (<code>index.d.ts</code>). When imported as an ES Module, <code>base</code> defaults to the hosted runtime at <code>https://nikithamal.github.io/Sakhiya/</code>; pass <code>base</code> and <code>ort</code> to <code>Sakhiya.load()</code> to self-host.</p>
+<h3 id="script-tag">Script tag (HTML)</h3>
 <pre><code class="language-html">&lt;button id=&quot;listen&quot;&gt;सुन्नुहोस्&lt;/button&gt;
 &lt;script src=&quot;https://nikithamal.github.io/Sakhiya/sakhiya.js&quot;&gt;&lt;/script&gt;
 &lt;script&gt;
@@ -100,6 +114,15 @@
 <td>Compact English source-filter voice running in the browser.</td>
 </tr>
 <tr>
+<td><code>sakhiya-laya-bi</code></td>
+<td>Sakhiya Laya Bilingual</td>
+<td>5.2 MB</td>
+<td>ONNX (2 parts)</td>
+<td>4.5 M</td>
+<td>not measured yet</td>
+<td>One voice for Nepali, English, and mixed sentences. ONNX only for now, no GGUF yet.</td>
+</tr>
+<tr>
 <td><code>sakhiya-2-lite</code></td>
 <td>Sakhiya 2 Lite</td>
 <td>1.1 MB</td>
@@ -136,7 +159,7 @@
 <td>The smallest Nepali voice we ship.</td>
 </tr>
 </tbody></table></div>
-<p>All seven run at 24 kHz on CPU (six Nepali voices and one English voice, <code>sakhiya-laya-en</code>). Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-laya</code> (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
+<p>All eight run at 24 kHz on CPU (six Nepali voices, one English voice, and one bilingual Nepali and English voice, <code>sakhiya-laya-bi</code>). Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-laya</code> (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
 <h2 id="javascript-sdk-reference">JavaScript SDK reference</h2>
 <h3 id="sakhiyaloadoptions-promise"><code>Sakhiya.load(options) → Promise&lt;Voice&gt;</code></h3>
 <div class="tbl"><table>
@@ -154,8 +177,13 @@
 </tr>
 <tr>
 <td><code>base</code></td>
-<td>folder of <code>sakhiya.js</code></td>
+<td>folder of <code>sakhiya.js</code> (or hosted GitHub Pages URL via npm)</td>
 <td>URL of the folder that contains the runtime files and <code>models/</code>. Set this when you self-host.</td>
+</tr>
+<tr>
+<td><code>ort</code></td>
+<td>jsDelivr ONNX Runtime Web 1.20.1 <code>dist/</code></td>
+<td>Override the ONNX Runtime Web asset folder when self-hosting.</td>
 </tr>
 <tr>
 <td><code>modelUrl</code></td>
@@ -163,20 +191,43 @@
 <td>Override the model folder.</td>
 </tr>
 <tr>
-<td><code>onStatus(stage)</code></td>
+<td><code>onStatus(stage, detail)</code></td>
 <td>none</td>
-<td>Called with <code>&quot;runtime&quot;</code> and then <code>&quot;model&quot;</code> while loading.</td>
+<td>Called with <code>&quot;runtime&quot;</code>, <code>&quot;model&quot;</code> (with download progress), and <code>&quot;roman&quot;</code> updates.</td>
 </tr>
 </tbody></table></div>
 <h3 id="voiceplaytext-options-playback"><code>voice.play(text, options) → Playback</code></h3>
-<p>Streams speech. Returns an object with:</p>
+<p>Streams speech. Returns a <code>Playback</code> object with:</p>
 <ul>
-<li><code>stop()</code>: stop immediately and cancel the sentences that are still queued.</li>
+<li><code>stop()</code>: stop audio playback immediately while allowing background synthesis to finish for export.</li>
+<li><code>cancel()</code>: stop audio playback and cancel any remaining background worker synthesis.</li>
+<li><code>pause()</code>: pause playback at the current position without discarding buffered audio.</li>
+<li><code>resume()</code>: resume paused playback without re-synthesising (or replay from the start if already ended or stopped).</li>
+<li><code>seek(seconds)</code>: jump to a position in seconds within the buffered audio timeline.</li>
+<li><code>replay()</code>: replay the already-synthesised audio from <code>0</code> without calling the worker again.</li>
+<li><code>getPcm16()</code>: return <code>{ pcm16, sampleRate }</code> for all buffered audio so far.</li>
+<li><code>wavBlob()</code>: return an uncompressed WAV <code>Blob</code> for the buffered audio.</li>
+<li><code>exportAudio(format, options)</code>: encode buffered audio locally as <code>&quot;wav&quot;</code>, <code>&quot;mp3&quot;</code>, or <code>&quot;opus&quot;</code> (with automatic WAV fallback).</li>
 <li><code>done</code>: a promise that resolves on completion or stop and rejects on synthesis failure.</li>
-<li><code>on(event, fn)</code>: events <code>start</code> (<code>{ latencyMs }</code>), <code>chunk</code> (<code>{ index, total, text, buffer }</code>), <code>end</code> and <code>error</code>.</li>
-<li><code>playing</code>: <code>true</code> once audio has started and until it ends.</li>
+<li><code>on(event, fn)</code>: events <code>start</code> (<code>{ latencyMs }</code>), <code>chunk</code> (<code>{ index, total, text, norm, buffer, duration }</code>), <code>state</code> (<code>{ state, currentTime, duration, bufferedDuration, estimatedDuration, bufferedChunks, totalChunks, bufferingComplete, synthesizing, currentChunkIndex }</code>), <code>end</code> (<code>{ stopped }</code>) and <code>error</code>.</li>
+<li><code>playing</code>: <code>true</code> once audio has started and while actively playing.</li>
+<li><code>paused</code>: <code>true</code> while playback is paused.</li>
+<li><code>currentTime</code>: current playback position in seconds.</li>
+<li><code>duration</code>: total buffered audio duration in seconds.</li>
+<li><code>bufferedDuration</code>: total background-buffered audio duration in seconds.</li>
+<li><code>estimatedDuration</code>: estimated full-utterance duration in seconds while buffering.</li>
+<li><code>bufferedChunks</code>: number of sentence chunks synthesised and buffered so far.</li>
+<li><code>totalChunks</code>: total number of sentence chunks in the utterance.</li>
+<li><code>bufferingComplete</code>: <code>true</code> once all chunks have finished synthesising.</li>
+<li><code>synthesizing</code>: <code>true</code> while background synthesis is still active.</li>
+<li><code>currentChunkIndex</code>: zero-based index of the chunk currently playing.</li>
 </ul>
-<p>Starting a new <code>play</code> stops the previous one.</p>
+<p>Starting a new <code>play</code> cancels the previous one. Calling <code>voice.cancel()</code> cancels active playback and background synthesis.</p>
+<h3 id="voiceswitchmodeloptions-promise"><code>voice.switchModel(options) → Promise&lt;Voice&gt;</code></h3>
+<p>Switches the loaded model inside the existing Web Worker without terminating it. Accepts either a model id string (such as <code>&quot;sakhiya-laya-en&quot;</code>) or <code>{ model, modelUrl, expectedBytes, onStatus }</code>. Active playback is stopped and queued chunks are cancelled before the new model loads.</p>
+<pre><code class="language-js">await voice.switchModel(&quot;sakhiya-laya-en&quot;);
+voice.play(&quot;Hello from Sakhiya.&quot;, { lang: &quot;en&quot; });
+</code></pre>
 <h3 id="voicespeaktext-options-promise"><code>voice.speak(text, options) → Promise&lt;Result&gt;</code></h3>
 <p>Synthesises the whole text and returns it without playing it. Use it to build a download button or to feed your own audio pipeline.</p>
 <pre><code class="language-js">const r = await voice.speak(&quot;आजको मुख्य समाचार&quot;);
@@ -225,8 +276,8 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
 </tr>
 <tr>
 <td><code>lang</code></td>
-<td><code>&quot;ne&quot;</code></td>
-<td><code>&quot;ne&quot;</code> treats everything as Nepali (English words are transliterated). <code>&quot;auto&quot;</code> routes English clauses separately.</td>
+<td><code>&quot;ne&quot;</code> | <code>&quot;en&quot;</code> | <code>&quot;auto&quot;</code></td>
+<td><code>&quot;ne&quot;</code> treats everything as Nepali (English words are transliterated). <code>&quot;en&quot;</code> synthesises English text with the English voice (<code>sakhiya-laya-en</code>). <code>&quot;auto&quot;</code> routes English clauses separately.</td>
 </tr>
 </tbody></table></div>
 <p>Text can be Devanagari, Romanized Nepali (&quot;ma ghar jadai chu&quot;), or a mix. Numbers, dates and money are read out in Nepali. Romanized text can load additional transliteration models and the ONNX runtime on first use.</p>
@@ -275,6 +326,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
   models/sakhiya-laya/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-laya-v2/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-laya-en/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/sakhiya-laya-bi/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   models/micro-am2/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/nano/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
@@ -308,8 +360,8 @@ node examples/node_say.js out
 <p>The text front end (normalisation, number reading, Romanized input, phonemes) is written in JavaScript and lives in <code>docs/</code>. The models take phoneme ids, stress marks and per-token controls as input, so use the JavaScript front end, or port it, if you want to run the ONNX files from another language.</p>
 <h2 id="limits">Limits</h2>
 <ul>
-<li>Nepali only. English words are read with Nepali phonetics.</li>
-<li>One voice.</li>
+<li>Nepali and English only across the seven shipped models: six Nepali voices (<code>sakhiya-laya</code>, <code>sakhiya-laya-v2</code>, <code>sakhiya-2-lite</code>, <code>sakhiya-2</code>, <code>sakhiya-2-nano</code>, <code>sakhiya-2-femto</code>) and one English voice (<code>sakhiya-laya-en</code>). Other languages are not supported yet.</li>
+<li>Each shipped model has a fixed speaker timbre; use <code>voice.switchModel()</code> to switch between the seven shipped voices.</li>
 <li>Names, abbreviations and unusual numbers can be mispronounced. Check anything important.</li>
 <li>Research preview: model files and behaviour can change between releases. Pin a release for production.</li>
 </ul>
@@ -317,6 +369,77 @@ node examples/node_say.js out
 <p>Code: MIT. Model weights: <a href="https://github.com/NikitHamal/Sakhiya/blob/main/LICENSE-MODELS.md">Sakhiya Preview Model License</a>. In short, you can use them for free in personal and commercial projects, you must credit &quot;Voice by Sakhiya&quot; with a link, and you may not redistribute modified weights, train other models on them, or impersonate people.</p>
 </article></div></main>
 <footer><span><span class="ms i-lock" aria-hidden="true"></span>Text stays on your device</span><a href="./#about">About Sakhiya</a><a href="integrate.html#license">License</a></footer>
-<script>addEventListener("scroll",function(){document.getElementById("appbar").classList.toggle("scrolled",scrollY>6)},{passive:true});</script>
+<script>
+addEventListener("scroll",function(){document.getElementById("appbar").classList.toggle("scrolled",scrollY>6)},{passive:true});
+(function(){
+  var ICON_COPY = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  var ICON_CHECK = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+  var live = document.createElement("span");
+  live.className = "sr-only";
+  live.setAttribute("role", "status");
+  live.setAttribute("aria-live", "polite");
+  document.body.appendChild(live);
+
+  function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(text).catch(function(){ return fallbackCopy(text); });
+    }
+    return fallbackCopy(text);
+  }
+  function fallbackCopy(text) {
+    return new Promise(function(resolve, reject){
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (ok) resolve(); else reject(new Error("Copy failed"));
+      } catch (err) { reject(err); }
+    });
+  }
+
+  document.querySelectorAll("article.doc pre > code").forEach(function(code){
+    var pre = code.parentElement;
+    if (!pre || !pre.parentElement || pre.parentElement.classList.contains("code-block")) return;
+    var wrap = document.createElement("div");
+    wrap.className = "code-block";
+    pre.parentElement.insertBefore(wrap, pre);
+    wrap.appendChild(pre);
+
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "copy-btn";
+    btn.setAttribute("aria-label", "Copy code");
+    btn.innerHTML = ICON_COPY + "<span>Copy</span>";
+
+    var timer = null;
+    btn.addEventListener("click", function(){
+      var snippet = code.textContent || "";
+      copyText(snippet).then(function(){
+        btn.setAttribute("data-copied", "true");
+        btn.setAttribute("aria-label", "Copied to clipboard");
+        btn.innerHTML = ICON_CHECK + "<span>Copied</span>";
+        live.textContent = "Code copied to clipboard";
+        clearTimeout(timer);
+        timer = setTimeout(function(){
+          btn.removeAttribute("data-copied");
+          btn.setAttribute("aria-label", "Copy code");
+          btn.innerHTML = ICON_COPY + "<span>Copy</span>";
+          live.textContent = "";
+        }, 2000);
+      }).catch(function(){
+        live.textContent = "Copy failed";
+      });
+    });
+
+    wrap.appendChild(btn);
+  });
+})();
+</script>
 </body>
 </html>

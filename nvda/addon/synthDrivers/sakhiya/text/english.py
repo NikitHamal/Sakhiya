@@ -145,7 +145,7 @@ def normalize(text):
     if _HAS_DIGIT(t):
         for rx, by in _DIGIT_RULES:
             t = rx.sub(by, t)
-    return t
+    return t.replace("#", " hash ").replace("\\", " backslash ").replace("/", " slash ")
 
 
 # ---- words ----

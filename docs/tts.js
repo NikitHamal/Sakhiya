@@ -1072,7 +1072,7 @@ class SakhiyaWeb {
     } else {
       const clauseRe = isBi ? /[A-Za-z\u0900-\u097F]/ : /[\u0900-\u097F]/;
       for (const sc of sentChunks) {
-        const parts = sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));
+        const parts = isBi ? [sc.text] : sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));   // bi: keep commas inside the sentence, a lone first clause gets sentence-final pitch
         if (parts.length <= 1) {
           chunks.push(sc);
         } else {

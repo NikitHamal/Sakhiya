@@ -177,19 +177,16 @@ function makeBi79Config(biSyms, overrides = {}) {
 
   const text = 'नमस्ते, please check your microphone, आजको meeting सुरु भयो।';
   const res = await sw.say(text, { eval_clean: true });
-  assert.equal(recorded.length, 3, 'Comma-separated English-only clause must be retained (3 chunks)');
+  assert.equal(recorded.length, 1, 'Bilingual voice keeps commas inside one sentence chunk to avoid sentence-final pitch on lone clauses');
   const allIds = recorded.flatMap(r => r.ids);
   const enIpaIds = allIds.filter(id => id >= 61 && id <= 78);
   assert.ok(enIpaIds.length > 0, 'bi79 _sayLaya must emit English IPA tokens at indices 61..78');
-  // Verify exact parity with direct SK.vocaSymbolsBi per chunk
-  const expectedChunks = ['नमस्ते', 'please check your microphone', 'आजको meeting सुरु भयो।'];
+  // Verify exact parity with direct SK.vocaSymbolsBi on the full sentence
   const symMap = new Map(biSyms.map((s, i) => [s, i]));
-  for (let i = 0; i < expectedChunks.length; i++) {
-    const exp = env.SK.vocaSymbolsBi(expectedChunks[i], 'auto', biSyms);
-    const expIds = Array.from(exp.sym, s => symMap.get(s));
-    assert.deepEqual(recorded[i].ids, expIds, `Chunk ${i} IDs must match SK.vocaSymbolsBi`);
-    assert.deepEqual(recorded[i].stress, Array.from(exp.stress), `Chunk ${i} stress must match SK.vocaSymbolsBi`);
-  }
+  const exp = env.SK.vocaSymbolsBi(text, 'auto', biSyms);
+  const expIds = Array.from(exp.sym, s => symMap.get(s));
+  assert.deepEqual(recorded[0].ids, expIds, 'Sentence IDs must match SK.vocaSymbolsBi');
+  assert.deepEqual(recorded[0].stress, Array.from(exp.stress), 'Sentence stress must match SK.vocaSymbolsBi');
   assert.ok(res.wav.length > 0);
 }
 

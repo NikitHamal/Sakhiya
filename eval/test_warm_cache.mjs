@@ -493,7 +493,7 @@ for (const failConfig of ["throw", "500", "badjson"]) {
   const { Sakhiya, MC } = env.sandbox;
 
   // HF-hosted tiers resolve to [HF, local]; local-only tiers (like sakhiya-laya-v2) resolve to [local]
-  const LOCAL_ONLY_TIERS = new Set(["sakhiya-laya-v2"]);
+  const LOCAL_ONLY_TIERS = new Set(["sakhiya-laya-v2", "sakhiya-laya-bi"]);
   assert.equal(typeof Sakhiya.resolveModelUrls, "function", "Sakhiya.resolveModelUrls must be exported");
   for (const t of TIERS) {
     const urls = Sakhiya.resolveModelUrls(ORIGIN, t.id);

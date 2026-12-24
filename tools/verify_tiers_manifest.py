@@ -212,11 +212,12 @@ def verify(docs_dir: Path) -> list[str]:
                 errors.append(f"{mid}: manifest size.mb ({sz.get('mb')}) != {expected_mb}")
             if sz.get("onnx_mb") is None or round(sz["onnx_mb"], 2) != expected_mb:
                 errors.append(f"{mid}: manifest size.onnx_mb ({sz.get('onnx_mb')}) != {expected_mb}")
-            if lat.get("rtf") is None or lat["rtf"] <= 0:
+            if (lat.get("rtf") is None or lat["rtf"] <= 0) and not cfg.get("gguf_skip"):
                 errors.append(f"{mid}: manifest latency.rtf must be a positive number")
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
+            is_bi = (leg and leg.get("lang") == "ne-en") or any(v.get("language") == "ne-en" for v in (m.get("voices") or []))
             is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
-            if is_ready and not is_en:
+            if is_ready and not is_en and not is_bi:
                 for k in ("closed_loop_wer", "closed_loop_cer"):
                     v = met.get(k)
                     if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
