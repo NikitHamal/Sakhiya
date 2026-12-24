@@ -24,6 +24,8 @@ jobs:
 
       - name: Checkout canonical repo (tts)
         uses: actions/checkout@v4
+        # NikitHamal/tts is private; default GITHUB_TOKEN gets 404 on public Sakhiya runners
+        continue-on-error: true
         with:
           repository: NikitHamal/tts
           path: tts
