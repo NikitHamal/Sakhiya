@@ -173,12 +173,15 @@ async function render(text, opts) {
     sentences.push({ norm: result.norm, phones: result.phones });
     return result;
   };
-  const r = await tts.say.call(engine, text, engineOptions(opts));
+  const wantClear = !opts.eval_clean && !(tts.cfg && tts.cfg.clear_speech === false) && !(self.SK.isLetter && self.SK.isLetter(text));
+  const eOpts = engineOptions(opts);
+  if (wantClear) eOpts.clear_speech = true;
+  const r = await tts.say.call(engine, text, eOpts);
   if (sentences.length) {
     r.norm = sentences.map(s => s.norm).join(' ');
     r.phones = sentences.map(s => s.phones).join(' | ');
   }
-  if (!opts.eval_clean && !(tts.cfg && tts.cfg.clear_speech === false) && !(self.SK.isLetter && self.SK.isLetter(text))) tts.clearSpeech(r.wav, r.sr);
+  if (wantClear && !r.clear_speech_applied) tts.clearSpeech(r.wav, r.sr);
   // Apply output gain after peak normalization, with a soft knee above 90%.
   if (!opts.eval_clean && Number.isFinite(opts.energy) && opts.energy !== 1) {
     const gain = Math.max(0, Math.min(1.5, opts.energy));

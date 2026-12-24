@@ -166,13 +166,14 @@ def verify(docs_dir: Path) -> list[str]:
                 errors.append(f"{mid}: manifest latency.rtf_ggml_mt must be a positive number")
 
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
-            req_metrics = ("ggml_min_cosine_exact",) if is_en else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
-            if not (isinstance(parts, list) and parts) and not is_en:
+            is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
+            req_metrics = ("ggml_min_cosine_exact",) if (is_en or not is_ready) else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            if not (isinstance(parts, list) and parts) and not is_en and is_ready:
                 req_metrics = ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
             for k in req_metrics:
-                # a new voice may ship before its accuracy is measured: null says so, a missing key does not
-                if met.get(k) is None and not (multipart and k in met and k.startswith("closed_loop")):
-                    errors.append(f"{mid}: manifest metrics.{k} must not be null")
+                v = met.get(k)
+                if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
+                    errors.append(f"{mid}: manifest metrics.{k} must be a non-null number")
 
             kv, q8_count = read_gguf(gguf_path)
             if kv.get("laya.model_rev") and cfg.get("model_rev") and kv["laya.model_rev"] != cfg["model_rev"]:
@@ -213,6 +214,13 @@ def verify(docs_dir: Path) -> list[str]:
                 errors.append(f"{mid}: manifest size.onnx_mb ({sz.get('onnx_mb')}) != {expected_mb}")
             if lat.get("rtf") is None or lat["rtf"] <= 0:
                 errors.append(f"{mid}: manifest latency.rtf must be a positive number")
+            is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
+            is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
+            if is_ready and not is_en:
+                for k in ("closed_loop_wer", "closed_loop_cer"):
+                    v = met.get(k)
+                    if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
+                        errors.append(f"{mid}: manifest metrics.{k} must be a non-null number")
             if mid in ("nano", "sakhiya-2-nano") and actual_total >= 250_000:
                 errors.append(f"{mid}: ONNX parts ({actual_total} B) must be under 250,000 B")
 

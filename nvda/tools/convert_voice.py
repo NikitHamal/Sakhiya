@@ -119,9 +119,11 @@ def main(src, dst):
             table[i, 3] = 5
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
     with open(dst, "wb") as f:
-        f.write(MAGIC + struct.pack("<I", len(tensors) + len(CFG) + 4 + len(dil)))
+        f.write(MAGIC + struct.pack("<I", len(tensors) + len(CFG) + 6 + len(dil)))
         for k in CFG:
             write_tensor(f, "cfg." + k, F32, (1,), np.float32([cfg.get(k, 0.0)]))
+        write_tensor(f, "cfg.lifter_slope_k", F32, (1,), np.float32([float(cfg.get("lifter_slope_k", 4.0))]))
+        write_tensor(f, "cfg.clear_speech", F32, (1,), np.float32([0.0 if cfg.get("clear_speech") is False else 1.0]))
         write_tensor(f, "cfg.split_band", F32, (1,), np.float32([1.0 if kinds else 0.0]))
         write_tensor(f, "cfg.fold", F32, (1,), np.float32([bool(cfg.get("min_phase_folded"))]))
         write_tensor(f, "cfg.dur_norm_first", F32, (1,), np.float32([norm_before_gelu(src / cfg["enc_file"])]))

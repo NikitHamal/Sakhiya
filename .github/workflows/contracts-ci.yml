@@ -24,6 +24,8 @@ jobs:
         run: python3 tools/manifest_v1.py validate docs/tiers.json
       - name: Verify docs/tiers.json against docs/models/ files
         run: python3 tools/verify_tiers_manifest.py
+      - name: Run manifest accuracy gate regression tests
+        run: python3 tools/test_verify_tiers_manifest.py
       - name: Check the packed English dictionary matches the .tsv
         run: python3 tools/pack_en_lexicon.py --check
       - name: Run audio bridge and eval_clean contract tests
@@ -40,3 +42,9 @@ jobs:
         run: node eval/test_bilingual_laya_routing.mjs
       - name: Run ESM package, TypeScript types, and docs parity contract tests
         run: node eval/test_package_docs_contract.mjs
+      - name: Install Python dependencies for NVDA tests
+        run: python3 -m pip install --quiet numpy
+      - name: Build NVDA English lexicon for text tests
+        run: python3 -c "import sys; sys.path.insert(0, 'nvda/tools'); import build_text; build_text.english()"
+      - name: Run NVDA text front-end tests
+        run: python3 nvda/tests/test_text.py

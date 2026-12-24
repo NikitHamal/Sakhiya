@@ -378,3 +378,45 @@ function makeBi79Config(biSyms, overrides = {}) {
   assert.ok(rateAfter < 0.10, `Expected OOV after bi79 lexicon < 10%, got ${(rateAfter * 100).toFixed(2)}%`);
   console.log(`PASS: bi79 LayaSF routing, lazy lexicon, resilience, and regression tests succeeded (15-prompt OOV: ${(rateBefore * 100).toFixed(1)}% -> ${(rateAfter * 100).toFixed(1)}%).`);
 }
+
+// 7. Shared Python/JS parity vectors: plural/possessive acronyms, lowercase -us/-is controls, and ne61 CMUdict projections
+{
+  const vectors = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'eval', 'fixtures', 'acronym_parity_vectors.json'), 'utf8')
+  );
+  const { env } = await createEnv();
+  const biSyms = env.SK.BILINGUAL_SYMBOLS;
+
+  // Standalone isEnglishWord() checks
+  for (const item of vectors.is_english_word_standalone) {
+    const got = env.SK.isEnglishWord(item.word, false, false);
+    assert.equal(got, item.expected, `isEnglishWord(${JSON.stringify(item.word)})=${got}, expected ${item.expected}`);
+  }
+
+  // Plural & possessive acronyms before loading full bi79 lexicon
+  for (const group of ['bi81_plural_acronyms', 'bi81_possessive_acronyms']) {
+    for (const item of vectors[group]) {
+      const syms = Array.from(env.SK.vocaSymbolsBi(item.text, 'auto', biSyms).sym);
+      assert.deepEqual(syms, item.symbols, `No-CMUdict ${group} ${item.text}: ${JSON.stringify(syms)}`);
+      assert.notDeepEqual(syms.slice(-3, -1), ['ɛ', 's'], `Unexpected trailing ɛ s spell-out for ${item.text}`);
+    }
+  }
+
+  // Load full bi79 CMUdict lexicon and verify all bi81 & ne61 vectors
+  const rawTsv = zlib.gunzipSync(BI_LEX_GZ).toString('utf8');
+  env.SK.setBiEnLexicon(rawTsv);
+
+  for (const group of ['bi81_plural_acronyms', 'bi81_possessive_acronyms', 'bi81_lowercase_us_is_controls']) {
+    for (const item of vectors[group]) {
+      const syms = Array.from(env.SK.vocaSymbolsBi(item.text, 'auto', biSyms).sym);
+      assert.deepEqual(syms, item.symbols, `CMUdict ${group} ${item.text}: ${JSON.stringify(syms)}`);
+    }
+  }
+
+  for (const item of vectors.ne61_cmudict_words) {
+    const syms = Array.from(env.SK.vocaSymbolsBi(item.text, 'auto', env.SK.F.symbols).sym);
+    assert.deepEqual(syms, item.symbols, `ne61 CMUdict ${item.text}: ${JSON.stringify(syms)}`);
+  }
+
+  console.log('PASS: shared acronym, -us/-is control, and ne61 CMUdict parity vectors succeeded.');
+}

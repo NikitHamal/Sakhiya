@@ -42,6 +42,9 @@ function tidy(text) {
   if (/[\u0900-\u097F]/.test(text)) for (const [rx, by] of TIDY_RX) text = text.replace(rx, by);
   return text;
 }
+const AD_MONTHS = ["जनवरी","फेब्रुअरी","मार्च","अप्रिल","मे","जुन","जुलाई","अगस्ट","सेप्टेम्बर","अक्टोबर","नोभेम्बर","डिसेम्बर"];
+const EN_ORD_IRREG = { 1: "पहिलो", 2: "दोस्रो", 3: "तेस्रो", 4: "चौथो", 6: "छैटौँ", 9: "नवौँ" };
+const enOrdinalToNe = n => EN_ORD_IRREG[+n] || ordinalWord(n, "औँ");
 const ordinalWord = (n, sfx) => { const w = numTok(n), c = w.charCodeAt(w.length - 1); return (c >= 0x915 && c <= 0x939) ? w + "\u094C" + (sfx.includes("ँ") ? "\u0901" : "\u0902") : w + sfx; };   // २६औँ -> छब्बिसौँ
 function expandNumbersOnly(text) {
   let t = tidy(text).replace(/[०-९]/g, c => DIG[c]).replace(/₹\s*(?=\d)/g, "रु ");
@@ -51,8 +54,18 @@ function expandNumbersOnly(text) {
   const units = { "km/h": "किलोमिटर प्रति घण्टा", "m/s": "मिटर प्रति सेकेन्ड", mg: "मिलिग्राम", g: "ग्राम", kg: "किलोग्राम", "µg": "माइक्रोग्राम", "μg": "माइक्रोग्राम", mcg: "माइक्रोग्राम", ml: "मिलिलिटर", l: "लिटर", cm: "सेन्टिमिटर", mm: "मिलिमिटर", tb: "टिबी", gb: "जिबी", mb: "एमबी", kb: "केबी", ghz: "गिगाहर्ज", mhz: "मेगाहर्ज", khz: "किलोहर्ज", hz: "हर्ज" };
   t = t.replace(new RegExp(`(${NUM})\\s*(km/h|m/s|ghz|mhz|khz|hz|mg|kg|[µμ]g|mcg|ml|cm|mm|tb|gb|mb|kb|g|l)\\b`, "gi"), (_, n, unit) => numTok(n) + " " + units[unit.toLowerCase()]);
   for (const [re, w] of NE_ABBREVS) t = t.replace(re, (m, p) => p + w);
+  t = t.replace(/(^|[^A-Za-z.])No\.\s*(?=\d)/gi, "$1नम्बर ");
+  t = t.replace(/(^|[^A-Za-z.])Dr\.(?!\.)\s*(?=[\u0900-\u097FA-Za-z])/gi, "$1डाक्टर ");
+  t = t.replace(/(^|[^A-Za-z.])St\.(?!\.)\s+(?=[\u0900-\u097FA-Za-z])/g, "$1सेन्ट ");
   t = t.replace(/(^|[\s(+\-])\.(\d+)/g, "$10.$2");
-  t = t.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/g, (m, y, mo, d) => (mo >= 1 && mo <= 12 && d >= 1 && d <= 32) ? `${numWords(+y)} साल ${F.months[mo - 1]} ${numWords(+d)} गते` : m);
+  t = t.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/g, (m, y, mo, d) => {
+    const yv = +y, mv = +mo, dv = +d;
+    if (mv >= 1 && mv <= 12) {
+      if (yv < 2050 && dv >= 1 && dv <= 31) return `${numWords(yv)} ${AD_MONTHS[mv - 1]} ${numWords(dv)}`;
+      if (yv >= 2050 && dv >= 1 && dv <= 32) return `${numWords(yv)} साल ${F.months[mv - 1]} ${numWords(dv)} गते`;
+    }
+    return m;
+  });
   // 8:30 / 8:30 बजे / 8:30 baje -> "आठ बजेर तिस मिनेट" (a following बजे/baje is absorbed, never doubled)
   t = t.replace(/\b(\d{1,2}):(\d{2})\b(?:\s*(?:बजे|baje\b))?/gi, (m, h, mi) => +mi ? `${numWords(+h)} बजेर ${numWords(+mi)} मिनेट` : `${numWords(+h)} बजे`);
   // currency before the number; रु/रू must start a word (मानिसहरू ५ is not "five rupees")
@@ -72,8 +85,9 @@ function expandNumbersOnly(text) {
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Cc]|℃)`, "g"), (m, n) => numTok(n) + " डिग्री सेल्सियस");
   t = t.replace(new RegExp(`(${NUM})\\s*(?:°\\s*[Ff]|℉)`, "g"), (m, n) => numTok(n) + " डिग्री फरेनहाइट");
   t = t.replace(new RegExp(`(${NUM})\\s*°`, "g"), (m, n) => numTok(n) + " डिग्री");
-  // ordinals: २६औँ / २६औं -> छब्बिसौँ
+  // ordinals: २६औँ / २६औं -> छब्बिसौँ; 1st..21st -> पहिलो..एक्काइसौँ
   t = t.replace(new RegExp(`(${NUM})\\s*(औँ|औं)`, "g"), (m, n, sfx) => ordinalWord(n, sfx));
+  t = t.replace(/\b(\d+)(?:st|nd|rd|th)\b/gi, (_, n) => enOrdinalToNe(n));
   // the second half of a year: २०८१/०८२
   t = t.replace(/(\d{2})[/÷\\](0)([1-9]\d)(?!\d)/g, "$1/$3");
   // ranges: २८-३० -> अट्ठाइस देखि तिस; but not in a score (३-१), a year (२०३५-३६) or a guess (१५-१६ जना)
@@ -87,6 +101,7 @@ function expandNumbers(text) {
     .replace(/\bA\.I\.(?!\w)/gi, "ए आई")
     .replace(/\bOpenAI\b/gi, "ओपनएआई")
     .replace(/\bAI(?:'s|s)\b/g, "ए आईज")
+    .replace(/\b([A-Z]{2,5})(?:'s|s)\b/g, (m, a) => [...a.toLowerCase()].map(c => F.letters[c]).join(" ") + "ज")
     .replace(/\b([A-Z]{2,5})\b/g, (m, a) => [...a.toLowerCase()].map(c => F.letters[c]).join(" "));
 }
 
