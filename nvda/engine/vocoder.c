@@ -183,15 +183,16 @@ int sk_vocoder_init(sk_vocoder *v) {
 	v->rumble = malloc((size_t)bins * 4);
 	v->scratch = malloc((size_t)(c->hfft + bins * 4 + 64) * 4);
 	if (!v->lift || !v->anti || !v->nlift || !v->rumble || !v->scratch || !fft_init(&v->fh, c->hfft) || !fft_init(&v->fn, c->nfft)) return 0;
+	float lsk = c->lifter_slope_k > 0.0f ? c->lifter_slope_k : 4.0f;
 	for (int i = 0; i < c->causal; i++) {
-		v->lift[i] = i ? 1.0f / (1.0f + i / 4.0f) : 2.0f;
+		v->lift[i] = i ? 1.0f / (1.0f + i / lsk) : 2.0f;
 		if (i >= c->sharpen_from && i < c->sharpen_to && c->sharpen > 0) v->lift[i] *= c->sharpen;
 	}
-	for (int i = 0; i < c->anti; i++) v->anti[i] = 1.0f / (1.0f + (1 + i) / 4.0f);
+	for (int i = 0; i < c->anti; i++) v->anti[i] = 1.0f / (1.0f + (1 + i) / lsk);
 	for (int i = 0; i < c->ncep; i++) {
 		float t = (i - 16.0f) / (c->ncep - 16.0f);
 		t = t < 0 ? 0 : t > 1 ? 1 : t;
-		v->nlift[i] = i ? 1.0f / (1.0f + i / 4.0f) * (float)(0.25 + 0.375 * (1.0 + cos(PI * t))) : 2.0f;
+		v->nlift[i] = i ? 1.0f / (1.0f + i / lsk) * (float)(0.25 + 0.375 * (1.0 + cos(PI * t))) : 2.0f;
 	}
 	for (int b = 0; b < bins; b++) v->rumble[b] = (float)(1.0 / (1.0 + exp(-((double)b * c->sr / c->hfft - 90.0) / 12.0)));
 	/* average power of the breath gate over a pitch period: exp(-2k) I0(2k) */
@@ -297,7 +298,7 @@ void sk_vocoder_start(sk_vocoder *v, int first, int frames, int lead, int trail,
 	v->pitch = p->pitch < 0.25f ? 0.25f : p->pitch > 4.0f ? 4.0f : p->pitch;
 	v->gain = p->gain;
 	v->raw = p->raw;
-	v->clear = p->least <= 0; /* single letters (the ones that are held) were understood better as they are */
+	v->clear = c->clear_speech && p->least <= 0; /* single letters (the ones that are held) were understood better as they are */
 	memset(v->tone_mem, 0, sizeof v->tone_mem);
 	v->tone_in = v->tone_out = 0;
 	v->made = v->capped = v->wav_done = v->read_pos = 0;

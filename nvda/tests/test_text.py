@@ -212,6 +212,31 @@ def numbers():
     for lang, read in (("en", english.normalize), ("ne", lambda x: T.nepali_text(T.tidy(x)))):
         wrong = [(x, " ".join(read(x).split()), w) for x, w in want[lang] if re.sub(r",\s*", ", ", " ".join(read(x).split())).lower() != re.sub(r",\s*", ", ", w).lower()]
         check("numbers and money, " + lang, not wrong, "%d texts, wrong: %s" % (len(want[lang]), wrong))
+    # Gregorian (< 2050) vs Bikram Sambat (>= 2050) ISO dates, plural acronyms, English ordinals (1st..21st), and Latin abbreviations
+    ne_cases = [
+        ("2026-12-24", "दुई हजार छब्बिस डिसेम्बर चौबिस"),
+        ("2024-07-04", "दुई हजार चौबिस जुलाई चार"),
+        ("2082-01-15", "दुई हजार बयासी साल बैशाख पन्ध्र गते"),
+        ("२०८२-०१-१५", "दुई हजार बयासी साल बैशाख पन्ध्र गते"),
+        ("APIs", "ए पी आईज"),
+        ("GPUs", "जी पी युज"),
+        ("CPUs", "सी पी युज"),
+        ("URLs", "यु आर एलज"),
+        ("PDFs", "पी डी एफज"),
+        ("1st", "पहिलो"), ("2nd", "दोस्रो"), ("3rd", "तेस्रो"), ("4th", "चौथो"), ("5th", "पाँचौँ"),
+        ("6th", "छैटौँ"), ("7th", "सातौँ"), ("8th", "आठौँ"), ("9th", "नवौँ"), ("10th", "दशौँ"),
+        ("11th", "एघारौँ"), ("12th", "बाह्रौँ"), ("13th", "तेह्रौँ"), ("14th", "चौधौँ"), ("15th", "पन्ध्रौँ"),
+        ("16th", "सोह्रौँ"), ("17th", "सत्रौँ"), ("18th", "अठारौँ"), ("19th", "उन्नाइसौँ"), ("20th", "बिसौँ"),
+        ("21st", "एक्काइसौँ"),
+        ("No. 5", "नम्बर पाँच"),
+        ("I said no.", "I said no."),
+        ("Dr. Sharma", "डाक्टर Sharma"),
+        ("St. Xavier", "सेन्ट Xavier"),
+        ("Main St.", "Main St."),
+        ("A.St. Xavier", "A.St. Xavier"),
+    ]
+    wrong_ne = [(x, " ".join(T.nepali_text(T.tidy(x)).split()), w) for x, w in ne_cases if " ".join(T.nepali_text(T.tidy(x)).split()) != w]
+    check("dates, plural acronyms, ordinals, and Latin abbreviations", not wrong_ne, "%d cases, wrong: %s" % (len(ne_cases), wrong_ne))
 
 
 def marks_and_noise():

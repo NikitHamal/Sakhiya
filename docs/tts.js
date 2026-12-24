@@ -723,27 +723,46 @@ class SakhiyaWeb {
   _cleanFloor(wav, sr, threshDb = -36, ratio = 3.0) {
     const n = wav.length;
     if (!n) return;
-    const win = Math.max(1, Math.round(sr * 0.020)), half = win >> 1;
-    const pref = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + wav[i] * wav[i];
-    const gArr = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const a = i > half ? i - half : 0, b = i + half < n ? i + half : n;
+    const cell = Math.max(1, Math.round(sr * 0.001));
+    const cells = Math.ceil(n / cell);
+    const half = Math.max(1, Math.round(sr * 0.020 / cell) >> 1);
+    const pref = new Float64Array(cells + 1);
+    for (let c = 0; c < cells; c++) {
+      const s0 = c * cell, s1 = s0 + cell < n ? s0 + cell : n;
+      let e = 0;
+      for (let i = s0; i < s1; i++) { const x = wav[i]; e += x * x; }
+      pref[c + 1] = pref[c] + e / (s1 - s0);
+    }
+    const gArr = new Float32Array(cells);
+    for (let c = 0; c < cells; c++) {
+      const a = c > half ? c - half : 0, b = c + half < cells ? c + half : cells;
       const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, b - a));
       const db = 20 * Math.log10(rms + 1e-7);
       if (db < threshDb) {
         const attenDb = Math.min(36, (threshDb - db) * (ratio - 1));
-        gArr[i] = Math.pow(10, -attenDb / 20);
+        gArr[c] = Math.pow(10, -attenDb / 20);
       } else {
-        gArr[i] = 1.0;
+        gArr[c] = 1.0;
       }
     }
-    const sWin = Math.max(1, Math.round(sr * 0.008)), sHalf = sWin >> 1;
-    const gPref = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) gPref[i + 1] = gPref[i] + gArr[i];
+    const sHalf = Math.max(1, Math.round(sr * 0.008 / cell) >> 1);
+    const gPref = new Float64Array(cells + 1);
+    for (let c = 0; c < cells; c++) gPref[c + 1] = gPref[c] + gArr[c];
+    for (let c = 0; c < cells; c++) {
+      const a = c > sHalf ? c - sHalf : 0, b = c + sHalf < cells ? c + sHalf : cells;
+      gArr[c] = (gPref[b] - gPref[a]) / Math.max(1, b - a);
+    }
+    const invCell = 1 / cell, last = cells - 1;
     for (let i = 0; i < n; i++) {
-      const a = i > sHalf ? i - sHalf : 0, b = i + sHalf < n ? i + sHalf : n;
-      wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
+      const u = (i + 0.5) * invCell - 0.5;
+      if (u <= 0) {
+        wav[i] *= gArr[0];
+      } else if (u >= last) {
+        wav[i] *= gArr[last];
+      } else {
+        const k = u | 0, f = u - k;
+        wav[i] *= gArr[k] + f * (gArr[k + 1] - gArr[k]);
+      }
     }
   }
   // hisses: [start, end) sample ranges of s, sh and ch. They are quiet by nature, so they are left out of the measuring
@@ -755,17 +774,31 @@ class SakhiyaWeb {
     for (let i = 0; i < n; i++) { const a = Math.abs(wav[i]); if (a > pk) pk = a; }
     const pre = 0.90 / pk;
     for (let i = 0; i < n; i++) wav[i] *= pre;
-    const win = Math.max(1, Math.round(sr * 0.140)), half = win >> 1;
-    const pref = new Float64Array(n + 1);
-    const isHiss = new Uint8Array(n), count = new Uint32Array(n + 1);
-    for (const [a, b] of hisses) isHiss.fill(1, a, Math.min(b, n));
-    for (let i = 0; i < n; i++) {
-      pref[i + 1] = pref[i] + (isHiss[i] ? 0 : wav[i] * wav[i]);
-      count[i + 1] = count[i] + (isHiss[i] ? 0 : 1);
+    const cell = Math.max(1, Math.round(sr * 0.001));
+    const cells = Math.ceil(n / cell);
+    const half = Math.max(1, Math.round(sr * 0.140 / cell) >> 1);
+    const isHiss = new Uint8Array(cells);
+    for (const [a, b] of hisses) {
+      const s0 = a > 0 ? a : 0, s1 = b < n ? b : n;
+      if (s0 < s1) isHiss.fill(1, Math.floor(s0 / cell), Math.min(cells, Math.ceil(s1 / cell)));
     }
-    const gArr = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const a = i > half ? i - half : 0, b = i + half < n ? i + half : n;
+    const pref = new Float64Array(cells + 1);
+    const count = new Uint32Array(cells + 1);
+    for (let c = 0; c < cells; c++) {
+      if (isHiss[c]) {
+        pref[c + 1] = pref[c];
+        count[c + 1] = count[c];
+      } else {
+        const s0 = c * cell, s1 = s0 + cell < n ? s0 + cell : n;
+        let e = 0;
+        for (let i = s0; i < s1; i++) { const x = wav[i]; e += x * x; }
+        pref[c + 1] = pref[c] + e;
+        count[c + 1] = count[c] + (s1 - s0);
+      }
+    }
+    const gArr = new Float32Array(cells);
+    for (let c = 0; c < cells; c++) {
+      const a = c > half ? c - half : 0, b = c + half < cells ? c + half : cells;
       const rms = Math.sqrt((pref[b] - pref[a]) / Math.max(1, count[b] - count[a]));
       const db = 20 * Math.log10(rms + 1e-7);
       let gainDb = 0.0;
@@ -776,22 +809,34 @@ class SakhiyaWeb {
       } else if (db > -13.5) {
         gainDb = -(db + 13.5) * 0.45;
       }
-      gArr[i] = Math.pow(10, gainDb / 20);
+      gArr[c] = Math.pow(10, gainDb / 20);
     }
-    for (let a = 0; a < n; a++) {
+    for (let a = 0; a < cells; a++) {
       if (!isHiss[a]) continue;
       let b = a;
-      while (b < n && isHiss[b]) b++;
-      const before = a > 0 ? gArr[a - 1] : Infinity, after = b < n ? gArr[b] : Infinity, g = Math.min(before, after);
+      while (b < cells && isHiss[b]) b++;
+      const before = a > 0 ? gArr[a - 1] : Infinity, after = b < cells ? gArr[b] : Infinity, g = Math.min(before, after);
       gArr.fill(g === Infinity ? 1 : g, a, b);
       a = b;
     }
-    const sWin = Math.max(1, Math.round(sr * 0.060)), sHalf = sWin >> 1;
-    const gPref = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) gPref[i + 1] = gPref[i] + gArr[i];
+    const sHalf = Math.max(1, Math.round(sr * 0.060 / cell) >> 1);
+    const gPref = new Float64Array(cells + 1);
+    for (let c = 0; c < cells; c++) gPref[c + 1] = gPref[c] + gArr[c];
+    for (let c = 0; c < cells; c++) {
+      const a = c > sHalf ? c - sHalf : 0, b = c + sHalf < cells ? c + sHalf : cells;
+      gArr[c] = (gPref[b] - gPref[a]) / Math.max(1, b - a);
+    }
+    const invCell = 1 / cell, last = cells - 1;
     for (let i = 0; i < n; i++) {
-      const a = i > sHalf ? i - sHalf : 0, b = i + sHalf < n ? i + sHalf : n;
-      wav[i] *= (gPref[b] - gPref[a]) / Math.max(1, b - a);
+      const u = (i + 0.5) * invCell - 0.5;
+      if (u <= 0) {
+        wav[i] *= gArr[0];
+      } else if (u >= last) {
+        wav[i] *= gArr[last];
+      } else {
+        const k = u | 0, f = u - k;
+        wav[i] *= gArr[k] + f * (gArr[k + 1] - gArr[k]);
+      }
     }
   }
   // The last step for every voice (nvda/engine/vocoder.c does the same). What tells one consonant from another sits above
@@ -1027,7 +1072,7 @@ class SakhiyaWeb {
     } else {
       const clauseRe = isBi ? /[A-Za-z\u0900-\u097F]/ : /[\u0900-\u097F]/;
       for (const sc of sentChunks) {
-        const parts = sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));
+        const parts = isBi ? [sc.text] : sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));   // bi: keep commas inside the sentence, a lone first clause gets sentence-final pitch
         if (parts.length <= 1) {
           chunks.push(sc);
         } else {
@@ -1224,25 +1269,40 @@ class SakhiyaWeb {
     const wav = new Float32Array(total);
     let off = 0;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
+    let clearSpeechApplied = false;
     if (!evalClean) {
-      if (!isEn) {
-        this._levelSpeech(wav, sr, hisses);
-        this._cleanFloor(wav, sr, -52, 2.0);
+      const doClear = !!(opt.clear_speech && c.clear_speech !== false && !(window.SK && window.SK.isLetter && window.SK.isLetter(text)));
+      if (useLayaGGUF && typeof this.sess.laya_gguf.masterAudio === "function") {
+        this.sess.laya_gguf.masterAudio(wav, {
+          sampleRate: sr,
+          hisses,
+          level: !isEn,
+          cleanFloor: !isEn,
+          roomTone: isLong && wav.length > 0,
+          isLong,
+          clearSpeech: doClear,
+        });
+        clearSpeechApplied = doClear;
+      } else {
+        if (!isEn) {
+          this._levelSpeech(wav, sr, hisses);
+          this._cleanFloor(wav, sr, -52, 2.0);
+        }
+        if (isLong && wav.length > 0) {
+          const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
+          for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
+        }
+        let peak = 1e-6;
+        for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
+        const targetPk = isLong ? 0.89 : 0.90;
+        const sc = targetPk / peak;
+        for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
       }
-      if (isLong && wav.length > 0) {
-        const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
-        for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
-      }
-      let peak = 1e-6;
-      for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
-      const targetPk = isLong ? 0.89 : 0.90;
-      const sc = targetPk / peak;
-      for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
     } else {
       for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
     }
     const ms = performance.now() - t0;
-    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], clear_speech_applied: clearSpeechApplied, audio_contract: this.audioContract(sr, evalClean, scope) };
   }
   async say(text, opt = {}) {
     if (this.laya) return this._sayLaya(text, opt);

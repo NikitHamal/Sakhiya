@@ -11,7 +11,7 @@
       "fp16_bytes": 5096502,
       "mb": 4.716,
       "onnx_mb": 5.097,
-      "rtf": 0.0889,
+      "rtf": 0.0487,
       "rtf_onnx": 0.025,
       "closed_loop_wer": 0.0978,
       "closed_loop_cer": 0.0244,
@@ -40,9 +40,11 @@
       "fp16_bytes": 5188276,
       "mb": 4.84,
       "onnx_mb": 5.188,
-      "rtf": 0.1101,
+      "rtf": 0.0496,
       "rtf_onnx": 0.1101,
-      "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (4.8 MB).",
+      "closed_loop_wer": 0.1333,
+      "closed_loop_cer": 0.0288,
+      "desc": "Updated 4.5M Nepali source-filter voice (4.8 MB).",
       "precision": "int8",
       "supported_controls": [
         "speed",
@@ -68,7 +70,7 @@
       "fp16_bytes": 5183685,
       "mb": 4.844,
       "onnx_mb": 5.184,
-      "rtf": 0.0986,
+      "rtf": 0.0672,
       "rtf_onnx": 0.052,
       "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.8 MB).",
       "precision": "int8+fp16",
@@ -85,6 +87,36 @@
       "ggml_min_cosine_exact": 1.0
     },
     {
+      "id": "sakhiya-laya-bi",
+      "label": "Sakhiya Laya Bilingual",
+      "dir": "models/sakhiya-laya-bi/",
+      "lang": "ne-en",
+      "variant": "tiny",
+      "ready": true,
+      "params": 4540555,
+      "int8_bytes": 5195069,
+      "fp16_bytes": 5195069,
+      "mb": 5.2,
+      "onnx_mb": 5.195,
+      "rtf": null,
+      "rtf_onnx": null,
+      "closed_loop_wer": null,
+      "closed_loop_cer": null,
+      "desc": "One voice for Nepali and English, with code switching inside a sentence (5.2 MB).",
+      "precision": "int8",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ],
+      "gguf_file": null,
+      "gguf_bytes": null,
+      "gguf_exact_mb": null,
+      "rtf_ggml_mt": null,
+      "ggml_min_cosine_exact": null
+    },
+    {
       "id": "sakhiya-2-lite",
       "label": "Sakhiya 2 Lite",
       "dir": "models/micro-am2/",
@@ -95,7 +127,7 @@
       "fp16_bytes": 1100076,
       "mb": 1.063,
       "onnx_mb": 1.1,
-      "rtf": 0.0212,
+      "rtf": 0.0141,
       "rtf_onnx": 0.104,
       "closed_loop_wer": 0.0933,
       "closed_loop_cer": 0.0229,
@@ -154,7 +186,7 @@
       "fp16_bytes": 236856,
       "mb": 0.211,
       "onnx_mb": 0.237,
-      "rtf": 0.0116,
+      "rtf": 0.0099,
       "rtf_onnx": 0.1,
       "closed_loop_wer": 0.1067,
       "closed_loop_cer": 0.0266,
@@ -183,7 +215,7 @@
       "fp16_bytes": 56647,
       "mb": 0.055,
       "onnx_mb": 0.057,
-      "rtf": 0.0098,
+      "rtf": 0.0086,
       "rtf_onnx": 0.098,
       "closed_loop_wer": 0.1867,
       "closed_loop_cer": 0.0502,
@@ -227,7 +259,7 @@
           "gguf_exact_mb": 4.716
         },
         "latency": {
-          "rtf": 0.0889,
+          "rtf": 0.0487,
           "rtf_onnx": 0.025,
           "rtf_ggml_mt": 0.0114
         },
@@ -278,7 +310,7 @@
         "dir": "models/sakhiya-laya-v2/",
         "precision": "int8",
         "ready": true,
-        "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (4.8 MB).",
+        "desc": "Updated 4.5M Nepali source-filter voice (4.8 MB).",
         "size": {
           "bytes": 4840416,
           "int8_bytes": 5188276,
@@ -288,13 +320,13 @@
           "gguf_exact_mb": 4.84
         },
         "latency": {
-          "rtf": 0.1101,
+          "rtf": 0.0496,
           "rtf_onnx": 0.1101,
           "rtf_ggml_mt": 0.0105
         },
         "metrics": {
-          "closed_loop_wer": null,
-          "closed_loop_cer": null,
+          "closed_loop_wer": 0.1333,
+          "closed_loop_cer": 0.0288,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -349,7 +381,7 @@
           "gguf_exact_mb": 4.844
         },
         "latency": {
-          "rtf": 0.0986,
+          "rtf": 0.0672,
           "rtf_onnx": 0.052,
           "rtf_ggml_mt": 0.014
         },
@@ -394,6 +426,67 @@
         ]
       },
       {
+        "id": "sakhiya-laya-bi",
+        "label": "Sakhiya Laya Bilingual",
+        "modality": "tts",
+        "dir": "models/sakhiya-laya-bi/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "One voice for Nepali and English, with code switching inside a sentence (5.2 MB).",
+        "size": {
+          "bytes": 5195069,
+          "int8_bytes": 5195069,
+          "fp16_bytes": 5195069,
+          "mb": 5.2,
+          "onnx_mb": 5.195,
+          "gguf_exact_mb": null
+        },
+        "latency": {
+          "rtf": null,
+          "rtf_onnx": null,
+          "rtf_ggml_mt": null
+        },
+        "metrics": {
+          "closed_loop_wer": null,
+          "closed_loop_cer": null,
+          "ggml_min_cosine_exact": null
+        },
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya Bilingual",
+            "gender": "f",
+            "language": "ne-en"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 4540555,
+          "gguf_file": null,
+          "parts": [
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
+          ]
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.90",
+          "eval_clean_supported": true
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ]
+      },
+      {
         "id": "sakhiya-2-lite",
         "label": "Sakhiya 2 Lite",
         "modality": "tts",
@@ -410,7 +503,7 @@
           "gguf_exact_mb": 1.063
         },
         "latency": {
-          "rtf": 0.0212,
+          "rtf": 0.0141,
           "rtf_onnx": 0.104,
           "rtf_ggml_mt": 0.0066
         },
@@ -537,7 +630,7 @@
           "gguf_exact_mb": 0.211
         },
         "latency": {
-          "rtf": 0.0116,
+          "rtf": 0.0099,
           "rtf_onnx": 0.1,
           "rtf_ggml_mt": 0.0052
         },
@@ -598,7 +691,7 @@
           "gguf_exact_mb": 0.055
         },
         "latency": {
-          "rtf": 0.0098,
+          "rtf": 0.0086,
           "rtf_onnx": 0.098,
           "rtf_ggml_mt": 0.0053
         },

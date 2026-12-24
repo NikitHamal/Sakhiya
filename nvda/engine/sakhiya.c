@@ -326,6 +326,10 @@ sk_voice *sk_load(const void *data, size_t size) {
 	c->f0_min = cfg(&b, "f0_min");
 	c->f0_max = cfg(&b, "f0_max");
 	c->adaptive_lifter = cfg(&b, "adaptive_lifter");
+	float lsk = cfg(&b, "lifter_slope_k");
+	c->lifter_slope_k = lsk > 0.0f ? lsk : 4.0f;
+	tensor *cs = find(&b, "cfg.", "clear_speech");
+	c->clear_speech = (cs && floats(cs)) ? (cs->data[0] > 0.5f) : 1;
 	c->noise_cap_db = cfg(&b, "noise_cap_db");
 	c->sharpen = cfg(&b, "sharpen");
 	c->sharpen_from = (int)cfg(&b, "sharpen_from");
