@@ -192,6 +192,18 @@ def behaviour():
             check("character " + c, False)
     names = {"".join(T.characters(c)[0].phones) for c in "इईउऊशषसकखगघ"}
     check("letters that sound alike have their own names", len(names) == 11)
+    for sym in "@/\\+-=%&#*_~^|<>()[]{}:;,.?!'\"`$€£₹":
+        if not T.characters(sym, True, "ne") or not T.characters(sym, True, "en"):
+            check("symbol " + sym, False)
+    bi_syms = set(json.loads((HERE.parent / "addon/synthDrivers/sakhiya/voices/bi81.json").read_text(encoding="utf-8")))
+    for sample in ("नमस्ते! आजको meeting 5:30 PM मा start हुन्छ?", "cap A, a file, Are you ready?", "१२३ @ # %"):
+        bi_pieces, _ = T.pieces([sample], bilingual=True)
+        ok_bi = bool(bi_pieces) and all(p.lang == "bi81" and set(p.phones) <= bi_syms and len(p.phones) == len(p.stress) for p in bi_pieces)
+        check("bi81 pieces: " + sample, ok_bi, repr(bi_pieces))
+    for ch in "कaAZ09@/?":
+        ch_pieces = T.characters(ch, True, "en", bilingual=True)
+        ok_ch = bool(ch_pieces) and all(p.lang == "bi81" and set(p.phones) <= bi_syms for p in ch_pieces)
+        check("bi81 char: " + ch, ok_ch, repr(ch_pieces))
 
 
 def numbers():

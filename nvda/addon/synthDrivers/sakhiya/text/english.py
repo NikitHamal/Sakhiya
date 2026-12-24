@@ -411,6 +411,27 @@ def phonemize(text):
     return out
 
 
+# ---- English phones projected into the unified 79-symbol bilingual (bi81) voice ----
+
+_TO_BI81 = {k: v.split() for k, v in {
+    "<sp>": "|", "t": "t̪", "d": "d̪", "ɡ": "g", "ɾ": "r", "ʔ": "t̪",
+    "ɐ": "ʌ", "ɚ": "ə ɹ", "ᵻ": "ɪ", "iː": "i", "ɑː": "ɑ", "ɔː": "ɔ", "uː": "u", "ɜː": "ɜ",
+    "iə": "ɪ ə", "oː": "o", "ɑːɹ": "ɑ ɹ", "ɔːɹ": "ɔ ɹ", "oːɹ": "o ɹ",
+    "ɪɹ": "ɪ ɹ", "ɛɹ": "ɛ ɹ", "ʊɹ": "ʊ ɹ", "aɪɚ": "aɪ ə ɹ", "aɪə": "aɪ ə",
+    "əl": "ə l", "n̩": "ə n", ":": ",", "—": ",", "…": ".",
+}.items()}
+
+
+def bi81_phones(seq):
+    """Map [(phone, stress)] from en.json inventory into the 79-symbol bi81 inventory."""
+    out = []
+    for p, s in seq:
+        mapped = _TO_BI81.get(p, [p])
+        for k, q in enumerate(mapped):
+            out.append((q, s if k == 0 else 0))
+    return out
+
+
 # ---- English words in the Nepali voice, the way they are said (and written) in Nepali ----
 
 _TO_NEPALI = {k: v.split() for k, v in {

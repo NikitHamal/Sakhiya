@@ -62,7 +62,7 @@ class Speaker(object):
     def __init__(self, player, on_index, on_done, on_error, voice):
         self._player, self._on_index, self._on_done, self._on_error = player, on_index, on_done, on_error
         self._lib = load_library()
-        self._voices = {voice: Voice(self._lib, voice, "ne")}
+        self._voices = {voice: Voice(self._lib, voice, "bi81" if voice == "bilingual" else "ne")}
         self._kept, self._kept_bytes = collections.OrderedDict(), 0
         self._jobs = queue.Queue()
         self._turn = 0  # goes up at every cancel; work from an earlier turn is dropped
@@ -118,7 +118,8 @@ class Speaker(object):
     def _voice(self, name):
         v = self._voices.get(name)
         if v is None:
-            v = Voice(self._lib, name, "en" if name == "english" else "ne")
+            lang = "en" if name == "english" else "bi81" if name == "bilingual" else "ne"
+            v = Voice(self._lib, name, lang)
             with self._lock:  # cancel() goes through the voices from another thread
                 if name != "english":  # the Nepali voice spoken with before is no longer needed
                     for old in [o for o in self._voices if o != "english"]:
@@ -146,6 +147,7 @@ class Speaker(object):
                 gap += item[1]
                 continue
             kind, parts, how = item
+            bilingual = how.voice == "bilingual"
             waiting = []
             if kind == "characters":
                 out = []
@@ -156,10 +158,10 @@ class Speaker(object):
                         else:
                             waiting.append(p)
                     else:
-                        out += text.characters(p, how.english_voice, how.fallback)
+                        out += text.characters(p, how.english_voice, how.fallback, bilingual=bilingual)
                 pieces, left = out, []
             else:
-                pieces, left = text.pieces(parts, how.english_voice, how.fallback)
+                pieces, left = text.pieces(parts, how.english_voice, how.fallback, bilingual=bilingual)
             for index in waiting:
                 if not self._feed(turn, silence(1), index):
                     return

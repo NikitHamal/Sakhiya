@@ -9,7 +9,7 @@ BITS = struct.calcsize("P") * 8
 LIBRARY = os.environ.get("SAKHIYA_LIB") or os.path.join(HERE, "sakhiya%d.dll" % BITS)
 FRAME = 256  # samples
 ONSET = 1.3
-EDGES = {"ne": ("<s>", "</s>"), "en": ("<bos>", "<eos>")}
+EDGES = {"ne": ("<s>", "</s>"), "en": ("<bos>", "<eos>"), "bi81": ("<s>", "</s>")}
 
 
 class Params(C.Structure):

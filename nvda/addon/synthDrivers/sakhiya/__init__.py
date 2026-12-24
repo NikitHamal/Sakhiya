@@ -154,6 +154,8 @@ class SynthDriver(BaseDriver):
 
     def _getAvailableVoices(self):
         return OrderedDict((key, VoiceInfo(key, label, "ne")) for key, label in (
+            # Translators: a voice: unified Nepali and English bilingual voice.
+            ("bilingual", _("Sakhiya Laya Bilingual (Nepali & English)")),
             # Translators: a voice: the better sounding one.
             ("laya", _("Sakhiya Laya (most natural)")),
             # Translators: a voice: the smaller one, for slow computers.

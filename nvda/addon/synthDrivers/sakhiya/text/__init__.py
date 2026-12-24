@@ -35,6 +35,24 @@ _SIGNS = {
     "ई": "दीर्घ ई", "इ": "ह्रस्व इ", "ऊ": "दीर्घ ऊ", "उ": "ह्रस्व उ", "ऋ": "ऋ", "श": "तालव्य श", "ष": "मूर्धन्य ष", "\u200d": "जोइनर", "\u200c": "नन जोइनर", "॰": "लाघव चिन्ह",
 }
 _ALONE = {"व": ["w", "ʌ"], "ङ": ["ŋ", "ʌ"], "ञ": ["ɲ", "ʌ"], "ण": ["ɳ", "ʌ"], "ऐ": ["ʌ", "i"], "औ": ["ʌ", "u"]}
+_SYMBOLS_NE = {
+    "@": "एट", "/": "स्ल्याश", "\\": "ब्याकस्ल्याश", "+": "प्लस", "-": "हाइफन", "=": "बराबर",
+    "%": "प्रतिशत", "&": "एन्ड", "#": "ह्यास", "*": "स्टार", "_": "अन्डरस्कोर", "~": "टिल्डा",
+    "^": "क्यारेट", "|": "पाइप", "<": "कम", ">": "बढी", "(": "बायाँ कोष्ठक", ")": "दायाँ कोष्ठक",
+    "[": "बायाँ वर्ग कोष्ठक", "]": "दायाँ वर्ग कोष्ठक", "{": "बायाँ घुमाउरो कोष्ठक", "}": "दायाँ घुमाउरो कोष्ठक",
+    ":": "कोलन", ";": "सेमिकोलन", ",": "अल्पविराम", ".": "डट", "?": "प्रश्न चिन्ह", "!": "विस्मय चिन्ह",
+    "'": "एपोस्ट्रोफी", '"': "उद्धरण चिन्ह", "`": "ब्याकटिक",
+    "$": "डलर", "€": "युरो", "£": "पाउन्ड", "₹": "रुपैयाँ",
+}
+_SYMBOLS_EN = {
+    "@": "at", "/": "slash", "\\": "backslash", "+": "plus", "-": "hyphen", "=": "equals",
+    "%": "percent", "&": "and", "#": "hash", "*": "star", "_": "underscore", "~": "tilde",
+    "^": "caret", "|": "bar", "<": "less than", ">": "greater than", "(": "left paren", ")": "right paren",
+    "[": "left bracket", "]": "right bracket", "{": "left brace", "}": "right brace",
+    ":": "colon", ";": "semicolon", ",": "comma", ".": "dot", "?": "question mark", "!": "exclamation mark",
+    "'": "apostrophe", '"': "quote", "`": "backtick",
+    "$": "dollar", "€": "euro", "£": "pound", "₹": "rupee",
+}
 
 
 # ---- words ----
@@ -99,8 +117,8 @@ def _latin_name(w):
     return _stressed(names.by_letters(low)) if names.looks_nepali(low) and not english.known(low) else None
 
 
-def _nepali_phones(text, latin_is_nepali=False):
-    """[(phone, stress)] of a clause in the Nepali voice, words joined with |."""
+def _nepali_phones(text, latin_is_nepali=False, bilingual=False):
+    """[(phone, stress)] of a clause in the Nepali or unified bi81 voice, words joined with |."""
     text = nepali_text(text)
     items = [(m.group(0), m.start(), m.end()) for m in _ITEM.finditer(text)]
     words = ["" if _LATIN.match(w) else w for w, _, _ in items]
@@ -112,6 +130,8 @@ def _nepali_phones(text, latin_is_nepali=False):
             seq = _stressed(context_phones(w, list(_nepali_word(w)), *near))
         elif latin_is_nepali and not roman.is_english(w):
             seq = _stressed(list(_nepali_word(roman.to_devanagari(w))))
+        elif bilingual:
+            seq = _latin_name(w) or english.bi81_phones(english.word(w))
         else:
             seq = _latin_name(w) or english.nepali_word(w)
         if not seq:
@@ -183,10 +203,11 @@ def _language(text, english_voice):
     return "en" if english_voice else "ne"
 
 
-def pieces(parts, english_voice=True, fallback="ne"):
+def pieces(parts, english_voice=True, fallback="ne", bilingual=False):
     """parts: text and index marks (ints) in order. fallback: the language of text that is only digits.
 
     English commas stay inside a piece, since the English voice phrases them itself; the Nepali voice was made to be fed clause by clause.
+    When bilingual=True, emits unified 79-symbol bi81 pieces without switching between separate voices.
     """
     text, marks, seams, script = "", [], [], None
     for p in parts:
@@ -206,10 +227,10 @@ def pieces(parts, english_voice=True, fallback="ne"):
         cut = [c for a, b in scripts for c in _cut_long(text, a, b)]
         for a, b in cut:
             last = b == end
-            spans.append([a, b, _language(text[a:b], english_voice), tone if last else "", kind if last else NONE])
+            spans.append([a, b, _language(text[a:b], english_voice or bilingual), tone if last else "", kind if last else NONE])
     # digits on their own take the language around them
     known = [s[2] for s in spans if s[2]]
-    before = known[0] if known else fallback if english_voice or fallback == "ne" else "ne"
+    before = known[0] if known else fallback if (english_voice or bilingual) or fallback == "ne" else "ne"
     for s in spans:
         if s[2] is None:
             s[2] = "ne" if before == "roman" else before
@@ -224,8 +245,9 @@ def pieces(parts, english_voice=True, fallback="ne"):
             joined.append(s)
     out, waiting, k = [], [], 0
     for n, (a, b, lang, tone, kind) in enumerate(joined):
-        piece = Piece("en" if lang == "en" else "ne", kind)
-        gap = "<sp>" if lang == "en" else "|"
+        piece_lang = "bi81" if bilingual else ("en" if lang == "en" else "ne")
+        piece = Piece(piece_lang, kind)
+        gap = "<sp>" if piece_lang == "en" else "|"
         inside = []
         while k < len(marks) and (marks[k][1] < b or n == len(joined) - 1):
             inside.append(marks[k])
@@ -234,7 +256,7 @@ def pieces(parts, english_voice=True, fallback="ne"):
         seqs = []
         for index, pos in inside + [(None, b)]:
             pos = min(max(pos, at), b)
-            seqs.append((_phones(text[at:pos], lang), index))
+            seqs.append((_phones(text[at:pos], lang, bilingual=bilingual), index))
             at = pos
         body = []
         for seq, index in seqs:
@@ -272,7 +294,13 @@ _hidden = {}
 def _quiet(lang, words, end):
     key = (lang, words, end)
     if key not in _hidden:
-        _hidden[key] = tuple(english.phonemize(words) if lang == "en" else _nepali_phones(words)) + ((end, 0),)
+        if lang == "en":
+            seq = english.phonemize(words)
+        elif lang == "bi81":
+            seq = english.bi81_phones(english.phonemize(words))
+        else:
+            seq = _nepali_phones(words)
+        _hidden[key] = tuple(seq) + ((end, 0),)
     return _hidden[key]
 
 
@@ -286,12 +314,13 @@ def _lead_in(piece, last):
         piece.before = _quiet("en", "the word", ",")
 
 
-def _phones(text, lang):
+def _phones(text, lang, bilingual=False):
     if not text.strip():
         return []
     if lang == "en":
-        return english.phonemize(text)
-    return _nepali_phones(text, lang == "roman")
+        seq = english.phonemize(text)
+        return english.bi81_phones(seq) if bilingual else seq
+    return _nepali_phones(text, lang == "roman", bilingual=bilingual)
 
 
 def _letter(piece, seq, latin):
@@ -300,15 +329,19 @@ def _letter(piece, seq, latin):
     piece.phones, piece.stress, piece.letter = [p for p, _ in seq], [s for _, s in seq], True
     if piece.lang == "en":
         piece.before, piece.after = _quiet("en", "the letter", "."), ((".", 0),)
+    elif piece.lang == "bi81" and latin:
+        piece.before, piece.after = _quiet("bi81", "the letter", "."), ((".", 0),)
     elif latin:
         piece.before, piece.after = _quiet("ne", "अक्षर", "|"), again
     else:
         piece.after = again + again
 
 
-def characters(text, english_voice=True, fallback="ne"):
+def characters(text, english_voice=True, fallback="ne", bilingual=False):
     """A character on its own, by name. Anything longer is spelled."""
     out = []
+    ne_lang = "bi81" if bilingual else "ne"
+    en_lang = "bi81" if bilingual else "en"
     for c in unicodedata.normalize("NFC", text):
         if c.isspace():
             continue
@@ -318,21 +351,31 @@ def characters(text, english_voice=True, fallback="ne"):
         elif "\u0904" <= c <= "\u0939" or "\u0958" <= c <= "\u0961":
             body = _stressed(list(_nepali_word(c)))
             alone = len(body) <= 2
-        elif c in "०१२३४५६७८९" or c in "0123456789" and not (english_voice and fallback == "en"):
+        elif c in "०१२३४५६७८९" or c in "0123456789" and not ((english_voice or bilingual) and fallback == "en"):
             body = _nepali_phones(c)
         elif c in "0123456789":
-            out += pieces([c], fallback="en")[0]
+            out += pieces([c], english_voice=english_voice, fallback="en", bilingual=bilingual)[0]
             continue
         elif c.lower() in english.LETTERS:
-            piece = Piece("en" if english_voice else "ne", NONE)
-            seq = english.LETTERS[c.lower()] if english_voice else english.nepali_word(c)
+            piece = Piece(en_lang if (english_voice or bilingual) else "ne", NONE)
+            if bilingual:
+                seq = english.bi81_phones(english.LETTERS[c.lower()])
+            elif english_voice:
+                seq = english.LETTERS[c.lower()]
+            else:
+                seq = english.nepali_word(c)
             _letter(piece, seq, True)
             out.append(piece)
             continue
+        elif c in _SYMBOLS_EN and (english_voice or bilingual) and fallback == "en":
+            out += pieces([_SYMBOLS_EN[c]], english_voice=english_voice, fallback="en", bilingual=bilingual)[0]
+            continue
+        elif c in _SYMBOLS_NE:
+            body = _nepali_phones(_SYMBOLS_NE[c])
         else:
             continue
         if body:
-            piece = Piece("ne", NONE)
+            piece = Piece(ne_lang, NONE)
             if alone:
                 _letter(piece, body + [(body[-1][0], 0)], False)  # with the vowel held
             else:
