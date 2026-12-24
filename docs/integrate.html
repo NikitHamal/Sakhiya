@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Integrate Sakhiya · Nepali text-to-speech SDK</title>
-<meta name="description" content="Add Nepali and English text-to-speech to any website with one script tag. Seven models, runs in the browser, free during the research preview.">
+<meta name="description" content="Add Nepali and English text-to-speech to any website with one script tag. Eight models, runs in the browser, free during the research preview.">
 <meta name="theme-color" content="#faf9f5">
 <script src="styles/theme.js?v=98"></script>
 <link rel="icon" href="styles/mark.svg">
@@ -100,6 +100,15 @@
 <td>Compact English source-filter voice running in the browser.</td>
 </tr>
 <tr>
+<td><code>sakhiya-laya-bi</code></td>
+<td>Sakhiya Laya Bilingual</td>
+<td>5.2 MB</td>
+<td>ONNX (2 parts)</td>
+<td>4.5 M</td>
+<td>not measured yet</td>
+<td>One voice for Nepali, English, and mixed sentences. ONNX only for now, no GGUF yet.</td>
+</tr>
+<tr>
 <td><code>sakhiya-2-lite</code></td>
 <td>Sakhiya 2 Lite</td>
 <td>1.1 MB</td>
@@ -136,7 +145,7 @@
 <td>The smallest Nepali voice we ship.</td>
 </tr>
 </tbody></table></div>
-<p>All seven run at 24 kHz on CPU (six Nepali voices and one English voice, <code>sakhiya-laya-en</code>). Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-laya</code> (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
+<p>All eight run at 24 kHz on CPU (six Nepali voices, one English voice, and one bilingual Nepali and English voice, <code>sakhiya-laya-bi</code>). Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-laya</code> (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
 <h2 id="javascript-sdk-reference">JavaScript SDK reference</h2>
 <h3 id="sakhiyaloadoptions-promise"><code>Sakhiya.load(options) → Promise&lt;Voice&gt;</code></h3>
 <div class="tbl"><table>
@@ -275,6 +284,7 @@ r.url()        // object URL for an &lt;audio&gt; element or a download link
   models/sakhiya-laya/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-laya-v2/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-laya-en/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/sakhiya-laya-bi/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   models/micro-am2/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/nano/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
