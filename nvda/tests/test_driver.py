@@ -4,7 +4,9 @@ On Linux set SAKHIYA_LIB to build/libsakhiya.so; on Windows the add-on's DLL is 
 """
 import os
 import random
+import struct
 import sys
+import tempfile
 import threading
 import time
 
@@ -166,6 +168,98 @@ check("pause holds", len(player.heard) == held)
 synth.pause(False)
 time.sleep(0.2)
 check("resume goes on", len(player.heard) > held)
+synth.cancel()
+
+
+def _make_bi81_skv(src_skv, dst_skv, n_syms=79):
+    """Build a 79-symbol bi81 SKV fixture from laya.skv when bilingual.skv is not yet published."""
+    data = open(src_skv, "rb").read()
+    assert data[:4] == b"SKV1"
+    (count,) = struct.unpack_from("<I", data, 4)
+    pos, out = 8, bytearray(data[:8])
+    for _ in range(count):
+        nlen, dtype, nd = struct.unpack_from("<HBB", data, pos)
+        name = data[pos + 4 : pos + 4 + nlen].decode("ascii")
+        dims = list(struct.unpack_from(f"<{nd}I", data, pos + 4 + nlen))
+        hdr_end = pos + 4 + nlen + 4 * nd
+        size = 1
+        for d in dims:
+            size *= d
+        rows, cols = dims[0], size // dims[0]
+        need = size * 4 if dtype == 0 else size + rows * 8 if dtype == 1 else size * 2 if dtype == 2 else size + cols * 4
+        blob = data[hdr_end : hdr_end + need]
+        pos = hdr_end + need
+        if name in ("cfg.table", "enc.tokens.weight") and dims[0] < n_syms:
+            extra_rows = n_syms - dims[0]
+            dims[0] = n_syms
+            if dtype in (0, 2):
+                row_bytes = cols * (4 if dtype == 0 else 2)
+                sample_row = blob[45 * row_bytes : 46 * row_bytes] if name == "cfg.table" else blob[45 * row_bytes : 46 * row_bytes]
+                blob = blob + sample_row * extra_rows
+            elif dtype == 1:
+                s = blob[: rows * 4]
+                z = blob[rows * 4 : rows * 8]
+                q = blob[rows * 8 :]
+                blob = s + s[45 * 4 : 46 * 4] * extra_rows + z + z[45 * 4 : 46 * 4] * extra_rows + q + q[45 * cols : 46 * cols] * extra_rows
+            out += struct.pack("<HBB", nlen, dtype, nd) + name.encode("ascii") + struct.pack(f"<{nd}I", *dims) + blob
+        elif name == "cfg.lifter_slope_k" and dtype == 0:
+            out += struct.pack("<HBB", nlen, dtype, nd) + name.encode("ascii") + struct.pack(f"<{nd}I", *dims) + struct.pack("<f", 8.0)
+        elif name == "cfg.clear_speech" and dtype == 0:
+            out += struct.pack("<HBB", nlen, dtype, nd) + name.encode("ascii") + struct.pack(f"<{nd}I", *dims) + struct.pack("<f", 0.0)
+        else:
+            out += struct.pack("<HBB", nlen, dtype, nd) + name.encode("ascii") + struct.pack(f"<{nd}I", *dims) + blob
+    with open(dst_skv, "wb") as f:
+        f.write(out)
+
+
+# End-to-end bilingual voice test (uses real voices/bilingual.skv when present, or a 79-symbol fixture otherwise)
+orig_voice_path = sakhiya.engine.voice_path
+bi_tmp = None
+try:
+    if not os.path.isfile(orig_voice_path("bilingual")):
+        bi_tmp = tempfile.TemporaryDirectory()
+        bi_skv = os.path.join(bi_tmp.name, "bilingual.skv")
+        _make_bi81_skv(orig_voice_path("laya"), bi_skv)
+        sakhiya.engine.voice_path = lambda name: bi_skv if name == "bilingual" else orig_voice_path(name)
+    check("bilingual voice available", "bilingual" in synth.availableVoices)
+    synth.voice = "bilingual"
+    got, secs, _ = speak([IndexCommand(10), "नमस्ते! आजको meeting तीन बजे start हुन्छ,", IndexCommand(11), "Hello, world!", IndexCommand(12)])
+    check("bilingual: index marks in order, then done", got == [10, 11, 12, "done"], got)
+    check("bilingual: sound", 1.0 < secs < 10.0, "%.2f s" % secs)
+    got, _, _ = speak([CharacterModeCommand(True), "क", IndexCommand(21), "a", IndexCommand(22), CharacterModeCommand(False), IndexCommand(23)])
+    check("bilingual: character mode", got == [21, 22, 23, "done"], got)
+    lengths = []
+    for rate, boost in ((0, False), (50, False), (100, False), (100, True)):
+        synth.rate, synth.rateBoost = rate, boost
+        lengths.append(speak(["आजको server update पछि, everything works cleanly."])[1])
+    synth.rate, synth.rateBoost = 50, False
+    check("bilingual: faster is shorter", all(x > 1.2 * y for x, y in zip(lengths, lengths[1:])), " ".join("%.2f s" % x for x in lengths))
+    player = player_type.last
+    player_type.SPEED = 1.0
+    bi_long = ["नमस्ते! आजको meeting तीन बजे start हुन्छ, कृपया समयमै join गर्नुहोला। " * 4, IndexCommand(199)]
+    bi_worst, bi_late = 0.0, 0
+    for _ in range(20):
+        speak(bi_long, wait=0)
+        time.sleep(0.02)
+        t = time.perf_counter()
+        synth.cancel()
+        bi_worst = max(bi_worst, time.perf_counter() - t)
+        del events[:]
+        time.sleep(0.03)
+        fed = player.fed
+        time.sleep(0.02)
+        bi_late += bool(player.playing) or player.fed != fed or bool(events)
+    player_type.SPEED = 8.0
+    check("bilingual: cancel is instant", bi_worst < 0.05, "%.1f ms at worst" % (bi_worst * 1e3))
+    check("bilingual: nothing heard after cancel", bi_late <= 0, "%d of 20" % bi_late)
+    got = speak(["अन्तिम test", IndexCommand(200)])[0]
+    check("bilingual: speaks cleanly after cancel", got == [200, "done"], got)
+    synth.voice = "laya"
+finally:
+    sakhiya.engine.voice_path = orig_voice_path
+    if bi_tmp is not None:
+        bi_tmp.cleanup()
+
 t = time.perf_counter()
 synth.terminate()
 check("closes quickly while speaking", time.perf_counter() - t < 1.0 and not synth._speaker._thread.is_alive(), "%.0f ms" % (1e3 * (time.perf_counter() - t)))

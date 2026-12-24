@@ -271,7 +271,7 @@ def pieces(parts, english_voice=True, fallback="ne", bilingual=False):
             if out and kind > out[-1].end:
                 out[-1].end = kind
             continue
-        if tone and (tone != "," or lang == "en") and body[-1][0] not in english.PUNCTUATION:
+        if tone and (tone != "," or lang == "en" or bilingual) and body[-1][0] not in english.PUNCTUATION:
             body.append((tone, 0))
         piece.phones = [p for p, _ in body]
         piece.stress = [s for _, s in body]

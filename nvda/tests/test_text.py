@@ -196,10 +196,26 @@ def behaviour():
         if not T.characters(sym, True, "ne") or not T.characters(sym, True, "en"):
             check("symbol " + sym, False)
     bi_syms = set(json.loads((HERE.parent / "addon/synthDrivers/sakhiya/voices/bi81.json").read_text(encoding="utf-8")))
-    for sample in ("नमस्ते! आजको meeting 5:30 PM मा start हुन्छ?", "cap A, a file, Are you ready?", "१२३ @ # %"):
+    for sample in (
+        "नमस्ते! आजको meeting 5:30 PM मा start हुन्छ?",
+        "नमस्ते! आजको meeting तीन बजे start हुन्छ, कृपया समयमै join गर्नुहोला।",
+        "cap A, a file, Are you ready?",
+        "Hello, world! Turn on the server and check the password.",
+        "१२३ @ # %",
+    ):
         bi_pieces, _ = T.pieces([sample], bilingual=True)
         ok_bi = bool(bi_pieces) and all(p.lang == "bi81" and set(p.phones) <= bi_syms and len(p.phones) == len(p.stress) for p in bi_pieces)
         check("bi81 pieces: " + sample, ok_bi, repr(bi_pieces))
+    # ER (ɜː) maps to rhotic 'ɜ ɹ' in bi81, matching the bilingual frontend
+    hello_world = [p for pc in T.pieces(["Hello, world!"], bilingual=True)[0] for p in pc.phones]
+    check("bi81 ER rhotic: Hello, world!", hello_world == "h ə l oʊ , w ɜ ɹ l d̪ !".split(), " ".join(hello_world))
+    for w in ("world", "first", "third", "her", "were", "work", "learn", "server", "password"):
+        wp = [p for p, _ in english.bi81_phones(english.word(w))]
+        has_er = any(wp[i:i + 2] == ["ɜ", "ɹ"] for i in range(len(wp) - 1))
+        check("bi81 ER word: " + w, has_er and set(wp) <= bi_syms, " ".join(wp))
+    # Mixed-clause comma is retained in bi81 mode
+    mixed_comma = T.pieces(["नमस्ते! आजको meeting तीन बजे start हुन्छ, कृपया समयमै join गर्नुहोला।"], bilingual=True)[0]
+    check("bi81 mixed-clause comma retained", len(mixed_comma) == 3 and mixed_comma[1].phones[-1] == ",", repr(mixed_comma))
     for ch in "कaAZ09@/?":
         ch_pieces = T.characters(ch, True, "en", bilingual=True)
         ok_ch = bool(ch_pieces) and all(p.lang == "bi81" and set(p.phones) <= bi_syms for p in ch_pieces)

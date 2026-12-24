@@ -13,6 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ADDON, DRIVER, DOCS = HERE / "addon", HERE / "addon/synthDrivers/sakhiya", HERE.parent / "docs"
 VOICES = {"laya": "sakhiya-laya", "lite": "micro-am2", "english": "sakhiya-laya-en"}
+OPTIONAL_VOICES = {"bilingual": "sakhiya-laya-bilingual"}
 KEEP = {".py", ".dll", ".skv", ".json", ".lex", ".txt", ".tsv", ".html", ".mo", ".ini", ".md", ""}
 sys.path.insert(0, str(HERE / "tools"))
 
@@ -30,15 +31,24 @@ def compile_po(po, mo):
     mo.write_bytes(struct.pack("<7I", 0x950412DE, 0, n, 28, 28 + 8 * n, 0, 28 + 16 * n) + heads[0] + heads[1] + body)
 
 
+def active_voices():
+    voices = dict(VOICES)
+    for voice, folder in OPTIONAL_VOICES.items():
+        if (DOCS / "models" / folder / "config.json").is_file():
+            voices[voice] = folder
+    return voices
+
+
 def main():
-    made = [DRIVER / "sakhiya64.dll", DRIVER / "sakhiya32.dll", DRIVER / "data/english.lex"] + [DRIVER / f"voices/{v}.skv" for v in VOICES]
+    voices = active_voices()
+    made = [DRIVER / "sakhiya64.dll", DRIVER / "sakhiya32.dll", DRIVER / "data/english.lex"] + [DRIVER / f"voices/{v}.skv" for v in voices]
     if "--clean" in sys.argv:
         for f in made:
             f.unlink(missing_ok=True)
     for bits in ("64", "32"):
         if not (DRIVER / f"sakhiya{bits}.dll").exists():
             subprocess.run(["sh", str(HERE / "engine/build.sh"), "win" + bits], check=True)
-    for voice, folder in VOICES.items():
+    for voice, folder in voices.items():
         if not (DRIVER / f"voices/{voice}.skv").exists():
             from convert_voice import main as convert
 
