@@ -13,7 +13,7 @@
 <link rel="icon" href="styles/mark.svg">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="m3e.css?v=112">
-<link rel="stylesheet" href="styles/workspace.css?v=124">
+<link rel="stylesheet" href="styles/workspace.css?v=125">
 </head>
 <body class="studio">
 <button class="skip" onclick="document.getElementById('content').focus()">Skip to content</button>
@@ -53,7 +53,14 @@
       <div class="transport">
         <button class="btn filled" id="go"><span class="ms i-play_arrow" aria-hidden="true"></span><span id="golbl">Speak</span></button>
         <kbd>Ctrl ↵</kbd>
-        <a class="btn tonal" id="dl" hidden><span class="ms i-download" aria-hidden="true"></span><span>Save WAV</span></a>
+        <div class="export-split" id="exportSplit" hidden>
+          <a class="btn tonal" id="dl" role="button" aria-disabled="true"><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></a>
+          <select class="export-fmt" id="exportFmt" aria-label="Export audio format">
+            <option value="wav">WAV</option>
+            <option value="mp3">MP3</option>
+            <option value="opus">Opus</option>
+          </select>
+        </div>
       </div>
       <div class="lang-notice" id="langNotice" role="status" aria-live="polite" hidden>
         <p class="lang-notice-tx" id="langNoticeText">Sakhiya Laya EN speaks English text. Your Nepali draft is preserved.</p>
@@ -114,6 +121,6 @@
 </main>
 <footer><span><span class="ms i-lock" aria-hidden="true"></span>Text stays on your device</span><a href="#about">About Sakhiya</a><a href="integrate.html#license">License</a></footer>
 <noscript><p style="padding:24px">Sakhiya needs JavaScript to run the speech models in your browser.</p></noscript>
-<script src="nav.js?v=94"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=128"></script><script src="app.js?v=124"></script><script src="studio.js?v=112"></script>
+<script src="nav.js?v=94"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=129"></script><script src="app.js?v=124"></script><script src="studio.js?v=113"></script>
 </body>
 </html>

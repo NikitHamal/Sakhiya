@@ -19,9 +19,13 @@ const defaultBase = hasCurrentScript ? rawSakhiya.base : DEFAULT_BASE;
 export const version = rawSakhiya.version;
 export const models = rawSakhiya.models;
 export const base = defaultBase;
+export const DEFAULT_LOOKAHEAD = rawSakhiya.DEFAULT_LOOKAHEAD;
 export const chunkText = rawSakhiya.chunkText;
+export const floatToPcm16 = rawSakhiya.floatToPcm16;
 export const wavBlob = rawSakhiya.wavBlob;
 export const wavFromParts = rawSakhiya.wavFromParts;
+export const encodeAudio = rawSakhiya.encodeAudio;
+export const supportedExportFormats = rawSakhiya.supportedExportFormats;
 
 export function resolveModelUrls(baseUrl, id) {
   return rawSakhiya.resolveModelUrls(baseUrl || defaultBase, id);
@@ -41,10 +45,14 @@ export const Sakhiya = {
   version,
   models,
   base,
+  DEFAULT_LOOKAHEAD,
   resolveModelUrls,
   chunkText,
+  floatToPcm16,
   wavBlob,
   wavFromParts,
+  encodeAudio,
+  supportedExportFormats,
   load,
   warm
 };

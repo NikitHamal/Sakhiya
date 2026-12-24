@@ -100,8 +100,12 @@ export interface PlaybackState {
   state: PlaybackStatus;
   currentTime: number;
   duration: number;
+  bufferedDuration: number;
+  estimatedDuration: number;
   bufferedChunks: number;
   totalChunks: number;
+  bufferingComplete: boolean;
+  synthesizing: boolean;
   currentChunkIndex: number;
 }
 
@@ -130,6 +134,22 @@ export interface PlaybackEventMap {
   error: Error;
 }
 
+export type AudioExportFormat = "wav" | "mp3" | "opus";
+
+export interface AudioExportOptions {
+  base?: string;
+  bitrate?: number;
+  [key: string]: unknown;
+}
+
+export interface AudioExportResult {
+  blob: Blob;
+  format: AudioExportFormat;
+  ext: string;
+  mime: string;
+  fallback?: boolean;
+}
+
 export interface Playback {
   readonly done: Promise<void>;
   on<K extends keyof PlaybackEventMap>(
@@ -137,16 +157,24 @@ export interface Playback {
     fn: (payload: PlaybackEventMap[K]) => void
   ): this;
   stop(): void;
+  cancel(): void;
   pause(): void;
   resume(): void;
   seek(seconds: number): void;
   replay(): void;
+  getPcm16(): { pcm16: Int16Array; sampleRate: number } | null;
+  wavBlob(): Blob | null;
+  exportAudio(format?: AudioExportFormat, options?: AudioExportOptions): Promise<AudioExportResult>;
   readonly playing: boolean;
   readonly paused: boolean;
   readonly currentTime: number;
   readonly duration: number;
+  readonly bufferedDuration: number;
+  readonly estimatedDuration: number;
   readonly bufferedChunks: number;
   readonly totalChunks: number;
+  readonly bufferingComplete: boolean;
+  readonly synthesizing: boolean;
   readonly currentChunkIndex: number;
 }
 
@@ -165,6 +193,7 @@ export interface Voice {
   speak(text: string, options?: SpeechOptions): Promise<SpeakResult>;
   play(text: string, options?: SpeechOptions): Playback;
   stop(): void;
+  cancel(): void;
   switchModel(options?: ModelId | (string & {}) | SwitchModelOptions): Promise<Voice>;
   dispose(): void;
 }
@@ -178,10 +207,14 @@ export interface SakhiyaSDK {
   readonly version: string;
   readonly models: Record<ModelId, ModelInfo>;
   readonly base: string;
+  readonly DEFAULT_LOOKAHEAD: number;
   resolveModelUrls(base: string | undefined, id: ModelId | (string & {})): string[];
   chunkText(text: string): TextChunk[];
+  floatToPcm16(f32: Float32Array): Int16Array;
   wavBlob(f32: Float32Array, sr: number): Blob;
   wavFromParts(parts: BlobPart[], n: number, sr: number): Blob;
+  encodeAudio(pcm16: Int16Array, sr: number, format?: AudioExportFormat, options?: AudioExportOptions): Promise<AudioExportResult>;
+  supportedExportFormats(): AudioExportFormat[];
   load(options?: LoadOptions): Promise<Voice>;
   warm(model?: ModelId | (string & {}), base?: string): void;
 }
@@ -191,10 +224,14 @@ export declare const Sakhiya: SakhiyaSDK;
 export declare const version: SakhiyaSDK["version"];
 export declare const models: SakhiyaSDK["models"];
 export declare const base: SakhiyaSDK["base"];
+export declare const DEFAULT_LOOKAHEAD: SakhiyaSDK["DEFAULT_LOOKAHEAD"];
 export declare const resolveModelUrls: SakhiyaSDK["resolveModelUrls"];
 export declare const chunkText: SakhiyaSDK["chunkText"];
+export declare const floatToPcm16: SakhiyaSDK["floatToPcm16"];
 export declare const wavBlob: SakhiyaSDK["wavBlob"];
 export declare const wavFromParts: SakhiyaSDK["wavFromParts"];
+export declare const encodeAudio: SakhiyaSDK["encodeAudio"];
+export declare const supportedExportFormats: SakhiyaSDK["supportedExportFormats"];
 export declare const load: SakhiyaSDK["load"];
 export declare const warm: SakhiyaSDK["warm"];
 

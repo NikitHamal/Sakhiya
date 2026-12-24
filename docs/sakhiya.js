@@ -14,7 +14,9 @@
     || (typeof location !== "undefined" && location.origin && location.origin !== "null" ? location.origin + "/sakhiya.js" : HOSTED_BASE + "sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "128";
+  var DEFAULT_V = "129";
+  var DEFAULT_LOOKAHEAD = 64;
+  var AUDIO_BUFFER_WINDOW = 2;
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
   // The smaller Sakhiya 2 voices keep their original asset directories.
   var HF_MODEL_URLS = {
@@ -162,6 +164,32 @@
     return w.subarray(s, e);
   }
 
+  function floatToPcm16(samples, gap) {
+    var n = samples.length, g = gap > 0 ? gap : 0, out = new Int16Array(n + g);
+    for (var i = 0; i < n; i++) {
+      var s = samples[i];
+      out[i] = (s < -1 ? -1 : s > 1 ? 1 : s) * 32767;
+    }
+    return out;
+  }
+  function pcm16ToFloat(pcm16) {
+    var n = pcm16.length, out = new Float32Array(n);
+    for (var i = 0; i < n; i++) out[i] = pcm16[i] / 32768;
+    return out;
+  }
+  function concatPcm16(parts, totalSamples) {
+    var total = totalSamples;
+    if (!Number.isFinite(total)) {
+      total = 0;
+      for (var i = 0; i < parts.length; i++) total += parts[i].length;
+    }
+    var out = new Int16Array(total), off = 0;
+    for (var j = 0; j < parts.length; j++) {
+      out.set(parts[j], off);
+      off += parts[j].length;
+    }
+    return out;
+  }
   function wavFromParts(parts, n, sr) {
     var buf = new ArrayBuffer(44), v = new DataView(buf);
     function w(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
@@ -171,9 +199,8 @@
     return new Blob([buf, ...parts], { type: 'audio/wav' });
   }
   function wavBlob(f32, sr) {
-    var n = f32.length, buf = new ArrayBuffer(n * 2), v = new DataView(buf);
-    for (var i = 0; i < n; i++) v.setInt16(i * 2, Math.max(-1, Math.min(1, f32[i])) * 32767, true);
-    return wavFromParts([buf], n, sr);
+    var pcm16 = f32 instanceof Int16Array ? f32 : floatToPcm16(f32, 0);
+    return wavFromParts([pcm16], pcm16.length, sr);
   }
 
   // ---------- worker plumbing ----------
@@ -183,10 +210,99 @@
     var url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
     var w = new Worker(url); setTimeout(function () { URL.revokeObjectURL(url); }, 10000); return w;
   }
+  var encWorker = null, encWorkerBase = null, encPending = {}, encSeq = 0;
+  function getEncoderWorker(base, version) {
+    var b = normalizeBase(base || HOME);
+    if (encWorker && encWorkerBase === b) return encWorker;
+    if (encWorker) { try { encWorker.terminate(); } catch (_) {} encWorker = null; }
+    var src = "importScripts(" + JSON.stringify(b + "audio-encoder-worker.js?v=" + encodeURIComponent(version || DEFAULT_V)) + ");";
+    var url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+    var w = new Worker(url);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    w.onmessage = function (e) {
+      var m = e.data, p = m && encPending[m.id];
+      if (!p) return;
+      delete encPending[m.id];
+      if (m.type === "error") p.reject(new Error(m.message || "Audio encoding failed"));
+      else p.resolve(m);
+    };
+    w.onerror = function (e) {
+      var err = new Error((e && e.message) || "Audio encoder worker failed");
+      for (var k in encPending) encPending[k].reject(err);
+      encPending = {};
+      if (encWorker === w) encWorker = null;
+    };
+    encWorker = w;
+    encWorkerBase = b;
+    return w;
+  }
+  function supportedExportFormats() {
+    var hasWorker = typeof Worker !== "undefined";
+    return {
+      wav: true,
+      mp3: hasWorker,
+      opus: hasWorker && typeof AudioEncoder === "function" && typeof AudioData === "function"
+    };
+  }
+  function encodeAudio(pcm, sampleRate, format, opts) {
+    opts = opts || {};
+    var fmt = String(format || "wav").toLowerCase();
+    var sr = Number(sampleRate) || SR_DEFAULT;
+    var pcm16 = pcm instanceof Int16Array ? pcm : floatToPcm16(pcm, 0);
+    var wavResult = function (fallback, reason) {
+      return {
+        blob: wavFromParts([pcm16], pcm16.length, sr),
+        format: "wav",
+        mimeType: "audio/wav",
+        ext: "wav",
+        fallback: !!fallback,
+        fallbackReason: reason || null
+      };
+    };
+    if (fmt === "wav") return Promise.resolve(wavResult(false));
+    if (fmt !== "opus" && fmt !== "mp3") return Promise.resolve(wavResult(true, "Unsupported format: " + fmt));
+    if (typeof Worker === "undefined") return Promise.resolve(wavResult(true, "Web Workers are not supported"));
+    if (fmt === "opus" && (typeof AudioEncoder !== "function" || typeof AudioData !== "function")) {
+      return Promise.resolve(wavResult(true, "WebCodecs AudioEncoder is not supported in this browser"));
+    }
+    var copy = new Int16Array(pcm16);
+    return new Promise(function (resolve, reject) {
+      var w;
+      try { w = getEncoderWorker(opts.base || HOME, opts.v || DEFAULT_V); }
+      catch (err) { reject(err); return; }
+      var id = ++encSeq;
+      encPending[id] = { resolve: resolve, reject: reject };
+      try {
+        w.postMessage({
+          id: id,
+          type: "encode",
+          format: fmt,
+          pcm16: copy,
+          sampleRate: sr,
+          bitrate: opts.bitrate,
+          mp3EncoderUrl: opts.mp3EncoderUrl
+        }, [copy.buffer]);
+      } catch (err) {
+        delete encPending[id];
+        reject(err);
+      }
+    }).then(function (m) {
+      return {
+        blob: new Blob([m.buffer], { type: m.mimeType }),
+        format: fmt,
+        mimeType: m.mimeType,
+        ext: m.ext || fmt,
+        fallback: false,
+        fallbackReason: null
+      };
+    }, function (err) {
+      return wavResult(true, String((err && err.message) || err));
+    });
+  }
 
   function Voice(opts) {
     this.model = opts.model; this.base = opts.base; this.sampleRate = SR_DEFAULT;
-    this._pending = {}; this._group = 0; this._ctx = null; this._current = null;
+    this._pending = {}; this._group = 0; this._ctx = null; this._current = null; this._activeSynth = null;
     this._onStatus = typeof opts.onStatus === "function" ? opts.onStatus : null;
     this._onRoman = typeof opts.onRoman === "function" ? opts.onRoman : null;
     this._worker = makeWorker(opts.base, opts.v);
@@ -254,15 +370,20 @@
   }
 
   /** Speak chunk by chunk with gapless playback. Call from a click/tap handler (browsers require it).
-   *  Returns a Playback: { stop(), pause(), resume(), seek(seconds), replay(), done: Promise, on("start"|"chunk"|"state"|"end"|"error", fn) }.  */
+   *  Returns a Playback: { stop(), cancel(), pause(), resume(), seek(seconds), replay(), wavBlob(), exportAudio(format), done: Promise, on("start"|"chunk"|"state"|"end"|"error", fn) }.  */
   Voice.prototype.play = function (text, options) {
     if (this._disposed) throw new Error('Voice disposed');
     const o = Object.assign({}, options), ctx = audioContext(this);
-    if (this._current) this._current.stop();
+    const voice = this;
+    this.cancel();
     const group = ++this._group, chunks = chunkText(text), total = chunks.length;
+    const lookahead = o.lookahead === Infinity ? Infinity
+      : (Number.isFinite(o.lookahead) ? Math.max(2, Math.floor(o.lookahead)) : DEFAULT_LOOKAHEAD);
+    const totalChars = chunks.reduce((sum, c) => sum + c.text.length, 0);
     const nodes = new Set(), listeners = new Map(), rendered = [], t0 = performance.now();
-    let synthIndex = 0, playIndex = 0, next = 0, bufferedDuration = 0;
-    let rendering = false, settled = false, started = false, cancelled = false;
+    let synthIndex = 0, playIndex = 0, next = 0, bufferedDuration = 0, bufferedChars = 0;
+    let totalSamples = 0, sampleRate = this.sampleRate || SR_DEFAULT;
+    let rendering = false, settled = false, started = false, cancelled = false, synthDone = total === 0;
     let state = 'playing', playOffset = 0, playStartCtxTime = null;
     let resolve, reject;
     const done = new Promise((res, rej) => { resolve = res; reject = rej; });
@@ -271,6 +392,17 @@
       for (const fn of listeners.get(name) || []) {
         try { fn(value); } catch (err) { console.error(err); }
       }
+    };
+    const getEstimatedDuration = () => {
+      if (synthDone || synthIndex >= total) return bufferedDuration;
+      if (bufferedDuration <= 0) return 0;
+      if (bufferedChars > 0 && totalChars > bufferedChars) {
+        return Math.max(bufferedDuration, bufferedDuration * (totalChars / bufferedChars));
+      }
+      if (rendered.length > 0 && total > rendered.length) {
+        return Math.max(bufferedDuration, bufferedDuration * (total / rendered.length));
+      }
+      return bufferedDuration;
     };
     const getCurrentTime = () => {
       if (state === 'playing' && playStartCtxTime !== null) {
@@ -290,10 +422,28 @@
       state,
       currentTime: getCurrentTime(),
       duration: bufferedDuration,
+      bufferedDuration,
+      estimatedDuration: getEstimatedDuration(),
       bufferedChunks: rendered.length,
       totalChunks: total,
+      bufferingComplete: synthDone,
+      synthesizing: !cancelled && !synthDone,
       currentChunkIndex: getCurrentChunkIndex()
     });
+    const ensureBuffer = entry => {
+      if (entry.buffer) return entry.buffer;
+      const buf = ctx.createBuffer(1, entry.pcm16.length, entry.sampleRate);
+      buf.copyToChannel(pcm16ToFloat(entry.pcm16), 0);
+      entry.buffer = buf;
+      return buf;
+    };
+    const pruneAudioBuffers = centerIdx => {
+      for (let k = 0; k < rendered.length; k++) {
+        if (Math.abs(k - centerIdx) > AUDIO_BUFFER_WINDOW && rendered[k].buffer) {
+          rendered[k].buffer = null;
+        }
+      }
+    };
     const stopNodes = () => {
       for (const node of nodes) {
         node.onended = null;
@@ -306,7 +456,7 @@
       state = 'ended';
       playOffset = bufferedDuration;
       playStartCtxTime = null;
-      if (this._current === pb) this._current = null;
+      if (voice._current === pb) voice._current = null;
       emitState();
       if (!settled) {
         settled = true;
@@ -314,13 +464,14 @@
         emit('end', { stopped: false });
       }
     };
-    const finish = (stopped, error) => {
+    const finish = (stopped, error, cancelSynth) => {
       if (error) {
         state = 'error';
         cancelled = true;
-        if (rendering && !this._disposed) this._worker.postMessage({ type: 'cancel', group });
+        if ((rendering || synthIndex < total) && !voice._disposed) voice._worker.postMessage({ type: 'cancel', group });
+        if (voice._activeSynth === pb) voice._activeSynth = null;
         stopNodes();
-        if (this._current === pb) this._current = null;
+        if (voice._current === pb) voice._current = null;
         if (!settled) {
           settled = true;
           reject(error);
@@ -329,20 +480,29 @@
         listeners.clear();
         return;
       }
+      if (cancelSynth) {
+        const wasCancelled = cancelled;
+        cancelled = true;
+        if (!wasCancelled && (rendering || synthIndex < total) && !voice._disposed) {
+          voice._worker.postMessage({ type: 'cancel', group });
+        }
+        if (voice._activeSynth === pb) voice._activeSynth = null;
+      }
       if (stopped) {
-        if (state === 'stopped' && settled) return;
+        if (state === 'stopped' && settled) {
+          if (cancelSynth) emitState();
+          return;
+        }
         playOffset = getCurrentTime();
         playStartCtxTime = null;
         state = 'stopped';
-        cancelled = true;
-        if (rendering && !this._disposed) this._worker.postMessage({ type: 'cancel', group });
         stopNodes();
-        if (this._current === pb) this._current = null;
+        if (voice._current === pb) voice._current = null;
         emitState();
         if (!settled) {
           settled = true;
           resolve();
-          emit('end', { stopped: true });
+          emit('end', { stopped: true, cancelled: !!cancelSynth });
         }
         return;
       }
@@ -350,7 +510,7 @@
     };
     const scheduleChunk = (entry, offsetInChunk) => {
       const node = ctx.createBufferSource();
-      node.buffer = entry.buffer;
+      node.buffer = ensureBuffer(entry);
       node.connect(ctx.destination);
       const at = nodes.size === 0 ? Math.max(next, ctx.currentTime + 0.02) : next;
       if (nodes.size === 0) playStartCtxTime = at - (entry.startTime + offsetInChunk);
@@ -364,6 +524,7 @@
       else node.start(at);
       nodes.add(node);
       next = at + Math.max(0, entry.duration - offsetInChunk);
+      pruneAudioBuffers(playIndex);
       if (!started) { started = true; emit('start', { latencyMs: performance.now() - t0 }); }
     };
     const scheduleFrom = fromSec => {
@@ -381,7 +542,7 @@
         while (nodes.size < 2 && playIndex < rendered.length) {
           scheduleChunk(rendered[playIndex++], 0);
         }
-        if (nodes.size < 2 && !cancelled && synthIndex < total) pump();
+        if (!cancelled && synthIndex < total && (rendered.length - playIndex < lookahead)) pump();
       } else {
         playIndex = rendered.length;
         if (!cancelled && synthIndex < total) pump();
@@ -392,12 +553,20 @@
       while (state === 'playing' && nodes.size < 2 && playIndex < rendered.length) {
         scheduleChunk(rendered[playIndex++], 0);
       }
-      if (state === 'playing' && nodes.size < 2 && !cancelled && synthIndex < total) {
+      if (!cancelled && synthIndex < total && (rendered.length - playIndex < lookahead)) {
         pump();
-      } else if (state === 'playing' && !nodes.size && playIndex >= rendered.length && (cancelled || synthIndex >= total)) {
+      }
+      if (state === 'playing' && !nodes.size && playIndex >= rendered.length && (cancelled || synthDone)) {
         endPlayback();
       }
     };
+    const getPcm16 = () => ({
+      pcm16: concatPcm16(rendered.map(e => e.pcm16), totalSamples),
+      parts: rendered.map(e => e.pcm16),
+      totalSamples,
+      sampleRate
+    });
+    const getWavBlob = () => wavFromParts(rendered.map(e => e.pcm16), totalSamples, sampleRate);
     const pb = {
       done,
       on(name, fn) {
@@ -405,7 +574,8 @@
         listeners.get(name).push(fn);
         return pb;
       },
-      stop: () => finish(true),
+      stop: () => finish(true, null, false),
+      cancel: () => finish(true, null, true),
       pause() {
         if (state !== 'playing') return;
         playOffset = getCurrentTime();
@@ -417,8 +587,8 @@
       resume: () => {
         if (state === 'ended' || state === 'stopped') { pb.replay(); return; }
         if (state !== 'paused') return;
-        if (this._current && this._current !== pb) this._current.stop();
-        this._current = pb;
+        if (voice._current && voice._current !== pb) voice._current.stop();
+        voice._current = pb;
         state = 'playing';
         Promise.resolve(ctx.state === 'suspended' ? ctx.resume() : undefined).then(() => {
           if (state !== 'playing') return;
@@ -439,8 +609,8 @@
       },
       replay: () => {
         if (!rendered.length) return;
-        if (this._current && this._current !== pb) this._current.stop();
-        this._current = pb;
+        if (voice._current && voice._current !== pb) voice._current.stop();
+        voice._current = pb;
         playOffset = 0;
         state = 'playing';
         Promise.resolve(ctx.state === 'suspended' ? ctx.resume() : undefined).then(() => {
@@ -449,51 +619,116 @@
           emitState();
         }, err => finish(false, err));
       },
+      getPcm16,
+      wavBlob: getWavBlob,
+      exportAudio(format, exportOpts) {
+        const fmt = String(format || 'wav').toLowerCase();
+        if (fmt === 'wav') {
+          return Promise.resolve({
+            blob: getWavBlob(),
+            format: 'wav',
+            mimeType: 'audio/wav',
+            ext: 'wav',
+            fallback: false,
+            fallbackReason: null
+          });
+        }
+        const data = getPcm16();
+        return encodeAudio(data.pcm16, data.sampleRate, fmt, Object.assign({ base: voice.base }, exportOpts));
+      },
       get playing() { return started && state === 'playing'; },
       get paused() { return state === 'paused'; },
       get currentTime() { return getCurrentTime(); },
       get duration() { return bufferedDuration; },
+      get bufferedDuration() { return bufferedDuration; },
+      get estimatedDuration() { return getEstimatedDuration(); },
       get bufferedChunks() { return rendered.length; },
       get totalChunks() { return total; },
+      get bufferingComplete() { return synthDone; },
+      get synthesizing() { return !cancelled && !synthDone; },
       get currentChunkIndex() { return getCurrentChunkIndex(); }
     };
     this._current = pb;
-    // Keep at most the current buffer and one successor. Only an ended node
-    // frees a slot, even when synthesis is much faster than real time.
+    this._activeSynth = total > 0 ? pb : null;
+    // Synthesize chunks in the background up to `lookahead` ahead of playback,
+    // while keeping at most two active Web Audio nodes scheduled (`nodes.size < 2`).
     const pump = async () => {
-      if (rendering || cancelled || state !== 'playing') return;
+      if (rendering || cancelled || synthDone) return;
       rendering = true;
       try {
-        while (!cancelled && state === 'playing' && nodes.size < 2 && synthIndex < total) {
+        while (!cancelled && synthIndex < total && (rendered.length - playIndex < lookahead)) {
           const i = synthIndex++, chunk = chunks[i];
-          const m = await this._call({ type: 'speak', text: chunk.text, opts: o, group });
+          const m = await voice._call({ type: 'speak', text: chunk.text, opts: o, group });
           if (cancelled) return;
           const sr = m.sr, samples = trimSilence(m.wav, sr);
+          sampleRate = sr;
           const pause = Number.isFinite(o.pause) ? Math.max(0, o.pause) : 1;
           const gap = i + 1 === total ? 0 : Math.round(sr * (chunk.para ? 0.42 : 0.2) * pause);
+          bufferedChars += chunk.text.length;
           if (!samples.length) continue;
-          const buffer = ctx.createBuffer(1, samples.length + gap, sr);
-          buffer.copyToChannel(samples, 0);
-          const entry = { index: i, buffer, startTime: bufferedDuration, duration: buffer.duration, text: chunk.text, norm: m.norm };
+          const pcm16 = floatToPcm16(samples, gap);
+          const chunkDuration = pcm16.length / sr;
+          const entry = {
+            index: i,
+            pcm16,
+            sampleRate: sr,
+            buffer: null,
+            startTime: bufferedDuration,
+            duration: chunkDuration,
+            text: chunk.text,
+            norm: m.norm
+          };
           rendered.push(entry);
-          bufferedDuration += buffer.duration;
+          totalSamples += pcm16.length;
+          bufferedDuration += chunkDuration;
           if (state === 'playing' && nodes.size < 2 && playIndex === rendered.length - 1) {
             scheduleChunk(rendered[playIndex++], 0);
           }
-          if (!cancelled) emit('chunk', { index: i, total, text: chunk.text, norm: m.norm, buffer, duration: bufferedDuration });
-          if (state === 'playing') emitState();
+          if (i + 1 === total) {
+            synthDone = true;
+            if (voice._activeSynth === pb) voice._activeSynth = null;
+          }
+          if (!cancelled) {
+            const chunkEvt = {
+              index: i,
+              total,
+              text: chunk.text,
+              norm: m.norm,
+              pcm16,
+              sampleRate: sr,
+              duration: bufferedDuration,
+              bufferedDuration,
+              estimatedDuration: getEstimatedDuration(),
+              bufferingComplete: synthDone
+            };
+            Object.defineProperty(chunkEvt, 'buffer', {
+              enumerable: true,
+              get() { return ensureBuffer(entry); }
+            });
+            emit('chunk', chunkEvt);
+          }
+          emitState();
+        }
+        if (!cancelled && synthIndex >= total && !synthDone) {
+          synthDone = true;
+          if (voice._activeSynth === pb) voice._activeSynth = null;
+          emitState();
         }
       } catch (err) {
         if (!cancelled && !(err && err.cancelled)) finish(false, err);
       }
       finally { rendering = false; }
-      if (state === 'playing' && !nodes.size && playIndex >= rendered.length && (cancelled || synthIndex >= total)) endPlayback();
+      if (state === 'playing' && !nodes.size && playIndex >= rendered.length && (cancelled || synthDone)) endPlayback();
     };
     Promise.resolve(ctx.state === 'suspended' && total ? ctx.resume() : undefined)
       .then(pump, err => finish(false, err));
     return pb;
   };
   Voice.prototype.stop = function () { if (this._current) this._current.stop(); };
+  Voice.prototype.cancel = function () {
+    if (this._activeSynth) this._activeSynth.cancel();
+    if (this._current) this._current.cancel();
+  };
   Voice.prototype.switchModel = function (opts) {
     if (this._disposed) return Promise.reject(new Error('Voice disposed'));
     opts = typeof opts === "string" ? { model: opts } : Object.assign({}, opts);
@@ -508,7 +743,7 @@
     var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
       ? opts.expectedBytes
       : (!opts.modelUrl && MODELS[model] ? MODELS[model].bytes : 0);
-    this.stop();
+    this.cancel();
     if (this._group > 0) this._worker.postMessage({ type: "cancel", group: this._group });
     var self = this;
     if (typeof opts.onStatus === "function") this._onStatus = opts.onStatus;
@@ -529,7 +764,7 @@
   Voice.prototype.dispose = function () {
     if (this._disposed) return;
     this._disposed = true;
-    this.stop();
+    this.cancel();
     for (const pending of Object.values(this._pending)) pending.reject(new Error('Voice disposed'));
     this._pending = {};
     this._worker.terminate();
@@ -539,10 +774,14 @@
     version: "0.1.0-preview",
     models: MODELS,
     base: HOME,
+    DEFAULT_LOOKAHEAD: DEFAULT_LOOKAHEAD,
     resolveModelUrls: resolveModelUrls,
     chunkText: chunkText,
+    floatToPcm16: floatToPcm16,
     wavBlob: wavBlob,
     wavFromParts: wavFromParts,
+    encodeAudio: encodeAudio,
+    supportedExportFormats: supportedExportFormats,
     /** Load a model. Options: model (an id from Sakhiya.models, default "sakhiya-laya"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {

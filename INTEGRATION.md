@@ -82,22 +82,30 @@ All eight run at 24 kHz on CPU (six Nepali voices, one English voice, and one bi
 
 Streams speech. Returns a `Playback` object with:
 
-- `stop()`: stop immediately and cancel the sentences that are still queued.
+- `stop()`: stop audio playback immediately while allowing background synthesis to finish for export.
+- `cancel()`: stop audio playback and cancel any remaining background worker synthesis.
 - `pause()`: pause playback at the current position without discarding buffered audio.
 - `resume()`: resume paused playback without re-synthesising (or replay from the start if already ended or stopped).
 - `seek(seconds)`: jump to a position in seconds within the buffered audio timeline.
 - `replay()`: replay the already-synthesised audio from `0` without calling the worker again.
+- `getPcm16()`: return `{ pcm16, sampleRate }` for all buffered audio so far.
+- `wavBlob()`: return an uncompressed WAV `Blob` for the buffered audio.
+- `exportAudio(format, options)`: encode buffered audio locally as `"wav"`, `"mp3"`, or `"opus"` (with automatic WAV fallback).
 - `done`: a promise that resolves on completion or stop and rejects on synthesis failure.
-- `on(event, fn)`: events `start` (`{ latencyMs }`), `chunk` (`{ index, total, text, norm, buffer, duration }`), `state` (`{ state, currentTime, duration, bufferedChunks, totalChunks, currentChunkIndex }`), `end` (`{ stopped }`) and `error`.
+- `on(event, fn)`: events `start` (`{ latencyMs }`), `chunk` (`{ index, total, text, norm, buffer, duration }`), `state` (`{ state, currentTime, duration, bufferedDuration, estimatedDuration, bufferedChunks, totalChunks, bufferingComplete, synthesizing, currentChunkIndex }`), `end` (`{ stopped }`) and `error`.
 - `playing`: `true` once audio has started and while actively playing.
 - `paused`: `true` while playback is paused.
 - `currentTime`: current playback position in seconds.
 - `duration`: total buffered audio duration in seconds.
+- `bufferedDuration`: total background-buffered audio duration in seconds.
+- `estimatedDuration`: estimated full-utterance duration in seconds while buffering.
 - `bufferedChunks`: number of sentence chunks synthesised and buffered so far.
 - `totalChunks`: total number of sentence chunks in the utterance.
+- `bufferingComplete`: `true` once all chunks have finished synthesising.
+- `synthesizing`: `true` while background synthesis is still active.
 - `currentChunkIndex`: zero-based index of the chunk currently playing.
 
-Starting a new `play` stops the previous one.
+Starting a new `play` cancels the previous one. Calling `voice.cancel()` cancels active playback and background synthesis.
 
 ### `voice.switchModel(options) → Promise<Voice>`
 

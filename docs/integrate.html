@@ -199,22 +199,30 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <h3 id="voiceplaytext-options-playback"><code>voice.play(text, options) → Playback</code></h3>
 <p>Streams speech. Returns a <code>Playback</code> object with:</p>
 <ul>
-<li><code>stop()</code>: stop immediately and cancel the sentences that are still queued.</li>
+<li><code>stop()</code>: stop audio playback immediately while allowing background synthesis to finish for export.</li>
+<li><code>cancel()</code>: stop audio playback and cancel any remaining background worker synthesis.</li>
 <li><code>pause()</code>: pause playback at the current position without discarding buffered audio.</li>
 <li><code>resume()</code>: resume paused playback without re-synthesising (or replay from the start if already ended or stopped).</li>
 <li><code>seek(seconds)</code>: jump to a position in seconds within the buffered audio timeline.</li>
 <li><code>replay()</code>: replay the already-synthesised audio from <code>0</code> without calling the worker again.</li>
+<li><code>getPcm16()</code>: return <code>{ pcm16, sampleRate }</code> for all buffered audio so far.</li>
+<li><code>wavBlob()</code>: return an uncompressed WAV <code>Blob</code> for the buffered audio.</li>
+<li><code>exportAudio(format, options)</code>: encode buffered audio locally as <code>&quot;wav&quot;</code>, <code>&quot;mp3&quot;</code>, or <code>&quot;opus&quot;</code> (with automatic WAV fallback).</li>
 <li><code>done</code>: a promise that resolves on completion or stop and rejects on synthesis failure.</li>
-<li><code>on(event, fn)</code>: events <code>start</code> (<code>{ latencyMs }</code>), <code>chunk</code> (<code>{ index, total, text, norm, buffer, duration }</code>), <code>state</code> (<code>{ state, currentTime, duration, bufferedChunks, totalChunks, currentChunkIndex }</code>), <code>end</code> (<code>{ stopped }</code>) and <code>error</code>.</li>
+<li><code>on(event, fn)</code>: events <code>start</code> (<code>{ latencyMs }</code>), <code>chunk</code> (<code>{ index, total, text, norm, buffer, duration }</code>), <code>state</code> (<code>{ state, currentTime, duration, bufferedDuration, estimatedDuration, bufferedChunks, totalChunks, bufferingComplete, synthesizing, currentChunkIndex }</code>), <code>end</code> (<code>{ stopped }</code>) and <code>error</code>.</li>
 <li><code>playing</code>: <code>true</code> once audio has started and while actively playing.</li>
 <li><code>paused</code>: <code>true</code> while playback is paused.</li>
 <li><code>currentTime</code>: current playback position in seconds.</li>
 <li><code>duration</code>: total buffered audio duration in seconds.</li>
+<li><code>bufferedDuration</code>: total background-buffered audio duration in seconds.</li>
+<li><code>estimatedDuration</code>: estimated full-utterance duration in seconds while buffering.</li>
 <li><code>bufferedChunks</code>: number of sentence chunks synthesised and buffered so far.</li>
 <li><code>totalChunks</code>: total number of sentence chunks in the utterance.</li>
+<li><code>bufferingComplete</code>: <code>true</code> once all chunks have finished synthesising.</li>
+<li><code>synthesizing</code>: <code>true</code> while background synthesis is still active.</li>
 <li><code>currentChunkIndex</code>: zero-based index of the chunk currently playing.</li>
 </ul>
-<p>Starting a new <code>play</code> stops the previous one.</p>
+<p>Starting a new <code>play</code> cancels the previous one. Calling <code>voice.cancel()</code> cancels active playback and background synthesis.</p>
 <h3 id="voiceswitchmodeloptions-promise"><code>voice.switchModel(options) → Promise&lt;Voice&gt;</code></h3>
 <p>Switches the loaded model inside the existing Web Worker without terminating it. Accepts either a model id string (such as <code>&quot;sakhiya-laya-en&quot;</code>) or <code>{ model, modelUrl, expectedBytes, onStatus }</code>. Active playback is stopped and queued chunks are cancelled before the new model loads.</p>
 <pre><code class="language-js">await voice.switchModel(&quot;sakhiya-laya-en&quot;);
