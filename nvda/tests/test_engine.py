@@ -17,8 +17,8 @@ from engine import ROOT, VOICES as SKV_DIR, Params, Voice, library  # noqa: E402
 
 MODELS = ROOT.parent / "docs/models"
 VOICES = {"laya": "sakhiya-laya", "lite": "micro-am2", "english": "sakhiya-laya-en"}
-if (MODELS / "sakhiya-laya-bilingual" / "config.json").is_file() and (SKV_DIR / "bilingual.skv").is_file():
-    VOICES["bilingual"] = "sakhiya-laya-bilingual"
+if (MODELS / "sakhiya-laya-bi" / "config.json").is_file() and (SKV_DIR / "bilingual.skv").is_file():
+    VOICES["bilingual"] = "sakhiya-laya-bi"
 PHRASES = {
     "ne": ["n ʌ m ʌ s t̪ e | , | m e r o | n a m | s ʌ kʰ i j a | h o | .", "a m a", "k", "n e p a l | s u n d̪ ʌ r | d̪ e s | h o | ; | ts ʌ l ʌ n u | dz a u | ?"],
     "en": ["h ə l oʊ , <sp> w ɜː l d .", "s t ɑːɹ t <sp> m ɛ n j uː", "b"],

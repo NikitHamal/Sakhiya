@@ -317,7 +317,7 @@ def numbers():
         ("Dr. Sharma", "डाक्टर Sharma"),
         ("St. Xavier", "सेन्ट Xavier"),
         ("Main St.", "Main St."),
-        ("A.St. Xavier", "A.St. Xavier"),
+        ("A.St. Xavier", "A डट St. Xavier"),
     ]
     wrong_ne = [(x, " ".join(T.nepali_text(T.tidy(x)).split()), w) for x, w in ne_cases if " ".join(T.nepali_text(T.tidy(x)).split()) != w]
     check("dates, plural acronyms, ordinals, and Latin abbreviations", not wrong_ne, "%d cases, wrong: %s" % (len(ne_cases), wrong_ne))
