@@ -869,6 +869,50 @@ class SakhiyaWeb {
     }
     return wav;
   }
+
+  // Sibilants from the harmonic+noise vocoder carry a lot of energy at 8-12 kHz, close to
+  // Nyquist, which sounds harsh and buzzy on f/s/sh even though the level is not high.
+  // Dynamic de-esser: split at 5 kHz, watch the HF envelope, pull HF down only while a
+  // fricative is actually loud, then a gentle HF shelf so the top octave sits back.
+  // Vowels keep their 2-4 kHz presence, so clarity stays.
+  _deess(wav, sr) {
+    const MAXRED = 0.45, THRESH_DB = -28, FC = 5000;
+    // RBJ biquad lowpass, Q = 1/sqrt(2)
+    const w0 = 2 * Math.PI * FC / sr, cw = Math.cos(w0), alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
+    const a0 = 1 + alpha;
+    const b0 = (1 - cw) / 2 / a0, b1 = (1 - cw) / a0, b2 = b0;
+    const a1 = -2 * cw / a0, a2 = (1 - alpha) / a0;
+    const shelf = (hz, db) => {
+      const A = Math.pow(10, db / 40), w = 2 * Math.PI * hz / sr, k = Math.cos(w);
+      const q = Math.sqrt(A) * Math.sin(w) * Math.sqrt((A + 1 / A) * (1 / 0.7 - 1) + 2), s0 = (A + 1) - (A - 1) * k + q;
+      return [A * ((A + 1) + (A - 1) * k + q) / s0, -2 * A * ((A - 1) + (A + 1) * k) / s0, A * ((A + 1) + (A - 1) * k - q) / s0,
+        2 * ((A - 1) - (A + 1) * k) / s0, ((A + 1) - (A - 1) * k - q) / s0, 0, 0];
+    };
+    const shelves = [shelf(7000, -2.5), shelf(10500, -3.5)];
+    const atk = 1 - Math.exp(-1 / (0.001 * sr)), rel = 1 - Math.exp(-1 / (0.070 * sr));
+    const smooth = 1 - Math.exp(-2 * Math.PI * 120 / sr);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0, env = 0, red = 0;
+    for (let i = 0; i < wav.length; i++) {
+      const x = wav[i];
+      const lp = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x; y2 = y1; y1 = lp;
+      const hf = x - lp;
+      const p = hf * hf;
+      env += (p > env ? atk : rel) * (p - env);
+      const envDb = 10 * Math.log10(env + 1e-12);
+      const target = MAXRED / (1 + Math.exp(-(envDb - THRESH_DB) / 4.0));
+      red += smooth * (target - red);
+      let y = lp + hf * (1 - red);
+      for (const c of shelves) {
+        const v = y;
+        y = c[0] * v + c[5];
+        c[5] = c[1] * v - c[3] * y + c[6];
+        c[6] = c[2] * v - c[4] * y;
+      }
+      wav[i] = y;
+    }
+    return wav;
+  }
   _splitToPlan(norm, evalClean = false) {
     if (window.SK && typeof window.SK.splitText === "function") {
       const paras = window.SK.splitText(norm);
@@ -1288,6 +1332,7 @@ class SakhiyaWeb {
           this._levelSpeech(wav, sr, hisses);
           this._cleanFloor(wav, sr, -52, 2.0);
         }
+        this._deess(wav, sr);
         if (isLong && wav.length > 0) {
           const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
           for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
