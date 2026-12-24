@@ -86,7 +86,6 @@
 
   const audio = new Audio();
   audio.preload = "auto";
-  const cache = new Map();
   let rafId = 0;
   let pendingSeek = null;
 
@@ -120,16 +119,6 @@
 
   const AUDIO_V = "94";
   const audioUrl = c => "compare/" + c.file + "?v=" + AUDIO_V;
-
-  function preloadSentence(sentId) {
-    modelsForLang(st.lang).forEach(m => {
-      const c = clipFor(m.id, sentId);
-      if (c && !cache.has(c.file)) {
-        const a = new Audio(); a.preload = "auto"; a.src = audioUrl(c);
-        cache.set(c.file, a);
-      }
-    });
-  }
 
   function stopAudio() {
     clearPendingSeek();
@@ -345,7 +334,6 @@
       if (c) bindTrack(card, key, url, c.file);
       grid.appendChild(card);
     });
-    preloadSentence(sent.id);
     syncPlayUI();
   }
 
