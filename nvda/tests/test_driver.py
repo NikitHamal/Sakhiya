@@ -74,6 +74,29 @@ speak(["नमस्ते hello"])
 got, secs, ms = speak([IndexCommand(1), "नमस्ते, म सखिया हुँ।", IndexCommand(2), "Settings button", IndexCommand(3)])
 check("index marks in order, then done", got == [1, 2, 3, "done"], got)
 check("sound", 1.5 < secs < 6, "%.2f s" % secs)
+# Say-All: back-to-back queued speak() calls share one idle() and one trailing done
+p = player_type.last
+del events[:]
+del p.heard[:]
+done.clear()
+idles = p.idles
+synth.speak([IndexCommand(10), "नमस्ते, म सखिया हुँ।", IndexCommand(11)])
+synth.speak([IndexCommand(12), "Settings button", IndexCommand(13)])
+synth.speak([IndexCommand(14), "आज मौसम रमाइलो छ।", IndexCommand(15)])
+assert done.wait(20), "queued say-all never finished"
+check("say-all index marks in order, one done", events == [10, 11, 12, 13, 14, 15, "done"], list(events))
+check("say-all single idle", p.idles - idles == 1, "%d idles" % (p.idles - idles))
+# Trailing empty and index-only utterances queued behind spoken audio still drain once and finish
+del events[:]
+del p.heard[:]
+done.clear()
+idles = p.idles
+synth.speak([IndexCommand(20), "नमस्ते", IndexCommand(21)])
+synth.speak([IndexCommand(22)])
+synth.speak([])
+assert done.wait(20), "trailing empty queued utterances never finished"
+check("trailing empty queued utterances finish cleanly", events == [20, 21, 22, "done"] and not p.playing, list(events))
+check("trailing empty queued utterances single idle", p.idles - idles == 1, "%d idles" % (p.idles - idles))
 for seq in ([], [""], ["  "], [IndexCommand(5)], ["😀", IndexCommand(6)], [IndexCommand(7), "..."]):
     got, _, _ = speak(seq)
     check("nothing to say still finishes: %r" % (seq,), got == [i.index for i in seq if isinstance(i, IndexCommand)] + ["done"], got)
@@ -149,6 +172,19 @@ for n in range(60):
     late += bool(player.playing) or player.fed != fed or bool(events)
 check("cancel is instant", worst < 0.05, "%.1f ms at worst" % (worst * 1e3))
 check("nothing is heard after cancel", late <= 0, "%d of 60" % late)
+# Cancelling back-to-back queued utterances drops all queued chunks cleanly
+del events[:]
+done.clear()
+synth.speak(long_text)
+synth.speak(long_text)
+synth.speak([IndexCommand(101), "अन्तिम", IndexCommand(102)])
+time.sleep(0.05)
+synth.cancel()
+del events[:]
+time.sleep(0.03)
+fed = player.fed
+time.sleep(0.02)
+check("queued say-all cancels cleanly", not player.playing and player.fed == fed and not events, list(events))
 player_type.SPEED = 8.0
 for n in range(150):  # arrowing quickly through a list
     synth.speak([rnd.choice(["Settings", "फाइल", "घर जाऔँ", "Volume 50", "x"]), IndexCommand(n)])
