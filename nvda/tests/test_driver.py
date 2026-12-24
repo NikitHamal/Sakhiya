@@ -235,5 +235,133 @@ check("resume goes on", len(player.heard) > held)
 t = time.perf_counter()
 synth.terminate()
 check("closes quickly while speaking", time.perf_counter() - t < 1.0 and not synth._speaker._thread.is_alive(), "%.0f ms" % (1e3 * (time.perf_counter() - t)))
+
+# ---- bilingual-only startup, voice availability check, conditional warmup, and bi81 SHORT slowdown ----
+import tempfile  # noqa: E402
+from sakhiya import engine as sakhiya_engine, speaker as sakhiya_speaker, text as sakhiya_text  # noqa: E402
+
+real_voice_path = sakhiya_engine.voice_path
+with tempfile.TemporaryDirectory() as empty_dir:
+    try:
+        sakhiya_engine.voice_path = lambda name: os.path.join(empty_dir, name + ".skv")
+        sakhiya_speaker.voice_path = sakhiya_engine.voice_path
+        check("check() is False when zero .skv files exist", not sakhiya.SynthDriver.check())
+    finally:
+        sakhiya_engine.voice_path = real_voice_path
+        sakhiya_speaker.voice_path = real_voice_path
+
+if os.path.isfile(real_voice_path("bilingual")):
+    with tempfile.TemporaryDirectory() as missing_dir:
+        def only_bilingual(name):
+            return real_voice_path(name) if name == "bilingual" else os.path.join(missing_dir, name + ".skv")
+
+        try:
+            sakhiya_engine.voice_path = only_bilingual
+            sakhiya_speaker.voice_path = only_bilingual
+            check("check() is True with only bilingual.skv", sakhiya.SynthDriver.check())
+            bi_synth = sakhiya.SynthDriver()
+            check("bilingual-only startup selects bilingual", bi_synth.voice == "bilingual" and list(bi_synth.availableVoices) == ["bilingual"], bi_synth.voice)
+            synth = bi_synth
+            got, secs, _ = speak(["Settings"])
+            check("bilingual-only speaks short English UI label", got == ["done"] and secs > 0.1, (got, "%.2f s" % secs))
+            got, secs, _ = speak(["नमस्ते"])
+            check("bilingual-only speaks Nepali", got == ["done"] and secs > 0.1, (got, "%.2f s" % secs))
+            check("bilingual warmup skips loading english voice", "english" not in bi_synth._speaker._voices, list(bi_synth._speaker._voices))
+            bi_synth.terminate()
+        finally:
+            sakhiya_engine.voice_path = real_voice_path
+            sakhiya_speaker.voice_path = real_voice_path
+
+    # Even when english.skv exists, bilingual initial voice warmup must not load english.skv
+    with tempfile.TemporaryDirectory() as missing_dir:
+        def bi_and_en(name):
+            return real_voice_path(name) if name in ("bilingual", "english") else os.path.join(missing_dir, name + ".skv")
+
+        try:
+            sakhiya_engine.voice_path = bi_and_en
+            sakhiya_speaker.voice_path = bi_and_en
+            bi_synth2 = sakhiya.SynthDriver()
+            synth = bi_synth2
+            speak(["Settings"])
+            check("bilingual warmup skips english even when english.skv exists", "english" not in bi_synth2._speaker._voices, list(bi_synth2._speaker._voices))
+            bi_synth2.terminate()
+        finally:
+            sakhiya_engine.voice_path = real_voice_path
+            sakhiya_speaker.voice_path = real_voice_path
+
+if os.path.isfile(real_voice_path("laya")):
+    with tempfile.TemporaryDirectory() as missing_dir:
+        def only_laya(name):
+            return real_voice_path(name) if name == "laya" else os.path.join(missing_dir, name + ".skv")
+
+        try:
+            sakhiya_engine.voice_path = only_laya
+            sakhiya_speaker.voice_path = only_laya
+            laya_only = sakhiya.SynthDriver()
+            synth = laya_only
+            got, _, _ = speak(["Settings"])
+            check("laya-only warmup skips missing english.skv without error", got == ["done"] and "english" not in laya_only._speaker._voices, (got, list(laya_only._speaker._voices)))
+            laya_only.terminate()
+        finally:
+            sakhiya_engine.voice_path = real_voice_path
+            sakhiya_speaker.voice_path = real_voice_path
+
+# Verify Speaker._say applies SHORT slowdown to short English bi81 pieces (and en) but not Nepali or 3+ word English
+class _SpyVoice(object):
+    def __init__(self):
+        self.calls = []
+
+    def start(self, phones, stress, speed, squeeze_from, pitch, expression, gain, opening=0, before=(), after=(), *rest):
+        self.calls.append((list(phones), speed, before, after))
+        return [256 * (i + 1) for i in range(len(phones))]
+
+    def read(self, n):
+        return b""
+
+    def cancel(self):
+        pass
+
+    def close(self):
+        pass
+
+
+spy_bi, spy_en = _SpyVoice(), _SpyVoice()
+dummy_speaker = object.__new__(sakhiya_speaker.Speaker)
+dummy_speaker._voices = {"bilingual": spy_bi, "english": spy_en}
+dummy_speaker._kept, dummy_speaker._kept_bytes = {}, 0
+dummy_speaker._turn = 0
+dummy_speaker._player = player_type.last
+dummy_speaker._on_index = lambda i: None
+dummy_speaker._play = lambda turn, piece, ends, blocks: True
+how_bi = sakhiya_speaker.Settings("bilingual", True, "en", 1.3, 1.0, 1.0, 1.0)
+how_en = sakhiya_speaker.Settings("laya", True, "en", 1.3, 1.0, 1.0, 1.0)
+
+dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], bilingual=True)[0][0], how_bi)
+dummy_speaker._say(0, sakhiya_text.pieces(["नमस्ते"], bilingual=True)[0][0], how_bi)
+dummy_speaker._say(0, sakhiya_text.pieces(["No next heading"], bilingual=True)[0][0], how_bi)
+dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], bilingual=False)[0][0], how_en)
+
+expected_short = how_bi.speed / sakhiya_speaker.SHORT
+check(
+    "Speaker._say applies SHORT slowdown to short English bi81 piece",
+    abs(spy_bi.calls[0][1] - expected_short) < 1e-6 and bool(spy_bi.calls[0][2]) and spy_bi.calls[0][3] == ((".", 0),),
+    spy_bi.calls[0],
+)
+check(
+    "Speaker._say keeps normal speed for Nepali bi81 piece",
+    abs(spy_bi.calls[1][1] - how_bi.speed) < 1e-6 and not spy_bi.calls[1][2],
+    spy_bi.calls[1],
+)
+check(
+    "Speaker._say keeps normal speed for 3+ word English bi81 piece",
+    abs(spy_bi.calls[2][1] - how_bi.speed) < 1e-6 and spy_bi.calls[2][2][-1] == (",", 0),
+    spy_bi.calls[2],
+)
+check(
+    "Speaker._say still applies SHORT slowdown to en piece",
+    abs(spy_en.calls[0][1] - expected_short) < 1e-6,
+    spy_en.calls[0],
+)
+
 check("nothing in NVDA's log", not log.errors, "\n".join(log.errors[:3]))
 os._exit(1 if bad else 0)

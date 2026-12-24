@@ -1,12 +1,13 @@
 """The thread that speaks: takes utterances, makes the sound and feeds it to the player as it is made."""
 import array
 import collections
+import os
 import queue
 import threading
 
 
 from . import text
-from .engine import Voice, load_library
+from .engine import Voice, load_library, voice_path
 
 SAMPLE_RATE = 24000
 SQUEEZE_FROM = 1.25  # beyond this speed finished sound is shortened, which stays clearer than a hurried network
@@ -70,7 +71,7 @@ class Speaker(object):
         self._thread = threading.Thread(target=self._run, name="sakhiya")
         self._thread.daemon = True
         self._thread.start()
-        self._jobs.put((0, "warm", None))
+        self._jobs.put((0, "warm", voice))
 
     # ---- called by NVDA's main thread ----
 
@@ -106,8 +107,10 @@ class Speaker(object):
                 return
             try:
                 if what == "warm":
-                    self._voice("english")
-                    text.pieces(["नमस्ते hello"])
+                    bilingual = items == "bilingual"
+                    if not bilingual and os.path.isfile(voice_path("english")):
+                        self._voice("english")
+                    text.pieces(["नमस्ते hello"], bilingual=bilingual)
                 elif turn == self._turn:
                     self._speak(turn, items)
             except Exception:
@@ -148,6 +151,7 @@ class Speaker(object):
                 continue
             kind, parts, how = item
             bilingual = how.voice == "bilingual"
+            english_voice = how.english_voice and (bilingual or os.path.isfile(voice_path("english")))
             waiting = []
             if kind == "characters":
                 out = []
@@ -158,10 +162,10 @@ class Speaker(object):
                         else:
                             waiting.append(p)
                     else:
-                        out += text.characters(p, how.english_voice, how.fallback, bilingual=bilingual)
+                        out += text.characters(p, english_voice, how.fallback, bilingual=bilingual)
                 pieces, left = out, []
             else:
-                pieces, left = text.pieces(parts, how.english_voice, how.fallback, bilingual=bilingual)
+                pieces, left = text.pieces(parts, english_voice, how.fallback, bilingual=bilingual)
             for index in waiting:
                 if not self._feed(turn, silence(1), index):
                     return
@@ -197,8 +201,9 @@ class Speaker(object):
             ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain, 0, piece.before, piece.after, int(LETTER_LEAST / max(pace, 0.8)), 0, 2)
         else:
             opening, short = OPENING.get(name, 0), piece.phones.count("<sp>") + piece.phones.count("|") < 2
-            speed = how.speed / (SHORT if piece.lang == "en" and short else 1.0)
-            if piece.lang == "en" and short:
+            short_en = short and getattr(piece, "source_lang", piece.lang) == "en"
+            speed = how.speed / (SHORT if short_en else 1.0)
+            if short_en:
                 opening = 0
             before = piece.before or (COMMA if opening and not short else ())
             ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain, opening, before, piece.after, 0, 2 if opening else 1)

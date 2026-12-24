@@ -15,6 +15,9 @@ msgstr "अङ्ग्रेजी पाठ अङ्ग्रेजी आव
 msgid "English voice"
 msgstr "अङ्ग्रेजी आवाज"
 
+msgid "Sakhiya Laya Bilingual (Nepali & English)"
+msgstr "सखिया लय द्विभाषी (नेपाली र अङ्ग्रेजी)"
+
 msgid "Sakhiya Laya (most natural)"
 msgstr "सखिया लय (सबैभन्दा स्वाभाविक)"
 

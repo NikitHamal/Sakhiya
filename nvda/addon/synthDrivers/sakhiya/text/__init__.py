@@ -17,10 +17,11 @@ class Piece(object):
     """phones and stress for one voice; marks are (index, number of phones said before it).
     before, after: (phone, stress) said with it but not heard. letter: a character on its own."""
 
-    __slots__ = ("lang", "phones", "stress", "marks", "end", "before", "after", "letter")
+    __slots__ = ("lang", "phones", "stress", "marks", "end", "before", "after", "letter", "source_lang")
 
-    def __init__(self, lang, end):
+    def __init__(self, lang, end, source_lang=None):
         self.lang, self.end = lang, end
+        self.source_lang = source_lang or lang
         self.phones, self.stress, self.marks, self.before, self.after, self.letter = [], [], [], (), (), False
 
     def __repr__(self):
@@ -238,10 +239,10 @@ def pieces(parts, english_voice=True, fallback="ne", bilingual=False):
         cut = [c for a, b in scripts for c in _cut_long(text, a, b)]
         for a, b in cut:
             last = b == end
-            spans.append([a, b, _language(text[a:b], english_voice or bilingual), tone if last else "", kind if last else NONE])
+            spans.append([a, b, _language(text[a:b], english_voice), tone if last else "", kind if last else NONE])
     # digits on their own take the language around them
     known = [s[2] for s in spans if s[2]]
-    before = known[0] if known else fallback if (english_voice or bilingual) or fallback == "ne" else "ne"
+    before = known[0] if known else fallback if english_voice or fallback == "ne" else "ne"
     for s in spans:
         if s[2] is None:
             s[2] = "ne" if before == "roman" else before
@@ -257,7 +258,8 @@ def pieces(parts, english_voice=True, fallback="ne", bilingual=False):
     out, waiting, k = [], [], 0
     for n, (a, b, lang, tone, kind) in enumerate(joined):
         piece_lang = "bi81" if bilingual else ("en" if lang == "en" else "ne")
-        piece = Piece(piece_lang, kind)
+        source_lang = "en" if lang == "en" else "ne"
+        piece = Piece(piece_lang, kind, source_lang=source_lang)
         gap = "<sp>" if piece_lang == "en" else "|"
         inside = []
         while k < len(marks) and (marks[k][1] < b or n == len(joined) - 1):
@@ -267,7 +269,7 @@ def pieces(parts, english_voice=True, fallback="ne", bilingual=False):
         seqs = []
         for index, pos in inside + [(None, b)]:
             pos = min(max(pos, at), b)
-            seqs.append((_phones(text[at:pos], lang, bilingual=bilingual), index))
+            seqs.append((_phones(text[at:pos], lang, bilingual=bilingual and english_voice), index))
             at = pos
         body = []
         for seq, index in seqs:
@@ -290,8 +292,8 @@ def pieces(parts, english_voice=True, fallback="ne", bilingual=False):
         waiting = []
         out.append(piece)
     for i, piece in enumerate(out):
-        if piece.lang == "en":
-            _lead_in(piece, i == len(out) - 1 or out[i + 1].lang != "en")
+        if piece.source_lang == "en":
+            _lead_in(piece, i == len(out) - 1 or out[i + 1].source_lang != "en")
     return out, waiting
 
 
@@ -316,13 +318,14 @@ def _quiet(lang, words, end):
 
 
 def _lead_in(piece, last):
-    """For the English voice: "The word. Settings." and "The word, no next heading" """
-    if piece.phones.count("<sp>") < 2:
-        piece.before = _quiet("en", "the word", ".")
+    """For English pieces (en or bi81): "The word. Settings." and "The word, no next heading" """
+    gap = "<sp>" if piece.lang == "en" else "|"
+    if piece.phones.count(gap) < 2:
+        piece.before = _quiet(piece.lang, "the word", ".")
         if last and piece.phones[-1] not in english.PUNCTUATION:
             piece.after = ((".", 0),)
     else:
-        piece.before = _quiet("en", "the word", ",")
+        piece.before = _quiet(piece.lang, "the word", ",")
 
 
 def _phones(text, lang, bilingual=False):
@@ -340,7 +343,7 @@ def _letter(piece, seq, latin):
     piece.phones, piece.stress, piece.letter = [p for p, _ in seq], [s for _, s in seq], True
     if piece.lang == "en":
         piece.before, piece.after = _quiet("en", "the letter", "."), ((".", 0),)
-    elif piece.lang == "bi81" and latin:
+    elif piece.lang == "bi81" and latin and piece.source_lang == "en":
         piece.before, piece.after = _quiet("bi81", "the letter", "."), ((".", 0),)
     elif latin:
         piece.before, piece.after = _quiet("ne", "अक्षर", "|"), again
@@ -362,23 +365,21 @@ def characters(text, english_voice=True, fallback="ne", bilingual=False):
         elif "\u0904" <= c <= "\u0939" or "\u0958" <= c <= "\u0961":
             body = _stressed(list(_nepali_word(c)))
             alone = len(body) <= 2
-        elif c in "०१२३४५६७८९" or c in "0123456789" and not ((english_voice or bilingual) and fallback == "en"):
+        elif c in "०१२३४५६७८९" or c in "0123456789" and not (english_voice and fallback == "en"):
             body = _nepali_phones(c)
         elif c in "0123456789":
             out += pieces([c], english_voice=english_voice, fallback="en", bilingual=bilingual)[0]
             continue
         elif c.lower() in english.LETTERS:
-            piece = Piece(en_lang if (english_voice or bilingual) else "ne", NONE)
-            if bilingual:
-                seq = english.bi81_phones(english.LETTERS[c.lower()])
-            elif english_voice:
-                seq = english.LETTERS[c.lower()]
+            piece = Piece(en_lang if english_voice else ne_lang, NONE, source_lang="en" if english_voice else "ne")
+            if english_voice:
+                seq = english.bi81_phones(english.LETTERS[c.lower()]) if bilingual else english.LETTERS[c.lower()]
             else:
                 seq = english.nepali_word(c)
             _letter(piece, seq, True)
             out.append(piece)
             continue
-        elif c in _SYMBOLS_EN and (english_voice or bilingual) and fallback == "en":
+        elif c in _SYMBOLS_EN and english_voice and fallback == "en":
             out += pieces([_SYMBOLS_EN[c]], english_voice=english_voice, fallback="en", bilingual=bilingual)[0]
             continue
         elif c in _SYMBOLS_NE:
