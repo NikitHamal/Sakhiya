@@ -397,7 +397,7 @@
     const latinWords = origRaw.match(/[A-Za-z][A-Za-z'\-]*/g) || [];
     const hasRomanNe = !hasDeva && latinWords.some(lw => ROMAN_NE_HINTS.has(lw.replace(/[^A-Za-z']/g, "").toLowerCase()));
     const hasEnClause = !hasRomanNe && latinWords.some(lw => isEnglishWord(lw, false, false));
-    const raw = SK.expandNumbers ? SK.expandNumbers(origRaw) : origRaw;
+    const raw = expandBiNumbers(origRaw, lang);
     const pre = raw.replace(/[।॥]/g, " . ").replace(/,/g, " , ").replace(/;/g, " ; ").replace(/\?/g, " ? ").replace(/!/g, " ! ").replace(/[—–]/g, " , ");
     const symList = vocabSymbols && vocabSymbols.length ? vocabSymbols : BI_SYMS;
     const known = new Set(symList), targetVocab = symList.length >= 79 ? "bi79" : "ne63";
@@ -415,12 +415,16 @@
       const isLatin = /^[A-Za-z][A-Za-z'\-]*$/.test(corePiece);
       const useEn = isLatin && (lang === "en" || ((lang === "auto" || lang === "ne") && isEnglishWord(corePiece, hasDeva, hasEnClause)));
       if (useEn) {
-        const enSeq = enWordToIpa(corePiece, targetVocab);
-        if (enSeq.length) {
+        // a hyphen compound the lexicon does not list is said part by part (On-device -> on | device),
+        // not letter-ruled as one invented word
+        const parts = corePiece.toLowerCase() in EN_LEX ? [corePiece] : corePiece.split("-").filter(Boolean);
+        for (const part of parts) {
+          const enSeq = enWordToIpa(part, targetVocab);
+          if (!enSeq.length) continue;
           if (!PAUSE.has(sym[sym.length - 1])) { sym.push("|"); st.push(0); }
           const spanA = sym.length;
           for (const [ph, vst] of enSeq) if (known.has(ph)) { sym.push(ph); st.push(vst); }
-          words.push([corePiece, spanA, sym.length]);
+          if (sym.length > spanA) words.push([part, spanA, sym.length]);
         }
       } else {
         const normPiece = SK.normalize(corePiece, (lang === "auto" || lang === "en") ? "ne" : lang);
@@ -571,6 +575,84 @@
       return (/[A-Za-z]/.test(all[at - 1] || "") ? " " : "") + said + (/[A-Za-z]/.test(all[at + m.length] || "") ? " " : "");
     });
     return t.replace(/\s+/g, " ").trim();
+  }
+  // Numbers in an English stretch of bilingual text, said in English: the number parts of normalizeEn,
+  // without its abbreviation and acronym rewriting, which the bilingual frontend handles its own way.
+  function enExpandNumbers(text) {
+    let t = String(text || "").replace(/[०-९]/g, c => "०१२३४५६७८९".indexOf(c));
+    t = t.replace(/\d+(?:\.\d+){2,}/g, v => v.split(".").map(enDecimalWords).join(" point "));
+    t = t.replace(/(^|[\s(=:])[-\u2212](?=[$€£₹]?\d)/g, "$1minus ");
+    const units = {khz:"kilohertz",mhz:"megahertz",ghz:"gigahertz",hz:"hertz",kb:"kilobytes",mb:"megabytes",gb:"gigabytes",tb:"terabytes",ms:"milliseconds","km/h":"kilometers per hour",km:"kilometers",cm:"centimeters",mm:"millimeters",kg:"kilograms",mg:"milligrams",ml:"milliliters"};
+    t = t.replace(enRx("", "\\s*(khz|mhz|ghz|hz|kb|mb|gb|tb|ms|km/h|km|cm|mm|kg|mg|ml)\\b"), (_, n, u) => {
+      const w = units[u.toLowerCase()];
+      return enDecimalWords(n) + " " + (n === "1" ? w.replace(/s(?= per|$)/, "") : w);
+    });
+    const scale = "(?:\\s*(thousand|million|billion|trillion|lakhs?|crores?|mn|bn|tn)\\b|([kmb])\\b)?";
+    t = t.replace(enRx("([$€£₹])\\s*", scale), (_, sign, n, long, short) => enMoneyWords(sign, n, long || short));
+    t = t.replace(enRx("(^|[^A-Za-z])(?:Rs\\.?|NPR)\\s*", scale + "(?:/-)?"), (_, p, n, long, short) => p + enMoneyWords("₹", n, long || short));
+    t = t.replace(enRx("", "\\s*%"), (_, n) => enDecimalWords(n) + " percent");
+    t = t.replace(enRx("", "\\s*(?:°(?:\\s*([CF])(?![A-Za-z]))?|(℃)|(℉))"), (_, n, cf, c, f) => enDecimalWords(n) + (n === "1" ? " degree" : " degrees") + (c || /c/i.test(cf || "") ? " celsius" : f || cf ? " fahrenheit" : ""));
+    t = t.replace(/(\d)\s*([ap])(?:\.\s?m\.|m\b)/gi, (_, d, x) => d + " " + x.toLowerCase() + " m");
+    t = t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y, mo, d) => {
+      const mv = +mo, dv = +d;
+      if (mv >= 1 && mv <= 12 && dv >= 1 && dv <= 31) return `${EN_MONTHS[mv - 1]} ${enOrdinalWords(dv)}, ${enYearWords(y)}`;
+      return m;
+    });
+    t = t.replace(/\b(\d{1,2}):(\d{2})(\s[ap] m\b)?/g, (_, h, m, ampm) => {
+      const hv = +h, mv = +m, suf = ampm || "";
+      if (mv === 0) return enIntWords(hv) + (suf ? suf : " o'clock");
+      if (mv < 10) return enIntWords(hv) + " oh " + EN_ONES[mv] + suf;
+      return enIntWords(hv) + " " + enIntWords(mv) + suf;
+    });
+    t = t.replace(/\b(\d+)(?:st|nd|rd|th)\b/gi, (_, n) => enOrdinalWords(n));
+    t = t.replace(/(^|[\s(=:])[-\u2212]\s*(?=\d)/g, "$1minus ");
+    t = t.replace(/\b(1[1-9]\d0|20\d0)'?s\b/g, (_, y) => enPlural(enYearWords(y)));
+    t = t.replace(/(^|[^\d.,])'?([2-9]0)'?s\b/g, (_, p, n) => p + enPlural(enIntWords(n)));
+    t = t.replace(/(^|[\s(=:])\.(\d+)/g, (_, p, b) => p + "zero point " + enDigits(b));
+    t = t.replace(enRx("", "", "g"), (m, n, at, all) => {
+      const said = /^(?:19|20)\d\d$/.test(n) ? enYearWords(n) : /^\d{9,}$/.test(n) ? enDigits(n) : enDecimalWords(n);
+      return (/[A-Za-z]/.test(all[at - 1] || "") ? " " : "") + said + (/[A-Za-z]/.test(all[at + m.length] || "") ? " " : "");
+    });
+    return t;
+  }
+  // Bilingual number expansion: a number is said in the language around it. English stretches go through
+  // enExpandNumbers, Nepali stretches through SK.expandNumbers, and a number with no clear neighbour
+  // keeps the old Nepali reading unless the caller asked for English.
+  function expandBiNumbers(text, lang) {
+    const orig = String(text || "");
+    if (!SK.expandNumbers) return orig;
+    if (lang === "sa" || !/[0-9०-९]/.test(orig)) return SK.expandNumbers(orig);
+    const toks = orig.split(/\s+/).filter(Boolean);
+    const kind = toks.map(tok => {
+      const latin = tok.match(/[A-Za-z][A-Za-z'-]*/g) || [];
+      const deva = /[\u0900-\u0965\u0970-\u097F]/.test(tok);
+      const ne = deva || latin.some(w => { const lw = w.toLowerCase().replace(/[^a-z']/g, ""); return ROMAN_NE_HINTS.has(lw) || sureNepali(lw) || looksNepali(lw) || (!!(SK.F && SK.F.direct) && lw in SK.F.direct && !(lw in EN_LEX)); });
+      // stricter than isEnglishWord: a lone w, f or x does not make a word English here (wata is Nepali)
+      const en = latin.some(w => { const lw = w.toLowerCase().replace(/[^a-z'-]/g, ""); return !ROMAN_NE_HINTS.has(lw) && (lw in EN_LEX || isEnglishKeep(lw) || /^[A-Z]{2,5}(?:'s|s)?$/.test(w) || /(?:tion|sion|ght|ough|qu|kn|wr|oo|ee|ck|dge|tch)/.test(lw)); });
+      if (en && !ne) return "en";
+      if (ne && !en) return "ne";
+      if (en && ne) return deva ? "ne" : "en";
+      return "";
+    });
+    const assigned = kind.map((k, i) => {
+      if (k) return k;
+      let best = "", bestD = Infinity;
+      for (let j = 0; j < kind.length; j++) {
+        if (!kind[j]) continue;
+        const d = Math.abs(j - i);
+        if (d < bestD) { bestD = d; best = kind[j]; }
+      }
+      return best || (lang === "en" ? "en" : "ne");
+    });
+    const out = [];
+    for (let i = 0; i < toks.length;) {
+      let j = i;
+      while (j < toks.length && assigned[j] === assigned[i]) j++;
+      const seg = toks.slice(i, j).join(" ");
+      out.push(assigned[i] === "en" ? enExpandNumbers(seg) : SK.expandNumbers(seg));
+      i = j;
+    }
+    return out.join(" ");
   }
   const RAW_EN76_LEX = {
     "i'm":"ˈaɪ m","i've":"ˈaɪ v","i'll":"ˈaɪ l","i'd":"ˈaɪ d","you're":"j ˈʊɹ","you've":"j ˈuː v","you'll":"j ˈuː l","you'd":"j ˈuː d",
@@ -1019,6 +1101,7 @@
   SK.v4Word = sayWord; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
   SK.setBiEnLexicon = setBiEnLexicon; SK.loadBiEnLexicon = loadBiEnLexicon; SK.hasBiEnLexicon = () => _biEnLexLoaded;
   SK.normalizeEn = normalizeEn; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
+  SK.expandBiNumbers = expandBiNumbers; SK.enExpandNumbers = enExpandNumbers;
   SK.setEnLexicon = setEnLexicon; SK.loadEnLexicon = loadEnLexicon;
   SK.expandNepaliAbbreviations = expandNepaliAbbreviations; SK.TAG_ALIASES = TAG_ALIASES; SK.TAG_RE = TAG_RE;
   SK.setLinguisticRules = setLinguisticRules; SK.loadLinguisticRules = loadLinguisticRules;
