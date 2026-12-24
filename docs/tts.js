@@ -1269,25 +1269,40 @@ class SakhiyaWeb {
     const wav = new Float32Array(total);
     let off = 0;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
+    let clearSpeechApplied = false;
     if (!evalClean) {
-      if (!isEn) {
-        this._levelSpeech(wav, sr, hisses);
-        this._cleanFloor(wav, sr, -52, 2.0);
+      const doClear = !!(opt.clear_speech && c.clear_speech !== false && !(window.SK && window.SK.isLetter && window.SK.isLetter(text)));
+      if (useLayaGGUF && typeof this.sess.laya_gguf.masterAudio === "function") {
+        this.sess.laya_gguf.masterAudio(wav, {
+          sampleRate: sr,
+          hisses,
+          level: !isEn,
+          cleanFloor: !isEn,
+          roomTone: isLong && wav.length > 0,
+          isLong,
+          clearSpeech: doClear,
+        });
+        clearSpeechApplied = doClear;
+      } else {
+        if (!isEn) {
+          this._levelSpeech(wav, sr, hisses);
+          this._cleanFloor(wav, sr, -52, 2.0);
+        }
+        if (isLong && wav.length > 0) {
+          const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
+          for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
+        }
+        let peak = 1e-6;
+        for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
+        const targetPk = isLong ? 0.89 : 0.90;
+        const sc = targetPk / peak;
+        for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
       }
-      if (isLong && wav.length > 0) {
-        const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
-        for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;
-      }
-      let peak = 1e-6;
-      for (let i = 0; i < wav.length; i++) { const a = Math.abs(wav[i]); if (a > peak) peak = a; }
-      const targetPk = isLong ? 0.89 : 0.90;
-      const sc = targetPk / peak;
-      for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
     } else {
       for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
     }
     const ms = performance.now() - t0;
-    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], clear_speech_applied: clearSpeechApplied, audio_contract: this.audioContract(sr, evalClean, scope) };
   }
   async say(text, opt = {}) {
     if (this.laya) return this._sayLaya(text, opt);

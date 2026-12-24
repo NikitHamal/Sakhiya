@@ -11,7 +11,7 @@
       "fp16_bytes": 5096502,
       "mb": 4.716,
       "onnx_mb": 5.097,
-      "rtf": 0.0889,
+      "rtf": 0.0487,
       "rtf_onnx": 0.025,
       "closed_loop_wer": 0.0978,
       "closed_loop_cer": 0.0244,
@@ -40,7 +40,7 @@
       "fp16_bytes": 5188276,
       "mb": 4.84,
       "onnx_mb": 5.188,
-      "rtf": 0.1101,
+      "rtf": 0.0496,
       "rtf_onnx": 0.1101,
       "closed_loop_wer": 0.1333,
       "closed_loop_cer": 0.0288,
@@ -70,7 +70,7 @@
       "fp16_bytes": 5183685,
       "mb": 4.844,
       "onnx_mb": 5.184,
-      "rtf": 0.0986,
+      "rtf": 0.0672,
       "rtf_onnx": 0.052,
       "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.8 MB).",
       "precision": "int8+fp16",
@@ -97,7 +97,7 @@
       "fp16_bytes": 1100076,
       "mb": 1.063,
       "onnx_mb": 1.1,
-      "rtf": 0.0212,
+      "rtf": 0.0141,
       "rtf_onnx": 0.104,
       "closed_loop_wer": 0.0933,
       "closed_loop_cer": 0.0229,
@@ -156,7 +156,7 @@
       "fp16_bytes": 236856,
       "mb": 0.211,
       "onnx_mb": 0.237,
-      "rtf": 0.0116,
+      "rtf": 0.0099,
       "rtf_onnx": 0.1,
       "closed_loop_wer": 0.1067,
       "closed_loop_cer": 0.0266,
@@ -185,7 +185,7 @@
       "fp16_bytes": 56647,
       "mb": 0.055,
       "onnx_mb": 0.057,
-      "rtf": 0.0098,
+      "rtf": 0.0086,
       "rtf_onnx": 0.098,
       "closed_loop_wer": 0.1867,
       "closed_loop_cer": 0.0502,
@@ -229,7 +229,7 @@
           "gguf_exact_mb": 4.716
         },
         "latency": {
-          "rtf": 0.0889,
+          "rtf": 0.0487,
           "rtf_onnx": 0.025,
           "rtf_ggml_mt": 0.0114
         },
@@ -290,7 +290,7 @@
           "gguf_exact_mb": 4.84
         },
         "latency": {
-          "rtf": 0.1101,
+          "rtf": 0.0496,
           "rtf_onnx": 0.1101,
           "rtf_ggml_mt": 0.0105
         },
@@ -351,7 +351,7 @@
           "gguf_exact_mb": 4.844
         },
         "latency": {
-          "rtf": 0.0986,
+          "rtf": 0.0672,
           "rtf_onnx": 0.052,
           "rtf_ggml_mt": 0.014
         },
@@ -412,7 +412,7 @@
           "gguf_exact_mb": 1.063
         },
         "latency": {
-          "rtf": 0.0212,
+          "rtf": 0.0141,
           "rtf_onnx": 0.104,
           "rtf_ggml_mt": 0.0066
         },
@@ -539,7 +539,7 @@
           "gguf_exact_mb": 0.211
         },
         "latency": {
-          "rtf": 0.0116,
+          "rtf": 0.0099,
           "rtf_onnx": 0.1,
           "rtf_ggml_mt": 0.0052
         },
@@ -600,7 +600,7 @@
           "gguf_exact_mb": 0.055
         },
         "latency": {
-          "rtf": 0.0098,
+          "rtf": 0.0086,
           "rtf_onnx": 0.098,
           "rtf_ggml_mt": 0.0053
         },
