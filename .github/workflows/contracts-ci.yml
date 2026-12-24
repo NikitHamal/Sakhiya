@@ -38,3 +38,5 @@ jobs:
         run: node eval/test_laya_gguf.mjs
       - name: Run bi79 bilingual LayaSF routing and lazy lexicon tests
         run: node eval/test_bilingual_laya_routing.mjs
+      - name: Run ESM package, TypeScript types, and docs parity contract tests
+        run: node eval/test_package_docs_contract.mjs

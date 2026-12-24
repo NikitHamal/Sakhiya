@@ -9,7 +9,9 @@
  */
 (function () {
   "use strict";
-  var SELF = (document.currentScript && document.currentScript.src) || (location.origin + "/sakhiya.js");
+  var HOSTED_BASE = "https://nikithamal.github.io/Sakhiya/";
+  var SELF = (typeof document !== "undefined" && document.currentScript && document.currentScript.src)
+    || (typeof location !== "undefined" && location.origin && location.origin !== "null" ? location.origin + "/sakhiya.js" : HOSTED_BASE + "sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
   var DEFAULT_V = "128";
@@ -496,8 +498,9 @@
     opts = typeof opts === "string" ? { model: opts } : Object.assign({}, opts);
     var model = currentModel(opts.model || this.model);
     if (!opts.modelUrl && !MODELS[model]) return Promise.reject(new Error("Unknown model: " + model));
+    var baseHref = (typeof location !== "undefined" && location.href) ? location.href : HOSTED_BASE;
     var urls = opts.modelUrl
-      ? [new URL(opts.modelUrl.replace(/\/?$/, "/"), location.href).href]
+      ? [new URL(opts.modelUrl.replace(/\/?$/, "/"), baseHref).href]
       : resolveModelUrls(this.base, model);
     var modelUrl = urls[0];
     var fallbackModelUrl = urls[1] || null;
@@ -545,10 +548,11 @@
       opts = Object.assign({ model: "sakhiya-laya", base: HOME, ort: ORT, v: DEFAULT_V }, opts || {});
       opts.model = currentModel(opts.model);
       if (!opts.modelUrl && !MODELS[opts.model]) return Promise.reject(new Error("Unknown model: " + opts.model));
+      var baseHref = (typeof location !== "undefined" && location.href) ? location.href : HOSTED_BASE;
       if (!/\/$/.test(opts.base)) opts.base += "/";
-      opts.base = new URL(opts.base, location.href).href;
-      opts.ort = new URL(opts.ort.replace(/\/?$/, "/"), location.href).href;
-      if (opts.modelUrl) opts.modelUrl = new URL(opts.modelUrl.replace(/\/?$/, "/"), location.href).href;
+      opts.base = new URL(opts.base, baseHref).href;
+      opts.ort = new URL(opts.ort.replace(/\/?$/, "/"), baseHref).href;
+      if (opts.modelUrl) opts.modelUrl = new URL(opts.modelUrl.replace(/\/?$/, "/"), baseHref).href;
       if (typeof Worker === "undefined") return Promise.reject(new Error("Web Workers are not supported in this browser"));
       const voice = new Voice(opts);
       return voice._init(opts).catch(err => { voice.dispose(); throw err; });
@@ -653,5 +657,6 @@
       if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
     }
   };
-  window.Sakhiya = Sakhiya;
+  if (typeof window !== "undefined") window.Sakhiya = Sakhiya;
+  else if (typeof globalThis !== "undefined") globalThis.Sakhiya = Sakhiya;
 })();
