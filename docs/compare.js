@@ -86,7 +86,6 @@
 
   const audio = new Audio();
   audio.preload = "auto";
-  const cache = new Map();
   let rafId = 0;
   let pendingSeek = null;
 
@@ -118,18 +117,48 @@
     return (m[v] && m[v][sentId]) ? m[v][sentId] : null;
   }
 
-  const AUDIO_V = "94";
-  const audioUrl = c => "compare/" + c.file + "?v=" + AUDIO_V;
+  const AUDIO_V = "95";
 
-  function preloadSentence(sentId) {
-    modelsForLang(st.lang).forEach(m => {
-      const c = clipFor(m.id, sentId);
-      if (c && !cache.has(c.file)) {
-        const a = new Audio(); a.preload = "auto"; a.src = audioUrl(c);
-        cache.set(c.file, a);
-      }
-    });
+  function announce(msg) {
+    const status = $("#compareStatus");
+    if (!status || !msg) return;
+    status.textContent = status.textContent === msg ? msg + "\u00A0" : msg;
   }
+
+  function manifestVersion(manifest) {
+    if (!manifest) return AUDIO_V;
+    if (manifest.version != null && manifest.version !== "") {
+      return `${AUDIO_V}-${manifest.version}`;
+    }
+    let sum = 0;
+    let count = 0;
+    if (manifest.clips) {
+      Object.values(manifest.clips).forEach(voices => {
+        if (!voices || typeof voices !== "object") return;
+        Object.values(voices).forEach(sents => {
+          if (!sents || typeof sents !== "object") return;
+          Object.values(sents).forEach(clip => {
+            if (clip && typeof clip.dur === "number" && isFinite(clip.dur)) {
+              sum += Math.round(clip.dur * 1000);
+              count++;
+            }
+          });
+        });
+      });
+    }
+    return count ? `${AUDIO_V}-${count}-${sum}` : AUDIO_V;
+  }
+
+  function clipVersion(c) {
+    const meta = (c && c.v != null && c.v !== "")
+      ? c.v
+      : (MANIFEST && MANIFEST.version != null && MANIFEST.version !== ""
+        ? MANIFEST.version
+        : (c && c.dur != null ? c.dur : ""));
+    return meta !== "" ? `${AUDIO_V}-${meta}` : AUDIO_V;
+  }
+
+  const audioUrl = c => "compare/" + c.file + "?v=" + encodeURIComponent(clipVersion(c));
 
   function stopAudio() {
     clearPendingSeek();
@@ -246,22 +275,52 @@
   function renderCats() {
     const sents = sentencesForLang(st.lang);
     if (st.sentIdx >= sents.length) st.sentIdx = 0;
-    const box = $("#cats"); box.innerHTML = "";
-    sents.forEach((s, i) => {
-      const b = el("button", "cat-chip" + (i === st.sentIdx ? " on" : ""), s.cat);
-      b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(i === st.sentIdx));
-      b.onclick = () => { st.sentIdx = i; rollBlindSwap(); stopAudio(); renderAll(); };
-      box.appendChild(b);
+    const box = $("#cats");
+    let btns = [...box.querySelectorAll('button[role="tab"]')];
+    const needsRebuild = box.dataset.lang !== st.lang || btns.length !== sents.length;
+    if (needsRebuild) {
+      box.innerHTML = "";
+      box.dataset.lang = st.lang;
+      btns = sents.map((s, i) => {
+        const b = el("button", "cat-chip", s.cat);
+        b.type = "button";
+        b.setAttribute("role", "tab");
+        b.dataset.sentId = s.id;
+        b.onclick = () => {
+          st.sentIdx = i;
+          rollBlindSwap();
+          stopAudio();
+          renderAll();
+          const cur = sentencesForLang(st.lang);
+          const sent = cur[st.sentIdx];
+          if (sent) announce(`Sentence ${st.sentIdx + 1} of ${cur.length}: ${sent.cat}.`);
+        };
+        box.appendChild(b);
+        return b;
+      });
+    }
+    btns.forEach((b, i) => {
+      const isSelected = i === st.sentIdx;
+      b.classList.toggle("on", isSelected);
+      b.setAttribute("aria-selected", String(isSelected));
+      b.tabIndex = isSelected ? 0 : -1;
     });
-    const active = box.querySelector('.on');
+    const active = btns[st.sentIdx];
     if (active) box.scrollLeft = active.offsetLeft - box.offsetLeft - (box.clientWidth - active.clientWidth) / 2;
     $("#sentCounter").textContent = `Sentence ${st.sentIdx + 1} of ${sents.length}`;
   }
 
   // Precomputed from each MP3. A plain seek bar still works if peaks are unavailable.
-  const peaks = fetch('compare/peaks.json').then(r => r.json()).catch(() => ({}));
+  let peaksPromise = null;
+  function getPeaks() {
+    if (!peaksPromise) {
+      const v = manifestVersion(MANIFEST);
+      peaksPromise = fetch(`compare/peaks.json?v=${encodeURIComponent(v)}`).then(r => r.json()).catch(() => ({}));
+    }
+    return peaksPromise;
+  }
   async function drawTrack(track, file) {
-    const samples = (await peaks)[file];
+    const samples = (await getPeaks())[file];
     if (!samples || !track.isConnected) return;
     const bars = samples.map((v, i) => {
       const amplitude = Math.max(2, v / 2);
@@ -345,7 +404,6 @@
       if (c) bindTrack(card, key, url, c.file);
       grid.appendChild(card);
     });
-    preloadSentence(sent.id);
     syncPlayUI();
   }
 
@@ -429,23 +487,55 @@
     const winner = slot === "A" ? leftId : (slot === "B" ? rightId : "tie");
     st.votes[sent.id] = { winner, a: st.sideA, b: st.sideB };
     renderDuel();
+    if (slot === "tie") {
+      announce(`Recorded tie for ${sent.cat}.`);
+    } else if (st.blind) {
+      announce(`Recorded vote for Candidate ${slot}.`);
+    } else {
+      announce(`Recorded vote for ${labelFor(winner)}.`);
+    }
   }
 
   function renderScore() {
     const box = $("#scoreBox");
     const entries = Object.values(st.votes);
-    if (!entries.length) { box.hidden = true; return; }
+    if (!entries.length) {
+      if (box.contains(document.activeElement)) {
+        const fallback = $("#voteA") || $("#blindBtn");
+        if (fallback) fallback.focus();
+      }
+      box.hidden = true;
+      return;
+    }
     let wA = 0, wB = 0, ties = 0;
     entries.forEach(v => { if (v.winner === st.sideA) wA++; else if (v.winner === st.sideB) wB++; else ties++; });
     box.hidden = false;
     if (st.blind) {
       box.innerHTML = `<div><b>${entries.length}</b> sentence${entries.length > 1 ? "s" : ""} rated in Blind Mode.</div>
         <button class="btn filled" type="button" id="revealBtn"><span class="ms i-visibility" aria-hidden="true"></span>Reveal Results</button>`;
-      box.querySelector("#revealBtn").onclick = () => { st.blind = false; updateBlindBtn(); renderDuel(); };
+      box.querySelector("#revealBtn").onclick = () => {
+        st.blind = false;
+        updateBlindBtn();
+        renderDuel();
+        const clearBtn = $("#clearVotes");
+        if (clearBtn) {
+          clearBtn.focus();
+        } else {
+          box.tabIndex = -1;
+          box.focus();
+        }
+        announce(`Results revealed. ${labelFor(st.sideA)}: ${wA}, ${labelFor(st.sideB)}: ${wB}, Tie: ${ties}.`);
+      };
     } else {
       box.innerHTML = `<div><b>Score (${entries.length} rated):</b> ${labelFor(st.sideA)}: <b>${wA}</b> · ${labelFor(st.sideB)}: <b>${wB}</b> · Tie: <b>${ties}</b></div>
         <button class="btn text" type="button" id="clearVotes">Reset</button>`;
-      box.querySelector("#clearVotes").onclick = () => { st.votes = {}; renderDuel(); };
+      box.querySelector("#clearVotes").onclick = () => {
+        const fallback = $("#voteA") || $("#blindBtn");
+        if (fallback) fallback.focus();
+        st.votes = {};
+        renderDuel();
+        announce("Votes reset.");
+      };
     }
   }
 
@@ -473,18 +563,22 @@
     }
     $("#modeAll").classList.toggle("on", st.mode === "all");
     $("#modeAll").setAttribute("aria-selected", String(st.mode === "all"));
+    $("#modeAll").tabIndex = st.mode === "all" ? 0 : -1;
     if (modeDuelBtn) {
       modeDuelBtn.classList.toggle("on", st.mode === "duel");
       modeDuelBtn.setAttribute("aria-selected", String(st.mode === "duel"));
+      modeDuelBtn.tabIndex = st.mode === "duel" ? 0 : -1;
     }
     const langNeBtn = $("#langNe"), langEnBtn = $("#langEn");
     if (langNeBtn) {
       langNeBtn.classList.toggle("on", st.lang === "ne");
       langNeBtn.setAttribute("aria-selected", String(st.lang === "ne"));
+      langNeBtn.tabIndex = st.lang === "ne" ? 0 : -1;
     }
     if (langEnBtn) {
       langEnBtn.classList.toggle("on", st.lang === "en");
       langEnBtn.setAttribute("aria-selected", String(st.lang === "en"));
+      langEnBtn.tabIndex = st.lang === "en" ? 0 : -1;
     }
     renderCats();
     $("#viewAll").hidden = st.mode !== "all";
@@ -509,30 +603,71 @@
     populatePickers();
     stopAudio();
     renderAll();
+    const sents = sentencesForLang(st.lang);
+    const sent = sents[st.sentIdx];
+    const langLabel = lang === "en" ? "English" : "Nepali";
+    announce(sent
+      ? `Language changed to ${langLabel}. Sentence 1 of ${sents.length}: ${sent.cat}.`
+      : `Language changed to ${langLabel}.`);
+  }
+
+  function wireTablists() {
+    document.querySelectorAll('[role="tablist"]').forEach(tablist => {
+      tablist.addEventListener("keydown", e => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const tab = e.target.closest('[role="tab"]');
+        if (!tab || !tablist.contains(tab)) return;
+        const tabs = [...tablist.querySelectorAll('[role="tab"]')].filter(t => !t.hidden && !t.disabled);
+        if (!tabs.length) return;
+        const idx = tabs.indexOf(tab);
+        if (idx < 0) return;
+        let nextIdx = -1;
+        if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+        else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = tabs.length - 1;
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+        tabs.forEach((t, i) => { t.tabIndex = i === nextIdx ? 0 : -1; });
+        tabs[nextIdx].focus();
+      });
+    });
   }
 
   function wire() {
+    wireTablists();
     const langNeBtn = $("#langNe"), langEnBtn = $("#langEn");
     if (langNeBtn) langNeBtn.onclick = () => setLang("ne");
     if (langEnBtn) langEnBtn.onclick = () => setLang("en");
     $("#modeAll").onclick = () => {
+      const changed = st.mode !== "all";
       st.mode = "all";
       stopAudio(); renderAll();
+      if (changed) announce("Switched to All models mode.");
     };
     $("#modeDuel").onclick = () => {
       if (modelsForLang(st.lang).length < 2) return;
+      const changed = st.mode !== "duel";
       st.mode = "duel";
       stopAudio(); renderAll();
+      if (changed) announce("Switched to A/B test mode.");
     };
     $("#prevSent").onclick = () => {
-      const n = Math.max(1, sentencesForLang(st.lang).length);
+      const sents = sentencesForLang(st.lang);
+      const n = Math.max(1, sents.length);
       st.sentIdx = (st.sentIdx - 1 + n) % n;
       rollBlindSwap(); stopAudio(); renderAll();
+      const sent = sents[st.sentIdx];
+      if (sent) announce(`Sentence ${st.sentIdx + 1} of ${sents.length}: ${sent.cat}.`);
     };
     $("#nextSent").onclick = () => {
-      const n = Math.max(1, sentencesForLang(st.lang).length);
+      const sents = sentencesForLang(st.lang);
+      const n = Math.max(1, sents.length);
       st.sentIdx = (st.sentIdx + 1) % n;
       rollBlindSwap(); stopAudio(); renderAll();
+      const sent = sents[st.sentIdx];
+      if (sent) announce(`Sentence ${st.sentIdx + 1} of ${sents.length}: ${sent.cat}.`);
     };
     $("#loopBtn").onclick = () => {
       st.loop = !st.loop;
@@ -561,16 +696,31 @@
       stopAudio();
       renderDuel();
     };
-    $("#blindBtn").onclick = () => { st.blind = !st.blind; rollBlindSwap(); updateBlindBtn(); renderDuel(); };
-    $("#shuffleBtn").onclick = () => { st.swapped = !st.swapped; stopAudio(); renderDuel(); };
+    $("#blindBtn").onclick = () => {
+      st.blind = !st.blind;
+      rollBlindSwap();
+      updateBlindBtn();
+      renderDuel();
+      announce(st.blind
+        ? "Blind Test enabled. Model identities hidden and randomized."
+        : "Blind Test disabled. Model identities revealed.");
+    };
+    $("#shuffleBtn").onclick = () => {
+      st.swapped = !st.swapped;
+      stopAudio();
+      renderDuel();
+      announce("Sides swapped.");
+    };
     $("#voteA").onclick = () => vote("A");
     $("#voteB").onclick = () => vote("B");
     $("#voteTie").onclick = () => vote("tie");
 
     document.addEventListener("keydown", e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+      const active = document.activeElement;
+      if (active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return;
       if (e.code === "Space" && e.target.closest("button,summary")) return;
+      const inTablist = Boolean(active && active.closest('[role="tablist"]'));
       if (e.code === "Space") {
         e.preventDefault();
         if (st.activeKey) {
@@ -580,9 +730,9 @@
           const first = activeCards()[0];
           if (first) playKey(first.dataset.key, first.dataset.url);
         }
-      } else if (e.key === "ArrowRight") {
+      } else if (e.key === "ArrowRight" && !inTablist) {
         $("#nextSent").click();
-      } else if (e.key === "ArrowLeft") {
+      } else if (e.key === "ArrowLeft" && !inTablist) {
         $("#prevSent").click();
       } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= modelsForLang(st.lang).length && st.mode === "all") {
         const cards = document.querySelectorAll("#grid .mcard[data-key]");
@@ -602,6 +752,7 @@
   ])
     .then(([manifestDoc, tiersDoc]) => {
       MANIFEST = manifestDoc;
+      getPeaks();
       if (tiersDoc) MODELS = modelsFromTiers(tiersDoc, manifestDoc);
       populatePickers();
       wire();

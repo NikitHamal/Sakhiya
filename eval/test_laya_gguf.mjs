@@ -18,6 +18,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { performance as nodePerf } from "node:perf_hooks";
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -25,6 +26,7 @@ const DOCS = path.resolve(__dirname, "..", "docs");
 
 const GGUF_SESSION_SRC = fs.readFileSync(path.join(DOCS, "gguf_session.js"), "utf-8");
 const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
+const WORKER_SRC = fs.readFileSync(path.join(DOCS, "sakhiya-worker.js"), "utf-8");
 const WASM_JS_SRC = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm.js"), "utf-8");
 const WASM_BIN = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm.wasm"));
 
@@ -338,9 +340,291 @@ async function testTtsJsGgufFirstAndOnnxFallback() {
   await eng2.disposeSessions();
 }
 
+function cosineSimilarity(a, b) {
+  assert.equal(a.length, b.length, `cosine length mismatch: ${a.length} vs ${b.length}`);
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  return dot / Math.max(Math.sqrt(na * nb), 1e-30);
+}
+
+async function testMasterAudioValidationAndOom() {
+  let mallocCalls = 0, failFrom = Infinity;
+  const heapU8 = new Uint8Array(65536);
+  const heap32 = new Int32Array(heapU8.buffer);
+  const heapF32 = new Float32Array(heapU8.buffer);
+  heap32[0] = 0x12345678;
+  const freed = [];
+  const mockMod = {
+    HEAPU8: heapU8,
+    HEAP32: heap32,
+    HEAPF32: heapF32,
+    _malloc() { mallocCalls++; return mallocCalls >= failFrom ? 0 : 1024 + mallocCalls * 256; },
+    _free(p) { freed.push(p); },
+    _sl_create_from_buffer: () => 1,
+    _sl_destroy: () => {},
+    _sl_get_sample_rate: () => 24000,
+    _sl_get_channels: () => 64,
+    _sl_master_audio: () => 0,
+  };
+  const sb = makeSandbox({ SakhiyaLayaWasm: async () => mockMod });
+  const sess = await sb.SakhiyaGGUF.createLayaSession(new Uint8Array([1, 2, 3, 4]));
+
+  // Input validation must throw RangeError before calling _malloc
+  mallocCalls = 0;
+  assert.throws(() => sess.masterAudio([0.1, 0.2]), RangeError);
+  assert.throws(() => sess.masterAudio(new Float32Array(16), { sampleRate: 0 }), RangeError);
+  assert.throws(() => sess.masterAudio(new Float32Array(16), { sampleRate: 24000.5 }), RangeError);
+  assert.throws(() => sess.masterAudio(new Float32Array(16), { hisses: new Int32Array([0, 10, 20]) }), RangeError);
+  assert.throws(() => sess.masterAudio(new Float32Array(16), { hisses: [[0, NaN]] }), RangeError);
+  assert.throws(() => sess.masterAudio(new Float32Array(16), { hisses: "bad" }), RangeError);
+  assert.equal(mallocCalls, 0, "_malloc must not be called on invalid masterAudio inputs");
+
+  // Empty buffer returns cleanly without _malloc
+  const empty = new Float32Array(0);
+  assert.equal(sess.masterAudio(empty, { sampleRate: 24000, level: true }), empty);
+  assert.equal(mallocCalls, 0, "_malloc must not be called for empty wav");
+
+  // OOM on second allocation frees first allocation and never corrupts heap address 0
+  mallocCalls = 0;
+  freed.length = 0;
+  failFrom = 2;
+  assert.throws(() => sess.masterAudio(new Float32Array(16), { sampleRate: 24000, hisses: [[0, 8]] }), /out of memory/i);
+  assert.equal(heap32[0], 0x12345678, "Heap address 0 must not be corrupted on masterAudio OOM");
+  assert.equal(freed.length, 1, "First allocation must be freed when second _malloc returns 0");
+
+  // Disposed session rejects masterAudio
+  sess.dispose();
+  assert.throws(() => sess.masterAudio(new Float32Array(16)), /disposed/i);
+}
+
+async function testMasterAudioParityAndRtfGate() {
+  const factory = createWasmFactory();
+  const sb = makeSandbox({ SakhiyaLayaWasm: () => factory({ wasmBinary: WASM_BIN }), Float64Array, Uint32Array });
+  vm.runInContext(TTS_SRC, sb, { filename: "tts.js" });
+  const refTts = new sb.SakhiyaWeb();
+  const mod = await sb.SakhiyaGGUF.getLayaModule();
+  assert.equal(typeof mod._sl_master_audio, "function", "WASM module must export _sl_master_audio");
+
+  for (const tier of TIERS) {
+    const sess = await sb.SakhiyaGGUF.createLayaSession(GGUF_BYTES[tier]);
+    const isEn = CONFIGS[tier].lang === "en";
+    const wantClear = CONFIGS[tier].clear_speech !== false;
+    const toks = isEn ? EN_TOKENS : NE_TOKENS;
+    const out = sess.synthesizeChunk({ tokens: toks, seed: 42 });
+    const sr = sess.getSampleRate();
+    const hopLen = out.wav.length / out.hiss.length;
+    const hisses = [];
+    for (let t = 0; t < out.hiss.length; t++) {
+      if (out.hiss[t]) hisses.push([Math.round(t * hopLen), Math.round((t + 1) * hopLen)]);
+    }
+
+    for (const isLong of [false, true]) {
+      const wasmWav = out.wav.slice();
+      sess.masterAudio(wasmWav, {
+        sampleRate: sr,
+        hisses,
+        level: !isEn,
+        cleanFloor: !isEn,
+        roomTone: isLong,
+        isLong,
+        clearSpeech: wantClear,
+      });
+
+      const jsWav = out.wav.slice();
+      if (!isEn) {
+        refTts._levelSpeech(jsWav, sr, hisses);
+        refTts._cleanFloor(jsWav, sr, -52, 2.0);
+      }
+      if (isLong && jsWav.length > 0) {
+        const rt = refTts._roomNoise(jsWav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
+        for (let i = 0; i < jsWav.length; i++) jsWav[i] += rt[i] * ra;
+      }
+      let peak = 1e-6;
+      for (let i = 0; i < jsWav.length; i++) { const a = Math.abs(jsWav[i]); if (a > peak) peak = a; }
+      const sc = (isLong ? 0.89 : 0.90) / peak;
+      for (let i = 0; i < jsWav.length; i++) jsWav[i] = Math.max(-1, Math.min(1, jsWav[i] * sc));
+      if (wantClear) refTts.clearSpeech(jsWav, sr);
+
+      for (let i = 0; i < wasmWav.length; i++) {
+        assert.ok(Number.isFinite(wasmWav[i]) && wasmWav[i] >= -1 && wasmWav[i] <= 1, `${tier}: sample ${i} out of bounds`);
+      }
+      const cos = cosineSimilarity(wasmWav, jsWav);
+      assert.ok(cos >= 0.999, `${tier} (isLong=${isLong}): WASM mastering cosine ${cos.toFixed(6)} < 0.999`);
+    }
+    sess.dispose();
+  }
+
+  // 1-thread CPU mastering RTF regression gate (must stay well below 0.015x vs 0.120x pure-JS baseline)
+  const sessLaya = await sb.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"]);
+  const baseWav = sessLaya.synthesizeChunk({ tokens: NE_TOKENS, seed: 42 }).wav;
+  // Tile to ~5s of audio so timer granularity is negligible
+  const sr = 24000;
+  const tiled = new Float32Array(sr * 5);
+  for (let off = 0; off < tiled.length; off += baseWav.length) {
+    tiled.set(baseWav.subarray(0, Math.min(baseWav.length, tiled.length - off)), off);
+  }
+  const benchHisses = [[2400, 3600], [24000, 26000], [72000, 74000]];
+  // Warmup
+  sessLaya.masterAudio(tiled.slice(), { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, roomTone: true, isLong: true, clearSpeech: true });
+  const runs = 4;
+  let elapsedMs = 0;
+  for (let r = 0; r < runs; r++) {
+    const buf = tiled.slice();
+    const t0 = nodePerf.now();
+    sessLaya.masterAudio(buf, { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, roomTone: true, isLong: true, clearSpeech: true });
+    elapsedMs += nodePerf.now() - t0;
+  }
+  const masterRtf = (elapsedMs / 1000) / (5 * runs);
+  assert.ok(masterRtf < 0.015, `1-thread WASM mastering RTF ${masterRtf.toFixed(4)}x exceeded 0.015x gate`);
+  sessLaya.dispose();
+}
+
+async function testWasmMasteringRoutingAndWorker() {
+  const cfg = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "nano", "config.json"), "utf-8"));
+  const gguf = GGUF_BYTES["nano"];
+  const factory = createWasmFactory();
+
+  // 1. Verify _sayLaya uses WASM masterAudio and NEVER falls back to JS _levelSpeech/_cleanFloor/_roomNoise
+  let isLetterFlag = false;
+  const masterCalls = [];
+  const sb = makeSandbox({
+    SakhiyaLayaWasm: () => factory({ wasmBinary: WASM_BIN }),
+    Float64Array,
+    Uint32Array,
+    SK: {
+      normalizeAsync: async (t) => t,
+      isLetter: () => isLetterFlag,
+      vocaSymbols: () => ({ sym: ["<s>", "n", "ʌ", "m", "ʌ", "s", "t̪", "e", "</s>"], stress: [0, 0, 1, 0, 0, 0, 0, 1, 0] }),
+      vocaSymbolsEn: () => ({ sym: ["<s>", "h", "ə", "l", "oʊ", "</s>"], stress: [0, 0, 0, 0, 1, 0], words: ["hello"] }),
+    },
+    MC: { registerModel() {}, async get() { return gguf.buffer.slice(gguf.byteOffset, gguf.byteOffset + gguf.byteLength); } },
+    fetch: async (url) => {
+      if (String(url).includes("config.json")) return { ok: true, json: async () => structuredClone(cfg) };
+      return { ok: true, arrayBuffer: async () => gguf.buffer.slice(gguf.byteOffset, gguf.byteOffset + gguf.byteLength) };
+    },
+    URL,
+  });
+  vm.runInContext(TTS_SRC, sb, { filename: "tts.js" });
+  const eng = new sb.SakhiyaWeb();
+  await eng.init("tiny", "https://example.org/models/nano/");
+
+  // Poison JS mastering methods to fail if _sayLaya ever reverts to pure-JS mastering on GGUF WASM
+  eng._levelSpeech = () => { throw new Error("JS _levelSpeech must NOT be called on GGUF Laya WASM session"); };
+  eng._cleanFloor = () => { throw new Error("JS _cleanFloor must NOT be called on GGUF Laya WASM session"); };
+  eng._roomNoise = () => { throw new Error("JS _roomNoise must NOT be called on GGUF Laya WASM session"); };
+
+  const origMaster = eng.sess.laya_gguf.masterAudio.bind(eng.sess.laya_gguf);
+  eng.sess.laya_gguf.masterAudio = (wav, opts) => {
+    masterCalls.push({ ...opts });
+    return origMaster(wav, opts);
+  };
+
+  // Production Nepali with clear_speech: true
+  const rProd = await eng.say("नमस्ते", { lang: "ne", clear_speech: true });
+  assert.equal(masterCalls.length, 1);
+  assert.equal(masterCalls[0].level, true);
+  assert.equal(masterCalls[0].cleanFloor, true);
+  assert.equal(masterCalls[0].clearSpeech, true);
+  assert.equal(rProd.clear_speech_applied, true);
+
+  // eval_clean: true must bypass masterAudio completely
+  const rClean = await eng.say("नमस्ते", { lang: "ne", eval_clean: true, clear_speech: true });
+  assert.equal(masterCalls.length, 1, "eval_clean: true must not call masterAudio");
+  assert.equal(rClean.clear_speech_applied, false);
+
+  // clear_speech: false in config (like sakhiya-laya-v2) must skip clearSpeech
+  eng.cfg.clear_speech = false;
+  const rV2 = await eng.say("नमस्ते", { lang: "ne", clear_speech: true });
+  assert.equal(masterCalls.length, 2);
+  assert.equal(masterCalls[1].clearSpeech, false);
+  assert.equal(rV2.clear_speech_applied, false);
+  delete eng.cfg.clear_speech;
+
+  // Isolated single letter (SK.isLetter === true) must skip clearSpeech
+  isLetterFlag = true;
+  const rLetter = await eng.say("क", { lang: "ne", clear_speech: true });
+  assert.equal(masterCalls.length, 3);
+  assert.equal(masterCalls[2].clearSpeech, false);
+  assert.equal(rLetter.clear_speech_applied, false);
+  isLetterFlag = false;
+
+  await eng.disposeSessions();
+
+  // English Laya must skip _levelSpeech and _cleanFloor (level: false, cleanFloor: false)
+  const cfgEn = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-laya-en", "config.json"), "utf-8"));
+  const ggufEn = GGUF_BYTES["sakhiya-laya-en"];
+  const enCalls = [];
+  const sbEn = makeSandbox({
+    SakhiyaLayaWasm: () => factory({ wasmBinary: WASM_BIN }),
+    Float64Array,
+    Uint32Array,
+    SK: {
+      normalizeAsync: async (t) => t,
+      vocaSymbolsEn: () => ({ sym: ["<s>", "h", "ə", "l", "oʊ", "</s>"], stress: [0, 0, 0, 0, 1, 0], words: ["hello"] }),
+    },
+    MC: { registerModel() {}, async get() { return ggufEn.buffer.slice(ggufEn.byteOffset, ggufEn.byteOffset + ggufEn.byteLength); } },
+    fetch: async (url) => {
+      if (String(url).includes("config.json")) return { ok: true, json: async () => structuredClone(cfgEn) };
+      return { ok: true, arrayBuffer: async () => ggufEn.buffer.slice(ggufEn.byteOffset, ggufEn.byteOffset + ggufEn.byteLength) };
+    },
+    URL,
+  });
+  vm.runInContext(TTS_SRC, sbEn, { filename: "tts.js" });
+  const engEn = new sbEn.SakhiyaWeb();
+  await engEn.init("tiny", "https://example.org/models/sakhiya-laya-en/");
+  const origEnMaster = engEn.sess.laya_gguf.masterAudio.bind(engEn.sess.laya_gguf);
+  engEn.sess.laya_gguf.masterAudio = (wav, opts) => { enCalls.push({ ...opts }); return origEnMaster(wav, opts); };
+  await engEn.say("hello", { lang: "en", clear_speech: true });
+  assert.equal(enCalls.length, 1);
+  assert.equal(enCalls[0].level, false, "English Laya must skip _levelSpeech");
+  assert.equal(enCalls[0].cleanFloor, false, "English Laya must skip _cleanFloor");
+  assert.equal(enCalls[0].clearSpeech, true, "English Laya must still run clearSpeech");
+  await engEn.disposeSessions();
+
+  // 2. Verify sakhiya-worker.js avoids second JS clearSpeech traversal when clear_speech_applied is true
+  let jsClearCalls = 0;
+  let mockApplied = true;
+  const posted = [];
+  const workerEnv = vm.createContext({
+    console, URL, Promise, Map, Set, Float32Array, Uint8Array, performance: nodePerf,
+    postMessage(msg) { posted.push(msg); },
+    importScripts() {
+      workerEnv.SK = { load: () => Promise.resolve(), expand: t => t, normalizeAsync: async t => t, isLetter: () => false };
+      workerEnv.STYLES = { neutral: { pause_scale: 1, pitch_scale: 1, pitch_shift: 0, energy_scale: 1 } };
+      workerEnv.MC = { registerModel() {} };
+      workerEnv.SakhiyaWeb = class {
+        constructor() { this.sess = {}; this.cfg = null; this.loadMs = 1; }
+        async init() {}
+        clearSpeech(wav) { jsClearCalls++; return wav; }
+        async say(text, opts) {
+          return { wav: Float32Array.of(0.1, 0.2), sr: 24000, norm: text, phones: "p", clear_speech_applied: mockApplied && !!opts.clear_speech };
+        }
+      };
+    },
+    fetch: async () => ({ ok: true, async json() { return { sample_rate: 24000, default_speed: 1.0, model_rev: "r1" }; } }),
+  });
+  workerEnv.self = workerEnv;
+  vm.runInContext(WORKER_SRC, workerEnv, { filename: "sakhiya-worker.js" });
+  workerEnv.onmessage({ data: { type: "init", id: 1, base: "https://example.org/", ort: "https://ort.test/", v: "110", modelUrl: "https://example.org/models/sakhiya-laya/" } });
+  workerEnv.onmessage({ data: { type: "speak", id: 2, text: "नमस्ते।", opts: {}, group: 1 } });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(jsClearCalls, 0, "Worker must NOT call JS clearSpeech when WASM already applied it");
+  mockApplied = false;
+  workerEnv.onmessage({ data: { type: "speak", id: 3, text: "नमस्ते।", opts: {}, group: 2 } });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(jsClearCalls, 1, "Worker must fall back to JS clearSpeech when clear_speech_applied is false");
+}
+
 await testAllTiersAndIsolation();
 await testValidationOomAndVersioning();
 await testEngineSelection();
 await testRelaxedBuildMatchesPlain();
 await testTtsJsGgufFirstAndOnnxFallback();
-console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, and tts.js GGUF-first/ONNX-fallback tests succeeded.`);
+await testMasterAudioValidationAndOom();
+await testMasterAudioParityAndRtfGate();
+await testWasmMasteringRoutingAndWorker();
+console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), routing, and 1-thread RTF gate tests succeeded.`);

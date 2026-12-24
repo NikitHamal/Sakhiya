@@ -405,6 +405,76 @@
           if (pVm) mod._free(pVm);
         }
       },
+      masterAudio(wav, opts = {}) {
+        if (!handle) throw new Error("Laya GGUF session has been disposed");
+        if (!(wav instanceof Float32Array)) {
+          throw new RangeError('Laya GGUF masterAudio "wav" must be a Float32Array');
+        }
+        if (typeof mod._sl_master_audio !== "function") {
+          throw new Error("Laya WASM module does not export _sl_master_audio");
+        }
+        const sr = opts && opts.sampleRate !== undefined ? opts.sampleRate : mod._sl_get_sample_rate(handle);
+        if (!Number.isInteger(sr) || sr <= 0) {
+          throw new RangeError('Laya GGUF masterAudio "sampleRate" must be a positive integer');
+        }
+        let flatHiss = null;
+        let nHissRanges = 0;
+        if (opts && opts.hisses !== undefined && opts.hisses !== null) {
+          const h = opts.hisses;
+          if (h instanceof Int32Array) {
+            if ((h.length & 1) !== 0) {
+              throw new RangeError('Laya GGUF masterAudio "hisses" Int32Array must have even length');
+            }
+            flatHiss = h;
+            nHissRanges = h.length >> 1;
+          } else if (Array.isArray(h)) {
+            nHissRanges = h.length;
+            if (nHissRanges > 0) {
+              flatHiss = new Int32Array(nHissRanges * 2);
+              for (let i = 0; i < nHissRanges; i++) {
+                const pair = h[i];
+                if (!pair || pair.length !== 2 || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1])) {
+                  throw new RangeError('Laya GGUF masterAudio "hisses" entries must be [start, end] finite numbers');
+                }
+                flatHiss[i * 2] = Math.trunc(pair[0]);
+                flatHiss[i * 2 + 1] = Math.trunc(pair[1]);
+              }
+            }
+          } else {
+            throw new RangeError('Laya GGUF masterAudio "hisses" must be an array of [start, end] pairs or Int32Array');
+          }
+        }
+        const n = wav.length;
+        if (n === 0) return wav;
+
+        const doLevel = opts && opts.level ? 1 : 0;
+        const doCleanFloor = opts && opts.cleanFloor ? 1 : 0;
+        const doRoomTone = opts && opts.roomTone ? 1 : 0;
+        const isLong = opts && opts.isLong ? 1 : 0;
+        const doClearSpeech = opts && opts.clearSpeech ? 1 : 0;
+
+        let pWav = 0, pHiss = 0;
+        try {
+          pWav = allocChecked(mod, n * 4, "masterAudio wav");
+          if (nHissRanges > 0) {
+            pHiss = allocChecked(mod, flatHiss.length * 4, "masterAudio hisses");
+          }
+          mod.HEAPF32.set(wav, pWav >> 2);
+          if (pHiss) {
+            mod.HEAP32.set(flatHiss, pHiss >> 2);
+          }
+          const rc = mod._sl_master_audio(
+            pWav, n, sr, pHiss, nHissRanges,
+            doLevel, doCleanFloor, doRoomTone, isLong, doClearSpeech
+          );
+          if (rc !== 0) throw new Error("Laya GGUF masterAudio failed");
+          wav.set(mod.HEAPF32.subarray(pWav >> 2, (pWav >> 2) + n));
+          return wav;
+        } finally {
+          if (pWav) mod._free(pWav);
+          if (pHiss) mod._free(pHiss);
+        }
+      },
     };
   }
 
