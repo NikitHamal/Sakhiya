@@ -68,6 +68,33 @@ assert.deepEqual(Array.from(SK.wordToPhones('कमजोर')), ['k','ʌ','m','
 assert.deepEqual(Array.from(SK.wordToPhones('मजबुत')), ['m','ʌ','dz','b','u','t̪']);
 assert.equal(SK.expand('३-५'), 'तीन देखि पाँच');
 assert.doesNotMatch(SK.expand('२०८२-०१-१५'), /माइनस/);
+// Gregorian (< 2050) vs Bikram Sambat (>= 2050) ISO dates
+assert.equal(SK.expand('2026-12-24'), 'दुई हजार छब्बिस डिसेम्बर चौबिस');
+assert.equal(SK.expand('2024-07-04'), 'दुई हजार चौबिस जुलाई चार');
+assert.equal(SK.expand('2082-01-15'), 'दुई हजार बयासी साल बैशाख पन्ध्र गते');
+assert.equal(SK.expand('२०८२-०१-१५'), 'दुई हजार बयासी साल बैशाख पन्ध्र गते');
+// Plural acronyms in Nepali
+assert.equal(SK.expand('APIs'), 'ए पी आईज');
+assert.equal(SK.expand('GPUs'), 'जी पी युज');
+assert.equal(SK.expand('CPUs'), 'सी पी युज');
+assert.equal(SK.expand('URLs'), 'यु आर एलज');
+assert.equal(SK.expand('PDFs'), 'पी डी एफज');
+// English ordinals (1st to 21st) in Nepali
+const ordWant = [
+  ['1st', 'पहिलो'], ['2nd', 'दोस्रो'], ['3rd', 'तेस्रो'], ['4th', 'चौथो'], ['5th', 'पाँचौँ'],
+  ['6th', 'छैटौँ'], ['7th', 'सातौँ'], ['8th', 'आठौँ'], ['9th', 'नवौँ'], ['10th', 'दशौँ'],
+  ['11th', 'एघारौँ'], ['12th', 'बाह्रौँ'], ['13th', 'तेह्रौँ'], ['14th', 'चौधौँ'], ['15th', 'पन्ध्रौँ'],
+  ['16th', 'सोह्रौँ'], ['17th', 'सत्रौँ'], ['18th', 'अठारौँ'], ['19th', 'उन्नाइसौँ'], ['20th', 'बिसौँ'],
+  ['21st', 'एक्काइसौँ'],
+];
+for (const [inp, want] of ordWant) assert.equal(SK.expand(inp), want, inp);
+// Latin abbreviations in Nepali and negative edge cases
+assert.equal(SK.expand('No. 5'), 'नम्बर पाँच');
+assert.equal(SK.expand('I said no.'), 'I said no.');
+assert.equal(SK.expand('Dr. Sharma'), 'डाक्टर Sharma');
+assert.equal(SK.expand('St. Xavier'), 'सेन्ट Xavier');
+assert.equal(SK.expand('Main St.'), 'Main St.');
+assert.equal(SK.expand('A.St. Xavier'), 'A.St. Xavier');
 
 const voice = await Sakhiya.load();
 const text = 'नेपाल '.repeat(500).trim();
@@ -554,15 +581,25 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   assert.match(normAbbr, /\bSeptember\b/i);
   assert.match(normAbbr, /\bp m\b/i);
 
-  // Known acronyms (including alphanumeric INT8/FP16/MP3 and plural APIs/URLs)
-  const normAcro = SK.normalizeEn("Our APIs and URLs use JSON, ONNX, WASM, INT8, FP16, and MP3.");
+  // Known acronyms (including alphanumeric INT8/FP16/MP3 and plural APIs/GPUs/CPUs/URLs/PDFs)
+  const normAcro = SK.normalizeEn("Our APIs, GPUs, CPUs, URLs, and PDFs use JSON, ONNX, WASM, INT8, FP16, and MP3.");
   assert.match(normAcro, /\bA P I's\b/);
+  assert.match(normAcro, /\bG P U's\b/);
+  assert.match(normAcro, /\bC P U's\b/);
   assert.match(normAcro, /\bU R L's\b/);
+  assert.match(normAcro, /\bP D F's\b/);
   assert.match(normAcro, /\bJ S O N\b/);
   assert.match(normAcro, /\bO N N X\b/);
   assert.match(normAcro, /\bI N T eight\b/);
   assert.match(normAcro, /\bF P sixteen\b/);
   assert.match(normAcro, /\bM P three\b/);
+
+  // ISO dates in English normalization
+  assert.equal(SK.normalizeEn("Release date: 2026-12-24."), "Release date: December twenty fourth, twenty twenty six.");
+  assert.equal(SK.normalizeEn("2024-07-04"), "July fourth, twenty twenty four");
+  const isoSyms = SK.vocaSymbolsEn("2026-12-24");
+  assert.ok(isoSyms.words.some(([w]) => w.toLowerCase() === 'december') && !isoSyms.words.some(([w]) => w.includes('-')),
+    `ISO date must tokenize cleanly in vocaSymbolsEn, got: ${JSON.stringify(isoSyms.words)}`);
 
   // OOV vowel-containing all-caps acronyms (AWS, OAUTH, EKS) spelled letter-by-letter
   const awsSyms = SK.vocaSymbolsEn("AWS").sym;

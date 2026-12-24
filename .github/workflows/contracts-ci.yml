@@ -40,3 +40,9 @@ jobs:
         run: node eval/test_laya_gguf.mjs
       - name: Run bi79 bilingual LayaSF routing and lazy lexicon tests
         run: node eval/test_bilingual_laya_routing.mjs
+      - name: Install Python dependencies for NVDA tests
+        run: python3 -m pip install --quiet numpy
+      - name: Build NVDA English lexicon for text tests
+        run: python3 -c "import sys; sys.path.insert(0, 'nvda/tools'); import build_text; build_text.english()"
+      - name: Run NVDA text front-end tests
+        run: python3 nvda/tests/test_text.py

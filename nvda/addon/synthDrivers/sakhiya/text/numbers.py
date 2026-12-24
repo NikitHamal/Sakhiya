@@ -13,6 +13,13 @@ _U = ("शून्य एक दुई तीन चार पाँच छ स
 assert len(_U) == 100, len(_U)
 _BIG = [(10**11, "खर्ब"), (10**9, "अर्ब"), (10**7, "करोड"), (10**5, "लाख"), (1000, "हजार"), (100, "सय")]
 MONTHS = "बैशाख जेठ असार श्रावण भदौ असोज कात्तिक मंसिर पौष माघ फागुन चैत".split()
+AD_MONTHS = "जनवरी फेब्रुअरी मार्च अप्रिल मे जुन जुलाई अगस्ट सेप्टेम्बर अक्टोबर नोभेम्बर डिसेम्बर".split()
+_LETTERS = {
+    "a": "ए", "b": "बी", "c": "सी", "d": "डी", "e": "इ", "f": "एफ", "g": "जी", "h": "एच", "i": "आई", "j": "जे",
+    "k": "के", "l": "एल", "m": "एम", "n": "एन", "o": "ओ", "p": "पी", "q": "क्यु", "r": "आर", "s": "एस", "t": "टी",
+    "u": "यु", "v": "भी", "w": "डब्लु", "x": "एक्स", "y": "वाई", "z": "जेड",
+}
+_EN_ORD_IRREG = {1: "पहिलो", 2: "दोस्रो", 3: "तेस्रो", 4: "चौथो", 6: "छैटौँ", 9: "नवौँ"}
 _DIG = str.maketrans("०१२३४५६७८९", "0123456789")
 
 
@@ -87,6 +94,10 @@ def _ordinal(num, suffix):
     return w + suffix
 
 
+def _en_ordinal(num):
+    return _EN_ORD_IRREG.get(int(num)) or _ordinal(num, "औँ")
+
+
 def _range(m):
     a, b = (float(x.replace(",", "") or 0) for x in m.group(2, 3))
     return m[1] + _number(m[2]) + (" देखि " if b > a + 1 else " ") + _number(m[3])
@@ -123,6 +134,10 @@ def expand_numbers(text):
     t = text.translate(_DIG)
     for pat, word in _NE_ABBREVS:
         t = pat.sub(lambda m: m[1] + word, t)
+    t = re.sub(r"(^|[^A-Za-z.])No\.\s*(?=\d)", r"\1नम्बर ", t, flags=re.IGNORECASE)
+    t = re.sub(r"(^|[^A-Za-z.])Dr\.(?!\.)\s*(?=[\u0900-\u097FA-Za-z])", r"\1डाक्टर ", t, flags=re.IGNORECASE)
+    t = re.sub(r"(^|[^A-Za-z.])St\.(?!\.)\s+(?=[\u0900-\u097FA-Za-z])", r"\1सेन्ट ", t)
+    t = re.sub(r"\b([A-Z]{2,5})(?:'s|s)\b", lambda m: " ".join(_LETTERS[c] for c in m[1].lower()) + "ज", t)
     if not _HAS_DIGIT(t):
         return t
     t = re.sub(r"₹\s*(?=\d)", "रु ", t)
@@ -132,11 +147,14 @@ def expand_numbers(text):
     # a sign, but not the dash of a date, a range or a phone number
     t = re.sub(r"(^|[\s(=:])[-−](?=\d)", r"\1माइनस ", t)
     t = re.sub(r"(^|[\s(+\-])\.(\d+)", r"\g<1>0.\2", t)
-    # dates: YYYY-MM-DD or YYYY/MM/DD (Bikram Sambat style)
+    # dates: YYYY-MM-DD or YYYY/MM/DD (Gregorian for years < 2050, Bikram Sambat for >= 2050)
     def date(m):
         y, mo, d = int(m[1]), int(m[2]), int(m[3])
-        if 1 <= mo <= 12 and 1 <= d <= 32:
-            return f"{num_words(y)} साल {MONTHS[mo-1]} {num_words(d)} गते"
+        if 1 <= mo <= 12:
+            if y < 2050 and 1 <= d <= 31:
+                return f"{num_words(y)} {AD_MONTHS[mo-1]} {num_words(d)}"
+            if y >= 2050 and 1 <= d <= 32:
+                return f"{num_words(y)} साल {MONTHS[mo-1]} {num_words(d)} गते"
         return m[0]
     t = re.sub(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b", date, t)
     # 8:30 / 8:30 बजे -> "आठ बजेर तिस मिनेट" (a following बजे is absorbed, never doubled)
@@ -162,8 +180,9 @@ def expand_numbers(text):
     t = re.sub(rf"({_num})\s*(?:°\s*[Cc]|℃)", lambda m: _number(m[1]) + " डिग्री सेल्सियस", t)
     t = re.sub(rf"({_num})\s*(?:°\s*[Ff]|℉)", lambda m: _number(m[1]) + " डिग्री फरेनहाइट", t)
     t = re.sub(rf"({_num})\s*°", lambda m: _number(m[1]) + " डिग्री", t)
-    # ordinals: २६औँ / २६औं -> छब्बिसौँ
+    # ordinals: २६औँ / २६औं -> छब्बिसौँ; 1st..21st -> पहिलो..एक्काइसौँ
     t = re.sub(rf"({_num})\s*(औँ|औं)", lambda m: _ordinal(m[1], m[2]), t)
+    t = re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", lambda m: _en_ordinal(m[1]), t, flags=re.IGNORECASE)
     # the second half of a year: २०८१/०८२
     t = re.sub(r"(\d{2})[/÷\\](0)([1-9]\d)(?!\d)", r"\1/\3", t)
     # ranges: २८-३० -> अट्ठाइस देखि तिस; but not in a score (३-१), a year (२०३५-३६) or a guess (१५-१६ जना)
