@@ -24,7 +24,6 @@ jobs:
 
       - name: Checkout canonical repo (tts)
         uses: actions/checkout@v4
-        continue-on-error: true
         with:
           repository: NikitHamal/tts
           path: tts
@@ -59,7 +58,19 @@ jobs:
                   bad += 1
           tts_docs = pathlib.Path("tts/docs")
           if tts_docs.exists():
+              site_owned = {"app.js", "compare.js", "prosody.js", "roman.js", "tts.js", "voca_frontend.js"}
+              sync_script = pathlib.Path("tts/scripts/sync_shared_js.py")
+              if sync_script.exists():
+                  ns = {}
+                  for line in sync_script.read_text(encoding="utf-8").splitlines():
+                      if line.startswith("SITE_OWNED_JS"):
+                          exec(line, ns)
+                          site_owned = set(ns["SITE_OWNED_JS"])
+                          break
               for name in sorted(manifest):
+                  if name in site_owned:
+                      print(f"OWN (site-owned, skipped peer diff): {name}")
+                      continue
                   h1 = hashlib.sha256((sakhiya / "docs" / name).read_bytes()).hexdigest()
                   h2 = hashlib.sha256((tts_docs / name).read_bytes()).hexdigest()
                   if h1 != h2:

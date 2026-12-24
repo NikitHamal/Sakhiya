@@ -511,10 +511,11 @@
     [/\bU\.S\.A\./gi,"U S A"],[/\bU\.S\./gi,"U S"],[/\bU\.K\./gi,"U K"],[/\bA\.I\./gi,"A I"],
     [/\bp\.m\./gi,"p m"],[/\ba\.m\./gi,"a m"]
   ];
+  const EN_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   const EN_ACRONYMS = new Set([
-    "AI","AIs","API","APIs","CPU","GPU","GPUs","VRAM","RAM","SSD","URL","URLs",
+    "AI","AIs","API","APIs","CPU","CPUs","GPU","GPUs","VRAM","RAM","SSD","URL","URLs",
     "HTTP","HTTPS","JSON","HTML","CSS","SQL","SDK","CLI","UI","UX","ML",
-    "LLM","LLMs","TTS","ASR","PDF","CSV","PNG","JPG","MP3","WAV","USB",
+    "LLM","LLMs","TTS","ASR","PDF","PDFs","CSV","PNG","JPG","MP3","WAV","USB",
     "HDMI","LED","LCD","CEO","CTO","CFO","COO","VP","HR","PR","QA",
     "UN","EU","US","USA","UK","GDP","FBI","CIA","NBA","NFL","BBC","CNN",
     "NASA","ONNX","WASM","INT8","FP16","FP32","BF16","GHZ","MHZ","KB","MB","GB","TB"
@@ -537,6 +538,11 @@
     t = t.replace(enRx("", "\\s*%"), (_, n) => enDecimalWords(n) + " percent");
     t = t.replace(enRx("", "\\s*(?:°(?:\\s*([CF])(?![A-Za-z]))?|(℃)|(℉))"), (_, n, cf, c, f) => enDecimalWords(n) + (n === "1" ? " degree" : " degrees") + (c || /c/i.test(cf || "") ? " celsius" : f || cf ? " fahrenheit" : ""));
     t = t.replace(/(\d)\s*([ap])(?:\.\s?m\.|m\b)/gi, (_, d, x) => d + " " + x.toLowerCase() + " m");
+    t = t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y, mo, d) => {
+      const mv = +mo, dv = +d;
+      if (mv >= 1 && mv <= 12 && dv >= 1 && dv <= 31) return `${EN_MONTHS[mv - 1]} ${enOrdinalWords(dv)}, ${enYearWords(y)}`;
+      return m;
+    });
     t = t.replace(/\b(\d{1,2}):(\d{2})(\s[ap] m\b)?/g, (_, h, m, ampm) => {
       const hv = +h, mv = +m, suf = ampm || "";
       if (mv === 0) return enIntWords(hv) + (suf ? suf : " o'clock");
