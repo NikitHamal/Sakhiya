@@ -275,16 +275,31 @@
     return { sym, stress: st, words: words.filter(w => w[1] < sym.length - 1 && w[2] > w[1]).map(w => [w[0], w[1], Math.min(w[2], sym.length - 1)]) };
   }
   function isEnglishWord(word, contextHasDeva = false, contextHasEn = false) {
-    const w = String(word || "").replace(/[^A-Za-z']/g, "").toLowerCase();
+    const rawAlpha = String(word || "").replace(/[^A-Za-z']/g, "");
+    const w = rawAlpha.toLowerCase();
     if (!w) return false;
     if (SK.FEATURE_FLAGS.sharedLinguisticRules && isEnglishKeep(word)) return true;
     if (ROMAN_NE_HINTS.has(w)) return !!(contextHasEn && !contextHasDeva && w in EN_LEX);
     if (w in EN_LEX) return true;
-    if (w.endsWith("'s") && w.length > 2 && (w.slice(0, -2) in EN_LEX || /^[A-Z]{2,5}$/.test(String(word || "").replace(/[^A-Za-z']/g, "").slice(0, -2)))) return true;
+    if (w.endsWith("'s") && w.length > 2 && w.slice(0, -2) in EN_LEX) return true;
     if (/(chh|chha|chhu|haru|lai|bata|sanga|eko|inchha|hunch)$/.test(w) && !contextHasDeva) return false;
-    if (word === word.toUpperCase() && word !== word.toLowerCase() && w.length >= 2 && w.length <= 5) return true;
+    if (/^[A-Z]{2,5}(?:'[sS]|s)?$/.test(rawAlpha)) return true;
     if (["tion","sion","ght","ough","qu","kn","wr","oo","ee","ck","dge","tch","x","v","z","f","w"].some(c => w.includes(c))) return true;
     return !!(contextHasDeva || contextHasEn);
+  }
+  const EN_LETTER_MAP = {a:"eɪ",b:"b i",c:"s i",d:"d̪ i",e:"i",f:"ɛ f",g:"dʒ i",h:"eɪ tʃ",i:"aɪ",j:"dʒ eɪ",k:"k eɪ",l:"ɛ l",m:"ɛ m",n:"ɛ n",o:"oʊ",p:"p i",q:"k j u",r:"ɑ ɹ",s:"ɛ s",t:"t̪ i",u:"j u",v:"v i",w:"d̪ ʌ b ə l j u",x:"ɛ k s",y:"w aɪ",z:"z ɛ d̪"};
+  function appendPluralS(base) {
+    if (!base.length) return [];
+    const lc = base[base.length - 1][0];
+    if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
+    if (["p","t̪","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
+    return base.concat([["z",0]]);
+  }
+  function spellOutAcronym(letters) {
+    const seq = []; for (const ch of letters.toLowerCase()) seq.push(...(EN_LETTER_MAP[ch] || ch).split(" "));
+    const vset = new Set(["i","u","eɪ","aɪ","oʊ","ɑ","ɛ","ʌ","ə"]); let lastV = -1;
+    for (let i = 0; i < seq.length; i++) if (vset.has(seq[i])) lastV = i;
+    return seq.map((p, i) => [p, i === lastV ? 1 : 0]);
   }
   function enLtsWord(word) {
     const orig = String(word || "").replace(/^'+|'+$/g, "");
@@ -293,21 +308,15 @@
     if (w in EN_LEX) return EN_LEX[w].map(x => [x[0], x[1]]);
     if (w.endsWith("'s") && w.length > 2) {
       const base = enLtsWord(orig.slice(0, -2));
-      if (base.length) {
-        const lc = base[base.length - 1][0];
-        if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
-        if (["p","t̪","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
-        return base.concat([["z",0]]);
-      }
+      if (base.length) return appendPluralS(base);
+    }
+    if (/^[A-Z]{2,5}s$/.test(orig)) {
+      const stem = orig.slice(0, -1), stemLow = stem.toLowerCase();
+      const base = (stemLow in EN_LEX) ? EN_LEX[stemLow].map(x => [x[0], x[1]]) : spellOutAcronym(stem);
+      if (base.length) return appendPluralS(base);
     }
     const isAllCaps = orig.length >= 2 && orig.length <= 5 && /^[A-Z]+$/.test(orig);
-    if (isAllCaps || (w.length <= 4 && !/[aeiouy]/.test(w))) {
-      const letMap = {a:"eɪ",b:"b i",c:"s i",d:"d̪ i",e:"i",f:"ɛ f",g:"dʒ i",h:"eɪ tʃ",i:"aɪ",j:"dʒ eɪ",k:"k eɪ",l:"ɛ l",m:"ɛ m",n:"ɛ n",o:"oʊ",p:"p i",q:"k j u",r:"ɑ ɹ",s:"ɛ s",t:"t̪ i",u:"j u",v:"v i",w:"d̪ ʌ b ə l j u",x:"ɛ k s",y:"w aɪ",z:"z i"};
-      const seq = []; for (const ch of w) seq.push(...(letMap[ch] || ch).split(" "));
-      const vset = new Set(["i","u","eɪ","aɪ","oʊ","ɑ","ɛ","ʌ","ə"]); let lastV = -1;
-      for (let i = 0; i < seq.length; i++) if (vset.has(seq[i])) lastV = i;
-      return seq.map((p, i) => [p, i === lastV ? 1 : 0]);
-    }
+    if (isAllCaps || (w.length <= 4 && !/[aeiouy]/.test(w))) return spellOutAcronym(w);
     for (const [sfx, addP] of [["ing", [["ɪ",0],["ŋ",0]]], ["ness", [["n",0],["ə",0],["s",0]]], ["ment", [["m",0],["ə",0],["n",0],["t̪",0]]], ["ly", [["l",0],["i",0]]], ["er", [["ə",0],["ɹ",0]]], ["ed", [["d̪",0]]]]) {
       if (w.length > sfx.length + 2 && w.endsWith(sfx)) {
         const rt = w.slice(0, -sfx.length);
@@ -317,11 +326,7 @@
       }
     }
     if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is") && (w.slice(0, -1) in EN_LEX)) {
-      const base = EN_LEX[w.slice(0, -1)].map(x => [x[0], x[1]]);
-      const lc = base.length ? base[base.length - 1][0] : "";
-      if (["s","z","ʃ","ʒ","tʃ","dʒ"].includes(lc)) return base.concat([["ɪ",0],["z",0]]);
-      if (["p","t̪","k","f","θ"].includes(lc)) return base.concat([["s",0]]);
-      return base.concat([["z",0]]);
+      return appendPluralS(EN_LEX[w.slice(0, -1)].map(x => [x[0], x[1]]));
     }
     const phones = [], n = w.length;
     const silentE = n >= 4 && w.endsWith("e") && !"aeiouy".includes(w[n - 2]) && "aeiou".includes(w[n - 3]);
@@ -511,10 +516,11 @@
     [/\bU\.S\.A\./gi,"U S A"],[/\bU\.S\./gi,"U S"],[/\bU\.K\./gi,"U K"],[/\bA\.I\./gi,"A I"],
     [/\bp\.m\./gi,"p m"],[/\ba\.m\./gi,"a m"]
   ];
+  const EN_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   const EN_ACRONYMS = new Set([
-    "AI","AIs","API","APIs","CPU","GPU","GPUs","VRAM","RAM","SSD","URL","URLs",
+    "AI","AIs","API","APIs","CPU","CPUs","GPU","GPUs","VRAM","RAM","SSD","URL","URLs",
     "HTTP","HTTPS","JSON","HTML","CSS","SQL","SDK","CLI","UI","UX","ML",
-    "LLM","LLMs","TTS","ASR","PDF","CSV","PNG","JPG","MP3","WAV","USB",
+    "LLM","LLMs","TTS","ASR","PDF","PDFs","CSV","PNG","JPG","MP3","WAV","USB",
     "HDMI","LED","LCD","CEO","CTO","CFO","COO","VP","HR","PR","QA",
     "UN","EU","US","USA","UK","GDP","FBI","CIA","NBA","NFL","BBC","CNN",
     "NASA","ONNX","WASM","INT8","FP16","FP32","BF16","GHZ","MHZ","KB","MB","GB","TB"
@@ -537,6 +543,11 @@
     t = t.replace(enRx("", "\\s*%"), (_, n) => enDecimalWords(n) + " percent");
     t = t.replace(enRx("", "\\s*(?:°(?:\\s*([CF])(?![A-Za-z]))?|(℃)|(℉))"), (_, n, cf, c, f) => enDecimalWords(n) + (n === "1" ? " degree" : " degrees") + (c || /c/i.test(cf || "") ? " celsius" : f || cf ? " fahrenheit" : ""));
     t = t.replace(/(\d)\s*([ap])(?:\.\s?m\.|m\b)/gi, (_, d, x) => d + " " + x.toLowerCase() + " m");
+    t = t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y, mo, d) => {
+      const mv = +mo, dv = +d;
+      if (mv >= 1 && mv <= 12 && dv >= 1 && dv <= 31) return `${EN_MONTHS[mv - 1]} ${enOrdinalWords(dv)}, ${enYearWords(y)}`;
+      return m;
+    });
     t = t.replace(/\b(\d{1,2}):(\d{2})(\s[ap] m\b)?/g, (_, h, m, ampm) => {
       const hv = +h, mv = +m, suf = ampm || "";
       if (mv === 0) return enIntWords(hv) + (suf ? suf : " o'clock");
