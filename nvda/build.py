@@ -1,6 +1,7 @@
 """Builds the NVDA add-on: python3 build.py  ->  build/sakhiya-VERSION.nvda-addon
 
 Needs mingw-w64 (both the 64 and 32 bit compilers), node, and Python with onnx and numpy. Parts already built are kept; --clean makes them again.
+Each voice in VOICES is converted from its exported ONNX folder under docs/models/ (containing config.json and ONNX weights), including docs/models/sakhiya-laya-bi for the unified bilingual voice.
 """
 import re
 import shutil
@@ -12,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ADDON, DRIVER, DOCS = HERE / "addon", HERE / "addon/synthDrivers/sakhiya", HERE.parent / "docs"
-VOICES = {"laya": "sakhiya-laya", "lite": "micro-am2", "english": "sakhiya-laya-en"}
+VOICES = {"laya": "sakhiya-laya", "lite": "micro-am2", "english": "sakhiya-laya-en", "bilingual": "sakhiya-laya-bi"}
 KEEP = {".py", ".dll", ".skv", ".json", ".lex", ".txt", ".tsv", ".html", ".mo", ".ini", ".md", ""}
 sys.path.insert(0, str(HERE / "tools"))
 
@@ -40,9 +41,12 @@ def main():
             subprocess.run(["sh", str(HERE / "engine/build.sh"), "win" + bits], check=True)
     for voice, folder in VOICES.items():
         if not (DRIVER / f"voices/{voice}.skv").exists():
+            src = DOCS / "models" / folder
+            if not (src / "config.json").is_file():
+                sys.exit(f"missing model folder for voice '{voice}': {src} (expected exported ONNX model with config.json)")
             from convert_voice import main as convert
 
-            convert(DOCS / "models" / folder, DRIVER / f"voices/{voice}.skv")
+            convert(src, DRIVER / f"voices/{voice}.skv")
     if not (DRIVER / "data/english.lex").exists():
         from build_text import english
 

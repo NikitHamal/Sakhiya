@@ -1,6 +1,6 @@
 # Sakhiya: natural Nepali speech for NVDA
 # Copyright (C) 2026 Nikit Hamal. GPL version 2 or later, see LICENSE; the voices have their own licence, see LICENSE-MODELS.md.
-"""NVDA synthesizer driver for the Sakhiya Laya and Sakhiya 2 Lite voices."""
+"""NVDA synthesizer driver for the Sakhiya Laya Bilingual, Sakhiya Laya, and Sakhiya 2 Lite voices."""
 import os
 from collections import OrderedDict
 
@@ -36,6 +36,7 @@ except addonHandler.AddonError:
     pass  # run from NVDA's scratchpad folder: no translations
 
 RATE_BOOST = 2.0
+_VOICE_KEYS = ("bilingual", "laya", "lite")
 
 
 def speed_of(rate, boost):
@@ -55,7 +56,7 @@ class SynthDriver(BaseDriver):
         BaseDriver.PitchSetting(),
         BaseDriver.InflectionSetting(),
         BaseDriver.VolumeSetting(),
-        # Translators: a check box in the voice settings. When it is off, the Nepali voice reads English too.
+        # Translators: a check box in the voice settings. When it is off, English words are read with Nepali pronunciation instead of English.
         BooleanDriverSetting("englishVoice", _("Read &English with the English voice"), availableInSettingsRing=True, displayName=_("English voice"), defaultVal=True),
     ]
     supportedCommands = {IndexCommand, CharacterModeCommand, LangChangeCommand, BreakCommand, PitchCommand, RateCommand, VolumeCommand, PhonemeCommand}
@@ -63,11 +64,15 @@ class SynthDriver(BaseDriver):
 
     @classmethod
     def check(cls):
-        return os.path.isfile(engine.LIBRARY)
+        return os.path.isfile(engine.LIBRARY) and any(os.path.isfile(engine.voice_path(key)) for key in _VOICE_KEYS)
 
     def __init__(self):
         super(SynthDriver, self).__init__()
-        self._voice, self._rate, self._rateBoost = "laya", 50, False
+        available = self._getAvailableVoices()
+        if not available:
+            raise RuntimeError("No Sakhiya voice files found")
+        default_voice = "laya" if "laya" in available else next(iter(available))
+        self._voice, self._rate, self._rateBoost = default_voice, 50, False
         self._pitch, self._inflection, self._volume, self._englishVoice = 50, 50, 100, True
         try:
             device = config.conf["audio"]["outputDevice"]

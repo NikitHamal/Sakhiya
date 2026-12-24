@@ -1,6 +1,6 @@
 # Sakhiya for NVDA
 
-An add-on that gives the [NVDA](https://www.nvaccess.org/) screen reader fast, natural Nepali voices: **Sakhiya Laya** and the tiny **Sakhiya 2 Lite**, with Sakhiya Laya EN for English. The help for users is in [addon/doc/en/readme.html](addon/doc/en/readme.html) and [addon/doc/ne/readme.html](addon/doc/ne/readme.html).
+An add-on that gives the [NVDA](https://www.nvaccess.org/) screen reader fast, natural Nepali and English voices: **Sakhiya Laya Bilingual** (unified Nepali & English in one voice), **Sakhiya Laya**, and the tiny **Sakhiya 2 Lite**, with Sakhiya Laya EN for English. The help for users is in [addon/doc/en/readme.html](addon/doc/en/readme.html) and [addon/doc/ne/readme.html](addon/doc/ne/readme.html).
 
 **Status:** 0.9, not yet tried in a real NVDA. It is tested with NVDA's own driver classes, a pretend sound card and the real DLLs on Windows Python 3.7, 3.11, 3.13 and 3.14 under Wine.
 
@@ -11,7 +11,7 @@ python3 build.py          # -> build/sakhiya-0.9.0.nvda-addon
 python3 build.py --clean  # the same, from nothing
 ```
 
-It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. The DLLs, voices and English lexicon are made from this repository and are not checked in.
+It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. The DLLs, voices and English lexicon are made from this repository and are not checked in. Each voice in `VOICES` is converted from its exported ONNX folder under `../docs/models/` (`sakhiya-laya`, `micro-am2`, `sakhiya-laya-en`, `sakhiya-laya-bi`).
 
 ## How it works
 

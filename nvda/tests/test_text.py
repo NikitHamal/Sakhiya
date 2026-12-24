@@ -205,6 +205,52 @@ def behaviour():
         ok_ch = bool(ch_pieces) and all(p.lang == "bi81" and set(p.phones) <= bi_syms for p in ch_pieces)
         check("bi81 char: " + ch, ok_ch, repr(ch_pieces))
 
+    # bi81 short English lead-in framing and source_lang preservation
+    bi_settings, = T.pieces(["Settings"], bilingual=True)[0]
+    bi_before_syms = {p for p, _ in bi_settings.before}
+    bi_after_syms = {p for p, _ in bi_settings.after}
+    check(
+        "bi81 short English UI label gets lead-in",
+        bi_settings.lang == "bi81"
+        and bi_settings.source_lang == "en"
+        and bool(bi_settings.before)
+        and bi_settings.before[-1] == (".", 0)
+        and bi_settings.after == ((".", 0),)
+        and bi_before_syms <= bi_syms
+        and bi_after_syms <= bi_syms,
+        repr((bi_settings.before, bi_settings.after)),
+    )
+    bi_two, = T.pieces(["Save file"], bilingual=True)[0]
+    check(
+        "bi81 two-word English label gets period lead-in",
+        bi_two.source_lang == "en" and bi_two.phones.count("|") == 1 and bi_two.before[-1] == (".", 0) and bi_two.after == ((".", 0),),
+        repr((bi_two.phones, bi_two.before, bi_two.after)),
+    )
+    bi_long, = T.pieces(["No next heading"], bilingual=True)[0]
+    check(
+        "bi81 multi-word English phrase gets comma lead-in",
+        bi_long.source_lang == "en" and bi_long.phones.count("|") >= 2 and bi_long.before[-1] == (",", 0) and not bi_long.after,
+        repr((bi_long.before, bi_long.after)),
+    )
+    bi_ne, bi_en = T.pieces(["नमस्ते", "Settings"], bilingual=True)[0]
+    check(
+        "bi81 Nepali piece has no lead-in while following English piece does",
+        bi_ne.source_lang == "ne" and not bi_ne.before and not bi_ne.after and bi_en.source_lang == "en" and bool(bi_en.before) and bi_en.after == ((".", 0),),
+        repr((bi_ne.before, bi_en.before, bi_en.after)),
+    )
+    bi_ne_en, = T.pieces(["Settings"], english_voice=False, bilingual=True)[0]
+    check(
+        "bi81 honors english_voice=False for Nepali-accented reading",
+        bi_ne_en.lang == "bi81" and bi_ne_en.source_lang == "ne" and not bi_ne_en.before and set(bi_ne_en.phones) <= bi_syms,
+        repr(bi_ne_en),
+    )
+    bi_ch_ne, = T.characters("a", english_voice=False, bilingual=True)
+    check(
+        "bi81 characters honor english_voice=False",
+        bi_ch_ne.lang == "bi81" and bi_ch_ne.source_lang == "ne" and set(bi_ch_ne.phones) <= bi_syms and {p for p, _ in bi_ch_ne.before} <= bi_syms,
+        repr(bi_ch_ne),
+    )
+
 
 def numbers():
     """Money, commas after numbers, units, decades: the website's eval/test_sdk.mjs reads the same list."""
