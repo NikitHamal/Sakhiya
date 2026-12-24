@@ -42,7 +42,9 @@
       "onnx_mb": 5.188,
       "rtf": 0.1101,
       "rtf_onnx": 0.1101,
-      "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (4.8 MB).",
+      "closed_loop_wer": 0.1333,
+      "closed_loop_cer": 0.0288,
+      "desc": "Updated 4.5M Nepali source-filter voice (4.8 MB).",
       "precision": "int8",
       "supported_controls": [
         "speed",
@@ -278,7 +280,7 @@
         "dir": "models/sakhiya-laya-v2/",
         "precision": "int8",
         "ready": true,
-        "desc": "Updated 4.5M Nepali source-filter voice with smoother phrasing and cleaner pronunciation (4.8 MB).",
+        "desc": "Updated 4.5M Nepali source-filter voice (4.8 MB).",
         "size": {
           "bytes": 4840416,
           "int8_bytes": 5188276,
@@ -293,8 +295,8 @@
           "rtf_ggml_mt": 0.0105
         },
         "metrics": {
-          "closed_loop_wer": null,
-          "closed_loop_cer": null,
+          "closed_loop_wer": 0.1333,
+          "closed_loop_cer": 0.0288,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
