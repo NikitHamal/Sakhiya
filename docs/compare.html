@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#faf9f5">
 <script src="styles/theme.js?v=112"></script>
 <link rel="icon" href="styles/mark.svg">
-<link rel="stylesheet" href="m3e.css?v=112">
+<link rel="stylesheet" href="m3e.css?v=113">
 <link rel="stylesheet" href="styles/workspace.css?v=124">
 </head>
 <body class="compare">
@@ -34,16 +34,17 @@
 </div></header>
 <main tabindex="-1" id="content">
   <div class="lead"><div><h1>Compare voices</h1><p>Listen to recorded samples of Sakhiya's Nepali and English models.</p></div></div>
+  <div id="compareStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <div class="sent-bar">
     <div class="chooser"><div class="cmp-top">
     <div class="seg" role="tablist" aria-label="Language">
-      <button type="button" id="langNe" class="on" role="tab" aria-selected="true">Nepali</button>
-      <button type="button" id="langEn" role="tab" aria-selected="false">English</button>
+      <button type="button" id="langNe" class="on" role="tab" aria-selected="true" tabindex="0">Nepali</button>
+      <button type="button" id="langEn" role="tab" aria-selected="false" tabindex="-1">English</button>
     </div>
     <div class="seg" role="tablist" aria-label="Compare mode">
-      <button type="button" id="modeAll" class="on" role="tab" aria-selected="true">All models</button>
-      <button type="button" id="modeDuel" role="tab" aria-selected="false">A/B test</button>
+      <button type="button" id="modeAll" class="on" role="tab" aria-selected="true" tabindex="0">All models</button>
+      <button type="button" id="modeDuel" role="tab" aria-selected="false" tabindex="-1">A/B test</button>
     </div>
   </div>
     <div class="cat-row" id="cats" role="tablist" aria-label="Sentence categories"></div></div>
@@ -99,6 +100,6 @@
   </div>
 </main>
 <footer><span><span class="ms i-lock" aria-hidden="true"></span>Text stays on your device</span><a href="./#about">About Sakhiya</a><a href="integrate.html#license">License</a></footer>
-<script src="compare.js?v=126"></script>
+<script src="compare.js?v=127"></script>
 </body>
 </html>
