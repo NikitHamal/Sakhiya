@@ -11,7 +11,7 @@ const sk_kernels *sk_kern(void);
 /* ---- vocoder: spectrum frames -> samples, made on demand ---- */
 
 typedef struct {
-	int sr, hop, hfft, hhop, nfft, nhop, causal, anti, ncep, sharpen_from, sharpen_to, split_band, clear_speech;
+	int sr, hop, hfft, hhop, nfft, nhop, causal, anti, ncep, sharpen_from, sharpen_to, split_band, has_voiced_f, clear_speech;
 	float limit, f0_min, f0_max, adaptive_lifter, lifter_slope_k, noise_cap_db, sharpen, noise_scale, open_limit, consonant_limit, jitter, shimmer, breath_depth,
 	    breath_kappa, pre_gain, post_gain;
 } sk_vocoder_cfg;

@@ -40,11 +40,36 @@ jobs:
         run: node eval/test_laya_gguf.mjs
       - name: Run bi79 bilingual LayaSF routing and lazy lexicon tests
         run: node eval/test_bilingual_laya_routing.mjs
-      - name: Install Python dependencies for NVDA tests
-        run: python3 -m pip install --quiet numpy
-      - name: Build NVDA English lexicon for text tests
-        run: python3 -c "import sys; sys.path.insert(0, 'nvda/tools'); import build_text; build_text.english()"
-      - name: Run NVDA text front-end tests
-        run: python3 nvda/tests/test_text.py
       - name: Run ESM package, TypeScript types, and docs parity contract tests
         run: node eval/test_package_docs_contract.mjs
+
+  nvda-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Python dependencies for NVDA tests
+        run: python3 -m pip install --quiet numpy onnx onnxruntime
+      - name: Build native NVDA Linux shared engine
+        run: sh nvda/engine/build.sh linux
+      - name: Build NVDA English lexicon
+        run: python3 -c "import sys; sys.path.insert(0, 'nvda/tools'); import build_text; build_text.english()"
+      - name: Convert SKV voice models
+        run: |
+          python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya nvda/addon/synthDrivers/sakhiya/voices/laya.skv
+          python3 nvda/tools/convert_voice.py docs/models/micro-am2 nvda/addon/synthDrivers/sakhiya/voices/lite.skv
+          python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya-en nvda/addon/synthDrivers/sakhiya/voices/english.skv
+          python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya-bi nvda/addon/synthDrivers/sakhiya/voices/bilingual.skv
+      - name: Run NVDA text front-end tests
+        run: python3 nvda/tests/test_text.py
+      - name: Run NVDA C engine parity tests
+        run: python3 nvda/tests/test_engine.py
+      - name: Run NVDA SynthDriver end-to-end tests
+        env:
+          SAKHIYA_LIB: nvda/build/libsakhiya.so
+        run: python3 nvda/tests/test_driver.py

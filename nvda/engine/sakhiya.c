@@ -336,6 +336,7 @@ sk_voice *sk_load(const void *data, size_t size) {
 	c->sharpen_to = (int)cfg(&b, "sharpen_to");
 	c->noise_scale = cfg(&b, "noise_scale");
 	c->split_band = cfg(&b, "split_band") > 0.5f;
+	c->has_voiced_f = cfg(&b, "has_voiced_f") > 0.5f;
 	c->open_limit = cfg(&b, "open_limit");
 	c->consonant_limit = cfg(&b, "consonant_limit");
 	c->jitter = cfg(&b, "jitter");
@@ -783,6 +784,8 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 		if (pr[t * 3 + 1] > 0.5f) {
 			sum += pr[t * 3];
 			voiced++;
+		} else if (voc->c.has_voiced_f) {
+			voc->band[t] = 0.0f;
 		}
 	}
 	float mean = (float)(sum / (voiced ? voiced : 1));

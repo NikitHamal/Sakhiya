@@ -1,5 +1,7 @@
 """The native engine must give the same durations, spectrum and sound as the ONNX models with the website's vocoder."""
+import ctypes as C
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -9,14 +11,60 @@ import numpy as np
 import onnxruntime as ort
 
 sys.path.insert(0, str(Path(__file__).parent))
-from engine import ROOT, Voice, library
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import convert_voice  # noqa: E402
+from engine import ROOT, VOICES as SKV_DIR, Params, Voice, library  # noqa: E402
 
 MODELS = ROOT.parent / "docs/models"
 VOICES = {"laya": "sakhiya-laya", "lite": "micro-am2", "english": "sakhiya-laya-en"}
+if (MODELS / "sakhiya-laya-bilingual" / "config.json").is_file() and (SKV_DIR / "bilingual.skv").is_file():
+    VOICES["bilingual"] = "sakhiya-laya-bilingual"
 PHRASES = {
     "ne": ["n ʌ m ʌ s t̪ e | , | m e r o | n a m | s ʌ kʰ i j a | h o | .", "a m a", "k", "n e p a l | s u n d̪ ʌ r | d̪ e s | h o | ; | ts ʌ l ʌ n u | dz a u | ?"],
     "en": ["h ə l oʊ , <sp> w ɜː l d .", "s t ɑːɹ t <sp> m ɛ n j uː", "b"],
+    "bi81": ["n ʌ m ʌ s t̪ e ! a dz ʌ k o | m i t̪ ɪ ŋ | s t̪ ɑ ɹ t̪ | h u n tsʰ ʌ .", "h ə l oʊ , w ɜ ɹ l d̪ !"],
 }
+
+
+def read_skv_cfg(path):
+    """Read cfg.* F32 tensors from an SKV1 binary."""
+    data = Path(path).read_bytes()
+    assert data[:4] == b"SKV1", data[:4]
+    (count,) = struct.unpack_from("<I", data, 4)
+    pos, out = 8, {}
+    for _ in range(count):
+        nlen, dtype, nd = struct.unpack_from("<HBB", data, pos)
+        pos += 4
+        name = data[pos : pos + nlen].decode("ascii")
+        pos += nlen
+        dims = struct.unpack_from(f"<{nd}I", data, pos)
+        pos += 4 * nd
+        size = int(np.prod(dims))
+        rows = dims[0]
+        cols = size // rows
+        need = size * 4 if dtype == 0 else size + rows * 8 if dtype == 1 else size * 2 if dtype == 2 else size + cols * 4
+        if name.startswith("cfg.") and dtype == 0:
+            arr = np.frombuffer(data[pos : pos + need], dtype="<f4").reshape(dims).copy()
+            out[name[4:]] = float(arr.item()) if size == 1 else arr
+        pos += need
+    return out
+
+
+def say_skv(lib, skv_path, ids, stress, raw=0):
+    data = Path(skv_path).read_bytes()
+    h = lib.sk_load(data, len(data))
+    assert h, skv_path
+    try:
+        a, b = np.asarray(ids, np.int32), np.asarray(stress, np.int32)
+        ends = np.zeros(len(a), np.int32)
+        p = Params(1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0, -1, -1, 0, 0, 0, 42, raw)
+        assert lib.sk_start(h, a.ctypes.data, b.ctypes.data, len(a), C.byref(p), ends.ctypes.data) > 0
+        out, buf = [], np.zeros(4096, np.int16)
+        while (n := lib.sk_read(h, buf.ctypes.data, len(buf))) > 0:
+            out.append(buf[:n].copy())
+        return np.concatenate(out).astype(np.float32) / 32767 if out else np.zeros(0, np.float32)
+    finally:
+        lib.sk_free(h)
 
 
 def reference(folder, ids, stress):
@@ -37,18 +85,101 @@ def reference(folder, ids, stress):
     rel = np.concatenate([(np.arange(d) + 0.5) / d for d in dur if d])
     ff = np.stack([rel, 1 - rel, np.log1p(np.array(dur)[rep]) / 4], -1).astype(np.float32)
     vm = np.float32([ids[i] in vowels for i in rep])
-    out = dec.run(["h_coeffs", "n_coeffs", "f0_hz"], {"expanded_hidden": hid[:, rep], "frame_feat": ff[None], "vowel_mask": vm[None], "pitch_range": np.array(1, np.float32)})
+    dec_out_names = [o.name for o in dec.get_outputs()]
+    out = dec.run(dec_out_names, {"expanded_hidden": hid[:, rep], "frame_feat": ff[None], "vowel_mask": vm[None], "pitch_range": np.array(1, np.float32)})
     mvf = None
-    if c.get("split_band"):
-        k = [c["sound_kinds"][ids[i]] for i in rep]
-        mvf = [c["open_limit"] if x == 1 else c["consonant_limit"] if x in (2, 4) else 0.0 for x in k]
-    h, n, f0 = (x.reshape(-1) for x in out)
+    kinds = (c.get("sound_kinds") or c.get("sound_kind")) if c.get("split_band") else None
+    if kinds:
+        vf = out[dec_out_names.index("voiced_f")].reshape(-1) if "voiced_f" in dec_out_names else None
+        mvf = []
+        for t, i in enumerate(rep):
+            x = kinds[ids[i]]
+            voiced = True if vf is None else (vf[t] > 0.5)
+            if x in (0, 3) or not voiced:
+                mvf.append(0.0)
+            elif x == 1:
+                mvf.append(c["open_limit"])
+            elif x in (2, 4):
+                mvf.append(c["consonant_limit"])
+            else:
+                mvf.append(12000.0)
+    h, n, f0 = (x.reshape(-1) for x in out[:3])
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         (d / "in.json").write_text(json.dumps(dict(h=h.tolist(), n=n.tolist(), f0=f0.tolist(), T=len(rep), lead=dur[0], trail=dur[-1], vm=vm.tolist(), mvf=mvf)))
         subprocess.run(["node", str(ROOT / "tests/vocode.cjs"), str(folder / "config.json"), str(d / "in.json"), str(d / "out")], check=True)
         wav = np.fromfile(d / "out", np.float32)
     return dur, h, n, f0, wav
+
+
+def test_skv_dsp_config():
+    """Verify singular sound_kind, lifter_slope_k, clear_speech, and has_voiced_f conversion & vocoder behavior."""
+    bad = 0
+    lib = library()
+    lib.sk_force_cpu(None)
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        # 1. Singular sound_kind + lifter_slope_k=8.0 + clear_speech=False
+        src_en = MODELS / "sakhiya-laya-en"
+        cfg_en = json.loads((src_en / "config.json").read_text(encoding="utf-8"))
+        mod_dir = d / "en_singular"
+        mod_dir.mkdir()
+        for key in ("enc_file", "dec_file"):
+            (mod_dir / cfg_en[key]).symlink_to(src_en / cfg_en[key])
+        cfg_bi = dict(cfg_en)
+        cfg_bi["sound_kind"] = cfg_bi.pop("sound_kinds")
+        cfg_bi["lifter_slope_k"] = 8.0
+        cfg_bi["clear_speech"] = False
+        (mod_dir / "config.json").write_text(json.dumps(cfg_bi), encoding="utf-8")
+        skv_bi = d / "bi_cfg.skv"
+        convert_voice.main(mod_dir, skv_bi)
+        got = read_skv_cfg(skv_bi)
+        ok_cfg = got["split_band"] == 1.0 and got["lifter_slope_k"] == 8.0 and got["clear_speech"] == 0.0 and got["has_voiced_f"] == 0.0
+        bad += not ok_cfg
+        print("ok " if ok_cfg else "BAD", f"singular sound_kind + lsk=8 + clear=False: split={got['split_band']} lsk={got['lifter_slope_k']} clear={got['clear_speech']}")
+
+        # 2. Legacy config without lifter_slope_k / clear_speech keeps defaults (4.0, 1.0)
+        leg_cfg = read_skv_cfg(SKV_DIR / "english.skv")
+        ok_leg = leg_cfg["split_band"] == 1.0 and leg_cfg["lifter_slope_k"] == 4.0 and leg_cfg["clear_speech"] == 1.0
+        bad += not ok_leg
+        print("ok " if ok_leg else "BAD", f"legacy defaults: split={leg_cfg['split_band']} lsk={leg_cfg['lifter_slope_k']} clear={leg_cfg['clear_speech']}")
+
+        # 3. Verify lifter_slope_k=8.0 and clear_speech=False actually change C vocoder output
+        sym = {s: i for i, s in enumerate(cfg_en["symbols"])}
+        ids = [sym[t] for t in ["<bos>"] + "h ə l oʊ , <sp> w ɜː l d .".split() + ["<eos>"]]
+        st = [1 if i in cfg_en["vowel_ids"] else 0 for i in ids]
+        w_lsk4_raw = say_skv(lib, SKV_DIR / "english.skv", ids, st, raw=1)
+        w_lsk8_raw = say_skv(lib, skv_bi, ids, st, raw=1)
+        ok_lsk = len(w_lsk4_raw) == len(w_lsk8_raw) > 0 and not np.allclose(w_lsk4_raw, w_lsk8_raw, atol=1e-3)
+        bad += not ok_lsk
+        print("ok " if ok_lsk else "BAD", f"lifter_slope_k=8.0 changes raw vocoder output: max_diff={np.abs(w_lsk4_raw - w_lsk8_raw).max():.4f}")
+
+        # Same lifter_slope_k=4.0, toggle clear_speech only -> verify clarity shelf is gated
+        cfg_nc = dict(cfg_en)
+        cfg_nc["clear_speech"] = False
+        nc_dir = d / "en_noclear"
+        nc_dir.mkdir()
+        for key in ("enc_file", "dec_file"):
+            (nc_dir / cfg_en[key]).symlink_to(src_en / cfg_en[key])
+        (nc_dir / "config.json").write_text(json.dumps(cfg_nc), encoding="utf-8")
+        skv_nc = d / "en_nc.skv"
+        convert_voice.main(nc_dir, skv_nc)
+        w_clear = say_skv(lib, SKV_DIR / "english.skv", ids, st, raw=0)
+        w_noclear = say_skv(lib, skv_nc, ids, st, raw=0)
+        ok_clear = len(w_clear) == len(w_noclear) > 0 and not np.allclose(w_clear, w_noclear, atol=1e-3)
+        bad += not ok_clear
+        print("ok " if ok_clear else "BAD", f"clear_speech=False gates clarity shelf: max_diff={np.abs(w_clear - w_noclear).max():.4f}")
+
+        # 4. Verify has_voiced_f detection on sakhiya-laya-v2 (singular sound_kind + voiced_f decoder output)
+        v2_dir = MODELS / "sakhiya-laya-v2"
+        if (v2_dir / "config.json").is_file():
+            skv_v2 = d / "laya_v2.skv"
+            convert_voice.main(v2_dir, skv_v2)
+            v2_cfg = read_skv_cfg(skv_v2)
+            ok_v2 = v2_cfg["split_band"] == 1.0 and v2_cfg["has_voiced_f"] == 1.0 and v2_cfg["clear_speech"] == 0.0
+            bad += not ok_v2
+            print("ok " if ok_v2 else "BAD", f"laya-v2 metadata: split={v2_cfg['split_band']} voiced_f={v2_cfg['has_voiced_f']} clear={v2_cfg['clear_speech']}")
+    return bad
 
 
 def snr(ref, x):
@@ -73,7 +204,7 @@ def main():
             sym = {s: i for i, s in enumerate(c["symbols"])}
             edge = [c["symbols"][i] for i in c["edge_ids"]]
             v = Voice(name, lib)
-            for text in PHRASES["en" if name == "english" else "ne"]:
+            for text in PHRASES["en" if name == "english" else "bi81" if name == "bilingual" else "ne"]:
                 toks = [edge[0]] + text.split() + [edge[1]]
                 ids = [sym[t] for t in toks]
                 st = [1 if i in c["vowel_ids"] else 0 for i in ids]
@@ -102,6 +233,7 @@ def main():
             up = hiss(v.say(ids, [int(i in c["vowel_ids"]) for i in ids])) - hiss(v.say(ids, [int(i in c["vowel_ids"]) for i in ids], raw=1))
             bad += up > 2
             print("ok " if up <= 2 else "BAD", f"hiss of {word}, {name}: {up:+.1f} dB against the vowel")
+    bad += test_skv_dsp_config()
     assert Voice("laya").lib.sk_load(b"SKV1garbage", 11) is None
     return int(bad + (not same))
 
