@@ -215,11 +215,12 @@ def _language(text, english_voice):
     return "en" if english_voice else "ne"
 
 
-def pieces(parts, english_voice=True, fallback="ne", bilingual=False):
+def pieces(parts, english_voice=True, fallback="ne", bilingual=False, english_lang="en"):
     """parts: text and index marks (ints) in order. fallback: the language of text that is only digits.
 
     English commas stay inside a piece, since the English voice phrases them itself; the Nepali voice was made to be fed clause by clause.
     When bilingual=True, emits unified 79-symbol bi81 pieces without switching between separate voices.
+    english_lang: "bi81" when the bilingual voice says the English pieces for a voice that knows only Nepali.
     """
     text, marks, seams, script = "", [], [], None
     for p in parts:
@@ -257,7 +258,7 @@ def pieces(parts, english_voice=True, fallback="ne", bilingual=False):
             joined.append(s)
     out, waiting, k = [], [], 0
     for n, (a, b, lang, tone, kind) in enumerate(joined):
-        piece_lang = "bi81" if bilingual else ("en" if lang == "en" else "ne")
+        piece_lang = "bi81" if bilingual else (english_lang if lang == "en" else "ne")
         source_lang = "en" if lang == "en" else "ne"
         piece = Piece(piece_lang, kind, source_lang=source_lang)
         gap = "<sp>" if piece_lang == "en" else "|"
@@ -269,7 +270,7 @@ def pieces(parts, english_voice=True, fallback="ne", bilingual=False):
         seqs = []
         for index, pos in inside + [(None, b)]:
             pos = min(max(pos, at), b)
-            seqs.append((_phones(text[at:pos], lang, bilingual=bilingual and english_voice), index))
+            seqs.append((_phones(text[at:pos], lang, bilingual=piece_lang == "bi81" and english_voice), index))
             at = pos
         body = []
         for seq, index in seqs:
@@ -351,11 +352,11 @@ def _letter(piece, seq, latin):
         piece.after = again + again
 
 
-def characters(text, english_voice=True, fallback="ne", bilingual=False):
+def characters(text, english_voice=True, fallback="ne", bilingual=False, english_lang="en"):
     """A character on its own, by name. Anything longer is spelled."""
     out = []
     ne_lang = "bi81" if bilingual else "ne"
-    en_lang = "bi81" if bilingual else "en"
+    en_lang = "bi81" if bilingual else english_lang
     for c in unicodedata.normalize("NFC", text):
         if c.isspace():
             continue
@@ -368,19 +369,19 @@ def characters(text, english_voice=True, fallback="ne", bilingual=False):
         elif c in "०१२३४५६७८९" or c in "0123456789" and not (english_voice and fallback == "en"):
             body = _nepali_phones(c)
         elif c in "0123456789":
-            out += pieces([c], english_voice=english_voice, fallback="en", bilingual=bilingual)[0]
+            out += pieces([c], english_voice=english_voice, fallback="en", bilingual=bilingual, english_lang=english_lang)[0]
             continue
         elif c.lower() in english.LETTERS:
             piece = Piece(en_lang if english_voice else ne_lang, NONE, source_lang="en" if english_voice else "ne")
             if english_voice:
-                seq = english.bi81_phones(english.LETTERS[c.lower()]) if bilingual else english.LETTERS[c.lower()]
+                seq = english.bi81_phones(english.LETTERS[c.lower()]) if en_lang == "bi81" else english.LETTERS[c.lower()]
             else:
                 seq = english.nepali_word(c)
             _letter(piece, seq, True)
             out.append(piece)
             continue
         elif c in _SYMBOLS_EN and english_voice and fallback == "en":
-            out += pieces([_SYMBOLS_EN[c]], english_voice=english_voice, fallback="en", bilingual=bilingual)[0]
+            out += pieces([_SYMBOLS_EN[c]], english_voice=english_voice, fallback="en", bilingual=bilingual, english_lang=english_lang)[0]
             continue
         elif c in _SYMBOLS_NE:
             body = _nepali_phones(_SYMBOLS_NE[c])

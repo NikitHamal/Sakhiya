@@ -326,17 +326,12 @@ sk_voice *sk_load(const void *data, size_t size) {
 	c->f0_min = cfg(&b, "f0_min");
 	c->f0_max = cfg(&b, "f0_max");
 	c->adaptive_lifter = cfg(&b, "adaptive_lifter");
-	float lsk = cfg(&b, "lifter_slope_k");
-	c->lifter_slope_k = lsk > 0.0f ? lsk : 4.0f;
-	tensor *cs = find(&b, "cfg.", "clear_speech");
-	c->clear_speech = (cs && floats(cs)) ? (cs->data[0] > 0.5f) : 1;
 	c->noise_cap_db = cfg(&b, "noise_cap_db");
 	c->sharpen = cfg(&b, "sharpen");
 	c->sharpen_from = (int)cfg(&b, "sharpen_from");
 	c->sharpen_to = (int)cfg(&b, "sharpen_to");
 	c->noise_scale = cfg(&b, "noise_scale");
 	c->split_band = cfg(&b, "split_band") > 0.5f;
-	c->has_voiced_f = cfg(&b, "has_voiced_f") > 0.5f;
 	c->open_limit = cfg(&b, "open_limit");
 	c->consonant_limit = cfg(&b, "consonant_limit");
 	c->jitter = cfg(&b, "jitter");
@@ -345,6 +340,15 @@ sk_voice *sk_load(const void *data, size_t size) {
 	c->breath_kappa = cfg(&b, "breath_kappa");
 	c->pre_gain = cfg(&b, "pre_gain");
 	c->post_gain = cfg(&b, "post_gain");
+	/* only in the files of newer voices */
+	if (find(&b, "cfg.", "attack")) v->attack = steal(&b, "cfg.", "attack", ATTACK);
+	if (find(&b, "cfg.", "glide")) v->glide = steal(&b, "cfg.", "glide", GLIDE);
+	c->lifter_slope_k = cfg(&b, "lifter_slope_k");
+	c->clear_speech = !find(&b, "cfg.", "clear_speech") || cfg(&b, "clear_speech") > 0.5f;
+	c->has_voiced_f = cfg(&b, "has_voiced_f") > 0.5f;
+	c->phase_noise = cfg(&b, "phase_noise");
+	c->phase_from = cfg(&b, "phase_noise_start");
+	c->phase_full = cfg(&b, "phase_noise_full");
 	if (c->sr != 24000 || c->hop != 256 || c->hfft != 512 || c->hhop != 128 || c->nfft != 256 || c->nhop != 64 || c->causal < 1 || c->anti < 0 ||
 	    c->ncep < 17 || c->causal + c->anti > c->hfft / 2 || c->ncep > c->nfft / 2 || c->sharpen_to > c->causal)
 		goto fail;
@@ -445,6 +449,8 @@ void sk_free(sk_voice *v) {
 	free(v->table);
 	free(v->enc_voice);
 	free(v->dec_voice);
+	free(v->attack);
+	free(v->glide);
 	free(v->work);
 	free(v->plan);
 	sk_vocoder_free(&v->voc);
@@ -779,8 +785,12 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 	apply(&v->pros_head, x, pr, T);
 	double sum = 0;
 	int voiced = 0;
+	float *soft = feat; /* what is taken off the level of a frame, in voices that ask for it */
 	for (int t = 0; t < T; t++) {
-		pr[t * 3 + 1] = voc->vowel[t] > 0.5f || pr[t * 3 + 1] > 0.0f ? 1.0f : 0.0f; /* voiced or not */
+		int vowel = voc->vowel[t] > 0.5f;
+		float sure = pr[t * 3 + 1];
+		pr[t * 3 + 1] = (vowel && (!v->attack || pr[t * 3 + 2] > 0.0f)) || sure > 0.0f ? 1.0f : 0.0f; /* voiced or not */
+		soft[t] = v->attack && vowel && pr[t * 3 + 1] < 0.5f ? -clampf(-sure, 0.0f, 3.0f) : 0.0f;
 		if (pr[t * 3 + 1] > 0.5f) {
 			sum += pr[t * 3];
 			voiced++;
@@ -789,6 +799,24 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 		}
 	}
 	float mean = (float)(sum / (voiced ? voiced : 1));
+	if (v->attack)
+		for (int t = 0; t < T; t++) {
+			if (voc->vowel[t] < 0.5f || pr[t * 3 + 1] < 0.5f || (t > 0 && pr[t * 3 - 2] > 0.5f) || (t > 1 && pr[t * 3 - 5] > 0.5f)) continue;
+			for (int i = 0; i < ATTACK && t + i < T; i++) soft[t + i] += v->attack[i];
+		}
+	if (v->glide) {
+		float near[GLIDE]; /* the pitch of the frames around t, before they were smoothed */
+#define PITCH(t) (mean + clampf(pr[((t) < T ? (t) : T - 1) * 3] - mean, -0.6931472f, 0.6931472f))
+		for (int i = 0; i < GLIDE; i++) near[i] = PITCH(i < GLIDE / 2 ? 0 : i - GLIDE / 2);
+		for (int t = 0; t < T; t++) {
+			float smooth = 0;
+			for (int i = 0; i < GLIDE; i++) smooth += near[i] * v->glide[i];
+			memmove(near, near + 1, sizeof near - sizeof *near);
+			near[GLIDE - 1] = PITCH(t + 1 + GLIDE / 2);
+			pr[t * 3] = smooth;
+		}
+#undef PITCH
+	}
 	for (int t = 0; t < T; t++) {
 		pr[t * 3] = clampf(mean + (pr[t * 3] - mean) * p->expression, -2.0f, 1.8f);
 		pr[t * 3 + 2] = clampf(pr[t * 3 + 2], -4.5f, 3.0f);
@@ -798,6 +826,8 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 	for (size_t i = 0; i < (size_t)T * ch; i++) x[i] += pos[i];
 	if (!run_stack(v, &v->aco, x, T, w)) return 0;
 	apply(&v->harm, x, voc->h, T);
+	if (v->attack)
+		for (int t = 0; t < T; t++) voc->h[(size_t)t * voc->hw] += soft[t];
 	apply(&v->noise, x, voc->n, T);
 
 	/* drop the silence nobody wants to wait for */

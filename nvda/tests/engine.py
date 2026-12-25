@@ -20,6 +20,7 @@ def library():
     lib.sk_start.argtypes = [C.c_void_p, C.c_void_p, C.c_void_p, C.c_int, C.POINTER(Params), C.c_void_p]
     lib.sk_read.argtypes = [C.c_void_p, C.c_void_p, C.c_int]
     lib.sk_debug.argtypes = [C.c_void_p, C.c_char_p, C.c_void_p, C.c_int]
+    lib.sk_symbols.argtypes = [C.c_void_p]
     lib.sk_free.argtypes = lib.sk_cancel.argtypes = [C.c_void_p]
     lib.sk_cpu.restype = C.c_char_p
     return lib

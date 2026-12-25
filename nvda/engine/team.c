@@ -55,9 +55,10 @@ static void lock(void) {
 static void unlock(void) { __atomic_store_n(&g.lock, 0, __ATOMIC_RELEASE); }
 
 void sk_team_meet(sk_team *t) {
-	if (t->members < 2) return;
+	int members = t->members; /* read before arriving: once all have, the next job may change it */
+	if (members < 2) return;
 	int round = __atomic_load_n(&t->round, __ATOMIC_ACQUIRE);
-	if (__atomic_add_fetch(&t->arrived, 1, __ATOMIC_ACQ_REL) == t->members) {
+	if (__atomic_add_fetch(&t->arrived, 1, __ATOMIC_ACQ_REL) == members) {
 		__atomic_store_n(&t->arrived, 0, __ATOMIC_RELAXED);
 		__atomic_store_n(&t->round, round + 1, __ATOMIC_RELEASE);
 		return;

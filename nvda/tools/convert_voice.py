@@ -2,7 +2,7 @@
 
 The int8 weights are copied as they are (with their row scales), so a .skv is about as small as the ONNX pair and gives the same numbers.
 
-    python tools/convert_voice.py ../docs/models/sakhiya-laya addon/synthDrivers/sakhiya/voices/laya.skv
+    python tools/convert_voice.py ../docs/models/sakhiya-laya-bi addon/synthDrivers/sakhiya/voices/bilingual.skv
 """
 import json
 import struct
@@ -20,6 +20,7 @@ CFG = [
     "sample_rate", "hop", "synth_fft", "synth_hop", "noise_fft", "noise_hop", "cep_causal", "cep_anti", "noise_cep", "harmonic_limit",
     "f0_min", "f0_max", "adaptive_lifter", "noise_cap_db", "sharpen", "sharpen_from", "sharpen_to", "noise_scale", "open_limit",
     "consonant_limit", "jitter", "shimmer", "breath_depth", "breath_kappa", "comma_min_frames", "comma_id",
+    "phase_noise", "phase_noise_start", "phase_noise_full",
 ]
 
 
@@ -32,6 +33,21 @@ def norm_before_gelu(path):
 def has_voiced_f(path):
     """True when the decoder ONNX graph exports a voiced_f output for split-band voicing gating."""
     return any(o.name == "voiced_f" for o in onnx.load(str(path)).graph.output)
+
+
+def attack_and_glide(path):
+    """What newer decoders do to a voiced sound: how much softer its first 5 frames are, and the 5 weights that smooth the pitch.
+
+    The attack is the only plain negative numbers the decoder adds to anything. -> {} for voices without them
+    """
+    g = onnx.load(str(path)).graph
+    constant = {n.output[0]: numpy_helper.to_array(n.attribute[0].t) for n in g.node if n.op_type == "Constant" and n.attribute[0].name == "value"}
+    init = {i.name: i for i in g.initializer}
+    added = [constant[i] for n in g.node if n.op_type == "Add" for i in n.input if i in constant]
+    attack = [float(a.reshape(-1)[0]) for a in added if a.dtype.kind == "f" and a.size == 1 and a.reshape(-1)[0] < 0]
+    glide = [init[n.input[1]] for n in g.node if n.op_type == "Conv" and n.input[1] in init and list(init[n.input[1]].dims) == [1, 1, 5]]
+    out = {"attack": np.float32(attack), "glide": numpy_helper.to_array(glide[0]).astype(np.float32).reshape(-1) if glide else np.zeros(0, np.float32)}
+    return {k: v for k, v in out.items() if v.size == 5}
 
 
 def read_graph(path):
@@ -111,6 +127,7 @@ def main(src, dst):
             if k != "frame_voices.weight":  # same vector as voices.weight
                 tensors[part + "." + k] = v
         dil.update({part + "." + k[len("model."):]: v for k, v in d.items()})
+    shapes = attack_and_glide(src / cfg["dec_file"])
     n = len(cfg["symbols"])
     kinds = (cfg.get("sound_kinds") or cfg.get("sound_kind")) if cfg.get("split_band") else None
     table = np.zeros((n, 4), np.float32)  # phone, edge, vowel, sound kind (5: a hiss, which has no pitch and must not be turned up)
@@ -124,7 +141,7 @@ def main(src, dst):
             table[i, 3] = 5
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
     with open(dst, "wb") as f:
-        f.write(MAGIC + struct.pack("<I", len(tensors) + len(CFG) + 7 + len(dil)))
+        f.write(MAGIC + struct.pack("<I", len(tensors) + len(CFG) + 7 + len(shapes) + len(dil)))
         for k in CFG:
             write_tensor(f, "cfg." + k, F32, (1,), np.float32([cfg.get(k, 0.0)]))
         write_tensor(f, "cfg.lifter_slope_k", F32, (1,), np.float32([float(cfg.get("lifter_slope_k") or 4.0)]))
@@ -133,6 +150,8 @@ def main(src, dst):
         write_tensor(f, "cfg.has_voiced_f", F32, (1,), np.float32([1.0 if has_voiced_f(src / cfg["dec_file"]) else 0.0]))
         write_tensor(f, "cfg.fold", F32, (1,), np.float32([bool(cfg.get("min_phase_folded"))]))
         write_tensor(f, "cfg.dur_norm_first", F32, (1,), np.float32([norm_before_gelu(src / cfg["enc_file"])]))
+        for k, v in shapes.items():
+            write_tensor(f, "cfg." + k, F32, v.shape, v)
         write_tensor(f, "cfg.table", F32, table.shape, table)
         for k, v in dil.items():
             write_tensor(f, k + ".dilation", F32, (1,), np.float32([v]))

@@ -14,8 +14,9 @@ SQUEEZE_FROM = 1.25  # beyond this speed finished sound is shortened, which stay
 GAPS = {text.NONE: 0, text.CLAUSE: 75, text.SENTENCE: 170}  # ms after a piece, at normal speed
 FIRST_BLOCK, BLOCK = 480, 2400  # samples: the first is small so that sound starts at once
 LETTER = {"ne": 0.8, "en": 0.65}  # English and Nepali letters on their own are said this much slower than words
-# so many vowels at the start of a longer piece are not hurried. These two voices slur the first word otherwise; Laya does not, and is better left alone
-OPENING = {"lite": 2, "english": 1}
+# so many vowels at the start of a longer piece are not hurried. Lite slurs the first word otherwise; the bilingual voice does not, and is better left alone
+OPENING = {"lite": 2}
+ENGLISH = "bilingual"  # says the English pieces for a voice that knows only Nepali
 COMMA = ((",", 0),)
 SHORT = 1.18  # one or two English words on their own are said this much slower
 LETTER_LEAST = 49  # frames of 10.7 ms that a letter lasts at least, at normal speed
@@ -63,7 +64,7 @@ class Speaker(object):
     def __init__(self, player, on_index, on_done, on_error, voice):
         self._player, self._on_index, self._on_done, self._on_error = player, on_index, on_done, on_error
         self._lib = load_library()
-        self._voices = {voice: Voice(self._lib, voice, "bi81" if voice == "bilingual" else "ne")}
+        self._voices = {voice: Voice(self._lib, voice)}
         self._kept, self._kept_bytes = collections.OrderedDict(), 0
         self._jobs = queue.Queue()
         self._turn = 0  # goes up at every cancel; work from an earlier turn is dropped
@@ -107,9 +108,9 @@ class Speaker(object):
                 return
             try:
                 if what == "warm":
-                    bilingual = items == "bilingual"
-                    if not bilingual and os.path.isfile(voice_path("english")):
-                        self._voice("english")
+                    bilingual = self._voice(items).bilingual
+                    if not bilingual and os.path.isfile(voice_path(ENGLISH)):
+                        self._voice(ENGLISH)
                     text.pieces(["नमस्ते hello"], bilingual=bilingual)
                 elif turn == self._turn:
                     self._speak(turn, items)
@@ -121,12 +122,8 @@ class Speaker(object):
     def _voice(self, name):
         v = self._voices.get(name)
         if v is None:
-            lang = "en" if name == "english" else "bi81" if name == "bilingual" else "ne"
-            v = Voice(self._lib, name, lang)
+            v = Voice(self._lib, name)
             with self._lock:  # cancel() goes through the voices from another thread
-                if name != "english":  # the Nepali voice spoken with before is no longer needed
-                    for old in [o for o in self._voices if o != "english"]:
-                        self._voices.pop(old).close()
                 self._voices[name] = v
         return v
 
@@ -150,8 +147,8 @@ class Speaker(object):
                 gap += item[1]
                 continue
             kind, parts, how = item
-            bilingual = how.voice == "bilingual"
-            english_voice = how.english_voice and (bilingual or os.path.isfile(voice_path("english")))
+            bilingual = self._voice(how.voice).bilingual
+            english_voice = how.english_voice and (bilingual or os.path.isfile(voice_path(ENGLISH)))
             waiting = []
             if kind == "characters":
                 out = []
@@ -162,10 +159,10 @@ class Speaker(object):
                         else:
                             waiting.append(p)
                     else:
-                        out += text.characters(p, english_voice, how.fallback, bilingual=bilingual)
+                        out += text.characters(p, english_voice, how.fallback, bilingual=bilingual, english_lang="bi81")
                 pieces, left = out, []
             else:
-                pieces, left = text.pieces(parts, english_voice, how.fallback, bilingual=bilingual)
+                pieces, left = text.pieces(parts, english_voice, how.fallback, bilingual=bilingual, english_lang="bi81")
             for index in waiting:
                 if not self._feed(turn, silence(1), index):
                     return
@@ -186,7 +183,7 @@ class Speaker(object):
                 self._on_done()
 
     def _say(self, turn, piece, how):
-        name = "english" if piece.lang == "en" else how.voice
+        name = how.voice if piece.lang == "ne" or self._voice(how.voice).bilingual else ENGLISH
         key = None
         if len(piece.phones) <= 14 or piece.letter:
             key = (name, tuple(piece.phones), tuple(piece.stress), piece.before, piece.after, how.speed, how.pitch, how.expression, how.gain)
@@ -201,7 +198,7 @@ class Speaker(object):
             ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain, 0, piece.before, piece.after, int(LETTER_LEAST / max(pace, 0.8)), 0, 2)
         else:
             opening, short = OPENING.get(name, 0), piece.phones.count("<sp>") + piece.phones.count("|") < 2
-            short_en = short and getattr(piece, "source_lang", piece.lang) == "en"
+            short_en = short and piece.source_lang == "en"
             speed = how.speed / (SHORT if short_en else 1.0)
             if short_en:
                 opening = 0

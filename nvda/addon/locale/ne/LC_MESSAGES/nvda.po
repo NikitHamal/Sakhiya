@@ -9,17 +9,14 @@ msgstr ""
 msgid "Sakhiya (natural Nepali)"
 msgstr "सखिया (स्वाभाविक नेपाली)"
 
-msgid "Read &English with the English voice"
-msgstr "अङ्ग्रेजी पाठ अङ्ग्रेजी आवाजमा पढ्ने (&E)"
+msgid "Read &English with English pronunciation"
+msgstr "अङ्ग्रेजी पाठ अङ्ग्रेजी उच्चारणमा पढ्ने (&E)"
 
-msgid "English voice"
-msgstr "अङ्ग्रेजी आवाज"
+msgid "English pronunciation"
+msgstr "अङ्ग्रेजी उच्चारण"
 
 msgid "Sakhiya Laya Bilingual (Nepali & English)"
 msgstr "सखिया लय द्विभाषी (नेपाली र अङ्ग्रेजी)"
-
-msgid "Sakhiya Laya (most natural)"
-msgstr "सखिया लय (सबैभन्दा स्वाभाविक)"
 
 msgid "Sakhiya 2 Lite (lightest)"
 msgstr "सखिया २ लाइट (सबैभन्दा हलुका)"

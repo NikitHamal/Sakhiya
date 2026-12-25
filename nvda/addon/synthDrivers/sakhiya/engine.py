@@ -9,7 +9,11 @@ BITS = struct.calcsize("P") * 8
 LIBRARY = os.environ.get("SAKHIYA_LIB") or os.path.join(HERE, "sakhiya%d.dll" % BITS)
 FRAME = 256  # samples
 ONSET = 1.3
-EDGES = {"ne": ("<s>", "</s>"), "en": ("<bos>", "<eos>"), "bi81": ("<s>", "</s>")}
+EDGES = ("<s>", "</s>")
+SYMBOLS = {}  # what the voices can say: "ne" for Nepali only, "bi81" for Nepali and English
+for _lang in ("ne", "bi81"):
+    with open(os.path.join(HERE, "voices", _lang + ".json"), "rb") as _f:
+        SYMBOLS[_lang] = json.loads(_f.read().decode("utf-8"))
 
 
 class Params(C.Structure):
@@ -38,6 +42,7 @@ def load_library():
     lib.sk_load.argtypes = [C.c_char_p, C.c_size_t]
     lib.sk_start.argtypes = [C.c_void_p, C.c_void_p, C.c_void_p, C.c_int, C.POINTER(Params), C.c_void_p]
     lib.sk_read.argtypes = [C.c_void_p, C.c_void_p, C.c_int]
+    lib.sk_symbols.argtypes = [C.c_void_p]
     lib.sk_free.argtypes = lib.sk_cancel.argtypes = [C.c_void_p]
     lib.sk_free.restype = lib.sk_cancel.restype = None
     lib.sk_cpu.restype = C.c_char_p
@@ -51,15 +56,20 @@ def voice_path(name):
 class Voice(object):
     BLOCK = 4800
 
-    def __init__(self, lib, name, lang):
+    def __init__(self, lib, name):
         with open(voice_path(name), "rb") as f:
             data = f.read()
-        with open(os.path.join(HERE, "voices", lang + ".json"), "rb") as f:
-            self._ids = {s: i for i, s in enumerate(json.loads(f.read().decode("utf-8")))}
-        self._lib, self._edges = lib, EDGES[lang]
+        self._lib = lib
         self._handle = lib.sk_load(data, len(data))
         if not self._handle:
             raise RuntimeError("The voice file %s could not be read" % name)
+        count = lib.sk_symbols(self._handle)
+        lang = next((k for k, symbols in SYMBOLS.items() if len(symbols) == count), None)
+        if not lang:
+            self.close()
+            raise RuntimeError("The voice file %s has %d symbols, which this version does not know" % (name, count))
+        self.bilingual = lang == "bi81"
+        self._ids = {s: i for i, s in enumerate(SYMBOLS[lang])}
         self._buffer = (C.c_int16 * self.BLOCK)()
 
     def start(self, phones, stress, speed, squeeze_from, pitch, expression, gain, opening=0, before=(), after=(), least=0, max_lead=1, max_trail=3):
@@ -70,7 +80,7 @@ class Voice(object):
         hurried. least: what is heard lasts at least this many frames.
         """
         n = len(before) + len(phones) + len(after) + 2
-        ids = (C.c_int32 * n)(*[self._ids[p] for p in [self._edges[0]] + [x for x, _ in before] + list(phones) + [x for x, _ in after] + [self._edges[1]]])
+        ids = (C.c_int32 * n)(*[self._ids[p] for p in [EDGES[0]] + [x for x, _ in before] + list(phones) + [x for x, _ in after] + [EDGES[1]]])
         marks = (C.c_int32 * n)(*([0] + [s for _, s in before] + list(stress) + [s for _, s in after]))
         ends = (C.c_int32 * n)()
         p = Params(speed, squeeze_from, pitch, expression, gain, 1.0, ONSET, opening, max_lead, max_trail, len(before), len(after), least, 42, 0)

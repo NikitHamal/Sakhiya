@@ -21,7 +21,7 @@ for cpu, threads in ((None, 0), (None, 1), (b"sse2", 0), (b"sse2", 1)):
         t0 = time.perf_counter()
         v = Voice(name, lib)
         load = time.perf_counter() - t0
-        for text in PHRASES["en" if name == "english" else "ne"][:3]:
+        for text in PHRASES["ne"][:3]:
             ids = [sym[t] for t in [e[0], *text.split(), e[1]]]
             first, full = [], []
             for _ in range(25):

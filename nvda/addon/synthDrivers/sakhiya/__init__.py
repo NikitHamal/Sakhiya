@@ -1,6 +1,6 @@
 # Sakhiya: natural Nepali speech for NVDA
 # Copyright (C) 2026 Nikit Hamal. GPL version 2 or later, see LICENSE; the voices have their own licence, see LICENSE-MODELS.md.
-"""NVDA synthesizer driver for the Sakhiya Laya Bilingual, Sakhiya Laya, and Sakhiya 2 Lite voices."""
+"""NVDA synthesizer driver for the Sakhiya Laya Bilingual and Sakhiya 2 Lite voices."""
 import os
 import unicodedata
 from collections import OrderedDict
@@ -37,7 +37,8 @@ except addonHandler.AddonError:
     pass  # run from NVDA's scratchpad folder: no translations
 
 RATE_BOOST = 2.0
-_VOICE_KEYS = ("bilingual", "laya", "lite")
+_VOICE_KEYS = ("bilingual", "lite")
+_GONE = {"laya": "bilingual"}  # voices of earlier versions, which may still be in the saved settings
 
 
 def speed_of(rate, boost):
@@ -57,8 +58,8 @@ class SynthDriver(BaseDriver):
         BaseDriver.PitchSetting(),
         BaseDriver.InflectionSetting(),
         BaseDriver.VolumeSetting(),
-        # Translators: a check box in the voice settings. When it is off, English words are read with Nepali pronunciation instead of English.
-        BooleanDriverSetting("englishVoice", _("Read &English with the English voice"), availableInSettingsRing=True, displayName=_("English voice"), defaultVal=True),
+        # Translators: a check box in the voice settings. When it is off, English words are read with Nepali pronunciation.
+        BooleanDriverSetting("englishVoice", _("Read &English with English pronunciation"), availableInSettingsRing=True, displayName=_("English pronunciation"), defaultVal=True),
     ]
     supportedCommands = {IndexCommand, CharacterModeCommand, LangChangeCommand, BreakCommand, PitchCommand, RateCommand, VolumeCommand, PhonemeCommand}
     supportedNotifications = {synthIndexReached, synthDoneSpeaking}
@@ -72,8 +73,7 @@ class SynthDriver(BaseDriver):
         available = self._getAvailableVoices()
         if not available:
             raise RuntimeError("No Sakhiya voice files found")
-        default_voice = "laya" if "laya" in available else next(iter(available))
-        self._voice, self._rate, self._rateBoost = default_voice, 50, False
+        self._voice, self._rate, self._rateBoost = next(iter(available)), 50, False
         self._pitch, self._inflection, self._volume, self._englishVoice = 50, 50, 100, True
         try:
             device = config.conf["audio"]["outputDevice"]
@@ -165,10 +165,8 @@ class SynthDriver(BaseDriver):
 
     def _getAvailableVoices(self):
         return OrderedDict((key, VoiceInfo(key, label, "ne")) for key, label in (
-            # Translators: a voice: unified Nepali and English bilingual voice.
+            # Translators: a voice: the better sounding one, which speaks both languages.
             ("bilingual", _("Sakhiya Laya Bilingual (Nepali & English)")),
-            # Translators: a voice: the better sounding one.
-            ("laya", _("Sakhiya Laya (most natural)")),
             # Translators: a voice: the smaller one, for slow computers.
             ("lite", _("Sakhiya 2 Lite (lightest)")),
         ) if os.path.isfile(engine.voice_path(key)))
@@ -183,6 +181,7 @@ class SynthDriver(BaseDriver):
         return self._voice
 
     def _set_voice(self, value):
+        value = _GONE.get(value, value)
         if value not in self.availableVoices:
             raise ValueError("No such voice: %s" % value)
         self._voice = value

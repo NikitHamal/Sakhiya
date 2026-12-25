@@ -4,7 +4,6 @@ On Linux set SAKHIYA_LIB to build/libsakhiya.so; on Windows the add-on's DLL is 
 """
 import os
 import random
-import struct
 import sys
 import tempfile
 import threading
@@ -70,7 +69,7 @@ if source:
     import config
 
     c = config.conf["speech"]["sakhiya"]
-    check("settings saved", c.get("voice") == "laya" and c.get("rate") == 50 and c.get("englishVoice") is True, dict(c))
+    check("settings saved", c.get("voice") == "bilingual" and c.get("rate") == 50 and c.get("englishVoice") is True, dict(c))
 speak(["नमस्ते hello"])
 
 got, secs, ms = speak([IndexCommand(1), "नमस्ते, म सखिया हुँ।", IndexCommand(2), "Settings button", IndexCommand(3)])
@@ -160,7 +159,7 @@ speak([CharacterModeCommand(True), PitchCommand(offset=30), "a"])
 high = pitch_of(player_type.last.heard)
 check("capitals are said higher", 1.1 < high / low < 1.6, "%.0f Hz, %.0f Hz" % (low, high))
 
-for voice in ("lite", "laya"):
+for voice in ("lite", "bilingual"):
     synth.voice = voice
     text = "आज मौसम निकै रमाइलो र शान्त छ"
     lengths = []
@@ -177,9 +176,22 @@ for voice in ("lite", "laya"):
     long_ = speak(["नेपालको राजधानी काठमाडौँ हिमालको काखमा रहेको एउटा ऐतिहासिक सहर हो।"])[2]
     again = [speak(["घर"])[2] for _ in range(3)][-1]
     print("     %s: %.0f ms for a sentence of ten words, %.1f ms for a word said before" % (voice, long_, again))
+synth.voice = "laya"
+check("a voice saved by an earlier version becomes the bilingual one", synth.voice == "bilingual" and list(synth.availableVoices) == ["bilingual", "lite"], synth.voice)
+synth.voice = "lite"
+said = []
+_orig_say = synth._speaker._play
+synth._speaker._play = lambda turn, piece, ends, blocks: (said.append((piece.lang, piece.source_lang)), _orig_say(turn, piece, ends, blocks))[1]
+speak(["नमस्ते", "Save file"])
+check("the bilingual voice reads English for Lite", said == [("ne", "ne"), ("bi81", "en")], said)
+del said[:]
+speak([CharacterModeCommand(True), "a", "क"])
+check("and its letters", [a for a, _ in said] == ["bi81", "ne"], said)
+synth._speaker._play = _orig_say
 synth.englishVoice = False
 check("Nepali voice reads English", speak(["Save file"])[0] == ["done"])
 synth.englishVoice = True
+synth.voice = "bilingual"
 try:
     synth.voice = "nobody"
     check("unknown voice refused", False)
@@ -237,101 +249,46 @@ check("resume goes on", len(player.heard) > held)
 synth.cancel()
 
 
-def _make_bi81_skv(src_skv, dst_skv, n_syms=79):
-    """Build a 79-symbol bi81 SKV fixture from laya.skv when bilingual.skv is not yet published."""
-    data = open(src_skv, "rb").read()
-    assert data[:4] == b"SKV1"
-    (count,) = struct.unpack_from("<I", data, 4)
-    pos, out = 8, bytearray(data[:8])
-    for _ in range(count):
-        nlen, dtype, nd = struct.unpack_from("<HBB", data, pos)
-        name = data[pos + 4 : pos + 4 + nlen].decode("ascii")
-        dims = list(struct.unpack_from(f"<{nd}I", data, pos + 4 + nlen))
-        hdr_end = pos + 4 + nlen + 4 * nd
-        size = 1
-        for d in dims:
-            size *= d
-        rows, cols = dims[0], size // dims[0]
-        need = size * 4 if dtype == 0 else size + rows * 8 if dtype == 1 else size * 2 if dtype == 2 else size + cols * 4
-        blob = data[hdr_end : hdr_end + need]
-        pos = hdr_end + need
-        if name in ("cfg.table", "enc.tokens.weight") and dims[0] < n_syms:
-            extra_rows = n_syms - dims[0]
-            dims[0] = n_syms
-            if dtype in (0, 2):
-                row_bytes = cols * (4 if dtype == 0 else 2)
-                sample_row = blob[45 * row_bytes : 46 * row_bytes] if name == "cfg.table" else blob[45 * row_bytes : 46 * row_bytes]
-                blob = blob + sample_row * extra_rows
-            elif dtype == 1:
-                s = blob[: rows * 4]
-                z = blob[rows * 4 : rows * 8]
-                q = blob[rows * 8 :]
-                blob = s + s[45 * 4 : 46 * 4] * extra_rows + z + z[45 * 4 : 46 * 4] * extra_rows + q + q[45 * cols : 46 * cols] * extra_rows
-            out += struct.pack("<HBB", nlen, dtype, nd) + name.encode("ascii") + struct.pack(f"<{nd}I", *dims) + blob
-        elif name == "cfg.lifter_slope_k" and dtype == 0:
-            out += struct.pack("<HBB", nlen, dtype, nd) + name.encode("ascii") + struct.pack(f"<{nd}I", *dims) + struct.pack("<f", 8.0)
-        elif name == "cfg.clear_speech" and dtype == 0:
-            out += struct.pack("<HBB", nlen, dtype, nd) + name.encode("ascii") + struct.pack(f"<{nd}I", *dims) + struct.pack("<f", 0.0)
-        else:
-            out += struct.pack("<HBB", nlen, dtype, nd) + name.encode("ascii") + struct.pack(f"<{nd}I", *dims) + blob
-    with open(dst_skv, "wb") as f:
-        f.write(out)
-
-
-# End-to-end bilingual voice test (uses real voices/bilingual.skv when present, or a 79-symbol fixture otherwise)
-orig_voice_path = sakhiya.engine.voice_path
-bi_tmp = None
-try:
-    if not os.path.isfile(orig_voice_path("bilingual")):
-        bi_tmp = tempfile.TemporaryDirectory()
-        bi_skv = os.path.join(bi_tmp.name, "bilingual.skv")
-        _make_bi81_skv(orig_voice_path("laya"), bi_skv)
-        sakhiya.engine.voice_path = lambda name: bi_skv if name == "bilingual" else orig_voice_path(name)
-    check("bilingual voice available", "bilingual" in synth.availableVoices)
-    synth.voice = "bilingual"
-    got, secs, _ = speak([IndexCommand(10), "नमस्ते! आजको meeting तीन बजे start हुन्छ,", IndexCommand(11), "Hello, world!", IndexCommand(12)])
-    check("bilingual: index marks in order, then done", got == [10, 11, 12, "done"], got)
-    check("bilingual: sound", 1.0 < secs < 10.0, "%.2f s" % secs)
-    got, _, _ = speak([CharacterModeCommand(True), "क", IndexCommand(21), "a", IndexCommand(22), CharacterModeCommand(False), IndexCommand(23)])
-    check("bilingual: character mode", got == [21, 22, 23, "done"], got)
-    lengths = []
-    for rate, boost in ((0, False), (50, False), (100, False), (100, True)):
-        synth.rate, synth.rateBoost = rate, boost
-        lengths.append(speak(["आजको server update पछि, everything works cleanly."])[1])
-    synth.rate, synth.rateBoost = 50, False
-    check("bilingual: faster is shorter", all(x > 1.2 * y for x, y in zip(lengths, lengths[1:])), " ".join("%.2f s" % x for x in lengths))
-    player = player_type.last
-    player_type.SPEED = 1.0
-    bi_long = ["नमस्ते! आजको meeting तीन बजे start हुन्छ, कृपया समयमै join गर्नुहोला। " * 4, IndexCommand(199)]
-    bi_worst, bi_late = 0.0, 0
-    for _ in range(20):
-        speak(bi_long, wait=0)
-        time.sleep(0.02)
-        t = time.perf_counter()
-        synth.cancel()
-        bi_worst = max(bi_worst, time.perf_counter() - t)
-        del events[:]
-        time.sleep(0.03)
-        fed = player.fed
-        time.sleep(0.02)
-        bi_late += bool(player.playing) or player.fed != fed or bool(events)
-    player_type.SPEED = 8.0
-    check("bilingual: cancel is instant", bi_worst < 0.05, "%.1f ms at worst" % (bi_worst * 1e3))
-    check("bilingual: nothing heard after cancel", bi_late <= 0, "%d of 20" % bi_late)
-    got = speak(["अन्तिम test", IndexCommand(200)])[0]
-    check("bilingual: speaks cleanly after cancel", got == [200, "done"], got)
-    synth.voice = "laya"
-finally:
-    sakhiya.engine.voice_path = orig_voice_path
-    if bi_tmp is not None:
-        bi_tmp.cleanup()
+# End-to-end bilingual voice test
+check("bilingual voice available", "bilingual" in synth.availableVoices)
+synth.voice = "bilingual"
+got, secs, _ = speak([IndexCommand(10), "नमस्ते! आजको meeting तीन बजे start हुन्छ,", IndexCommand(11), "Hello, world!", IndexCommand(12)])
+check("bilingual: index marks in order, then done", got == [10, 11, 12, "done"], got)
+check("bilingual: sound", 1.0 < secs < 10.0, "%.2f s" % secs)
+got, _, _ = speak([CharacterModeCommand(True), "क", IndexCommand(21), "a", IndexCommand(22), CharacterModeCommand(False), IndexCommand(23)])
+check("bilingual: character mode", got == [21, 22, 23, "done"], got)
+lengths = []
+for rate, boost in ((0, False), (50, False), (100, False), (100, True)):
+    synth.rate, synth.rateBoost = rate, boost
+    lengths.append(speak(["आजको server update पछि, everything works cleanly."])[1])
+synth.rate, synth.rateBoost = 50, False
+check("bilingual: faster is shorter", all(x > 1.2 * y for x, y in zip(lengths, lengths[1:])), " ".join("%.2f s" % x for x in lengths))
+player = player_type.last
+player_type.SPEED = 1.0
+bi_long = ["नमस्ते! आजको meeting तीन बजे start हुन्छ, कृपया समयमै join गर्नुहोला। " * 4, IndexCommand(199)]
+bi_worst, bi_late = 0.0, 0
+for _ in range(20):
+    speak(bi_long, wait=0)
+    time.sleep(0.02)
+    t = time.perf_counter()
+    synth.cancel()
+    bi_worst = max(bi_worst, time.perf_counter() - t)
+    del events[:]
+    time.sleep(0.03)
+    fed = player.fed
+    time.sleep(0.02)
+    bi_late += bool(player.playing) or player.fed != fed or bool(events)
+player_type.SPEED = 8.0
+check("bilingual: cancel is instant", bi_worst < 0.05, "%.1f ms at worst" % (bi_worst * 1e3))
+check("bilingual: nothing heard after cancel", bi_late <= 0, "%d of 20" % bi_late)
+got = speak(["अन्तिम test", IndexCommand(200)])[0]
+check("bilingual: speaks cleanly after cancel", got == [200, "done"], got)
 
 t = time.perf_counter()
 synth.terminate()
 check("closes quickly while speaking", time.perf_counter() - t < 1.0 and not synth._speaker._thread.is_alive(), "%.0f ms" % (1e3 * (time.perf_counter() - t)))
 
 # ---- bilingual-only startup, voice availability check, conditional warmup, and bi81 SHORT slowdown ----
-import tempfile  # noqa: E402
 from sakhiya import engine as sakhiya_engine, speaker as sakhiya_speaker, text as sakhiya_text  # noqa: E402
 
 real_voice_path = sakhiya_engine.voice_path
@@ -360,49 +317,40 @@ if os.path.isfile(real_voice_path("bilingual")):
             check("bilingual-only speaks short English UI label", got == ["done"] and secs > 0.1, (got, "%.2f s" % secs))
             got, secs, _ = speak(["नमस्ते"])
             check("bilingual-only speaks Nepali", got == ["done"] and secs > 0.1, (got, "%.2f s" % secs))
-            check("bilingual warmup skips loading english voice", "english" not in bi_synth._speaker._voices, list(bi_synth._speaker._voices))
+            check("the bilingual voice needs no other", list(bi_synth._speaker._voices) == ["bilingual"], list(bi_synth._speaker._voices))
             bi_synth.terminate()
         finally:
             sakhiya_engine.voice_path = real_voice_path
             sakhiya_speaker.voice_path = real_voice_path
 
-    # Even when english.skv exists, bilingual initial voice warmup must not load english.skv
-    with tempfile.TemporaryDirectory() as missing_dir:
-        def bi_and_en(name):
-            return real_voice_path(name) if name in ("bilingual", "english") else os.path.join(missing_dir, name + ".skv")
+with tempfile.TemporaryDirectory() as missing_dir:
+    def only_lite(name):
+        return real_voice_path(name) if name == "lite" else os.path.join(missing_dir, name + ".skv")
 
-        try:
-            sakhiya_engine.voice_path = bi_and_en
-            sakhiya_speaker.voice_path = bi_and_en
-            bi_synth2 = sakhiya.SynthDriver()
-            synth = bi_synth2
-            speak(["Settings"])
-            check("bilingual warmup skips english even when english.skv exists", "english" not in bi_synth2._speaker._voices, list(bi_synth2._speaker._voices))
-            bi_synth2.terminate()
-        finally:
-            sakhiya_engine.voice_path = real_voice_path
-            sakhiya_speaker.voice_path = real_voice_path
-
-if os.path.isfile(real_voice_path("laya")):
-    with tempfile.TemporaryDirectory() as missing_dir:
-        def only_laya(name):
-            return real_voice_path(name) if name == "laya" else os.path.join(missing_dir, name + ".skv")
-
-        try:
-            sakhiya_engine.voice_path = only_laya
-            sakhiya_speaker.voice_path = only_laya
-            laya_only = sakhiya.SynthDriver()
-            synth = laya_only
-            got, _, _ = speak(["Settings"])
-            check("laya-only warmup skips missing english.skv without error", got == ["done"] and "english" not in laya_only._speaker._voices, (got, list(laya_only._speaker._voices)))
-            laya_only.terminate()
-        finally:
-            sakhiya_engine.voice_path = real_voice_path
-            sakhiya_speaker.voice_path = real_voice_path
+    try:
+        sakhiya_engine.voice_path = only_lite
+        sakhiya_speaker.voice_path = only_lite
+        synth = sakhiya.SynthDriver()
+        got, secs, _ = speak(["Settings"])
+        check("Lite on its own reads English too", synth.voice == "lite" and got == ["done"] and secs > 0.1 and list(synth._speaker._voices) == ["lite"], (got, "%.2f s" % secs))
+        synth.terminate()
+        # a Lite that knows English, as the next one will: nothing is handed to another voice
+        sakhiya_engine.voice_path = sakhiya_speaker.voice_path = lambda name: real_voice_path("bilingual")
+        synth = sakhiya.SynthDriver()
+        speak(["नमस्ते"])
+        synth.voice = "lite"
+        del synth._speaker._voices["bilingual"]
+        got, secs, _ = speak(["नमस्ते! आजको meeting", "Settings", CharacterModeCommand(True), "a"])
+        check("a bilingual Lite says English itself", got == ["done"] and secs > 1 and list(synth._speaker._voices) == ["lite"], (got, list(synth._speaker._voices)))
+        synth.terminate()
+    finally:
+        sakhiya_engine.voice_path = real_voice_path
+        sakhiya_speaker.voice_path = real_voice_path
 
 # Verify Speaker._say applies SHORT slowdown to short English bi81 pieces (and en) but not Nepali or 3+ word English
 class _SpyVoice(object):
-    def __init__(self):
+    def __init__(self, bilingual):
+        self.bilingual = bilingual
         self.calls = []
 
     def start(self, phones, stress, speed, squeeze_from, pitch, expression, gain, opening=0, before=(), after=(), *rest):
@@ -419,21 +367,22 @@ class _SpyVoice(object):
         pass
 
 
-spy_bi, spy_en = _SpyVoice(), _SpyVoice()
+spy_bi, spy_lite = _SpyVoice(True), _SpyVoice(False)
 dummy_speaker = object.__new__(sakhiya_speaker.Speaker)
-dummy_speaker._voices = {"bilingual": spy_bi, "english": spy_en}
-dummy_speaker._kept, dummy_speaker._kept_bytes = {}, 0
+dummy_speaker._voices = {"bilingual": spy_bi, "lite": spy_lite}
+dummy_speaker._kept, dummy_speaker._kept_bytes = sakhiya_speaker.collections.OrderedDict(), 0
 dummy_speaker._turn = 0
 dummy_speaker._player = player_type.last
 dummy_speaker._on_index = lambda i: None
 dummy_speaker._play = lambda turn, piece, ends, blocks: True
 how_bi = sakhiya_speaker.Settings("bilingual", True, "en", 1.3, 1.0, 1.0, 1.0)
-how_en = sakhiya_speaker.Settings("laya", True, "en", 1.3, 1.0, 1.0, 1.0)
+how_lite = sakhiya_speaker.Settings("lite", True, "en", 1.3, 1.0, 1.0, 1.0)
 
 dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], bilingual=True)[0][0], how_bi)
 dummy_speaker._say(0, sakhiya_text.pieces(["नमस्ते"], bilingual=True)[0][0], how_bi)
 dummy_speaker._say(0, sakhiya_text.pieces(["No next heading"], bilingual=True)[0][0], how_bi)
-dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], bilingual=False)[0][0], how_en)
+dummy_speaker._kept.clear()
+dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], english_lang="bi81")[0][0], how_lite)
 
 expected_short = how_bi.speed / sakhiya_speaker.SHORT
 check(
@@ -452,9 +401,9 @@ check(
     spy_bi.calls[2],
 )
 check(
-    "Speaker._say still applies SHORT slowdown to en piece",
-    abs(spy_en.calls[0][1] - expected_short) < 1e-6,
-    spy_en.calls[0],
+    "Speaker._say gives Lite's English to the bilingual voice, said the same",
+    not spy_lite.calls and spy_bi.calls[3] == spy_bi.calls[0],
+    spy_bi.calls[3:],
 )
 
 check("nothing in NVDA's log", not log.errors, "\n".join(log.errors[:3]))

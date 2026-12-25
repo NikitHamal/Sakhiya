@@ -165,6 +165,9 @@ static void shelf(float *c, double hz, double db, double sr) {
 	c[4] = (float)(((A + 1) - (A - 1) * k - q) / a0);
 }
 
+#define STRAY 5
+static const float STRAY_SMOOTH[STRAY] = {0.16666667f, 0.5f, 0.66666667f, 0.5f, 0.16666667f}; /* a Hann window with the power of one */
+
 int sk_vocoder_init(sk_vocoder *v) {
 	const sk_vocoder_cfg *c = &v->c;
 	if (!g_lut) {
@@ -174,6 +177,7 @@ int sk_vocoder_init(sk_vocoder *v) {
 		}
 		g_lut = 1;
 	}
+	float slope = c->lifter_slope_k > 0 ? c->lifter_slope_k : 4.0f;
 	v->hw = c->causal + c->anti + c->hop / c->hhop;
 	v->nw = c->ncep + c->hop / c->nhop;
 	int bins = c->hfft / 2 + 1;
@@ -183,16 +187,15 @@ int sk_vocoder_init(sk_vocoder *v) {
 	v->rumble = malloc((size_t)bins * 4);
 	v->scratch = malloc((size_t)(c->hfft + bins * 4 + 64) * 4);
 	if (!v->lift || !v->anti || !v->nlift || !v->rumble || !v->scratch || !fft_init(&v->fh, c->hfft) || !fft_init(&v->fn, c->nfft)) return 0;
-	float lsk = c->lifter_slope_k > 0.0f ? c->lifter_slope_k : 4.0f;
 	for (int i = 0; i < c->causal; i++) {
-		v->lift[i] = i ? 1.0f / (1.0f + i / lsk) : 2.0f;
+		v->lift[i] = i ? 1.0f / (1.0f + i / slope) : 2.0f;
 		if (i >= c->sharpen_from && i < c->sharpen_to && c->sharpen > 0) v->lift[i] *= c->sharpen;
 	}
-	for (int i = 0; i < c->anti; i++) v->anti[i] = 1.0f / (1.0f + (1 + i) / lsk);
+	for (int i = 0; i < c->anti; i++) v->anti[i] = 1.0f / (1.0f + (1 + i) / slope);
 	for (int i = 0; i < c->ncep; i++) {
 		float t = (i - 16.0f) / (c->ncep - 16.0f);
 		t = t < 0 ? 0 : t > 1 ? 1 : t;
-		v->nlift[i] = i ? 1.0f / (1.0f + i / lsk) * (float)(0.25 + 0.375 * (1.0 + cos(PI * t))) : 2.0f;
+		v->nlift[i] = i ? 1.0f / (1.0f + i / 4.0f) * (float)(0.25 + 0.375 * (1.0 + cos(PI * t))) : 2.0f;
 	}
 	for (int b = 0; b < bins; b++) v->rumble[b] = (float)(1.0 / (1.0 + exp(-((double)b * c->sr / c->hfft - 90.0) / 12.0)));
 	/* average power of the breath gate over a pitch period: exp(-2k) I0(2k) */
@@ -206,6 +209,23 @@ int sk_vocoder_init(sk_vocoder *v) {
 	if (!(v->c.post_gain > 0)) v->c.post_gain = 1.0f;
 	shelf(v->tone[0], 1900, 6, v->c.sr);
 	shelf(v->tone[1], 8500, -5, v->c.sr);
+	if (c->phase_noise > 0) {
+		v->stray = malloc((size_t)bins * STRAY * 4);
+		v->stray_most = malloc((size_t)bins * 4);
+		if (!v->stray || !v->stray_most) return 0;
+		float from = c->phase_from > 0 ? c->phase_from : 500.0f, full = c->phase_full > from ? c->phase_full : from + 1500.0f;
+		for (int b = 0; b < bins; b++) {
+			float t = ((float)b * c->sr / c->hfft - from) / (full - from);
+			v->stray_most[b] = (t < 0 ? 0 : t > 1 ? 1 : t) * c->phase_noise;
+		}
+		double w = 2 * M_PI * 5000 / c->sr, alpha = sin(w) * M_SQRT1_2, a0 = 1 + alpha;
+		v->soft_low[0] = v->soft_low[2] = (float)((1 - cos(w)) / 2 / a0);
+		v->soft_low[1] = (float)((1 - cos(w)) / a0);
+		v->soft_low[3] = (float)(-2 * cos(w) / a0);
+		v->soft_low[4] = (float)((1 - alpha) / a0);
+		shelf(v->soft[0], 7000, -2.5, c->sr);
+		shelf(v->soft[1], 10500, -3.5, c->sr);
+	}
 	return 1;
 }
 
@@ -235,6 +255,8 @@ void sk_vocoder_free(sk_vocoder *v) {
 	free(v->nlift);
 	free(v->rumble);
 	free(v->scratch);
+	free(v->stray);
+	free(v->stray_most);
 }
 
 int sk_vocoder_reserve(sk_vocoder *v, int frames) {
@@ -311,6 +333,13 @@ void sk_vocoder_start(sk_vocoder *v, int first, int frames, int lead, int trail,
 	rng_seed(&v->r_jitter, seed + 7919);
 	rng_seed(&v->r_noise, seed + 17);
 	rng_seed(&v->r_band, seed + 31337);
+	if (v->stray) {
+		rng_seed(&v->r_phase, seed + 104729);
+		for (int i = 0; i < (c->hfft / 2 + 1) * STRAY; i++) v->stray[i] = rng_gauss(&v->r_phase);
+		v->stray_at = 0;
+	}
+	memset(v->soft_mem, 0, sizeof v->soft_mem);
+	v->soft_env = v->soft_cut = 0;
 	ola_start(&v->har, v->total / c->hhop + 2, v->total);
 	ola_start(&v->noi, v->total / c->nhop + 2, v->total);
 	if (c->split_band) ola_start(&v->mix, v->total / c->hhop + 1, v->total);
@@ -469,6 +498,15 @@ static void filter_step(sk_vocoder *v, int harmonic) {
 	}
 	for (int i = 0; i < anti; i++) x[n - 1 - i] = (w0 * a[causal + i] + w1 * b[causal + i]) * v->anti[i];
 	fft_forward(f, x, re, im);
+	if (harmonic && v->stray) { /* pulses that are all alike buzz; higher up their phase strays a little from one to the next */
+		const float *s[STRAY];
+		for (int i = 0; i < STRAY; i++) s[i] = v->stray + (size_t)((v->stray_at + i) % STRAY) * bins;
+		for (int k = 0; k < bins; k++)
+			im[k] += v->stray_most[k] * (STRAY_SMOOTH[0] * (s[0][k] + s[4][k]) + STRAY_SMOOTH[1] * (s[1][k] + s[3][k]) + STRAY_SMOOTH[2] * s[2][k]);
+		float *oldest = v->stray + (size_t)v->stray_at * bins;
+		for (int k = 0; k < bins; k++) oldest[k] = rng_gauss(&v->r_phase);
+		v->stray_at = (v->stray_at + 1) % STRAY;
+	}
 	sk_kern()->cexp_split(re, im, bins);
 	int at = sf * hop - n / 2;
 	window_in(src, v->total, at, f->win, n, x);
@@ -604,6 +642,24 @@ static float clearer(sk_vocoder *v, float x) {
 	return loud < 1.0f ? y * sqrtf(loud * sqrtf(loud)) : y;
 }
 
+static float pass(const float *c, float *z, float x) {
+	float y = c[0] * x + z[0];
+	z[0] = c[1] * x - c[3] * y + z[1] + 1e-20f;
+	z[1] = c[2] * x - c[4] * y;
+	return y;
+}
+
+/* docs/tts.js _deess: while s and sh are loud, what is above 5 kHz is turned down, and the very top a little always */
+static float softer(sk_vocoder *v, float x) {
+	if (!v->stray) return x;
+	float low = pass(v->soft_low, v->soft_mem[2], x), high = x - low, p = high * high;
+	v->soft_env += (p > v->soft_env ? 0.0408105f : 0.00059506f) * (p - v->soft_env); /* up in 1 ms, down in 70 */
+	float db = 10.0f * log10f(v->soft_env + 1e-12f), cut = 0.45f / (1.0f + expf(-(db + 28.0f) / 4.0f));
+	v->soft_cut += 0.0309276f * (cut - v->soft_cut); /* 120 Hz */
+	float y = low + high * (1.0f - v->soft_cut);
+	return pass(v->soft[1], v->soft_mem[1], pass(v->soft[0], v->soft_mem[0], y));
+}
+
 static float limit(float x) {
 	float a = fabsf(x);
 	if (a <= 0.75f) return x;
@@ -640,7 +696,7 @@ int sk_vocoder_read(sk_vocoder *v, int16_t *out, int max, volatile int *cancel) 
 			int k = (int)u, j = k + 1 < v->cells ? k + 1 : v->cells - 1;
 			if (k >= v->cells) k = v->cells - 1;
 			u -= k;
-			x = limit(v->gain * clearer(v, x * c->pre_gain * c->post_gain * ((1 - u) * v->g_total[k] + u * v->g_total[j])));
+			x = limit(v->gain * softer(v, clearer(v, x * c->pre_gain * c->post_gain * ((1 - u) * v->g_total[k] + u * v->g_total[j]))));
 		}
 		x *= 32767.0f;
 		out[i] = (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x < 0 ? x - 0.5f : x + 0.5f);

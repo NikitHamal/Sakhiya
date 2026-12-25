@@ -13,15 +13,12 @@ import onnxruntime as ort
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import convert_voice  # noqa: E402
-from engine import ROOT, VOICES as SKV_DIR, Params, Voice, library  # noqa: E402
+from engine import ROOT, Params, Voice, library  # noqa: E402
 
 MODELS = ROOT.parent / "docs/models"
-VOICES = {"laya": "sakhiya-laya", "lite": "micro-am2", "english": "sakhiya-laya-en"}
-if (MODELS / "sakhiya-laya-bi" / "config.json").is_file() and (SKV_DIR / "bilingual.skv").is_file():
-    VOICES["bilingual"] = "sakhiya-laya-bi"
+VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "micro-am2"}
 PHRASES = {
     "ne": ["n ʌ m ʌ s t̪ e | , | m e r o | n a m | s ʌ kʰ i j a | h o | .", "a m a", "k", "n e p a l | s u n d̪ ʌ r | d̪ e s | h o | ; | ts ʌ l ʌ n u | dz a u | ?"],
-    "en": ["h ə l oʊ , <sp> w ɜː l d .", "s t ɑːɹ t <sp> m ɛ n j uː", "b"],
     "bi81": ["n ʌ m ʌ s t̪ e ! a dz ʌ k o | m i t̪ ɪ ŋ | s t̪ ɑ ɹ t̪ | h u n tsʰ ʌ .", "h ə l oʊ , w ɜ ɹ l d̪ !"],
 }
 
@@ -139,7 +136,9 @@ def test_skv_dsp_config():
         print("ok " if ok_cfg else "BAD", f"singular sound_kind + lsk=8 + clear=False: split={got['split_band']} lsk={got['lifter_slope_k']} clear={got['clear_speech']}")
 
         # 2. Legacy config without lifter_slope_k / clear_speech keeps defaults (4.0, 1.0)
-        leg_cfg = read_skv_cfg(SKV_DIR / "english.skv")
+        skv_en = d / "en.skv"
+        convert_voice.main(src_en, skv_en)
+        leg_cfg = read_skv_cfg(skv_en)
         ok_leg = leg_cfg["split_band"] == 1.0 and leg_cfg["lifter_slope_k"] == 4.0 and leg_cfg["clear_speech"] == 1.0
         bad += not ok_leg
         print("ok " if ok_leg else "BAD", f"legacy defaults: split={leg_cfg['split_band']} lsk={leg_cfg['lifter_slope_k']} clear={leg_cfg['clear_speech']}")
@@ -148,7 +147,7 @@ def test_skv_dsp_config():
         sym = {s: i for i, s in enumerate(cfg_en["symbols"])}
         ids = [sym[t] for t in ["<bos>"] + "h ə l oʊ , <sp> w ɜː l d .".split() + ["<eos>"]]
         st = [1 if i in cfg_en["vowel_ids"] else 0 for i in ids]
-        w_lsk4_raw = say_skv(lib, SKV_DIR / "english.skv", ids, st, raw=1)
+        w_lsk4_raw = say_skv(lib, skv_en, ids, st, raw=1)
         w_lsk8_raw = say_skv(lib, skv_bi, ids, st, raw=1)
         ok_lsk = len(w_lsk4_raw) == len(w_lsk8_raw) > 0 and not np.allclose(w_lsk4_raw, w_lsk8_raw, atol=1e-3)
         bad += not ok_lsk
@@ -164,7 +163,7 @@ def test_skv_dsp_config():
         (nc_dir / "config.json").write_text(json.dumps(cfg_nc), encoding="utf-8")
         skv_nc = d / "en_nc.skv"
         convert_voice.main(nc_dir, skv_nc)
-        w_clear = say_skv(lib, SKV_DIR / "english.skv", ids, st, raw=0)
+        w_clear = say_skv(lib, skv_en, ids, st, raw=0)
         w_noclear = say_skv(lib, skv_nc, ids, st, raw=0)
         ok_clear = len(w_clear) == len(w_noclear) > 0 and not np.allclose(w_clear, w_noclear, atol=1e-3)
         bad += not ok_clear
@@ -180,6 +179,14 @@ def test_skv_dsp_config():
             bad += not ok_v2
             print("ok " if ok_v2 else "BAD", f"laya-v2 metadata: split={v2_cfg['split_band']} voiced_f={v2_cfg['has_voiced_f']} clear={v2_cfg['clear_speech']}")
     return bad
+
+
+def built_in(c, width):
+    """A decoder made for a lifter slope other than 4 has the difference in its numbers; the engine has the slope itself."""
+    i = np.concatenate([np.arange(c["cep_causal"]), 1 + np.arange(c["cep_anti"])])
+    by = np.ones(width, np.float32)
+    by[: len(i)] = (1 + i / (c.get("lifter_slope_k") or 4.0)) / (1 + i / 4.0)
+    return by[None]
 
 
 def snr(ref, x):
@@ -204,7 +211,7 @@ def main():
             sym = {s: i for i, s in enumerate(c["symbols"])}
             edge = [c["symbols"][i] for i in c["edge_ids"]]
             v = Voice(name, lib)
-            for text in PHRASES["en" if name == "english" else "bi81" if name == "bilingual" else "ne"]:
+            for text in PHRASES["ne" if v.lib.sk_symbols(v.h) == 61 else "bi81"]:
                 toks = [edge[0]] + text.split() + [edge[1]]
                 ids = [sym[t] for t in toks]
                 st = [1 if i in c["vowel_ids"] else 0 for i in ids]
@@ -212,19 +219,18 @@ def main():
                 mine = v.say(ids, st, raw=1)
                 peak = max(1e-9, np.abs(mine).max())
                 same = dur == [int(x) for x in v.debug("dur")]
-                eh, en, ef = np.abs(v.debug("h") - h).max(), np.abs(v.debug("n") - n).max(), np.abs(v.debug("f0") / f0 - 1).max()
+                eh, en, ef = np.abs(v.debug("h") - (h.reshape(len(f0), -1) * built_in(c, len(h) // len(f0))).reshape(-1)).max(), np.abs(v.debug("n") - n).max(), np.abs(v.debug("f0") / f0 - 1).max()
                 s = snr(wav, mine * np.dot(wav, mine) / np.dot(mine, mine))
-                # the breath gate of the English voice is normalised by its average, not by the finished utterance, hence the lower limit
-                ok = same and eh < 5e-3 and en < 5e-3 and ef < 1e-3 and s > (25 if name == "english" else 45)
+                ok = same and eh < 5e-3 and en < 5e-3 and ef < 1e-3 and s > 45
                 bad += not ok
                 print(f"{'ok ' if ok else 'BAD'} {lib.sk_cpu().decode()} {name:8} T={sum(dur):4} dur={same} h={eh:.1e} n={en:.1e} f0={ef:.1e} audio={s:.1f} dB peak={peak:.2f}")
     # reading in odd block sizes must not change a single sample
-    v = Voice("laya")
+    v = Voice("lite")
     ids, st = [2, 28, 45, 33, 45, 39, 24, 49, 3], [0, 0, 1, 0, 0, 0, 0, 1, 0]
     same = np.array_equal(v.say(ids, st, block=100000), v.say(ids, st, block=77))
     print("block size does not matter:", same)
     # the level control must not turn up the hiss of छ against its vowel
-    for name in ("laya", "lite"):
+    for name in VOICES:
         c = json.loads((MODELS / VOICES[name] / "config.json").read_text())
         sym = c["symbols"].index
         for word in ("tsʰ ʌ", "tsʰ u", "ts i", "s a", "g ʌ r tsʰ ʌ", "b ʌ s"):
@@ -234,7 +240,7 @@ def main():
             bad += up > 2
             print("ok " if up <= 2 else "BAD", f"hiss of {word}, {name}: {up:+.1f} dB against the vowel")
     bad += test_skv_dsp_config()
-    assert Voice("laya").lib.sk_load(b"SKV1garbage", 11) is None
+    assert Voice("lite").lib.sk_load(b"SKV1garbage", 11) is None
     return int(bad + (not same))
 
 

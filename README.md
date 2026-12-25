@@ -39,7 +39,7 @@ Synthesis runs in a Web Worker so the page stays smooth, and long text streams s
 
 ## Use it in NVDA
 
-`nvda/` holds an add-on that brings Sakhiya Laya and Sakhiya 2 Lite to the [NVDA](https://www.nvaccess.org/) screen reader, offline and fast enough for everyday use. It is a beta: see [nvda/README.md](nvda/README.md).
+`nvda/` holds an add-on that brings Sakhiya Laya Bilingual and Sakhiya 2 Lite to the [NVDA](https://www.nvaccess.org/) screen reader, offline and fast enough for everyday use. It is a beta: see [nvda/README.md](nvda/README.md).
 
 ## Repository
 

@@ -44,13 +44,13 @@ NE_PHRASES = """यसअघि दुई पटक बैठक बसेको
 |प्रहरीले तीन जनालाई पक्राउ गर्‍यो|आज बिहानदेखि पानी परिरहेको छ|सरकारले नयाँ बजेट ल्यायो|किसानले धान रोपे|नेपाली टोलीले खेल जित्यो|जम्मा तेह्र रुपैयाँ तिरे|कक्षामा सोह्र जना थिए|बैठक साढे तीन बजे सुरु हुन्छ
 |मन्त्रीले प्रश्नको जवाफ दिए|उनीहरू गाउँ फर्किए|दुर्घटनामा दुई जना घाइते भए|अस्पतालमा उपचार भइरहेको छ|विद्यार्थीले पुरस्कार पाए|राजनीतिक दलहरू छलफलमा जुटे|काठमाडौँको मौसम सफा छ|बजारमा तरकारीको भाउ बढ्यो
 |मलाई नेपाली गीत मन पर्छ|फोनको ब्याट्री सकियो|नयाँ सन्देश आएको छ|कृपया केही समय पर्खनुहोस्|चुनावको मिति घोषणा भयो|पहाडमा हिउँ परेको छ|हामी भोलि पोखरा जान्छौँ|उनले पुस्तक लेखेकी छन्""".replace("\n", "").split("|")
-SETS = (("english words", "laya", EN_WORDS), ("english phrases", "laya", EN_PHRASES), ("laya words", "laya", NE_WORDS), ("laya phrases", "laya", NE_PHRASES), ("lite words", "lite", NE_WORDS), ("lite phrases", "lite", NE_PHRASES))
+SETS = (("english words", "bilingual", EN_WORDS), ("english phrases", "bilingual", EN_PHRASES), ("bilingual words", "bilingual", NE_WORDS), ("bilingual phrases", "bilingual", NE_PHRASES), ("lite words", "lite", NE_WORDS), ("lite phrases", "lite", NE_PHRASES))
 # a letter is said after "the letter is", as nobody and no recogniser can tell one short sound without anything around it
 LETTERS = {"a": "a ay eh hey", "b": "b be bee", "c": "c see sea", "d": "d dee", "e": "e ee he", "f": "f ef eff", "g": "g gee", "h": "h aitch", "i": "i eye", "j": "j jay", "k": "k kay okay", "l": "l el ell", "m": "m em",
            "n": "n en", "o": "o oh", "p": "p pee pea", "q": "q queue cue", "r": "r are", "s": "s es ess", "t": "t tea tee", "u": "u you", "v": "v vee we", "w": "w", "x": "x ex", "y": "y why", "z": "z zed said"}
 NE_LETTERS = "अआइउएऐओऔकखगघचछजझटठडढतथदधनपफबभमयरलवशसह"
 LETTERS_LIMIT = 6
-LIMITS = {"english words": 11, "english phrases": 13, "laya words": 3, "laya phrases": 5, "lite words": 5, "lite phrases": 5}
+LIMITS = {"english words": 11, "english phrases": 13, "bilingual words": 3, "bilingual phrases": 5, "lite words": 5, "lite phrases": 5}
 
 
 def record():
@@ -61,7 +61,7 @@ def record():
     synth, out = sakhiya.SynthDriver(), {}
     say = lambda x: [CharacterModeCommand(True), x, CharacterModeCommand(False)] if len(x) == 1 else [x]  # noqa: E731
     player = fake_nvda.WavePlayer.last
-    for name, voice, lines in SETS + (("letters", "laya", ["the letter is"] + sorted(LETTERS)), ("laya letters", "laya", list(NE_LETTERS)), ("lite letters", "lite", list(NE_LETTERS))):
+    for name, voice, lines in SETS + (("letters", "bilingual", ["the letter is"] + sorted(LETTERS)), ("bilingual letters", "bilingual", list(NE_LETTERS)), ("lite letters", "lite", list(NE_LETTERS))):
         synth.voice = voice
         out[name] = []
         for line in lines:
@@ -142,7 +142,7 @@ def main():
     wrong = ["%s > %s" % (c, h) for c, h in zip(sorted(LETTERS), heard) if (re.findall("[a-z]+", h.lower()) or [""])[-1] not in LETTERS[c].split()]
     bad += len(wrong) > LETTERS_LIMIT
     print("%s letters: %d of 26 misheard (at most %d) %s" % ("ok  " if len(wrong) <= LETTERS_LIMIT else "FAIL", len(wrong), LETTERS_LIMIT, wrong))
-    for name, xs in (("letters", clips), ("laya letters", sounds["laya letters"]), ("lite letters", sounds["lite letters"])):
+    for name, xs in (("letters", clips), ("bilingual letters", sounds["bilingual letters"]), ("lite letters", sounds["lite letters"])):
         long = [np.sum(np.sqrt(np.mean(x[: len(x) // 240 * 240].reshape(-1, 240) ** 2, 1)) > 0.02) / 100.0 for x in xs]
         loud = [20 * np.log10(np.sqrt(np.mean(x[np.abs(x) > 0.02] ** 2))) for x in xs]
         fine = min(long) >= 0.2 and min(loud) > -20 and max(loud) - min(loud) < 5

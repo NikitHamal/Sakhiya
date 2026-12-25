@@ -1,7 +1,7 @@
 """Builds the NVDA add-on: python3 build.py  ->  build/sakhiya-VERSION.nvda-addon
 
 Needs mingw-w64 (both the 64 and 32 bit compilers), node, and Python with onnx and numpy. Parts already built are kept; --clean makes them again.
-Each voice in VOICES is converted from its exported ONNX folder under docs/models/ (containing config.json and ONNX weights), including docs/models/sakhiya-laya-bi for the unified bilingual voice.
+Each voice in VOICES is converted from its exported ONNX folder under docs/models/ (containing config.json and ONNX weights).
 """
 import re
 import shutil
@@ -13,8 +13,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ADDON, DRIVER, DOCS = HERE / "addon", HERE / "addon/synthDrivers/sakhiya", HERE.parent / "docs"
-VOICES = {"laya": "sakhiya-laya", "lite": "micro-am2", "english": "sakhiya-laya-en", "bilingual": "sakhiya-laya-bi"}
-OPTIONAL_VOICES = {}
+# to replace a voice, name its new folder here. The add-on sees from the file itself whether a voice knows English as well as Nepali
+VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "micro-am2"}
 KEEP = {".py", ".dll", ".skv", ".json", ".lex", ".txt", ".tsv", ".html", ".mo", ".ini", ".md", ""}
 sys.path.insert(0, str(HERE / "tools"))
 
@@ -32,24 +32,15 @@ def compile_po(po, mo):
     mo.write_bytes(struct.pack("<7I", 0x950412DE, 0, n, 28, 28 + 8 * n, 0, 28 + 16 * n) + heads[0] + heads[1] + body)
 
 
-def active_voices():
-    voices = dict(VOICES)
-    for voice, folder in OPTIONAL_VOICES.items():
-        if (DOCS / "models" / folder / "config.json").is_file():
-            voices[voice] = folder
-    return voices
-
-
 def main():
-    voices = active_voices()
-    made = [DRIVER / "sakhiya64.dll", DRIVER / "sakhiya32.dll", DRIVER / "data/english.lex"] + [DRIVER / f"voices/{v}.skv" for v in voices]
+    made = [DRIVER / "sakhiya64.dll", DRIVER / "sakhiya32.dll", DRIVER / "data/english.lex"] + [DRIVER / f"voices/{v}.skv" for v in VOICES]
     if "--clean" in sys.argv:
         for f in made:
             f.unlink(missing_ok=True)
     for bits in ("64", "32"):
         if not (DRIVER / f"sakhiya{bits}.dll").exists():
             subprocess.run(["sh", str(HERE / "engine/build.sh"), "win" + bits], check=True)
-    for voice, folder in voices.items():
+    for voice, folder in VOICES.items():
         if not (DRIVER / f"voices/{voice}.skv").exists():
             src = DOCS / "models" / folder
             if not (src / "config.json").is_file():
@@ -73,6 +64,8 @@ def main():
     out.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for f in sorted(ADDON.rglob("*")):
+            if f.suffix == ".skv" and f.stem not in VOICES:
+                continue  # left over from an earlier version
             if f.is_file() and "__pycache__" not in f.parts and f.suffix in KEEP:
                 z.write(f, f.relative_to(ADDON).as_posix())
     print(out, "%.1f MB" % (out.stat().st_size / 1e6))

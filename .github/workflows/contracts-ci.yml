@@ -61,9 +61,7 @@ jobs:
         run: python3 -c "import sys; sys.path.insert(0, 'nvda/tools'); import build_text; build_text.english()"
       - name: Convert SKV voice models
         run: |
-          python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya nvda/addon/synthDrivers/sakhiya/voices/laya.skv
           python3 nvda/tools/convert_voice.py docs/models/micro-am2 nvda/addon/synthDrivers/sakhiya/voices/lite.skv
-          python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya-en nvda/addon/synthDrivers/sakhiya/voices/english.skv
           python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya-bi nvda/addon/synthDrivers/sakhiya/voices/bilingual.skv
       - name: Run NVDA text front-end tests
         run: python3 nvda/tests/test_text.py

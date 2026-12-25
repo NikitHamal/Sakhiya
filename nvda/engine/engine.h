@@ -12,8 +12,8 @@ const sk_kernels *sk_kern(void);
 
 typedef struct {
 	int sr, hop, hfft, hhop, nfft, nhop, causal, anti, ncep, sharpen_from, sharpen_to, split_band, has_voiced_f, clear_speech;
-	float limit, f0_min, f0_max, adaptive_lifter, lifter_slope_k, noise_cap_db, sharpen, noise_scale, open_limit, consonant_limit, jitter, shimmer, breath_depth,
-	    breath_kappa, pre_gain, post_gain;
+	float limit, f0_min, f0_max, adaptive_lifter, noise_cap_db, sharpen, noise_scale, open_limit, consonant_limit, jitter, shimmer, breath_depth,
+	    breath_kappa, pre_gain, post_gain, lifter_slope_k, phase_noise, phase_from, phase_full;
 } sk_vocoder_cfg;
 
 typedef struct {
@@ -49,11 +49,14 @@ typedef struct {
 	int cells, c_energy, c_level, c_smooth, c_floor, c_total;
 	double phase;
 	int cycle;
-	sk_rng r_jitter, r_noise, r_band;
+	sk_rng r_jitter, r_noise, r_band, r_phase;
 	float pitch, gain, gate_norm;
 	int raw;
 	float tone[2][5], tone_mem[2][2], tone_in, tone_out; /* clearer consonants */
 	int clear;
+	float *stray, *stray_most; /* how far the phase strays, now and in the sub-frames around it, and by how much at each frequency */
+	int stray_at;
+	float soft_low[5], soft[2][5], soft_mem[3][2], soft_env, soft_cut; /* softer hisses */
 	sk_fft fh, fn;
 	float *lift, *anti, *nlift, *rumble, *scratch;
 } sk_vocoder;
@@ -67,6 +70,8 @@ void sk_vocoder_free(sk_vocoder *v);
 /* ---- network ---- */
 
 #define SK_MAX_BLOCKS 8
+#define ATTACK 5
+#define GLIDE 5
 
 /* the weights are floats (w), or as in the file 8-bit numbers (q) with a scale for each input or each output; either way packed in panels */
 typedef struct {
@@ -102,6 +107,7 @@ struct sk_voice {
 	volatile int cancel;
 	int ch, symbols, stresses, conv, dur_ch, dur_norm_first, comma_id, comma_min;
 	float *table, *tokens, *stress, *enc_voice, *dec_voice;
+	float *attack, *glide; /* only in some voices: how much softer the first frames of a sound with pitch are, and the weights that smooth the pitch */
 	stack enc, pros, aco;
 	linear dur1, dur2, dur_out, frame_pos, pros_head, pros_proj, harm, noise;
 	norm durn1, durn2;

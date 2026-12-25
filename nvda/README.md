@@ -1,17 +1,17 @@
 # Sakhiya for NVDA
 
-An add-on that gives the [NVDA](https://www.nvaccess.org/) screen reader fast, natural Nepali and English voices: **Sakhiya Laya Bilingual** (unified Nepali & English in one voice), **Sakhiya Laya**, and the tiny **Sakhiya 2 Lite**, with Sakhiya Laya EN for English. The help for users is in [addon/doc/en/readme.html](addon/doc/en/readme.html) and [addon/doc/ne/readme.html](addon/doc/ne/readme.html).
+An add-on that gives the [NVDA](https://www.nvaccess.org/) screen reader two fast, natural voices: **Sakhiya Laya Bilingual**, which reads Nepali and English, and the tiny **Sakhiya 2 Lite** for Nepali on old computers. The help for users is in [addon/doc/en/readme.html](addon/doc/en/readme.html) and [addon/doc/ne/readme.html](addon/doc/ne/readme.html).
 
-**Status:** 0.9, not yet tried in a real NVDA. It is tested with NVDA's own driver classes, a pretend sound card and the real DLLs on Windows Python 3.7, 3.11, 3.13 and 3.14 under Wine.
+**Status:** 0.10, not yet tried in a real NVDA. It is tested with NVDA's own driver classes, a pretend sound card and the real DLLs on Windows Python 3.7, 3.11, 3.13 and 3.14 under Wine.
 
 ## Build
 
 ```sh
-python3 build.py          # -> build/sakhiya-0.9.1.nvda-addon
+python3 build.py          # -> build/sakhiya-0.10.0.nvda-addon
 python3 build.py --clean  # the same, from nothing
 ```
 
-It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. The DLLs, voices and English lexicon are made from this repository and are not checked in. Each voice in `VOICES` is converted from its exported ONNX folder under `../docs/models/` (`sakhiya-laya`, `micro-am2`, `sakhiya-laya-en`, `sakhiya-laya-bi`).
+It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. The DLLs, voices and English lexicon are made from this repository and are not checked in. Each voice in `VOICES` is converted from its exported ONNX folder under `../docs/models/` (`sakhiya-laya-bi`, `micro-am2`). To replace a voice, change its folder there: the add-on sees from the number of symbols in the file whether a voice knows English too.
 
 ## How it works
 
@@ -25,7 +25,7 @@ It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. Th
 | `tools/build_text.py` | `text/nepali.py` from the training repository's rules, the English lexicon, and the tables the website shares. |
 | `tools/build_words.py` | Puts `names.txt` (Nepali names in English letters), `words.txt` and British spellings into the English lexicon. To fix how a name is said, add it to `names.txt`, then run this and `build_text.py`. |
 
-A phrase with any Devanagari goes to the Nepali voice, English words included. A phrase only in Latin letters goes to the English voice, unless it looks like Nepali typed in English letters.
+The bilingual voice says everything itself. Lite knows only Nepali: a phrase with any Devanagari goes to it, English words included, and a phrase only in Latin letters goes to the bilingual voice, unless it looks like Nepali typed in English letters.
 
 Above 1.25 times normal speed the engine makes speech at 1.25 and shortens the finished frames. At 2 times this gave 15% character errors when read back by Shrota ASR, against 40% when the network itself was asked to speak that fast.
 
@@ -35,10 +35,10 @@ Time from NVDA's `speak` to the first sound handed to the player, on a 4 core 2.
 
 | | short word | sentence of ten words | said before |
 |---|---|---|---|
-| Sakhiya 2 Lite | 5 ms | 9 ms | under 1 ms |
-| Sakhiya Laya | 11 ms | 33 ms | under 1 ms |
+| Sakhiya 2 Lite | 4 ms | 8 ms | under 1 ms |
+| Sakhiya Laya Bilingual | 12 ms | 36 ms | under 1 ms |
 
-NVDA's own sound buffer comes on top. On one core without AVX2, a long Laya sentence takes about 110 ms, so Lite is the one for old computers.
+NVDA's own sound buffer comes on top. On one core without AVX2, a sentence of ten words takes the bilingual voice about 180 ms, so Lite is the one for old computers.
 
 ## Test
 
