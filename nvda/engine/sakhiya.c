@@ -745,7 +745,7 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 		int fr = (int)floorf(frames + 0.5f);
 		fr = fr < 1 ? 1 : fr;
 		if (!sound && !edge && !(out[i * 2 + 1] > 0.0f)) fr = 0;
-		if (id == v->comma_id && i > 0 && i < n - 2) {
+		if ((id == v->comma_id || (p->hidden > 0 && i == p->hidden && !sound && !edge)) && i > 0 && i < n - 2) {
 			int least = (int)floorf(v->comma_min * p->pause / (speed > 1.0f ? speed : 1.0f) + 0.5f);
 			if (fr < least) fr = least;
 		}

@@ -131,6 +131,15 @@ try:
     got, secs, _ = speak(["a"])
     kinds = [it[0] for it in dispatched[-1]]
     check("standalone letter routes to characters", kinds == ["characters"] and secs > 0 and got == ["done"], (kinds, secs, got))
+    for seq, want in (
+        ([PitchCommand(offset=30), "A", PitchCommand()], ["done"]),
+        ([LangChangeCommand("en"), "a"], ["done"]),
+        ([IndexCommand(1), PitchCommand(offset=30), "A", PitchCommand(), IndexCommand(2)], [1, 2, "done"]),
+    ):
+        dispatched.clear()
+        got, secs, _ = speak(seq)
+        kinds = [it[0] for it in dispatched[-1]]
+        check("command-wrapped letter routes to characters: %r" % (seq,), "characters" in kinds and secs > 0 and got == want, (kinds, secs, got))
 finally:
     synth._speaker.speak = _orig_speak
 for c in "कठnews":  # typed letters: heard at once, long enough to tell, and not said three times

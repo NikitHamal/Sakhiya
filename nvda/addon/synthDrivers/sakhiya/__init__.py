@@ -111,13 +111,20 @@ class SynthDriver(BaseDriver):
     def speak(self, speechSequence):
         own = "ne" if languageHandler.getLanguage().startswith("ne") else "en"
         items, change = [], {}
-        kind, parts, fallback, split = "text", [], own, False
+        kind, parts, fallback = "text", [], own
+        has_char_mode = any(isinstance(item, CharacterModeCommand) for item in speechSequence)
+        all_text = "".join(
+            item if isinstance(item, str) else item.text
+            for item in speechSequence
+            if isinstance(item, str) or (isinstance(item, PhonemeCommand) and item.text)
+        ).strip()
+        single_char = not has_char_mode and len(all_text) == 1 and not unicodedata.category(all_text).startswith("P")
 
-        def flush(final=False):
+        def flush():
             if not parts:
                 return
             words = "".join(p for p in parts if not isinstance(p, int)).strip()
-            standalone = final and not split and not items and len(words) == 1 and not unicodedata.category(words).startswith("P")
+            standalone = single_char and len(words) == 1
             items.append(("characters" if standalone else kind, list(parts), self._settings(change, fallback)))
             del parts[:]
 
@@ -128,21 +135,17 @@ class SynthDriver(BaseDriver):
                 parts.append(int(item.index))
             elif isinstance(item, CharacterModeCommand):
                 flush()
-                split = True
                 kind = "characters" if item.state else "text"
             elif isinstance(item, LangChangeCommand):
-                split = True
                 lang = own if not item.lang else "ne" if item.lang.lower().startswith("ne") else "en"
                 if lang != fallback:
                     flush()
                     fallback = lang
             elif isinstance(item, BreakCommand):
                 flush()
-                split = True
                 items.append(("break", item.time))
             elif isinstance(item, (PitchCommand, RateCommand, VolumeCommand)):
                 flush()
-                split = True
                 if item.isDefault:
                     change.pop(item.settingName, None)
                 else:
@@ -152,7 +155,7 @@ class SynthDriver(BaseDriver):
                     parts.append(item.text)
             else:
                 log.debugWarning("Sakhiya does not know %r" % (item,))
-        flush(final=True)
+        flush()
         self._speaker.speak(items)
 
     def cancel(self):
