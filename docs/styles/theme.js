@@ -14,7 +14,7 @@
     document.documentElement.dataset.theme = value;
     document.documentElement.style.colorScheme = value;
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = value === 'dark' ? '#171715' : '#faf9f5';
+    if (meta) meta.content = value === 'dark' ? '#0F0D0B' : '#FDFCFA';
     document.querySelectorAll('[data-theme-toggle]').forEach(function (button) {
       var label = value === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
       button.setAttribute('aria-label', label);
@@ -27,7 +27,8 @@
     if (!event.target.closest('[data-theme-toggle]')) return;
     var value = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     try { localStorage.setItem(key, value); } catch (_) {}
-    apply(value);
+    if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(function () { apply(value); });
+    else apply(value);
   });
   window.addEventListener('storage', function (event) { if (event.key === key || event.key === null) apply(read()); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup, { once: true }); else setup();

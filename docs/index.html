@@ -1,140 +1,141 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-site="sakhiya">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sakhiya · सखिया — Nepali and English text-to-speech in the browser</title>
 <meta name="description" content="Sakhiya is a family of small Nepali and English text-to-speech models that run entirely in the browser. Research preview: nine models from 55 KB to 10.5 MB, free to use.">
-<meta name="theme-color" content="#faf9f5">
+<meta name="theme-color" content="#FDFCFA">
 <meta property="og:title" content="Sakhiya · Nepali and English text-to-speech in the browser">
 <meta property="og:description" content="Nine small Nepali and English voices, 55 KB to 10.5 MB. Runs on the device, nothing is uploaded.">
 <meta property="og:type" content="website">
-<script src="styles/theme.js?v=112"></script>
-<link rel="icon" href="styles/mark.svg">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="m3e.css?v=112">
-<link rel="stylesheet" href="styles/workspace.css?v=125">
+<script src="styles/theme.js?v=130"></script>
+<link rel="icon" href="styles/mark.svg">
+<link rel="stylesheet" href="m3e.css?v=130">
+<link rel="stylesheet" href="styles/workspace.css?v=130">
 </head>
 <body class="studio">
 <button class="skip" onclick="document.getElementById('content').focus()">Skip to content</button>
-<header class="appbar" id="appbar"><div class="appbar-in">
-  <a class="brand" href="#studio" aria-label="Sakhiya home"><img alt="" src="styles/mark.svg" width="34" height="34"><span>Sakhiya</span></a>
-  <nav class="tabs" aria-label="Sections">
-    <a href="#studio" class="on"><b>Studio</b></a>
-    <a href="compare.html"><b>Compare</b></a>
-    <a href="#models"><b>Models</b></a>
-    <a href="integrate.html"><b>Docs</b></a>
-  </nav>
-
-  <div class="tools">
-    <a href="https://github.com/NikitHamal/Sakhiya" aria-label="Sakhiya on GitHub" title="Sakhiya on GitHub">
-      <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-    </a>
-    <button type="button" id="theme" data-theme-toggle aria-label="Switch to dark theme">
-      <svg class="moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
-      <svg class="sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
-    </button>
-  </div>
-</div></header>
-<main tabindex="-1" id="content">
+<div class="app">
+  <header class="nav" id="appbar">
+    <a class="brand" href="#studio" aria-label="Sakhiya home"><img alt="" src="styles/mark.svg" width="28" height="28"><span>Sakhiya</span></a>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#studio" aria-current="page"><span class="pill"><span class="ms i-graphic_eq" aria-hidden="true"></span><span class="ms i-graphic_eq_f f" aria-hidden="true"></span></span>Studio</a>
+      <a href="compare.html"><span class="pill"><span class="ms i-headphones" aria-hidden="true"></span><span class="ms i-headphones_f f" aria-hidden="true"></span></span>Compare</a>
+      <a href="#models"><span class="pill"><span class="ms i-voice" aria-hidden="true"></span><span class="ms i-voice_f f" aria-hidden="true"></span></span>Models</a>
+      <a href="integrate.html"><span class="pill"><span class="ms i-code" aria-hidden="true"></span><span class="ms i-code_f f" aria-hidden="true"></span></span>Docs</a>
+    </nav>
+    <div class="tools">
+      <a class="icon-btn" href="https://github.com/NikitHamal/Sakhiya" aria-label="Sakhiya on GitHub" title="GitHub"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+      <button class="icon-btn" type="button" id="theme" data-theme-toggle aria-label="Switch to dark theme"><span class="ms i-dark_mode moon" aria-hidden="true"></span><span class="ms i-light_mode sun" aria-hidden="true"></span></button>
+    </div>
+  </header>
+  <div class="page">
+  <main tabindex="-1" id="content">
 <section id="studio" class="on">
-  <div class="lead"><div><h1>Speech studio</h1><p>Turn Nepali and English text into speech, right in your browser.</p></div></div>
   <div class="split">
-    <div class="card editor">
-      <div class="toolbar">
-        <h2><label for="text">Text input</label></h2>
-        <details class="examples"><summary>Examples <span class="ms i-expand_more" aria-hidden="true"></span></summary>
-          <div id="presets"></div>
+    <div class="pane editor">
+      <div class="title-row">
+        <h1><label for="text">Speech studio</label></h1>
+        <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+          <div class="pop" id="presets"></div>
         </details>
-        <button id="clearText" class="icon-btn" aria-label="Clear text" title="Clear text"><span class="ms i-delete" aria-hidden="true"></span></button>
+        <button type="button" id="clearText" class="icon-btn xs" aria-label="Clear text" title="Clear text"><span class="ms i-delete" aria-hidden="true"></span></button>
       </div>
-      <textarea id="text" lang="ne" rows="6" spellcheck="false" placeholder="यहाँ नेपाली लेख्नुहोस्…" aria-label="Text to speak"></textarea>
-      <div class="editor-info"><span>नेपाली <span>·</span> Romanized Nepali <span>·</span> English</span><span><span id="count">0</span> characters</span></div>
-      <div class="transport">
-        <button class="btn filled" id="go"><span class="ms i-play_arrow" aria-hidden="true"></span><span id="golbl">Speak</span></button>
-        <kbd>Ctrl ↵</kbd>
-        <div class="export-split" id="exportSplit" hidden>
-          <a class="btn tonal" id="dl" role="button" aria-disabled="true"><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></a>
-          <select class="export-fmt" id="exportFmt" aria-label="Export audio format">
-            <option value="wav">WAV</option>
-            <option value="mp3">MP3</option>
-            <option value="opus">Opus</option>
-          </select>
-        </div>
-      </div>
+      <textarea id="text" lang="ne" rows="5" spellcheck="false" placeholder="यहाँ नेपाली लेख्नुहोस्…" aria-label="Text to speak"></textarea>
       <div class="lang-notice" id="langNotice" role="status" aria-live="polite" hidden>
-        <p class="lang-notice-tx" id="langNoticeText">Sakhiya Laya EN speaks English text. Your Nepali draft is preserved.</p>
-        <div class="lang-notice-actions">
-          <button class="lang-notice-btn primary" id="switchNeVoice" type="button">Switch to Nepali voice</button>
-          <button class="lang-notice-btn" id="tryEnExample" type="button">Try English example</button>
-        </div>
+        <p id="langNoticeText">Sakhiya Laya EN speaks English text. Your Nepali draft is preserved.</p>
+        <button class="btn xs tonal" id="switchNeVoice" type="button">Switch to Nepali voice</button>
+        <button class="btn xs" id="tryEnExample" type="button">Try English example</button>
       </div>
-      <div class="status" aria-live="polite"><span id="mdl" hidden><i></i></span><span id="rtf" hidden><i></i></span></div>
       <p id="msg" role="status"></p>
-      <div class="deva-preview" id="devaPreview" hidden>
-        <span class="deva-preview-lbl" id="devaPreviewLabel">Devanagari preview</span>
-        <p class="deva-preview-tx" id="devaPreviewText" lang="ne"></p>
+      <div class="transport">
+        <button type="button" class="btn md filled" id="go" title="Ctrl + Enter"><span class="ms i-play_arrow" aria-hidden="true"></span><span id="golbl">Speak</span></button>
+        <div class="state-line" aria-live="polite">
+          <span id="mdl" hidden><i></i></span><span id="rtf" hidden><i></i></span>
+          <m3-wave id="loadWave" hidden></m3-wave>
+        </div>
+        <span class="time count" title="Characters"><span id="count">0</span><span class="sr-only"> characters</span></span>
       </div>
       <div class="player" id="player" hidden>
         <div class="player-row">
-          <div class="player-btns">
-            <button class="player-btn primary" id="playerToggle" type="button" aria-label="Pause"><span class="ms i-pause" aria-hidden="true"></span></button>
-            <button class="player-btn" id="playerReplay" type="button" aria-label="Replay"><span class="ms i-restart_alt" aria-hidden="true"></span></button>
+          <button class="icon-btn filled" id="playerToggle" type="button" aria-label="Pause"><span class="ms i-pause" aria-hidden="true"></span></button>
+          <button class="icon-btn tonal" id="playerReplay" type="button" aria-label="Replay" title="Replay"><span class="ms i-restart_alt" aria-hidden="true"></span></button>
+          <div class="seek">
+            <m3-wave id="playerWave" seek></m3-wave>
+            <input id="playerScrub" type="range" min="0" max="1000" value="0" step="1" aria-label="Audio progress">
           </div>
-          <div class="player-scrub-wrap">
-            <input class="player-scrub" id="playerScrub" type="range" min="0" max="1000" value="0" step="1" aria-label="Audio progress">
-          </div>
-          <span class="player-time" id="playerTime">0:00 / 0:00</span>
+          <span class="time" id="playerTime">0:00 / 0:00</span>
         </div>
-        <p class="player-meta" id="playerMeta"></p>
+        <div class="player-row">
+          <p class="small muted" id="playerMeta"></p>
+          <div class="split-btn" id="exportSplit" hidden>
+            <a class="btn tonal" id="dl" role="button" aria-disabled="true"><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></a>
+            <span class="split-end"><select id="exportFmt" aria-label="Export audio format">
+              <option value="wav">WAV</option>
+              <option value="mp3">MP3</option>
+              <option value="opus">Opus</option>
+            </select><span class="ms i-expand_more" aria-hidden="true"></span></span>
+          </div>
+        </div>
+        <div class="deva-preview" id="devaPreview" hidden>
+          <span class="small" id="devaPreviewLabel">Devanagari preview</span>
+          <p id="devaPreviewText" lang="ne"></p>
+        </div>
       </div>
     </div>
-    <aside class="card settings">
-      <div class="sidebar-tabs seg" role="tablist" aria-label="Studio sidebar">
-        <button type="button" id="tabSettings" class="on" role="tab" aria-selected="true" aria-controls="settingsPanel">Settings</button>
+    <aside class="pane settings">
+      <div class="seg" role="tablist" aria-label="Studio sidebar">
+        <button type="button" id="tabSettings" class="on" role="tab" aria-selected="true" aria-controls="settingsPanel">Voice</button>
         <button type="button" id="tabHistory" role="tab" aria-selected="false" aria-controls="historyPanel">History <span class="tab-badge" id="historyCount" hidden>0</span></button>
       </div>
-      <div id="settingsPanel" class="sidebar-panel" role="tabpanel" aria-labelledby="tabSettings">
-        <div class="toolbar"><h2>Voice model</h2><a href="#models">Details ↗</a></div>
-        <div id="tiers" role="radiogroup" aria-label="Voice model"></div>
-        <div class="toolbar"><h2>Voice settings</h2><button id="reset"><span class="ms i-restart_alt" aria-hidden="true"></span>Reset</button></div>
+      <div id="settingsPanel" role="tabpanel" aria-labelledby="tabSettings">
+        <details class="menu voice-menu" id="voiceMenu">
+          <summary class="state" aria-label="Choose a voice model"><span class="shape" id="voiceShape" aria-hidden="true"></span><span class="tx"><b id="voiceName">Voice</b><small id="voiceMeta"></small></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+          <div class="pop" id="tiers" role="radiogroup" aria-label="Voice model"></div>
+        </details>
         <div id="primarySliders"></div>
-        <details class="fold" id="prosody"><summary>More controls<span class="ms i-expand_more" aria-hidden="true"></span></summary><div id="sliders"></div></details>
-        <p class="control-hint" id="controlHint" aria-live="polite" hidden></p>
+        <p class="small muted" id="controlHint" aria-live="polite" hidden></p>
+        <button type="button" class="btn xs" id="reset"><span class="ms i-restart_alt" aria-hidden="true"></span>Reset</button>
       </div>
-      <div id="historyPanel" class="sidebar-panel" role="tabpanel" aria-labelledby="tabHistory" hidden>
-        <p class="history-notice" id="historyNotice" role="status" aria-live="polite" hidden></p>
-        <div id="historyList" class="history-list" aria-live="polite"></div>
-        <div class="history-footer" id="historyFooter">
-          <span class="history-usage" id="historyUsage">0 takes · 0 B</span>
-          <button type="button" class="btn text" id="clearHistory" hidden>Clear history</button>
+      <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
+        <p class="small muted" id="historyNotice" role="status" aria-live="polite" hidden></p>
+        <div id="historyList" class="joined" aria-live="polite"></div>
+        <div class="title-row" id="historyFooter">
+          <span class="small muted grow" id="historyUsage">0 takes · 0 B</span>
+          <button type="button" class="btn xs" id="clearHistory" hidden>Clear history</button>
         </div>
       </div>
     </aside>
   </div>
-  <details class="fold" id="storagecard"><summary><span class="ms i-download_done" aria-hidden="true"></span>Device storage <span id="storageTotal"></span><span class="ms i-expand_more" aria-hidden="true"></span></summary>
-    <div id="storage"></div><button class="btn text" id="clearModels">Remove all models</button>
-  </details>
 </section>
 
 <section id="models">
-  <div class="lead"><div><h1>Voice models</h1><p>Nine on-device models from 55 KB to 10.5 MB spanning Nepali and English voices. Choose a model to try in Studio.</p></div></div>
+  <div class="title-row"><h1>Voice models</h1></div>
   <div class="gallery" id="modelList"></div>
-  <div class="card" ><div class="card-h"><span class="ms i-code" aria-hidden="true"></span><h2>Use them in your own app</h2></div>
-  <p class="muted">Weights are published as ONNX files on the <a href="https://github.com/NikitHamal/Sakhiya/releases/latest" rel="noopener">releases page</a>. The <a href="integrate.html">integration guide</a> covers the JavaScript SDK, self-hosting and model options.</p></div>
-</section>
-<section id="about">
-  <div class="lead"><div><h1>About Sakhiya</h1><p>On-device speech synthesis for Nepali.</p></div></div>
-  <div class="gallery about">
-    <div class="card hero-card"><div class="card-h"><span class="ms i-info" aria-hidden="true"></span><h2>Research preview</h2></div><p>Sakhiya is an ongoing attempt to build good Nepali speech that fits on a phone. The models here are early releases. They are free to use, and they will change as the research moves on.</p></div>
-    <div class="card"><div class="card-h"><span class="ms i-lock" aria-hidden="true"></span><h2>Private by design</h2></div><p class="muted">Synthesis runs in WebAssembly in a background thread of your browser. Your text never leaves the page, and models are cached on your device after the first download.</p></div>
-    <div class="card"><div class="card-h"><span class="ms i-menu_book" aria-hidden="true"></span><h2>License</h2></div><p class="muted">Code is MIT. Model weights are under the <a href="https://github.com/NikitHamal/Sakhiya/blob/main/LICENSE-MODELS.md" rel="noopener">Sakhiya Preview Model License</a>: free for personal, educational and commercial use with attribution, no redistribution of modified weights, no impersonation.</p></div>
-    <div class="card"><div class="card-h"><span class="ms i-code" aria-hidden="true"></span><h2>Source</h2></div><p class="muted"><a href="https://github.com/NikitHamal/Sakhiya" rel="noopener">github.com/NikitHamal/Sakhiya</a> · <a href="https://github.com/NikitHamal/Sakhiya/issues" rel="noopener">Report an issue</a></p></div>
+  <div class="under">
+    <details class="pane fold" id="storagecard"><summary><span class="ms i-download_done" aria-hidden="true"></span>On this device <span class="muted" id="storageTotal"></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+      <div id="storage" class="joined"></div><button type="button" class="btn xs" id="clearModels">Remove all models</button>
+    </details>
+    <div class="pane"><h2>Use them in your own app</h2>
+    <p class="muted">Weights are published as ONNX files on the <a href="https://github.com/NikitHamal/Sakhiya/releases/latest" rel="noopener">releases page</a>. The <a href="integrate.html">integration guide</a> covers the JavaScript SDK, self-hosting and model options.</p></div>
   </div>
 </section>
-</main>
-<footer><span><span class="ms i-lock" aria-hidden="true"></span>Text stays on your device</span><a href="#about">About Sakhiya</a><a href="integrate.html#license">License</a></footer>
+<section id="about">
+  <div class="title-row"><h1>About Sakhiya</h1></div>
+  <div class="about">
+    <div class="pane wide"><h2>Research preview</h2><p>Sakhiya is an ongoing attempt to build good Nepali speech that fits on a phone. The models here are early releases. They are free to use, and they will change as the research moves on.</p></div>
+    <div class="pane"><span class="ms i-lock" aria-hidden="true"></span><h2>Private by design</h2><p class="muted">Synthesis runs in WebAssembly in a background thread of your browser. Your text never leaves the page, and models are cached on your device after the first download.</p></div>
+    <div class="pane"><span class="ms i-menu_book" aria-hidden="true"></span><h2>License</h2><p class="muted">Code is MIT. Model weights are under the <a href="https://github.com/NikitHamal/Sakhiya/blob/main/LICENSE-MODELS.md" rel="noopener">Sakhiya Preview Model License</a>: free for personal, educational and commercial use with attribution, no redistribution of modified weights, no impersonation.</p></div>
+    <div class="pane"><span class="ms i-code" aria-hidden="true"></span><h2>Source</h2><p class="muted"><a href="https://github.com/NikitHamal/Sakhiya" rel="noopener">github.com/NikitHamal/Sakhiya</a><br><a href="https://github.com/NikitHamal/Sakhiya/issues" rel="noopener">Report an issue</a></p></div>
+  </div>
+</section>
+  </main>
+  <footer class="foot"><span><span class="ms i-lock" aria-hidden="true"></span>Text stays on your device</span><a href="#about">About Sakhiya</a><a href="integrate.html#license">License</a></footer>
+  </div>
+</div>
 <noscript><p style="padding:24px">Sakhiya needs JavaScript to run the speech models in your browser.</p></noscript>
-<script src="nav.js?v=94"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=135"></script><script src="history.js?v=1"></script><script src="app.js?v=125"></script><script src="studio.js?v=114"></script>
+<script src="nav.js?v=130"></script><script src="m3e.js?v=130"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=135"></script><script src="history.js?v=1"></script><script src="app.js?v=130"></script><script src="studio.js?v=130"></script>
 </body>
 </html>

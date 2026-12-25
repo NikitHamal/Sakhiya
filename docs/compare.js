@@ -272,8 +272,8 @@
     b.querySelector(".ms").className = st.seqPlaying ? "ms i-stop" : "ms i-playlist_play";
     const isDuel = st.mode === "duel";
     b.lastElementChild.textContent = st.seqPlaying
-      ? (isDuel ? "Stop A & B" : "Stop All")
-      : (isDuel ? "Play A & B" : "Play All");
+      ? (isDuel ? "Stop A and B" : "Stop all")
+      : (isDuel ? "Play A and B" : "Play all");
   }
 
   function renderCats() {
@@ -286,7 +286,7 @@
       box.innerHTML = "";
       box.dataset.lang = st.lang;
       btns = sents.map((s, i) => {
-        const b = el("button", "cat-chip", s.cat);
+        const b = el("button", "chip", s.cat);
         b.type = "button";
         b.setAttribute("role", "tab");
         b.dataset.sentId = s.id;
@@ -382,28 +382,12 @@
       const card = el("div", "mcard" + (m.featured ? " featured" : ""));
       card.dataset.key = key; card.dataset.url = url;
       card.innerHTML = `
-        <div class="mcard-h">
-          <div class="mcard-title">
-            <span class="kbd-tag">${idx + 1}</span>
-            <h2>${m.label}</h2>
-            <span class="badge ${m.badgeCls}">${m.badge}</span>
-          </div>
-          <span class="badge">${m.size}</span>
+        <button class="play-btn" type="button" aria-label="Play ${m.label}"><span class="ms i-play_arrow" aria-hidden="true"></span></button>
+        <div class="mcard-b">
+          <div class="mcard-h"><h2>${m.label}</h2>${m.badgeCls ? `<span class="tag">${m.badge}</span>` : ""}<span class="small muted meta">${m.size}, ${m.params} params</span></div>
+          <div class="track"><div class="track-fill"></div></div>
+          <div class="track-time small muted"><span class="t-cur">0:00</span><span class="kbd-tag">${idx + 1}</span><span>${c ? fmtTime(c.dur) : "No clip"}</span></div>
         </div>
-        <div class="mcard-meta">
-          <span>${m.params} params</span>
-          <span>·</span>
-          <span>24 kHz</span>
-          ${c ? `<span>·</span><span>${c.dur.toFixed(1)}s</span>` : ""}
-        </div>
-        <div class="player">
-          <button class="play-btn" type="button" aria-label="Play ${m.label}"><span class="ms i-play_arrow" aria-hidden="true"></span></button>
-          <div class="track-wrap">
-            <div class="track"><div class="track-fill"></div></div>
-            <div class="track-time"><span class="t-cur">0:00</span><span>${c ? fmtTime(c.dur) : "—"}</span></div>
-          </div>
-        </div>
-        <div class="hint">${m.note}</div>
       `;
       if (c) bindTrack(card, key, url, c.file);
       grid.appendChild(card);
@@ -415,6 +399,8 @@
     const m = MODELS.find(x => x.id === id);
     return m ? `${m.label} (${m.size})` : id;
   }
+
+  const nameFor = id => (MODELS.find(x => x.id === id) || { label: id }).label;
 
   function populatePickers() {
     const models = modelsForLang(st.lang);
@@ -457,27 +443,19 @@
       const card = el("div", "duel-card" + (curVote && curVote.winner === id ? " picked" : ""));
       card.dataset.key = key; card.dataset.url = url;
       card.innerHTML = `
-        <div class="mcard-h">
-          <div class="mcard-title">
-            <span class="kbd-tag">${slot}</span>
-            <h2>${title}</h2>
-          </div>
-          ${curVote && curVote.winner === id ? '<span class="badge top">Picked</span>' : ""}
-        </div>
-        <div class="player">
-          <button class="play-btn" type="button" aria-label="Play ${title}"><span class="ms i-play_arrow" aria-hidden="true"></span></button>
-          <div class="track-wrap">
-            <div class="track"><div class="track-fill"></div></div>
-            <div class="track-time"><span class="t-cur">0:00</span><span>${c ? fmtTime(c.dur) : "—"}</span></div>
-          </div>
+        <button class="play-btn" type="button" aria-label="Play ${title}"><span class="ms i-play_arrow" aria-hidden="true"></span></button>
+        <div class="mcard-b">
+          <div class="mcard-h"><span class="tag">${slot}</span><h2>${title}</h2>${curVote && curVote.winner === id ? '<span class="tag best">Picked</span>' : ""}</div>
+          <div class="track"><div class="track-fill"></div></div>
+          <div class="track-time small muted"><span class="t-cur">0:00</span><span>${c ? fmtTime(c.dur) : "No clip"}</span></div>
         </div>
       `;
       if (c) bindTrack(card, key, url, c.file);
       box.appendChild(card);
     });
 
-    $("#voteA").textContent = st.blind ? "Prefer Candidate A" : "Prefer A";
-    $("#voteB").textContent = st.blind ? "Prefer Candidate B" : "Prefer B";
+    const picked = !curVote ? "" : curVote.winner === leftId ? "#voteA" : curVote.winner === rightId ? "#voteB" : "#voteTie";
+    ["#voteA", "#voteTie", "#voteB"].forEach(q => $(q).setAttribute("aria-pressed", String(q === picked)));
     renderScore();
     syncPlayUI();
   }
@@ -515,8 +493,8 @@
     entries.forEach(v => { if (v.winner === st.sideA) wA++; else if (v.winner === st.sideB) wB++; else ties++; });
     box.hidden = false;
     if (st.blind) {
-      box.innerHTML = `<div><b>${entries.length}</b> sentence${entries.length > 1 ? "s" : ""} rated in Blind Mode.</div>
-        <button class="btn filled" type="button" id="revealBtn"><span class="ms i-visibility" aria-hidden="true"></span>Reveal Results</button>`;
+      box.innerHTML = `<div><b>${entries.length}</b> sentence${entries.length > 1 ? "s" : ""} rated blind</div>
+        <button class="btn xs filled" type="button" id="revealBtn"><span class="ms i-visibility" aria-hidden="true"></span>Reveal results</button>`;
       box.querySelector("#revealBtn").onclick = () => {
         st.blind = false;
         updateBlindBtn();
@@ -531,8 +509,8 @@
         announce(`Results revealed. ${labelFor(st.sideA)}: ${wA}, ${labelFor(st.sideB)}: ${wB}, Tie: ${ties}.`);
       };
     } else {
-      box.innerHTML = `<div><b>Score (${entries.length} rated):</b> ${labelFor(st.sideA)}: <b>${wA}</b> · ${labelFor(st.sideB)}: <b>${wB}</b> · Tie: <b>${ties}</b></div>
-        <button class="btn text" type="button" id="clearVotes">Reset</button>`;
+      box.innerHTML = `<div class="score"><span>${nameFor(st.sideA)} <b>${wA}</b></span><span>${nameFor(st.sideB)} <b>${wB}</b></span><span>Tie <b>${ties}</b></span></div>
+        <button class="btn xs" type="button" id="clearVotes">Reset</button>`;
       box.querySelector("#clearVotes").onclick = () => {
         const fallback = $("#voteA") || $("#blindBtn");
         if (fallback) fallback.focus();
@@ -548,7 +526,7 @@
     b.classList.toggle("on", st.blind);
     b.setAttribute("aria-pressed", String(st.blind));
     b.querySelector(".ms").className = st.blind ? "ms i-visibility" : "ms i-visibility_off";
-    b.lastElementChild.textContent = st.blind ? "Reveal Names" : "Blind Test";
+    b.lastElementChild.textContent = st.blind ? "Show names" : "Blind test";
     $("#pickA").disabled = st.blind;
     $("#pickB").disabled = st.blind;
     const pg = $("#pickerGroup"); if (pg) pg.hidden = st.blind;
@@ -590,8 +568,8 @@
     const kbdPlay = $("#kbdPlayHint");
     if (kbdPlay) {
       kbdPlay.innerHTML = st.mode === "duel"
-        ? "<code>A</code> / <code>B</code> Play candidate"
-        : (models.length === 1 ? "<code>1</code> Play model" : `<code>1</code>–<code>${models.length}</code> Play model`);
+        ? "<kbd>A</kbd> <kbd>B</kbd> Play candidate"
+        : (models.length === 1 ? "<kbd>1</kbd> Play model" : `<kbd>1</kbd> to <kbd>${models.length}</kbd> Play model`);
     }
     updateSeqBtn();
     if (st.mode === "all") renderGrid(); else renderDuel();

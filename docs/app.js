@@ -18,6 +18,10 @@ const PRESETS = [
 ["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 5.2 megabyte model can speak naturally right on your laptop or phone!","en"]];
 // Multipliers on each model's recommended delivery (1.00 = recommended).
 const SLIDERS = [["speed", "Speed", .7, 1.5, .01, 1, "×"], ["pause", "Pauses", .3, 2.5, .01, 1, "×"], ["expression", "Expressiveness", .5, 1.8, .01, 1, "×"], ["pitch", "Pitch", -.6, .6, .01, 0, ""], ["energy", "Loudness", .6, 1.5, .01, 1, "×"]];
+// One Material shape per voice, drawn to the model's download size.
+const SHAPES = ["cookie9", "sunny", "burst", "cookie4", "pentagon", "pill", "oval"];
+const shapeFor = t => `<i class="sh-${SHAPES[Math.max(0, TIERS.indexOf(t)) % SHAPES.length]}" style="--s:${Math.round(12 + 36 * Math.min(1, Math.sqrt((t.int8_bytes || 0) / 10.5e6)))}px"></i>`;
+const langName = l => l === "en" ? "English" : l === "ne-en" ? "Nepali and English" : "Nepali";
 const put = (id, t) => { const e = $(id), n = e.lastElementChild; if (n) n.textContent = t; e.hidden = !t; };
 const fmtSize = b => b < 1e6 ? Math.round(b / 1000) + " KB" : (b / 1e6).toFixed(b < 1e8 ? 1 : 0) + " MB";
 const fmtParams = n => n >= 995e3 ? (n / 1e6).toFixed(n < 1e6 ? 2 : 1) + " M" : Math.round(n / 1e3) + " K";
@@ -56,7 +60,7 @@ function syncControlCapabilities() {
     else r.removeAttribute("aria-describedby");
     const row = r.closest(".slider-row");
     if (row) row.classList.toggle("is-disabled", !on);
-    v.textContent = on ? (+r.value).toFixed(2) + u : "Not supported";
+    v.textContent = on ? (+r.value).toFixed(2) + u : "Off";
   });
 }
 const sliderValues = () => {
@@ -68,7 +72,7 @@ const resetSliders = () => {
   const supported = supportedControls();
   SLIDERS.forEach(([k, , , , , d, u]) => {
     const r = $("#r_" + k);
-    if (!supported.has(k)) { $("#v_" + k).textContent = "Not supported"; return; }
+    if (!supported.has(k)) { $("#v_" + k).textContent = "Off"; return; }
     r.value = d;
     $("#v_" + k).textContent = (+r.value).toFixed(2) + u;
   });
@@ -101,7 +105,7 @@ async function renderStorage() {
   if (!groups.size) { box.innerHTML = '<p class="muted">Nothing stored yet. A model is kept after its first use.</p>'; return; }
   box.innerHTML = "";
   for (const g of groups.values()) {
-    const row = el("div", "row", `<span class="ms i-memory" aria-hidden="true"></span><span class="tx"><b>${g.label}</b><small>${fmtBytes(g.bytes)}</small></span><button class="icon-bt" aria-label="Remove ${g.label}"><span class="ms i-delete" aria-hidden="true"></span></button>`);
+    const row = el("div", "row", `<span class="grow">${g.label}</span><small class="muted">${fmtBytes(g.bytes)}</small><button type="button" class="icon-btn xs" aria-label="Remove ${g.label}" title="Remove"><span class="ms i-delete" aria-hidden="true"></span></button>`);
     row.querySelector("button").onclick = async () => { for (const u of g.files) await MC.remove(u); renderStorage(); };
     box.appendChild(row);
   }
@@ -169,21 +173,29 @@ function selectTier(id, opts = {}) {
   if (box) {
     [...box.children].forEach(c => c.setAttribute("aria-checked", String(c.dataset.id === t.id)));
   }
-  put("#mdl", voiceTier === t.id ? t.label + " ready" : "Ready to load " + t.label);
+  paintVoice(t);
+  put("#mdl", voiceTier === t.id ? t.label + " ready" : "");
   syncControlCapabilities();
   syncTierLang(t, opts);
   return t;
 }
 
 /* ---- model picker and model list ---- */
+function paintVoice(t) {
+  if (!t) return;
+  $("#voiceName").textContent = t.label;
+  $("#voiceMeta").textContent = langName(t.lang) + ", " + fmtSize(t.int8_bytes);
+  $("#voiceShape").innerHTML = shapeFor(t);
+}
 function renderTiers() {
   const box = $("#tiers"); box.innerHTML = "";
   TIERS.forEach(t => {
-    const b = el("button", "tier", `<span class="radio"></span><span class="tx"><b>${t.label}</b><small>${fmtSize(t.int8_bytes)}</small></span>`);
+    const b = el("button", "opt", `<span class="ms i-check" aria-hidden="true"></span><span>${t.label}</span><small>${fmtSize(t.int8_bytes)}</small>`);
     b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
     b.onclick = () => selectTier(t.id);
     box.appendChild(b);
   });
+  paintVoice(tier());
   syncControlCapabilities();
   const list = $("#modelList"); if (!list) return; list.innerHTML = "";
   TIERS.forEach(t => {
@@ -191,16 +203,16 @@ function renderTiers() {
     const parts = (t.artifacts && Array.isArray(t.artifacts.parts)) ? t.artifacts.parts : [];
     const listId = `onnx-${t.id}`;
     const dlAction = gguf
-      ? `<a class="btn text" href="${t.dir}${gguf}" download="${t.id}.gguf"><span class="ms i-download" aria-hidden="true"></span>Save GGUF</a>`
-      : `<button type="button" class="btn text onnx-toggle" aria-expanded="false" aria-controls="${listId}"><span class="ms i-download" aria-hidden="true"></span>Save ONNX (${parts.length} files)<span class="ms i-expand_more" aria-hidden="true"></span></button>`;
+      ? `<a class="btn xs" href="${t.dir}${gguf}" download="${t.id}.gguf"><span class="ms i-download" aria-hidden="true"></span>Save GGUF</a>`
+      : `<button type="button" class="btn xs onnx-toggle" aria-expanded="false" aria-controls="${listId}"><span class="ms i-download" aria-hidden="true"></span>Save ONNX (${parts.length} files)<span class="ms i-expand_more" aria-hidden="true"></span></button>`;
     const onnxFiles = !gguf && parts.length
       ? `<div class="onnx-files" id="${listId}" hidden>${[...parts, "config.json"].map(f =>
-          `<a class="onnx-file" href="${t.dir}${f}" download="${f}"><code>${f}</code><span class="ms i-download" aria-hidden="true"></span></a>`
+          `<a class="onnx-file" href="${t.dir}${f}" download="${f}"><span>${f}</span><span class="ms i-download" aria-hidden="true"></span></a>`
         ).join("")}</div>`
       : "";
-    const c = el("div", "card", `<div class="card-h"><span class="ms i-memory" aria-hidden="true"></span><h2>${t.label}</h2><span class="count">${fmtSize(t.int8_bytes)}</span></div>
-      <p>${t.desc}</p><p class="muted">${fmtParams(t.params)} parameters · 24 kHz · runs on CPU in the browser</p>
-      <div class="actions"><button type="button" class="btn tonal" data-try="${t.id}"><span class="ms i-play_arrow" aria-hidden="true"></span>Try it</button><span class="grow"></span>${dlAction}</div>${onnxFiles}`);
+    const c = el("article", "pane model", `<div class="model-h"><span class="shape" aria-hidden="true">${shapeFor(t)}</span><div><h2>${t.label}</h2><p class="small muted">${langName(t.lang)}</p></div><span class="count">${fmtSize(t.int8_bytes)}</span></div>
+      <p class="muted">${String(t.desc || "").replace(/\s*\([\d.]+ [KM]B\)/, "")}</p>
+      <div class="actions"><button type="button" class="btn xs tonal" data-try="${t.id}"><span class="ms i-play_arrow" aria-hidden="true"></span>Try it</button>${dlAction}<span class="small muted params">${fmtParams(t.params)} parameters</span></div>${onnxFiles}`);
     c.querySelector("[data-try]").onclick = () => { selectTier(t.id); renderStorage(); location.hash = "#studio"; };
     const toggle = c.querySelector(".onnx-toggle");
     if (toggle) {
@@ -217,17 +229,25 @@ function renderTiers() {
 
 /* ---- loading and speaking ---- */
 function status(t) { put("#mdl", t); }
+function loadProgress(d) {   // wavy bar under the status: null hides it, no total means still going
+  const w = $("#loadWave"); if (!w) return;
+  w.hidden = !d;
+  if (!d) return;
+  if (d.total > 0 && d.loaded < d.total) { w.value = d.loaded / d.total; w.playing = true; } else w.indeterminate = true;
+}
 async function getVoice() {
   const t = tier();
   if (voice && voiceTier === t.id) return voice;
   if (loading && loading.id === t.id) return loading.p;
   stopPlayback();
   const cached = window.MC && MC.supported ? await MC.cachedBytes(tierPrefixes(t)) : 0;
-  status(cached ? t.label + " · loading from this device…" : "downloading " + fmtSize(t.int8_bytes) + "…");
+  status(cached ? t.label + " · loading from this device…" : "Downloading " + fmtSize(t.int8_bytes) + "…");
+  loadProgress({});
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
   const onStatus = (s, d) => {
+    if (s === "model") loadProgress(d || {});
     if (s === "runtime") {
-      status("starting engine…");
+      status("Starting engine…");
     } else if (s === "model") {
       const initializing = d && (
         d.phase === "initializing"
@@ -244,7 +264,7 @@ async function getVoice() {
           status(`${t.label} · downloading ${fmtSize(d.loaded)}…`);
         }
       } else {
-        status(cached ? `${t.label} · loading from this device…` : `downloading ${t.label} (${fmtSize(t.int8_bytes)})…`);
+        status(cached ? `${t.label} · loading from this device…` : `Downloading ${t.label} (${fmtSize(t.int8_bytes)})…`);
       }
     } else if (s === "roman" && d) {
       if (d.state === "loading") {
@@ -253,7 +273,7 @@ async function getVoice() {
         } else if (d.loaded > 0) {
           status(`Roman transliterator · ${fmtSize(d.loaded)}…`);
         } else {
-          status("loading Roman transliterator…");
+          status("Loading Roman transliterator…");
         }
       } else if (d.state === "ready") {
         status(`${t.label} · ready · Roman ready`);
@@ -270,7 +290,7 @@ async function getVoice() {
     : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, expectedBytes: t.int8_bytes, onStatus });
   const p = req
     .then(v => {
-      voice = v;
+      voice = v; loadProgress(null);
       if (!loading || loading.p === p) {
         voiceTier = t.id;
         loading = null;
@@ -279,7 +299,7 @@ async function getVoice() {
       renderStorage();
       return v;
     }, e => {
-      if (!loading || loading.p === p) { voiceTier = null; loading = null; }
+      if (!loading || loading.p === p) { voiceTier = null; loading = null; loadProgress(null); }
       throw e;
     });
   loading = { id: t.id, p };
@@ -301,7 +321,7 @@ async function speak() {
     const v = await getVoice();
     const t0 = performance.now(), opts = Object.assign({ lang: activeLang }, sliderValues());
     const pb = playback = v.play(text, opts);
-    pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").className = "ms i-stop"; put("#rtf", "first audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
+    pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").className = "ms i-stop"; put("#rtf", "First audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
     pb.on("chunk", e => { $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : ""; });
     pb.on("end", () => { if (playback === pb) playback = null; setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; $("#msg").textContent = ""; });
     pb.on("error", e => {
@@ -357,7 +377,8 @@ function init() {
   };
   const P = $('#presets');
   PRESETS.forEach(([name, text, presetLang]) => {
-    const button = el('button', 'chip', name);
+    const button = el('button', 'opt', name);
+    button.type = 'button';
     button.onclick = () => {
       const targetLang = presetLang === 'en' ? 'en' : 'ne';
       const curTier = tier();
@@ -410,7 +431,7 @@ function init() {
     next.focus();
     next.click();
   };
-  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "slider-row", `<label for="r_${k}">${n}<b id="v_${k}">${def}${u}</b></label><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}">`); $(k === "speed" || k === "pause" ? "#primarySliders" : "#sliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
+  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "slider-row", `<label for="r_${k}">${n}</label><span class="m3-slider"><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}"></span><b id="v_${k}">${def}${u}</b>`); $("#primarySliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
   $("#reset").onclick = resetSliders; resetSliders();
   $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
   $("#clearModels").onclick = async () => { if (window.MC) { await MC.clear(); renderStorage(); } };

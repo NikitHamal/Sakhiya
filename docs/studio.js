@@ -13,7 +13,7 @@
   const preview = $('#devaPreview'), previewText = $('#devaPreviewText');
   const previewLabel = $('#devaPreviewLabel') || (preview && preview.querySelector('.deva-preview-lbl'));
   const player = $('#player'), toggleBtn = $('#playerToggle'), replayBtn = $('#playerReplay');
-  const scrub = $('#playerScrub'), timeEl = $('#playerTime'), metaEl = $('#playerMeta');
+  const wave = $('#playerWave'), scrub = $('#playerScrub'), timeEl = $('#playerTime'), metaEl = $('#playerMeta');
   const exportUrls = new Map();
   const tabSettings = $('#tabSettings'), tabHistory = $('#tabHistory');
   const settingsPanel = $('#settingsPanel'), historyPanel = $('#historyPanel');
@@ -38,7 +38,7 @@
   if (exportFmt && window.Sakhiya && typeof Sakhiya.supportedExportFormats === 'function') {
     const sup = Sakhiya.supportedExportFormats();
     const opusOpt = exportFmt.querySelector('option[value="opus"]');
-    if (opusOpt && !sup.opus) opusOpt.textContent = 'Opus (WAV fallback)';
+    if (opusOpt && !sup.opus) opusOpt.textContent = 'Opus (saves WAV here)';
   }
 
   const fmtClock = sec => {
@@ -67,8 +67,7 @@
   const setScrubTracks = (playPct, bufPct) => {
     const p = Math.max(0, Math.min(100, playPct));
     const b = Math.max(p, Math.min(100, bufPct));
-    scrub.style.setProperty('--pct', p.toFixed(2) + '%');
-    scrub.style.setProperty('--buf', b.toFixed(2) + '%');
+    if (wave) { wave.value = p / 100; wave.buffer = b / 100; }
   };
   const stopTick = () => {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
@@ -340,7 +339,7 @@
     if (!historyList) return;
     historyList.innerHTML = '';
     if (!count) {
-      const empty = el('p', 'history-empty', 'No takes saved yet. Click Speak to generate audio — completed takes stay on this device.');
+      const empty = el('p', 'history-empty', 'Finished takes show up here and stay on this device.');
       historyList.appendChild(empty);
       return;
     }
@@ -357,7 +356,7 @@
       modelEl.textContent = take.modelLabel || take.modelId;
       const meta = el('span', 'history-meta');
       const metaParts = [fmtClock(take.duration), fmtStorage(take.bytes), fmtTimestamp(take.createdAt)].filter(Boolean);
-      meta.textContent = metaParts.join(' · ');
+      meta.textContent = metaParts.join(', ');
       head.append(modelEl, meta);
 
       const snipEl = el('p', 'history-snippet');
@@ -367,24 +366,24 @@
 
       const actions = el('div', 'history-actions');
 
-      const playBtn = el('button', 'history-act primary');
+      const playBtn = el('button', 'icon-btn xs tonal');
       playBtn.type = 'button';
       playBtn.dataset.action = 'play';
       playBtn.setAttribute('aria-pressed', String(isPlaying));
       playBtn.setAttribute('aria-label', isPlaying ? `Pause take: ${snippet}` : `Play take: ${snippet}`);
       playBtn.title = isPlaying ? 'Pause' : 'Play';
-      playBtn.innerHTML = `<span class="ms ${isPlaying ? 'i-pause' : 'i-play_arrow'}" aria-hidden="true"></span><span class="act-lbl">${isPlaying ? 'Pause' : 'Play'}</span>`;
+      playBtn.innerHTML = `<span class="ms ${isPlaying ? 'i-pause' : 'i-play_arrow'}" aria-hidden="true"></span>`;
       playBtn.onclick = () => togglePlayTake(take);
 
-      const restoreBtn = el('button', 'history-act');
+      const restoreBtn = el('button', 'btn xs');
       restoreBtn.type = 'button';
       restoreBtn.dataset.action = 'restore';
       restoreBtn.setAttribute('aria-label', `Restore text and settings from ${take.modelLabel || take.modelId} take`);
       restoreBtn.title = 'Restore text, voice model, and settings';
-      restoreBtn.innerHTML = '<span class="ms i-restart_alt" aria-hidden="true"></span><span>Restore</span>';
+      restoreBtn.innerHTML = '<span class="ms i-undo" aria-hidden="true"></span><span>Restore</span>';
       restoreBtn.onclick = () => restoreTake(take);
 
-      const dlBtn = el('button', 'history-act icon-only');
+      const dlBtn = el('button', 'icon-btn xs');
       dlBtn.type = 'button';
       dlBtn.dataset.action = 'download';
       const fname = take.filename || buildFilename(take.modelId, take.createdAt);
@@ -393,7 +392,7 @@
       dlBtn.innerHTML = '<span class="ms i-download" aria-hidden="true"></span>';
       dlBtn.onclick = () => downloadTake(take);
 
-      const delBtn = el('button', 'history-act icon-only danger');
+      const delBtn = el('button', 'icon-btn xs');
       delBtn.type = 'button';
       delBtn.dataset.action = 'delete';
       delBtn.setAttribute('aria-label', `Delete take: ${snippet}`);
@@ -446,6 +445,8 @@
   const renderPlayer = () => {
     if (!activePb) return;
     const playing = activePb.playing;
+    if (wave) wave.playing = playing;
+    toggleBtn.classList.toggle('on', playing);
     const bufDur = activePb.bufferedDuration || activePb.duration || 0;
     const estDur = activePb.estimatedDuration || bufDur;
     const cur = scrubbing ? (Number(scrub.value) / 1000) * estDur : activePb.currentTime;
@@ -459,10 +460,10 @@
     const total = activePb.totalChunks || 1;
     const sent = Math.min(total, (activePb.currentChunkIndex || 0) + 1);
     let suffix;
-    if (exportReady) suffix = 'Ready to export';
+    if (exportReady) suffix = 'Ready to save';
     else if (activePb.synthesizing) suffix = `Buffering (${activePb.bufferedChunks}/${total})…`;
     else suffix = `Buffered (${activePb.bufferedChunks}/${total})`;
-    metaEl.textContent = total > 1 ? `Sentence ${sent} of ${total} · ${suffix}` : suffix;
+    metaEl.textContent = total > 1 ? `Sentence ${sent} of ${total}. ${suffix}` : suffix;
     syncExportControl();
   };
   const startTick = () => {
