@@ -174,3 +174,9 @@ kbd { display:inline-block; min-width:20px; padding:1px 5px; border-radius:var(-
   #loopBtn span:last-child { position:absolute; clip-path:inset(50%); }
   .mcard-h .meta { font-size:11px; }
 }
+@media (max-width:599px) {
+  .transport { flex-wrap:wrap; gap:8px; }
+  .count { margin-left:auto; }
+  .state-line { flex:0 1 auto; }
+  .state-line:has(>span:not([hidden])) { order:3; flex:1 0 100%; padding-left:6px; }
+}
