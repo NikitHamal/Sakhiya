@@ -1135,7 +1135,7 @@ class SakhiyaWeb {
     const edgeSet = new Set(c.edge_ids || [2, 3]);
     const vowelSet = new Set(c.vowel_ids || []);
     const commaId = Number.isInteger(c.comma_id) ? c.comma_id : -1;
-    const commaMin = Math.max(1, Math.round(Number(c.comma_min_frames || 12) * pauseScale));
+    const commaMin = Math.max(1, Math.round(Math.max(14, Number(c.comma_min_frames || 12)) * pauseScale));
     const encHasStress = !!(this.sess.c_enc && this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const useLayaGGUF = !!(this.sess.laya_gguf && typeof this.sess.laya_gguf.synthesizeChunk === "function");
     const maxLog = Math.log1p(400);
@@ -1271,8 +1271,45 @@ class SakhiyaWeb {
         }
         const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
         const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
+        let f0ForVoc = decOut.f0_hz.data;
+        if (commaId >= 0 && T > 0 && f0ForVoc.length >= T) {
+          let hasComma = false;
+          for (let ci = 1; ci < ids.length - 1; ci++) { if (ids[ci] === commaId) { hasComma = true; break; } }
+          if (hasComma) {
+            f0ForVoc = new Float32Array(f0ForVoc);
+            const tokStart = new Int32Array(ids.length + 1);
+            for (let i = 0; i < ids.length; i++) tokStart[i + 1] = tokStart[i] + durs[i];
+            const f0Lo = Math.max(1.0, Number(typeof c.f0_min === "number" ? c.f0_min : 50.0));
+            const f0Hi = Number(typeof c.f0_max === "number" ? c.f0_max : 0.0);
+            const maxUp = 0.085, maxDn = 0.12;
+            for (let ci = 1; ci < ids.length - 1; ci++) {
+              if (ids[ci] !== commaId) continue;
+              let vi = ci - 1, steps = 0;
+              while (vi > 0 && steps < 5 && !vowelSet.has(ids[vi])) {
+                if (!phoneSet.has(ids[vi])) { vi = -1; break; }
+                vi--;
+                steps++;
+              }
+              if (vi <= 0 || !vowelSet.has(ids[vi])) continue;
+              const sylStart = tokStart[vi], sylEnd = tokStart[ci], commaEnd = Math.min(T, tokStart[ci + 1]);
+              if (sylStart >= sylEnd || sylStart >= T) continue;
+              const ref = Math.log(Math.max(f0Lo, f0ForVoc[sylStart]));
+              for (let t = sylStart; t < commaEnd; t++) {
+                const wt = (t >= sylEnd && commaEnd > sylEnd) ? 1.0 - (t - sylEnd) / (commaEnd - sylEnd) : 1.0;
+                const dLf = Math.log(Math.max(f0Lo, f0ForVoc[t])) - ref;
+                let dNew = 0.0;
+                if (dLf > 0.0) dNew = maxUp * Math.tanh(dLf / (maxUp * 2.2));
+                else if (dLf < 0.0) dNew = -maxDn * Math.tanh((-dLf) / (maxDn * 2.0));
+                let val = Math.exp(ref + (1.0 - wt) * dLf + wt * dNew);
+                if (val < f0Lo) val = f0Lo;
+                if (f0Hi > 0.0 && val > f0Hi) val = f0Hi;
+                f0ForVoc[t] = val;
+              }
+            }
+          }
+        }
         w = self.LayaSF.synthesize(
-          decOut.h_coeffs.data, decOut.n_coeffs.data, decOut.f0_hz.data,
+          decOut.h_coeffs.data, decOut.n_coeffs.data, f0ForVoc,
           T, lead, trail, c, 42 + ci * 7919, vm, mvf, hiss
         );
       }
