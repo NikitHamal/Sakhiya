@@ -11,6 +11,7 @@
     "sakhiya-laya-bi": "sakhiya-laya-bi",
     "sakhiya-2": "v2b",
     "sakhiya-2-lite": "micro-am2",
+    "sakhiya-2-lite-bi": "sakhiya-2-lite-bi",
     "sakhiya-2-nano": "nano",
     "sakhiya-2-femto": "femto",
   };
@@ -23,6 +24,7 @@
     { id: "sakhiya-laya-en", tierId: "sakhiya-laya-en", lang: "en", label: "Sakhiya Laya EN", badge: "4.8 MB", badgeCls: "", size: "4.8 MB", params: "4.5M", note: "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.8 MB)." },
     { id: "sakhiya-laya-bi", tierId: "sakhiya-laya-bi", lang: "ne-en", label: "Sakhiya Laya Bilingual", badge: "4.8 MB", badgeCls: "", size: "4.8 MB", params: "4.5M", note: "One voice for Nepali and English, with code switching inside a sentence (4.8 MB)." },
     { id: "micro-am2", tierId: "sakhiya-2-lite", lang: "ne", label: "Sakhiya 2 Lite", badge: "1.1 MB", badgeCls: "", size: "1.1 MB", params: "991K", note: "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB)." },
+    { id: "sakhiya-2-lite-bi", tierId: "sakhiya-2-lite-bi", lang: "ne-en", label: "Sakhiya 2 Lite Bilingual", badge: "1.1 MB", badgeCls: "", size: "1.1 MB", params: "1.0M", note: "Compact 1M bilingual Nepali and English voice with code switching (1.1 MB)." },
     { id: "v2b", tierId: "sakhiya-2", lang: "ne", label: "Sakhiya 2", badge: "10.5 MB", badgeCls: "", size: "10.5 MB", params: "9.7M", note: "Larger 9.7M voice from the earlier generation (10.5 MB)." },
     { id: "nano", tierId: "sakhiya-2-nano", lang: "ne", label: "Sakhiya 2 Nano", badge: "211 KB", badgeCls: "", size: "211 KB", params: "178K", note: "Compact 178K source-filter voice for slow connections (211 KB)." },
     { id: "femto", tierId: "sakhiya-2-femto", lang: "ne", label: "Sakhiya 2 Femto", badge: "55 KB", badgeCls: "", size: "55 KB", params: "36K", note: "The smallest Nepali voice we ship (55 KB)." },

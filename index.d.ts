@@ -4,6 +4,7 @@ export type CanonicalModelId =
   | "sakhiya-laya-en"
   | "sakhiya-laya-bi"
   | "sakhiya-2-lite"
+  | "sakhiya-2-lite-bi"
   | "sakhiya-2"
   | "sakhiya-2-nano"
   | "sakhiya-2-femto";

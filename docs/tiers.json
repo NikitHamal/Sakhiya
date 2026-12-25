@@ -146,6 +146,36 @@
       "ggml_min_cosine_exact": 1
     },
     {
+      "id": "sakhiya-2-lite-bi",
+      "label": "Sakhiya 2 Lite Bilingual",
+      "dir": "models/sakhiya-2-lite-bi/",
+      "lang": "ne-en",
+      "variant": "tiny",
+      "ready": true,
+      "params": 997411,
+      "int8_bytes": 1196946,
+      "fp16_bytes": 1196946,
+      "mb": 1.138,
+      "onnx_mb": 1.197,
+      "rtf": 0.015,
+      "rtf_onnx": 0.2664,
+      "closed_loop_wer": 0.1822,
+      "closed_loop_cer": 0.0657,
+      "desc": "Compact 1M bilingual Nepali and English voice with code switching (1.1 MB).",
+      "precision": "int8",
+      "supported_controls": [
+        "speed",
+        "pause",
+        "expression",
+        "energy"
+      ],
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_bytes": 1138112,
+      "gguf_exact_mb": 1.138,
+      "rtf_ggml_mt": 0.0021,
+      "ggml_min_cosine_exact": 1
+    },
+    {
       "id": "sakhiya-2",
       "label": "Sakhiya 2",
       "dir": "models/sakhiya-2/",
@@ -523,6 +553,67 @@
         "artifacts": {
           "variant": "tiny",
           "params": 990587,
+          "gguf_file": "model.q8_0.gguf",
+          "parts": [
+            "laya_enc.int8.onnx",
+            "laya_dec.int8.onnx"
+          ]
+        },
+        "audio_contract": {
+          "sample_rate_hz": 24000,
+          "channels": 1,
+          "amplitude_range": [
+            -1.0,
+            1.0
+          ],
+          "amplitude_scale": 1.0,
+          "mastering": "peak_0.90",
+          "eval_clean_supported": true
+        },
+        "supported_controls": [
+          "speed",
+          "pause",
+          "expression",
+          "energy"
+        ]
+      },
+      {
+        "id": "sakhiya-2-lite-bi",
+        "label": "Sakhiya 2 Lite Bilingual",
+        "modality": "tts",
+        "dir": "models/sakhiya-2-lite-bi/",
+        "precision": "int8",
+        "ready": true,
+        "desc": "Compact 1M bilingual Nepali and English voice with code switching (1.1 MB).",
+        "size": {
+          "bytes": 1138112,
+          "int8_bytes": 1196946,
+          "fp16_bytes": 1196946,
+          "mb": 1.138,
+          "onnx_mb": 1.197,
+          "gguf_exact_mb": 1.138
+        },
+        "latency": {
+          "rtf": 0.015,
+          "rtf_onnx": 0.2664,
+          "rtf_ggml_mt": 0.0021
+        },
+        "metrics": {
+          "closed_loop_wer": 0.1822,
+          "closed_loop_cer": 0.0657,
+          "ggml_min_cosine_exact": 1
+        },
+        "voices": [
+          {
+            "id": "sakhiya",
+            "label": "Sakhiya Bilingual",
+            "gender": "f",
+            "language": "ne-en"
+          }
+        ],
+        "artifacts": {
+          "variant": "tiny",
+          "params": 997411,
           "gguf_file": "model.q8_0.gguf",
           "parts": [
             "laya_enc.int8.onnx",

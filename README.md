@@ -15,11 +15,12 @@ Small Nepali text-to-speech models that run right in your browser. No server, no
 | **Sakhiya Laya EN** | `sakhiya-laya-en` | 5.2 MB (ONNX) | 4.5 M | — | Compact English source-filter voice running in the browser. |
 | **Sakhiya Laya Bilingual** | `sakhiya-laya-bi` | 5.2 MB / 4.8 MB (ONNX / GGUF) | 4.5 M | 12.44% / 4.36% | One voice for Nepali, English, and mixed sentences. |
 | **Sakhiya 2 Lite** | `sakhiya-2-lite` | 1.10 MB (ONNX) | 991 K | 9.33% / 2.29% | Clean Laya source-filter voice with sub-10% closed-loop WER. |
+| **Sakhiya 2 Lite Bilingual** | `sakhiya-2-lite-bi` | 1.20 MB / 1.14 MB (ONNX / GGUF) | 1.0 M | 18.22% / 6.57% | Compact 1M bilingual Nepali and English voice with code switching. |
 | **Sakhiya 2** | `sakhiya-2` | 10.1 MB / 10.5 MB (ONNX / GGUF) | 9.7 M | 12.89% / 2.73% | Larger voice from the earlier generation. |
 | **Sakhiya 2 Nano** | `sakhiya-2-nano` | 237 KB (ONNX) | 178 K | 10.67% / 2.66% | Compact source-filter voice for slow connections. |
 | **Sakhiya 2 Femto** | `sakhiya-2-femto` | 57 KB (ONNX) | 36 K | 18.67% / 5.02% | The smallest option. |
 
-All eight run at 24 kHz on CPU with no server calls (six Nepali voices, one English voice, and one bilingual Nepali and English voice, `sakhiya-laya-bi`). Closed-loop WER and CER are measured on the same 32-prompt Nepali benchmark under production mastering. Smaller models trade naturalness for download speed. Names, abbreviations and unusual numbers can still trip them up, so double-check anything important.
+All nine run at 24 kHz on CPU with no server calls (six Nepali voices, one English voice, and two bilingual Nepali and English voices, `sakhiya-laya-bi` and `sakhiya-2-lite-bi`). Closed-loop WER and CER are measured on the same 32-prompt Nepali benchmark under production mastering. Smaller models trade naturalness for download speed. Names, abbreviations and unusual numbers can still trip them up, so double-check anything important.
 
 *(Older IDs like `"v2b"` and `"micro-am2"` still work as aliases for backward compatibility.)*
 

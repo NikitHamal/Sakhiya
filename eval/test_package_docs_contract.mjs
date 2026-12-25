@@ -83,7 +83,7 @@ const statePayloadKeys = Object.keys(stateEvents[0]);
 const allModelIds = Object.keys(env.Sakhiya.models);
 const aliasIds = new Set(['v2b', 'micro-am2', 'nano', 'femto']);
 const canonicalModelIds = allModelIds.filter(id => !aliasIds.has(id));
-assert.equal(canonicalModelIds.length, 8, `Expected 8 canonical models in docs/sakhiya.js, found ${canonicalModelIds.length}`);
+assert.equal(canonicalModelIds.length, 9, `Expected 9 canonical models in docs/sakhiya.js, found ${canonicalModelIds.length}`);
 
 // Helper to extract a TypeScript interface block from index.d.ts
 function interfaceBody(source, name) {

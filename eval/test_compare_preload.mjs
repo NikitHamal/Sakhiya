@@ -334,9 +334,10 @@ assert.ok(
   !/compare\.js\?v=126\b/.test(COMPARE_HTML),
   "docs/compare.html must bump compare.js query string past v=126"
 );
+const vMatch = COMPARE_HTML.match(/compare\.js\?v=(\d+)\b/);
 assert.ok(
-  /compare\.js\?v=127\b/.test(COMPARE_HTML),
-  "docs/compare.html must reference compare.js?v=127"
+  vMatch && Number(vMatch[1]) >= 127,
+  "docs/compare.html must reference compare.js?v=127 or newer"
 );
 
 // 2. Initial load + sentence/language/mode switches create zero extra Audio objects and zero MP3 src assignments
