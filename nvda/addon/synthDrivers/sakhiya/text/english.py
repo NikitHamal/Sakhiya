@@ -424,8 +424,12 @@ _TO_BI81 = {k: v.split() for k, v in {
 
 def bi81_phones(seq):
     """Map [(phone, stress)] from en.json inventory into the 79-symbol bi81 inventory."""
-    out = []
-    for p, s in seq:
+    seq, out = list(seq), []
+    phones = ["<sp>"] + [p for p, _ in seq] + ["<sp>"]
+    for i, (p, s) in enumerate(seq):
+        # this voice learned "and" in full; the weak form comes out as अण्ड
+        if phones[i + 1:i + 4] == ["ə", "n", "d"] and all(q == "<sp>" or q in PUNCTUATION for q in (phones[i], phones[i + 4])):
+            p, s = "æ", 1
         mapped = _TO_BI81.get(p, [p])
         for k, q in enumerate(mapped):
             out.append((q, s if k == 0 else 0))

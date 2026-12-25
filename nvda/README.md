@@ -7,7 +7,7 @@ An add-on that gives the [NVDA](https://www.nvaccess.org/) screen reader fast, n
 ## Build
 
 ```sh
-python3 build.py          # -> build/sakhiya-0.9.0.nvda-addon
+python3 build.py          # -> build/sakhiya-0.9.1.nvda-addon
 python3 build.py --clean  # the same, from nothing
 ```
 

@@ -213,6 +213,13 @@ def behaviour():
         wp = [p for p, _ in english.bi81_phones(english.word(w))]
         has_er = any(wp[i:i + 2] == ["ɜ", "ɹ"] for i in range(len(wp) - 1))
         check("bi81 ER word: " + w, has_er and set(wp) <= bi_syms, " ".join(wp))
+    # "and" is said in full by the bilingual voice; the English voice keeps its weak form
+    for sample in ("And if you mix them?", "चिया and coffee", "Save the file, and close it.", "black and white"):
+        words = " ".join(p for pc in T.pieces([sample], bilingual=True)[0] for p in pc.phones + ["|"]).replace(",", "|").split("|")
+        words = [w.strip() for w in words]
+        check("bi81 full and: " + sample, "æ n d̪" in words and "ə n d̪" not in words, " | ".join(words))
+    weak = [p for pc in T.pieces(["black and white"])[0] for p in pc.phones]
+    check("English voice keeps weak and", "æ n d" not in " ".join(weak).split(" <sp> "), " ".join(weak))
     # Mixed-clause comma is retained in bi81 mode
     mixed_comma = T.pieces(["नमस्ते! आजको meeting तीन बजे start हुन्छ, कृपया समयमै join गर्नुहोला।"], bilingual=True)[0]
     check("bi81 mixed-clause comma retained", len(mixed_comma) == 3 and mixed_comma[1].phones[-1] == ",", repr(mixed_comma))
