@@ -329,7 +329,7 @@
       historyCount.hidden = count === 0;
     }
     if (historyUsage) {
-      historyUsage.textContent = `${count} ${count === 1 ? 'take' : 'takes'} · ${fmtStorage(totalBytes)}`;
+      historyUsage.textContent = `${count} ${count === 1 ? 'take' : 'takes'}, ${fmtStorage(totalBytes)}`;
     }
     if (clearHistoryBtn) {
       clearHistoryBtn.hidden = count === 0;
@@ -651,12 +651,12 @@
         norms[index] = String(norm).trim();
         const joined = norms.filter(Boolean).join(' ');
         const normalizedJoined = joined.replace(/\s+/g, ' ').trim();
-        const hideUnchangedEn = activeLang === 'en' && normalizedJoined === rawInput;
-        if (joined && !hideUnchangedEn) {
+        const hideUnchanged = normalizedJoined === rawInput;   // nothing was changed, so nothing to show
+        if (joined && !hideUnchanged) {
           previewText.textContent = joined;
           previewText.title = joined;
           preview.hidden = false;
-        } else if (hideUnchangedEn) {
+        } else if (hideUnchanged) {
           preview.hidden = true;
         }
       }

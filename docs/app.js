@@ -241,7 +241,7 @@ async function getVoice() {
   if (loading && loading.id === t.id) return loading.p;
   stopPlayback();
   const cached = window.MC && MC.supported ? await MC.cachedBytes(tierPrefixes(t)) : 0;
-  status(cached ? t.label + " · loading from this device…" : "Downloading " + fmtSize(t.int8_bytes) + "…");
+  status(cached ? t.label + ", loading from this device…" : "Downloading " + fmtSize(t.int8_bytes) + "…");
   loadProgress({});
   $("#golbl").textContent = cached ? "Loading model…" : "Downloading model…";
   const onStatus = (s, d) => {
@@ -255,31 +255,31 @@ async function getVoice() {
         || (d.cached && (!d.parts || d.part >= d.parts))
       );
       if (initializing) {
-        status(`${t.label} · initializing…`);
+        status(`${t.label}, starting…`);
         $("#golbl").textContent = "Loading model…";
       } else if (d && d.loaded > 0) {
         if (d.total > 0) {
-          status(`${t.label} · ${fmtSize(d.loaded)} / ${fmtSize(d.total)}`);
+          status(`${t.label}, ${fmtSize(d.loaded)} / ${fmtSize(d.total)}`);
         } else {
-          status(`${t.label} · downloading ${fmtSize(d.loaded)}…`);
+          status(`${t.label}, downloading ${fmtSize(d.loaded)}…`);
         }
       } else {
-        status(cached ? `${t.label} · loading from this device…` : `Downloading ${t.label} (${fmtSize(t.int8_bytes)})…`);
+        status(cached ? `${t.label}, loading from this device…` : `Downloading ${t.label} (${fmtSize(t.int8_bytes)})…`);
       }
     } else if (s === "roman" && d) {
       if (d.state === "loading") {
         if (d.loaded > 0 && d.total > 0 && d.loaded <= d.total) {
-          status(`Roman transliterator · ${fmtSize(d.loaded)} / ${fmtSize(d.total)}`);
+          status(`Roman transliterator, ${fmtSize(d.loaded)} / ${fmtSize(d.total)}`);
         } else if (d.loaded > 0) {
-          status(`Roman transliterator · ${fmtSize(d.loaded)}…`);
+          status(`Roman transliterator, ${fmtSize(d.loaded)}…`);
         } else {
           status("Loading Roman transliterator…");
         }
       } else if (d.state === "ready") {
-        status(`${t.label} · ready · Roman ready`);
+        status(`${t.label} and Roman input ready`);
         renderStorage();
       } else if (d.state === "fallback") {
-        status(`${t.label} · ready · Roman lexicon fallback`);
+        status(`${t.label} ready, Roman input by word list`);
       }
     }
   };
@@ -294,7 +294,7 @@ async function getVoice() {
       if (!loading || loading.p === p) {
         voiceTier = t.id;
         loading = null;
-        status(`${t.label} · ready` + (v.info && v.info.loadMs ? ` · ${(v.info.loadMs / 1000).toFixed(1)} s` : ""));
+        status(`${t.label} ready` + (v.info && v.info.loadMs ? ` in ${(v.info.loadMs / 1000).toFixed(1)} s` : ""));
       }
       renderStorage();
       return v;

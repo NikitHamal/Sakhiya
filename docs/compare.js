@@ -384,9 +384,9 @@
       card.innerHTML = `
         <button class="play-btn" type="button" aria-label="Play ${m.label}"><span class="ms i-play_arrow" aria-hidden="true"></span></button>
         <div class="mcard-b">
-          <div class="mcard-h"><h2>${m.label}</h2>${m.badgeCls ? `<span class="tag">${m.badge}</span>` : ""}<span class="small muted meta">${m.size}, ${m.params} params</span></div>
+          <div class="mcard-h"><span class="tag kbd-tag">${idx + 1}</span><h2>${m.label}</h2>${m.badgeCls ? `<span class="tag">${m.badge}</span>` : ""}<span class="small muted meta">${m.size}</span></div>
           <div class="track"><div class="track-fill"></div></div>
-          <div class="track-time small muted"><span class="t-cur">0:00</span><span class="kbd-tag">${idx + 1}</span><span>${c ? fmtTime(c.dur) : "No clip"}</span></div>
+          <div class="track-time small muted"><span class="t-cur">0:00</span><span>${m.params} parameters</span><span>${c ? fmtTime(c.dur) : "No clip"}</span></div>
         </div>
       `;
       if (c) bindTrack(card, key, url, c.file);
