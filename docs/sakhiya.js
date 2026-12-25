@@ -14,7 +14,7 @@
     || (typeof location !== "undefined" && location.origin && location.origin !== "null" ? location.origin + "/sakhiya.js" : HOSTED_BASE + "sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "132";
+  var DEFAULT_V = "133";
   var DEFAULT_LOOKAHEAD = 64;
   var AUDIO_BUFFER_WINDOW = 2;
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
@@ -27,6 +27,7 @@
     "sakhiya-2": "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/",
     v2b: "https://huggingface.co/NikitHamal/sakhiya-2/resolve/main/",
     "sakhiya-2-lite": "https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/",
+    "sakhiya-2-lite-bi": "https://huggingface.co/NikitHamal/sakhiya-2-lite-bi/resolve/main/",
     "micro-am2": "https://huggingface.co/NikitHamal/sakhiya-2-lite/resolve/main/",
     "sakhiya-2-nano": "https://huggingface.co/NikitHamal/sakhiya-2-nano/resolve/main/",
     nano: "https://huggingface.co/NikitHamal/sakhiya-2-nano/resolve/main/",
