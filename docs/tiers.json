@@ -113,7 +113,7 @@
       "gguf_file": "model.q8_0.gguf",
       "gguf_bytes": 4847552,
       "gguf_exact_mb": 4.848,
-      "rtf_ggml_mt": 0.0101,
+      "rtf_ggml_mt": 0.0117,
       "ggml_min_cosine_exact": 1
     },
     {
@@ -474,7 +474,7 @@
         "latency": {
           "rtf": 0.052,
           "rtf_onnx": 0.2445,
-          "rtf_ggml_mt": 0.0101
+          "rtf_ggml_mt": 0.0117
         },
         "metrics": {
           "closed_loop_wer": 0.1244,
