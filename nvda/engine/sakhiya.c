@@ -276,6 +276,9 @@ static void load_stack(bag *b, stack *s, const char *part, const char *name, int
 		} else {
 			break;
 		}
+		/* the newer small voices scale what each block adds, channel by channel */
+		if (find(b, p, "gamma")) k->gamma = steal(b, p, "gamma", ch);
+		k->gelu = cfg(b, "convnext_gelu") > 0.5f;
 	}
 	if (!s->n) b->missing++;
 	s->has_norm = 0;
@@ -425,6 +428,7 @@ static void free_stack(stack *s) {
 		free_linear(&k->down);
 		free(k->dw.w);
 		free(k->dw.b);
+		free(k->gamma);
 	}
 	free_norm(&s->norm);
 }
@@ -513,8 +517,11 @@ static size_t stack_work(const stack *s, int T) { return plan_stack(s, T).total;
 static void feed_forward(const block *k, float *in, float *tmp, float *out, float *x, int rows, int ch) {
 	const sk_kernels *K = sk_kern();
 	apply(&k->up, in, tmp, rows);
-	(k->attention ? K->gelu : K->silu)(tmp, rows * k->up.out);
+	(k->attention || k->gelu ? K->gelu : K->silu)(tmp, rows * k->up.out);
 	apply(&k->down, tmp, out, rows);
+	if (k->gamma)
+		for (int r = 0; r < rows; r++)
+			for (int c = 0; c < ch; c++) out[r * ch + c] *= k->gamma[c];
 	for (int i = 0; i < rows * ch; i++) x[i] += out[i];
 }
 

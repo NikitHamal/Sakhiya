@@ -91,7 +91,8 @@ typedef struct {
 } dwconv;
 
 typedef struct {
-	int attention;
+	int attention, gelu; /* gelu: the activation of a convolution block */
+	float *gamma;        /* per channel scale of what the block adds, or NULL */
 	norm n1, n2;
 	linear qkv, out, up, down;
 	dwconv dw;
