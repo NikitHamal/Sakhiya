@@ -1,0 +1,112 @@
+name: Shared JS Parity CI Gate
+
+on:
+  pull_request:
+    paths:
+      - 'docs/*.js'
+      - 'docs/data/en_lexicon.v2.bin.gz'
+      - 'shared_js_manifest.json'
+      - 'eval/fixtures/g2p_parity_snapshot.json'
+      - 'eval/test_g2p_parity_snapshot.mjs'
+      - 'eval/test_bilingual_parity.mjs'
+      - 'nvda/addon/synthDrivers/sakhiya/text/__init__.py'
+      - '.github/workflows/parity-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/*.js'
+      - 'docs/data/en_lexicon.v2.bin.gz'
+      - 'shared_js_manifest.json'
+      - 'eval/fixtures/g2p_parity_snapshot.json'
+  workflow_dispatch:
+
+jobs:
+  js-parity:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Sakhiya
+        uses: actions/checkout@v4
+        with:
+          path: Sakhiya
+
+      - name: Checkout canonical repo (tts)
+        uses: actions/checkout@v4
+        # NikitHamal/tts is private; default GITHUB_TOKEN gets 404 on public Sakhiya runners.
+        # Self-contained manifest + parity snapshot checks below always run regardless.
+        continue-on-error: true
+        with:
+          repository: NikitHamal/tts
+          path: tts
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax check shared JS
+        working-directory: Sakhiya
+        run: |
+          for f in docs/*.js; do
+            node --check "$f"
+          done
+
+      - name: Verify SHA-256 parity against manifest and canonical tts/docs
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, sys
+          sakhiya = pathlib.Path("Sakhiya")
+          manifest_doc = json.loads((sakhiya / "shared_js_manifest.json").read_text(encoding="utf-8"))
+          manifest = manifest_doc["tts"]
+          assets = manifest_doc.get("assets", {})
+          bad = 0
+          for name, exp in sorted(manifest.items()):
+              p = sakhiya / "docs" / name
+              got = hashlib.sha256(p.read_bytes()).hexdigest()
+              if got != exp:
+                  print(f"MANIFEST DIFF: {name} expected={exp[:12]} got={got[:12]}")
+                  bad += 1
+          for rel, exp in sorted(assets.items()):
+              p = sakhiya / "docs" / rel
+              if not p.exists():
+                  print(f"ASSET MISSING: {rel}")
+                  bad += 1
+                  continue
+              got = hashlib.sha256(p.read_bytes()).hexdigest()
+              if got != exp:
+                  print(f"ASSET DIFF: {rel} expected={exp[:12]} got={got[:12]}")
+                  bad += 1
+          tts_docs = pathlib.Path("tts/docs")
+          if tts_docs.exists():
+              # voca_frontend.js is canonically generated in tts and synced to Sakhiya (NOT site-owned)
+              site_owned = {"app.js", "compare.js", "prosody.js", "roman.js", "tts.js"}
+              sync_script = pathlib.Path("tts/scripts/sync_shared_js.py")
+              if sync_script.exists():
+                  ns = {}
+                  for line in sync_script.read_text(encoding="utf-8").splitlines():
+                      if line.startswith("SITE_OWNED_JS"):
+                          exec(line, ns)
+                          site_owned = set(ns["SITE_OWNED_JS"])
+                          break
+              for name in sorted(manifest):
+                  if name in site_owned:
+                      print(f"OWN (site-owned, skipped peer diff): {name}")
+                      continue
+                  h1 = hashlib.sha256((sakhiya / "docs" / name).read_bytes()).hexdigest()
+                  h2 = hashlib.sha256((tts_docs / name).read_bytes()).hexdigest()
+                  if h1 != h2:
+                      print(f"PEER DIFF: {name} Sakhiya={h1[:12]} tts={h2[:12]}")
+                      bad += 1
+          print(f"Audit complete: {bad} diverged")
+          sys.exit(1 if bad else 0)
+          PY
+
+      - name: Verify self-contained G2P parity snapshot (compounds, bilingual numbers, hyphenated EN)
+        working-directory: Sakhiya
+        run: node eval/test_g2p_parity_snapshot.mjs
+
+      - name: Run bilingual post-processing & eval_clean parity tests
+        working-directory: Sakhiya
+        run: node eval/test_bilingual_parity.mjs

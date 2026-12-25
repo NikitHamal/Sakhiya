@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "description": "Shared Python/JS parity test vectors for plural/possessive acronyms, lowercase -us/-is control words, and ne61 CMUdict projections.",
+  "is_english_word_standalone": [
+    {"word": "APIs", "expected": true},
+    {"word": "GPUs", "expected": true},
+    {"word": "CPUs", "expected": true},
+    {"word": "LLMs", "expected": true},
+    {"word": "PDFs", "expected": true},
+    {"word": "SDKs", "expected": true},
+    {"word": "USBs", "expected": true},
+    {"word": "CMSs", "expected": true},
+    {"word": "API's", "expected": true},
+    {"word": "GPU's", "expected": true},
+    {"word": "CPU's", "expected": true},
+    {"word": "LLM's", "expected": true},
+    {"word": "PDF's", "expected": true},
+    {"word": "SDK's", "expected": true},
+    {"word": "USB's", "expected": true},
+    {"word": "CMS's", "expected": true},
+    {"word": "AIs", "expected": true},
+    {"word": "AI's", "expected": true},
+    {"word": "namaste", "expected": false},
+    {"word": "chha", "expected": false},
+    {"word": "kathmandu", "expected": false}
+  ],
+  "bi81_plural_acronyms": [
+    {"text": "GPUs", "symbols": ["<s>", "dʒ", "i", "p", "i", "j", "u", "z", "</s>"]},
+    {"text": "CPUs", "symbols": ["<s>", "s", "i", "p", "i", "j", "u", "z", "</s>"]},
+    {"text": "APIs", "symbols": ["<s>", "eɪ", "p", "i", "aɪ", "z", "</s>"]},
+    {"text": "LLMs", "symbols": ["<s>", "ɛ", "l", "ɛ", "l", "ɛ", "m", "z", "</s>"]},
+    {"text": "PDFs", "symbols": ["<s>", "p", "i", "d̪", "i", "ɛ", "f", "s", "</s>"]},
+    {"text": "SDKs", "symbols": ["<s>", "ɛ", "s", "d̪", "i", "k", "eɪ", "z", "</s>"]},
+    {"text": "USBs", "symbols": ["<s>", "j", "u", "ɛ", "s", "b", "i", "z", "</s>"]},
+    {"text": "CMSs", "symbols": ["<s>", "s", "i", "ɛ", "m", "ɛ", "s", "ɪ", "z", "</s>"]}
+  ],
+  "bi81_possessive_acronyms": [
+    {"text": "GPU's", "symbols": ["<s>", "dʒ", "i", "p", "i", "j", "u", "z", "</s>"]},
+    {"text": "CPU's", "symbols": ["<s>", "s", "i", "p", "i", "j", "u", "z", "</s>"]},
+    {"text": "API's", "symbols": ["<s>", "eɪ", "p", "i", "aɪ", "z", "</s>"]},
+    {"text": "LLM's", "symbols": ["<s>", "ɛ", "l", "ɛ", "l", "ɛ", "m", "z", "</s>"]},
+    {"text": "PDF's", "symbols": ["<s>", "p", "i", "d̪", "i", "ɛ", "f", "s", "</s>"]},
+    {"text": "SDK's", "symbols": ["<s>", "ɛ", "s", "d̪", "i", "k", "eɪ", "z", "</s>"]},
+    {"text": "USB's", "symbols": ["<s>", "j", "u", "ɛ", "s", "b", "i", "z", "</s>"]},
+    {"text": "CMS's", "symbols": ["<s>", "s", "i", "ɛ", "m", "ɛ", "s", "ɪ", "z", "</s>"]}
+  ],
+  "bi81_lowercase_us_is_controls": [
+    {"text": "bus", "symbols": ["<s>", "b", "ʌ", "s", "</s>"]},
+    {"text": "status", "symbols": ["<s>", "s", "t̪", "æ", "t̪", "ə", "s", "</s>"]},
+    {"text": "campus", "symbols": ["<s>", "k", "æ", "m", "p", "ə", "s", "</s>"]},
+    {"text": "this", "symbols": ["<s>", "ð", "ɪ", "s", "</s>"]},
+    {"text": "crisis", "symbols": ["<s>", "k", "ɹ", "aɪ", "s", "ə", "s", "</s>"]}
+  ],
+  "ne61_cmudict_words": [
+    {"text": "megabyte", "symbols": ["<s>", "m", "ɛ", "g", "ʌ", "b", "a", "i", "t̪", "</s>"]},
+    {"text": "latency", "symbols": ["<s>", "l", "e", "t̪", "ʌ", "n", "s", "i", "</s>"]},
+    {"text": "document", "symbols": ["<s>", "d̪", "a", "k", "j", "ʌ", "m", "ɛ", "n", "t̪", "</s>"]},
+    {"text": "valuable", "symbols": ["<s>", "w", "ɛ", "l", "j", "ʌ", "b", "ʌ", "l", "</s>"]}
+  ]
+}
