@@ -32,7 +32,8 @@ def norm_before_gelu(path):
 
 def gelu_blocks(path):
     """True when the convolution blocks use GELU (Sakhiya 2 Lite Bilingual); the older small voices use SiLU."""
-    return any(n.op_type == "Erf" and n.name.startswith("/encoder/blocks.0/") for n in onnx.load(str(path)).graph.node)
+    nodes = [n for n in onnx.load(str(path)).graph.node if n.name.startswith("/encoder/blocks.0/")]
+    return any(n.name.startswith("/encoder/blocks.0/pw1/") for n in nodes) and any(n.op_type == "Erf" for n in nodes)
 
 
 def has_voiced_f(path):
@@ -145,15 +146,17 @@ def main(src, dst):
         if s in HISS:
             table[i, 3] = 5
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
+    gelu = gelu_blocks(src / cfg["enc_file"])
     with open(dst, "wb") as f:
-        f.write(MAGIC + struct.pack("<I", len(tensors) + len(CFG) + 8 + len(shapes) + len(dil)))
+        f.write(MAGIC + struct.pack("<I", len(tensors) + len(CFG) + 7 + gelu + len(shapes) + len(dil)))
         for k in CFG:
             write_tensor(f, "cfg." + k, F32, (1,), np.float32([cfg.get(k, 0.0)]))
         write_tensor(f, "cfg.lifter_slope_k", F32, (1,), np.float32([float(cfg.get("lifter_slope_k") or 4.0)]))
         write_tensor(f, "cfg.clear_speech", F32, (1,), np.float32([0.0 if cfg.get("clear_speech") is False else 1.0]))
         write_tensor(f, "cfg.split_band", F32, (1,), np.float32([1.0 if kinds else 0.0]))
         write_tensor(f, "cfg.has_voiced_f", F32, (1,), np.float32([1.0 if has_voiced_f(src / cfg["dec_file"]) else 0.0]))
-        write_tensor(f, "cfg.convnext_gelu", F32, (1,), np.float32([gelu_blocks(src / cfg["enc_file"])]))
+        if gelu:  # only said when true, so that the files of the other voices stay as they were
+            write_tensor(f, "cfg.convnext_gelu", F32, (1,), np.float32([1.0]))
         write_tensor(f, "cfg.fold", F32, (1,), np.float32([bool(cfg.get("min_phase_folded"))]))
         write_tensor(f, "cfg.dur_norm_first", F32, (1,), np.float32([norm_before_gelu(src / cfg["enc_file"])]))
         for k, v in shapes.items():
