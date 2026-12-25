@@ -26,8 +26,8 @@
       "gguf_file": "model.q8_0.gguf",
       "gguf_bytes": 4715712,
       "gguf_exact_mb": 4.716,
-      "rtf_ggml_mt": 0.0114,
-      "ggml_min_cosine_exact": 1.0
+      "rtf_ggml_mt": 0.0089,
+      "ggml_min_cosine_exact": 1
     },
     {
       "id": "sakhiya-laya-v2",
@@ -55,7 +55,7 @@
       "gguf_file": "model.q8_0.gguf",
       "gguf_bytes": 4840416,
       "gguf_exact_mb": 4.84,
-      "rtf_ggml_mt": 0.0105,
+      "rtf_ggml_mt": 0.0099,
       "ggml_min_cosine_exact": 1
     },
     {
@@ -83,8 +83,8 @@
       "gguf_file": "model.q8_0.gguf",
       "gguf_bytes": 4843520,
       "gguf_exact_mb": 4.844,
-      "rtf_ggml_mt": 0.014,
-      "ggml_min_cosine_exact": 1.0
+      "rtf_ggml_mt": 0.0097,
+      "ggml_min_cosine_exact": 1
     },
     {
       "id": "sakhiya-laya-bi",
@@ -96,13 +96,13 @@
       "params": 4540555,
       "int8_bytes": 5195069,
       "fp16_bytes": 5195069,
-      "mb": 5.2,
+      "mb": 4.848,
       "onnx_mb": 5.195,
-      "rtf": null,
-      "rtf_onnx": null,
-      "closed_loop_wer": null,
-      "closed_loop_cer": null,
-      "desc": "One voice for Nepali and English, with code switching inside a sentence (5.2 MB).",
+      "rtf": 0.052,
+      "rtf_onnx": 0.2445,
+      "closed_loop_wer": 0.1244,
+      "closed_loop_cer": 0.0436,
+      "desc": "One voice for Nepali and English, with code switching inside a sentence (4.8 MB).",
       "precision": "int8",
       "supported_controls": [
         "speed",
@@ -110,11 +110,11 @@
         "expression",
         "energy"
       ],
-      "gguf_file": null,
-      "gguf_bytes": null,
-      "gguf_exact_mb": null,
-      "rtf_ggml_mt": null,
-      "ggml_min_cosine_exact": null
+      "gguf_file": "model.q8_0.gguf",
+      "gguf_bytes": 4847552,
+      "gguf_exact_mb": 4.848,
+      "rtf_ggml_mt": 0.0101,
+      "ggml_min_cosine_exact": 1
     },
     {
       "id": "sakhiya-2-lite",
@@ -142,8 +142,8 @@
       "gguf_file": "model.q8_0.gguf",
       "gguf_bytes": 1063360,
       "gguf_exact_mb": 1.063,
-      "rtf_ggml_mt": 0.0066,
-      "ggml_min_cosine_exact": 1.0
+      "rtf_ggml_mt": 0.0045,
+      "ggml_min_cosine_exact": 1
     },
     {
       "id": "sakhiya-2",
@@ -201,8 +201,8 @@
       "gguf_file": "model.q8_0.gguf",
       "gguf_bytes": 210624,
       "gguf_exact_mb": 0.211,
-      "rtf_ggml_mt": 0.0052,
-      "ggml_min_cosine_exact": 1.0
+      "rtf_ggml_mt": 0.0036,
+      "ggml_min_cosine_exact": 1
     },
     {
       "id": "sakhiya-2-femto",
@@ -230,8 +230,8 @@
       "gguf_file": "model.q8_0.gguf",
       "gguf_bytes": 55200,
       "gguf_exact_mb": 0.055,
-      "rtf_ggml_mt": 0.0053,
-      "ggml_min_cosine_exact": 1.0
+      "rtf_ggml_mt": 0.0037,
+      "ggml_min_cosine_exact": 1
     }
   ],
   "schema_version": "model-manifest.v1",
@@ -261,12 +261,12 @@
         "latency": {
           "rtf": 0.0487,
           "rtf_onnx": 0.025,
-          "rtf_ggml_mt": 0.0114
+          "rtf_ggml_mt": 0.0089
         },
         "metrics": {
           "closed_loop_wer": 0.0978,
           "closed_loop_cer": 0.0244,
-          "ggml_min_cosine_exact": 1.0
+          "ggml_min_cosine_exact": 1
         },
         "voices": [
           {
@@ -322,7 +322,7 @@
         "latency": {
           "rtf": 0.0496,
           "rtf_onnx": 0.1101,
-          "rtf_ggml_mt": 0.0105
+          "rtf_ggml_mt": 0.0099
         },
         "metrics": {
           "closed_loop_wer": 0.1333,
@@ -383,12 +383,12 @@
         "latency": {
           "rtf": 0.0672,
           "rtf_onnx": 0.052,
-          "rtf_ggml_mt": 0.014
+          "rtf_ggml_mt": 0.0097
         },
         "metrics": {
           "closed_loop_wer": null,
           "closed_loop_cer": null,
-          "ggml_min_cosine_exact": 1.0
+          "ggml_min_cosine_exact": 1
         },
         "voices": [
           {
@@ -432,24 +432,24 @@
         "dir": "models/sakhiya-laya-bi/",
         "precision": "int8",
         "ready": true,
-        "desc": "One voice for Nepali and English, with code switching inside a sentence (5.2 MB).",
+        "desc": "One voice for Nepali and English, with code switching inside a sentence (4.8 MB).",
         "size": {
-          "bytes": 5195069,
+          "bytes": 4847552,
           "int8_bytes": 5195069,
           "fp16_bytes": 5195069,
-          "mb": 5.2,
+          "mb": 4.848,
           "onnx_mb": 5.195,
-          "gguf_exact_mb": null
+          "gguf_exact_mb": 4.848
         },
         "latency": {
-          "rtf": null,
-          "rtf_onnx": null,
-          "rtf_ggml_mt": null
+          "rtf": 0.052,
+          "rtf_onnx": 0.2445,
+          "rtf_ggml_mt": 0.0101
         },
         "metrics": {
-          "closed_loop_wer": null,
-          "closed_loop_cer": null,
-          "ggml_min_cosine_exact": null
+          "closed_loop_wer": 0.1244,
+          "closed_loop_cer": 0.0436,
+          "ggml_min_cosine_exact": 1
         },
         "voices": [
           {
@@ -462,7 +462,7 @@
         "artifacts": {
           "variant": "tiny",
           "params": 4540555,
-          "gguf_file": null,
+          "gguf_file": "model.q8_0.gguf",
           "parts": [
             "laya_enc.int8.onnx",
             "laya_dec.int8.onnx"
@@ -505,12 +505,12 @@
         "latency": {
           "rtf": 0.0141,
           "rtf_onnx": 0.104,
-          "rtf_ggml_mt": 0.0066
+          "rtf_ggml_mt": 0.0045
         },
         "metrics": {
           "closed_loop_wer": 0.0933,
           "closed_loop_cer": 0.0229,
-          "ggml_min_cosine_exact": 1.0
+          "ggml_min_cosine_exact": 1
         },
         "voices": [
           {
@@ -632,12 +632,12 @@
         "latency": {
           "rtf": 0.0099,
           "rtf_onnx": 0.1,
-          "rtf_ggml_mt": 0.0052
+          "rtf_ggml_mt": 0.0036
         },
         "metrics": {
           "closed_loop_wer": 0.1067,
           "closed_loop_cer": 0.0266,
-          "ggml_min_cosine_exact": 1.0
+          "ggml_min_cosine_exact": 1
         },
         "voices": [
           {
@@ -693,12 +693,12 @@
         "latency": {
           "rtf": 0.0086,
           "rtf_onnx": 0.098,
-          "rtf_ggml_mt": 0.0053
+          "rtf_ggml_mt": 0.0037
         },
         "metrics": {
           "closed_loop_wer": 0.1867,
           "closed_loop_cer": 0.0502,
-          "ggml_min_cosine_exact": 1.0
+          "ggml_min_cosine_exact": 1
         },
         "voices": [
           {

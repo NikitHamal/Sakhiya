@@ -58,7 +58,7 @@ Playing audio needs a user gesture (a click or tap) in every browser, so call `p
 | `sakhiya-laya` | Sakhiya Laya | 5.1 MB | 4.5 M | 9.78% / 2.44% | Default. Clean, natural and expressive. |
 | `sakhiya-laya-v2` | Sakhiya Laya v2 | 5.2 MB | 4.5 M | — | Updated Nepali source-filter voice with smoother phrasing and cleaner pronunciation. |
 | `sakhiya-laya-en` | Sakhiya Laya EN | 5.2 MB | 4.5 M | — | Compact English source-filter voice running in the browser. |
-| `sakhiya-laya-bi` | Sakhiya Laya Bilingual | 5.2 MB | 4.5 M | not measured yet | One voice for Nepali, English, and mixed sentences. ONNX only for now, no GGUF yet. |
+| `sakhiya-laya-bi` | Sakhiya Laya Bilingual | 4.8 MB | 4.5 M | 12.44% / 4.36% | One voice for Nepali, English, and mixed sentences. |
 | `sakhiya-2-lite` | Sakhiya 2 Lite | 1.10 MB | 991 K | 9.33% / 2.29% | Clean Laya source-filter voice with sub-10% WER. |
 | `sakhiya-2` | Sakhiya 2 | 10.5 MB | 9.7 M | 12.89% / 2.73% | Larger voice from the earlier generation. |
 | `sakhiya-2-nano` | Sakhiya 2 Nano | 237 KB | 178 K | 10.67% / 2.66% | Compact source-filter voice for slow connections. |
@@ -198,7 +198,7 @@ Copy the runtime and each required model from the same revision of `docs/`.
   models/sakhiya-laya/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-laya-v2/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-laya-en/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
-  models/sakhiya-laya-bi/{config.json, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/sakhiya-laya-bi/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
   translit/  (complete directory for Roman input)
 ```

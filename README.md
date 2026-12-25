@@ -13,7 +13,7 @@ Small Nepali text-to-speech models that run right in your browser. No server, no
 | **Sakhiya Laya** (default) | `sakhiya-laya` | 5.1 MB (ONNX) | 4.5 M | 9.78% / 2.44% | Compact & expressive source-filter voice with sub-10% closed-loop WER. |
 | **Sakhiya Laya v2** | `sakhiya-laya-v2` | 5.2 MB / 4.8 MB (ONNX / GGUF) | 4.5 M | — | Updated Nepali source-filter voice with smoother phrasing and cleaner pronunciation. |
 | **Sakhiya Laya EN** | `sakhiya-laya-en` | 5.2 MB (ONNX) | 4.5 M | — | Compact English source-filter voice running in the browser. |
-| **Sakhiya Laya Bilingual** | `sakhiya-laya-bi` | 5.2 MB (ONNX) | 4.5 M | not measured yet | One voice for Nepali, English, and mixed sentences. ONNX only for now, no GGUF yet. |
+| **Sakhiya Laya Bilingual** | `sakhiya-laya-bi` | 5.2 MB / 4.8 MB (ONNX / GGUF) | 4.5 M | 12.44% / 4.36% | One voice for Nepali, English, and mixed sentences. |
 | **Sakhiya 2 Lite** | `sakhiya-2-lite` | 1.10 MB (ONNX) | 991 K | 9.33% / 2.29% | Clean Laya source-filter voice with sub-10% closed-loop WER. |
 | **Sakhiya 2** | `sakhiya-2` | 10.1 MB / 10.5 MB (ONNX / GGUF) | 9.7 M | 12.89% / 2.73% | Larger voice from the earlier generation. |
 | **Sakhiya 2 Nano** | `sakhiya-2-nano` | 237 KB (ONNX) | 178 K | 10.67% / 2.66% | Compact source-filter voice for slow connections. |

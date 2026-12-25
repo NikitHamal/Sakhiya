@@ -14,7 +14,7 @@
     || (typeof location !== "undefined" && location.origin && location.origin !== "null" ? location.origin + "/sakhiya.js" : HOSTED_BASE + "sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "129";
+  var DEFAULT_V = "131";
   var DEFAULT_LOOKAHEAD = 64;
   var AUDIO_BUFFER_WINDOW = 2;
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
@@ -71,7 +71,7 @@
     "sakhiya-laya": { label: "Sakhiya Laya", bytes: 4715712, note: "Default. Clean, natural and expressive 4.5M source-filter voice." },
     "sakhiya-laya-v2": { label: "Sakhiya Laya v2", bytes: 4840416, note: "Updated 4.5M Nepali source-filter voice (4.8 MB)." },
     "sakhiya-laya-en": { label: "Sakhiya Laya EN", bytes: 4843520, lang: "en", note: "Compact English 4.54M source-filter voice (4.8 MB)." },
-    "sakhiya-laya-bi": { label: "Sakhiya Laya Bilingual", bytes: 5195069, lang: "ne-en", note: "One voice for Nepali and English, with code switching inside a sentence (5.2 MB). ONNX only for now." },
+    "sakhiya-laya-bi": { label: "Sakhiya Laya Bilingual", bytes: 4847552, lang: "ne-en", note: "One voice for Nepali and English, with code switching inside a sentence (4.8 MB)." },
     "sakhiya-2-lite": { label: "Sakhiya 2 Lite", bytes: 1063360, note: "1M parameters. Clean Laya source-filter voice, small download." },
     "sakhiya-2": { label: "Sakhiya 2", bytes: 10517568, note: "Larger voice from the earlier generation." },
     "sakhiya-2-nano": { label: "Sakhiya 2 Nano", bytes: 210624, note: "Compact source-filter model for slow connections." },

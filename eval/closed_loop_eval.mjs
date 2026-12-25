@@ -189,6 +189,7 @@ async function createSakhiyaEngine(ort, docsDir, tierDir) {
     fetch: localFetch,
     performance,
     console,
+    URL,
     setTimeout, clearTimeout,
   };
   sandbox.window = sandbox;

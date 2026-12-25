@@ -328,5 +328,5 @@
   "min_phase_folded": false,
   "clear_speech": false,
   "lifter_slope_k": 8.0,
-  "gguf_skip": "ONNX only for now. GGUF conversion not done yet."
+  "gguf_file": "model.q8_0.gguf"
 }
