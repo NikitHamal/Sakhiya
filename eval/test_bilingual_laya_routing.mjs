@@ -457,3 +457,29 @@ function makeBi79Config(biSyms, overrides = {}) {
   console.log('PASS: standalone letter A vs article a and ok/okay bilingual frontend tests succeeded.');
 }
 
+// 9. Marks written against an English word must not send it to the Nepali reader
+{
+  const { env } = await createEnv();
+  const biSyms = env.SK.BILINGUAL_SYMBOLS;
+  env.SK.setBiEnLexicon(zlib.gunzipSync(BI_LEX_GZ).toString('utf8'));
+  const read = (text, lang) => Array.from(env.SK.vocaSymbolsBi(text, lang, biSyms).sym).join(' ');
+  for (const [marked, plain] of [
+    ['He said "inner city" and "city centre".', 'He said inner city and city centre.'],
+    ['She was a \u201Cfull partner\u201D here.', 'She was a full partner here.'],
+    ["the 'inner city' area", 'the inner city area'],
+    ['I don\u2019t know, it\u2019s fine', "I don't know, it's fine"],
+    ['the city (or town) was big', 'the city or town was big'],
+    ['the *new* one', 'the new one'],
+    ['Note: this is new', 'Note, this is new'],
+    ['Wait\u2026 what', 'Wait, what'],
+    ['He left."', 'He left.'],
+    ['(see above).', 'see above.'],
+    ['and/or', 'and or'],
+    ["the dogs' home", 'the dogs home'],
+    ['मलाई "Facebook" मन पर्छ (WiFi)।', 'मलाई Facebook मन पर्छ WiFi।'],
+  ]) for (const lang of ['en', 'auto']) assert.equal(read(marked, lang), read(plain, lang), `${lang}: ${marked}`);
+  // Nepali keeps its own reading
+  for (const [marked, plain] of [['नेपाल "राम्रो" देश हो', 'नेपाल राम्रो देश हो'], ['नेपाल (हाम्रो) देश', 'नेपाल हाम्रो देश']]) assert.equal(read(marked, 'auto'), read(plain, 'auto'), marked);
+
+  console.log('PASS: quotes, brackets, curly apostrophes and colons around English words succeeded.');
+}

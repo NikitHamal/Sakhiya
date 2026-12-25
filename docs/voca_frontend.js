@@ -391,6 +391,15 @@
     }
     return out;
   }
+  // Marks written against an English word are not part of it: "inner city", (or), don\u2019t, Note:, and/or.
+  // Left on, the word is no longer plain letters and would be read as Nepali. Nepali pieces are not touched.
+  const LATIN_WRAP = "[\"'`\u2018-\u201F\u00AB\u00BB()\\[\\]{}<>*_~]*", LATIN_CORE = new RegExp("^" + LATIN_WRAP + "(.*?)" + LATIN_WRAP + "(\\.*)" + LATIN_WRAP + "$");
+  const unwrapLatin = piece => !/[A-Za-z]/.test(piece) || /[\u0900-\u097F]/.test(piece) ? piece : piece.replace(LATIN_CORE, "$1$2");
+  function splitLatinMarks(text) {
+    return text.replace(/([A-Za-z])[\u2018\u2019\u02BC](?=[A-Za-z])/g, "$1'")
+      .replace(/([A-Za-z]["'\u2019\u201D)\]]*)[:\u2026](?=\s|$)/g, "$1 , ")
+      .replace(/([A-Za-z])[\/:\u2026](?=[A-Za-z])/g, "$1 ");
+  }
   function vocaSymbolsBi(text, lang = "auto", vocabSymbols = null) {
     const origRaw = String(text || "").normalize("NFC").replace(/\bA\.I\.(?!\w)/gi, "AI").replace(/\bU\.S\.A\.(?!\w)/gi, "USA");
     const hasDeva = /[\u0900-\u097F]/.test(origRaw);
@@ -398,13 +407,13 @@
     const hasRomanNe = !hasDeva && latinWords.some(lw => ROMAN_NE_HINTS.has(lw.replace(/[^A-Za-z']/g, "").toLowerCase()));
     const hasEnClause = !hasRomanNe && latinWords.some(lw => isEnglishWord(lw, false, false));
     const raw = expandBiNumbers(origRaw, lang);
-    const pre = raw.replace(/[।॥]/g, " . ").replace(/,/g, " , ").replace(/;/g, " ; ").replace(/\?/g, " ? ").replace(/!/g, " ! ").replace(/[—–]/g, " , ");
+    const pre = splitLatinMarks(raw).replace(/[।॥]/g, " . ").replace(/,/g, " , ").replace(/;/g, " ; ").replace(/\?/g, " ? ").replace(/!/g, " ! ").replace(/[—–]/g, " , ");
     const symList = vocabSymbols && vocabSymbols.length ? vocabSymbols : BI_SYMS;
     const known = new Set(symList), targetVocab = symList.length >= 79 ? "bi79" : "ne63";
     const sym = ["<s>"], st = [0], words = [];
     const pieces = pre.split(/\s+/).filter(Boolean), ctx = pieces.map(q => /[A-Za-z.,?!;]/.test(q) ? "" : q.replace(/[^\u0900-\u097F]/g, ""));
     for (let pi = 0; pi < pieces.length; pi++) {
-      const piece = pieces[pi];
+      const piece = unwrapLatin(pieces[pi]);
       if (",.?!;".includes(piece) && piece.length === 1) {
         const last = sym[sym.length - 1];
         if (last === "|") sym[sym.length - 1] = piece; else if (!PAUSE.has(last)) { sym.push(piece); st.push(0); }
