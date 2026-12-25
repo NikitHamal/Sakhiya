@@ -417,3 +417,43 @@ function makeBi79Config(biSyms, overrides = {}) {
 
   console.log('PASS: shared acronym, -us/-is control, and ne61 CMUdict parity vectors succeeded.');
 }
+
+// 8. Standalone letter "A" vs article "a" disambiguation and "ok"/"okay" fallback in vocaSymbolsBi
+{
+  const { env } = await createEnv();
+  const biSyms = env.SK.BILINGUAL_SYMBOLS;
+
+  // Before external lexicon loads
+  for (const [text, wantSym, wantStress] of [
+    ['A', ['<s>', 'eɪ', '</s>'], [0, 1, 0]],
+    ['a', ['<s>', 'eɪ', '</s>'], [0, 1, 0]],
+    ['A.', ['<s>', 'eɪ', '.', '</s>'], [0, 1, 0, 0]],
+    ['A B C', ['<s>', 'eɪ', '|', 'b', 'i', '|', 's', 'i', '</s>'], [0, 1, 0, 0, 1, 0, 0, 1, 0]],
+    ['OK', ['<s>', 'oʊ', 'k', 'eɪ', '</s>'], [0, 0, 0, 1, 0]],
+    ['ok', ['<s>', 'oʊ', 'k', 'eɪ', '</s>'], [0, 0, 0, 1, 0]],
+    ['okay', ['<s>', 'oʊ', 'k', 'eɪ', '</s>'], [0, 2, 0, 1, 0]],
+  ]) {
+    const res = env.SK.vocaSymbolsBi(text, 'en', biSyms);
+    assert.deepEqual(Array.from(res.sym), wantSym, `Pre-lex ${text} sym`);
+    assert.deepEqual(Array.from(res.stress), wantStress, `Pre-lex ${text} stress`);
+  }
+
+  // After external lexicon loads
+  env.SK.setBiEnLexicon(zlib.gunzipSync(BI_LEX_GZ).toString('utf8'));
+  for (const [text, wantSym] of [
+    ['A', ['<s>', 'eɪ', '</s>']],
+    ['letter A', ['<s>', 'l', 'ɛ', 't̪', 'ə', 'ɹ', '|', 'eɪ', '</s>']],
+    ['a river', ['<s>', 'ə', '|', 'ɹ', 'ɪ', 'v', 'ə', 'ɹ', '</s>']],
+    ['A river', ['<s>', 'ə', '|', 'ɹ', 'ɪ', 'v', 'ə', 'ɹ', '</s>']],
+    ['I saw a cat', ['<s>', 'aɪ', '|', 's', 'ɔ', '|', 'ə', '|', 'k', 'æ', 't̪', '</s>']],
+    ['OK', ['<s>', 'oʊ', 'k', 'eɪ', '</s>']],
+    ['ok', ['<s>', 'oʊ', 'k', 'eɪ', '</s>']],
+    ['okay', ['<s>', 'oʊ', 'k', 'eɪ', '</s>']],
+  ]) {
+    const res = env.SK.vocaSymbolsBi(text, 'auto', biSyms);
+    assert.deepEqual(Array.from(res.sym), wantSym, `Post-lex ${text} sym`);
+  }
+
+  console.log('PASS: standalone letter A vs article a and ok/okay bilingual frontend tests succeeded.');
+}
+
