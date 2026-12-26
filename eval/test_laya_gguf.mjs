@@ -439,6 +439,7 @@ async function testMasterAudioParityAndRtfGate() {
         refTts._levelSpeech(jsWav, sr, hisses);
         refTts._cleanFloor(jsWav, sr, -52, 2.0);
       }
+      refTts._deess(jsWav, sr);
       if (isLong && jsWav.length > 0) {
         const rt = refTts._roomNoise(jsWav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < jsWav.length; i++) jsWav[i] += rt[i] * ra;
@@ -480,6 +481,15 @@ async function testMasterAudioParityAndRtfGate() {
   }
   const masterRtf = (elapsedMs / 1000) / (5 * runs);
   assert.ok(masterRtf < 0.015, `1-thread WASM mastering RTF ${masterRtf.toFixed(4)}x exceeded 0.015x gate`);
+
+  // Low sample-rate Nyquist guard check (sample_rate <= 21000 must stay finite and bounded)
+  for (const lowSr of [16000, 10000, 8000]) {
+    const lowBuf = baseWav.slice(0, Math.min(baseWav.length, lowSr));
+    sessLaya.masterAudio(lowBuf, { sampleRate: lowSr, level: true, cleanFloor: true, roomTone: false, isLong: false, clearSpeech: false });
+    for (let i = 0; i < lowBuf.length; i++) {
+      assert.ok(Number.isFinite(lowBuf[i]) && lowBuf[i] >= -1 && lowBuf[i] <= 1, `sr=${lowSr}: sample ${i} out of bounds`);
+    }
+  }
   sessLaya.dispose();
 }
 
@@ -515,6 +525,7 @@ async function testWasmMasteringRoutingAndWorker() {
   // Poison JS mastering methods to fail if _sayLaya ever reverts to pure-JS mastering on GGUF WASM
   eng._levelSpeech = () => { throw new Error("JS _levelSpeech must NOT be called on GGUF Laya WASM session"); };
   eng._cleanFloor = () => { throw new Error("JS _cleanFloor must NOT be called on GGUF Laya WASM session"); };
+  eng._deess = () => { throw new Error("JS _deess must NOT be called on GGUF Laya WASM session"); };
   eng._roomNoise = () => { throw new Error("JS _roomNoise must NOT be called on GGUF Laya WASM session"); };
 
   const origMaster = eng.sess.laya_gguf.masterAudio.bind(eng.sess.laya_gguf);
