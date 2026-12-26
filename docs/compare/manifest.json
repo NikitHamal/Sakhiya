@@ -95,6 +95,36 @@
    "cat": "Storytelling",
    "lang": "en",
    "text": "After years away from the coast, she stood by the harbor at dawn, listening to the quiet rhythm of the waves."
+  },
+  {
+   "id": "bi_office",
+   "cat": "Office",
+   "lang": "ne-en",
+   "text": "नमस्ते! आजको team meeting 3 PM मा छ, कृपया Zoom link र agenda पठाइदिनुहोला।"
+  },
+  {
+   "id": "bi_tech",
+   "cat": "Tech",
+   "lang": "ne-en",
+   "text": "Sakhiya ले browser भित्रै Nepali र English speech चलाउँछ, no server and no API key required!"
+  },
+  {
+   "id": "bi_travel",
+   "cat": "Travel",
+   "lang": "ne-en",
+   "text": "मेरो flight 7:45 AM मा depart हुन्छ, त्यसैले airport पुग्न online check-in अहिल्यै गरौँ।"
+  },
+  {
+   "id": "bi_health",
+   "cat": "Health",
+   "lang": "ne-en",
+   "text": "डाक्टरले daily 500 mg vitamin र कम्तीमा 30 minutes brisk walk गर्न recommend गर्नुभएको छ।"
+  },
+  {
+   "id": "bi_everyday",
+   "cat": "Everyday",
+   "lang": "ne-en",
+   "text": "बेलुका supermarket बाट fresh coffee, bread र battery charger लिएर आउनुहोला है।"
   }
  ],
  "clips": {
@@ -321,6 +351,31 @@
      "file": "audio/sakhiya-laya-bi--sakhiya--en_story.mp3",
      "dur": 8.149,
      "rtf": 0.041
+    },
+    "bi_office": {
+     "file": "audio/sakhiya-laya-bi--sakhiya--bi_office.mp3",
+     "dur": 7.626,
+     "rtf": 0.08
+    },
+    "bi_tech": {
+     "file": "audio/sakhiya-laya-bi--sakhiya--bi_tech.mp3",
+     "dur": 7.307,
+     "rtf": 0.064
+    },
+    "bi_travel": {
+     "file": "audio/sakhiya-laya-bi--sakhiya--bi_travel.mp3",
+     "dur": 7.424,
+     "rtf": 0.059
+    },
+    "bi_health": {
+     "file": "audio/sakhiya-laya-bi--sakhiya--bi_health.mp3",
+     "dur": 8.832,
+     "rtf": 0.068
+    },
+    "bi_everyday": {
+     "file": "audio/sakhiya-laya-bi--sakhiya--bi_everyday.mp3",
+     "dur": 5.931,
+     "rtf": 0.053
     }
    }
   },
@@ -459,6 +514,31 @@
      "file": "audio/sakhiya-2-lite-bi--sakhiya--en_story.mp3",
      "dur": 8,
      "rtf": 0.009
+    },
+    "bi_office": {
+     "file": "audio/sakhiya-2-lite-bi--sakhiya--bi_office.mp3",
+     "dur": 7.7,
+     "rtf": 0.022
+    },
+    "bi_tech": {
+     "file": "audio/sakhiya-2-lite-bi--sakhiya--bi_tech.mp3",
+     "dur": 7.819,
+     "rtf": 0.016
+    },
+    "bi_travel": {
+     "file": "audio/sakhiya-2-lite-bi--sakhiya--bi_travel.mp3",
+     "dur": 7.637,
+     "rtf": 0.015
+    },
+    "bi_health": {
+     "file": "audio/sakhiya-2-lite-bi--sakhiya--bi_health.mp3",
+     "dur": 8.16,
+     "rtf": 0.016
+    },
+    "bi_everyday": {
+     "file": "audio/sakhiya-2-lite-bi--sakhiya--bi_everyday.mp3",
+     "dur": 6.24,
+     "rtf": 0.015
     }
    }
   },

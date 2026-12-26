@@ -208,7 +208,7 @@ Pass them to `play`, `stream` or `speak`. All but `pitch` are multipliers on the
 
 `voice.controls` lists what the loaded voice follows, and `Sakhiya.models[id].controls` does so before you load it. An option it does not follow changes nothing: the SDK says so once in the console and lists it in `ignored` on the result, the stream or the playback.
 
-`lang` is `"ne"`, `"en"` or `"auto"`. `"ne"` treats everything as Nepali (English words are transliterated). `"en"` synthesises English text with the English voice (`sakhiya-laya-en`). `"auto"` routes English clauses separately. The bilingual voices tell the two languages apart by themselves.
+`lang` is `"ne"`, `"en"`, `"auto"` or `"ne-en"`. `"ne"` treats everything as Nepali (English words are transliterated). `"en"` synthesises English text with the English voice (`sakhiya-laya-en`) or forces English on a bilingual voice. `"auto"` routes English clauses separately. The bilingual voices (`sakhiya-laya-bi` and `sakhiya-2-lite-bi`) tell Nepali and English apart automatically on mixed text by default—passing `"ne-en"` or `"auto"` keeps automatic switching, while `"ne"` or `"en"` forces one language.
 
 Text can be Devanagari, Romanized Nepali ("ma ghar jadai chu"), or a mix. Numbers, dates and money are read out in Nepali. Romanized text can load additional transliteration models and the ONNX runtime on first use.
 

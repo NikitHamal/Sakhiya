@@ -70,7 +70,7 @@ export interface SwitchModelOptions {
   onStatus?: (stage: StatusStage, detail?: StatusDetail) => void;
 }
 
-export type SpeechLanguage = "ne" | "en" | "auto";
+export type SpeechLanguage = "ne" | "en" | "auto" | "ne-en";
 
 export interface SpeechOptions {
   /** Speaking rate multiplier (typically 0.7 - 1.5, default 1). */
@@ -83,7 +83,7 @@ export interface SpeechOptions {
   pitch?: number;
   /** Loudness shaping multiplier (typically 0.6 - 1.5, default 1). */
   energy?: number;
-  /** Language routing mode: `"ne"` (Nepali), `"en"` (English), or `"auto"` (bilingual clause routing). */
+  /** Language routing mode: `"ne"` (Nepali), `"en"` (English), `"auto"` (automatic clause/word routing), or `"ne-en"` (bilingual mixed text; treated as `"auto"` by `sakhiya-laya-bi` and `sakhiya-2-lite-bi`). */
   lang?: SpeechLanguage;
 }
 

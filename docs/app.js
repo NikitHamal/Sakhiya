@@ -1,7 +1,7 @@
 /* Sakhiya Studio. UI only: synthesis runs in a Web Worker through sakhiya.js. */
 const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 const st = { tier: "sakhiya-laya" };
-const lastTierByLang = { ne: "sakhiya-laya", en: "sakhiya-laya-en" };
+const lastTierByLang = { ne: "sakhiya-laya", en: "sakhiya-laya-en", "ne-en": "sakhiya-laya-bi" };
 const DEVA_RE = /[\u0900-\u097F]/;
 const EN_TOKEN_RE = /[A-Za-z0-9]/;
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
@@ -15,7 +15,9 @@ const PRESETS = [
 ["समाचार · बैंकिङ","नेपाल राष्ट्र बैंकका अनुसार पछिल्लो एक वर्षमा मोबाइल बैंकिङ र क्यूआर कोडमार्फत हुने डिजिटल कारोबारमा उल्लेखनीय वृद्धि भएसँगै साइबर सुरक्षामा विशेष सतर्कता अपनाइएको छ।","ne"],
 ["समाचार · मौसम","पश्चिमी वायुको सामान्य प्रभावका कारण आज काठमाडौँ उपत्यका लगायत पहाडी भूभागमा मौसम आंशिक बदली रहे पनि आन्तरिक तथा अन्तर्राष्ट्रिय हवाई उडानहरू नियमित रूपमा सञ्चालन भइरहेका छन्।","ne"],
 ["English · Greeting","Hello! I'm Sakhiya Laya, a compact English voice running right in your browser. Type any sentence here and press Speak to hear it.","en"],
-["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 5.2 megabyte model can speak naturally right on your laptop or phone!","en"]];
+["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 5.2 megabyte model can speak naturally right on your laptop or phone!","en"],
+["Bilingual · Everyday","नमस्ते! आजको team meeting 3 PM मा छ, कृपया Zoom link र agenda पठाइदिनुहोला।","ne-en"],
+["Bilingual · Tech","Sakhiya ले browser भित्रै Nepali र English speech चलाउँछ, no server and no API key required!","ne-en"]];
 // Multipliers on each model's recommended delivery (1.00 = recommended).
 const SLIDERS = [["speed", "Speed", .7, 1.5, .01, 1, "×"], ["pause", "Pauses", .3, 2.5, .01, 1, "×"], ["expression", "Expressiveness", .5, 1.8, .01, 1, "×"], ["pitch", "Pitch", -.6, .6, .01, 0, ""], ["energy", "Loudness", .6, 1.5, .01, 1, "×"]];
 // One Material shape per voice, drawn to the model's download size.
@@ -111,13 +113,32 @@ async function renderStorage() {
   }
 }
 
+function tierLang(t) {
+  return (t && t.lang) || "ne";
+}
+
+function tierSupportsLang(t, targetLang) {
+  const cap = tierLang(t);
+  if (cap === "ne-en") return targetLang === "ne" || targetLang === "en" || targetLang === "ne-en";
+  return cap === targetLang;
+}
+
+function htmlLangFor(lang, text = "") {
+  if (lang === "en") return "en";
+  if (lang === "ne") return "ne";
+  const s = String(text || "");
+  if (DEVA_RE.test(s)) return "ne";
+  if (EN_TOKEN_RE.test(s)) return "en";
+  return "ne";
+}
+
 function lastTierForLang(lang) {
-  const want = lang === "en" ? "en" : "ne";
+  const want = lang === "en" ? "en" : lang === "ne-en" ? "ne-en" : "ne";
   const remembered = lastTierByLang[want];
-  if (remembered && TIERS.some(t => t.id === remembered && (t.lang || "ne") === want)) return remembered;
-  const fallbackId = want === "en" ? "sakhiya-laya-en" : "sakhiya-laya";
+  if (remembered && TIERS.some(t => t.id === remembered && tierLang(t) === want)) return remembered;
+  const fallbackId = want === "en" ? "sakhiya-laya-en" : want === "ne-en" ? "sakhiya-laya-bi" : "sakhiya-laya";
   if (TIERS.some(t => t.id === fallbackId)) return fallbackId;
-  const firstMatch = TIERS.find(t => (t.lang || "ne") === want);
+  const firstMatch = TIERS.find(t => tierLang(t) === want);
   return firstMatch ? firstMatch.id : (TIERS[0] ? TIERS[0].id : fallbackId);
 }
 
@@ -145,22 +166,23 @@ function updateLangNotice(forceNoEnglish = false) {
 function syncTierLang(t, opts = {}) {
   const ta = $("#text");
   if (!ta || !t) return;
-  const lang = t.lang || "ne";
+  const lang = tierLang(t);
   lastTierByLang[lang] = t.id;
-  ta.lang = lang;
-  ta.placeholder = lang === "en" ? "Type or paste English text here…" : "यहाँ नेपाली लेख्नुहोस्…";
   if (!opts.preserveText) {
     const cur = ta.value.trim();
-    const isNePreset = PRESETS.some(p => p[2] !== "en" && p[1].trim() === cur);
-    const isEnPreset = PRESETS.some(p => p[2] === "en" && p[1].trim() === cur);
-    if (lang === "en" && (!cur || isNePreset)) {
-      const enSample = PRESETS.find(p => p[2] === "en");
-      if (enSample) { ta.value = enSample[1]; ta.dispatchEvent(new Event("input")); }
-    } else if (lang !== "en" && (!cur || isEnPreset)) {
-      ta.value = PRESETS[0][1];
-      ta.dispatchEvent(new Event("input"));
+    const curPreset = PRESETS.find(p => p[1].trim() === cur);
+    const curPresetLang = curPreset ? (curPreset[2] || "ne") : null;
+    if (!cur || (curPresetLang && !tierSupportsLang(t, curPresetLang))) {
+      const sample = PRESETS.find(p => (p[2] || "ne") === lang) || PRESETS[0];
+      if (sample) { ta.value = sample[1]; ta.dispatchEvent(new Event("input")); }
     }
   }
+  ta.lang = htmlLangFor(lang, ta.value);
+  ta.placeholder = lang === "en"
+    ? "Type or paste English text here…"
+    : lang === "ne-en"
+      ? "नेपाली वा English यहाँ लेख्नुहोस्…"
+      : "यहाँ नेपाली लेख्नुहोस्…";
   updateLangNotice();
 }
 
@@ -380,9 +402,9 @@ function init() {
     const button = el('button', 'opt', name);
     button.type = 'button';
     button.onclick = () => {
-      const targetLang = presetLang === 'en' ? 'en' : 'ne';
+      const targetLang = presetLang === 'en' ? 'en' : presetLang === 'ne-en' ? 'ne-en' : 'ne';
       const curTier = tier();
-      if (curTier && (curTier.lang || 'ne') !== targetLang) {
+      if (curTier && !tierSupportsLang(curTier, targetLang)) {
         selectTier(lastTierForLang(targetLang), { preserveText: true });
       }
       replaceText(text);
@@ -420,7 +442,12 @@ function init() {
       $('#go').click();
     }
   });
-  ta.addEventListener('input', () => { $('#msg').textContent = ''; updateLangNotice(); });
+  ta.addEventListener('input', () => {
+    $('#msg').textContent = '';
+    const curTier = tier();
+    if (curTier) ta.lang = htmlLangFor(tierLang(curTier), ta.value);
+    updateLangNotice();
+  });
   $('#clearText').onclick = () => replaceText('');
   $('#tiers').onkeydown = e => {
     const step = { ArrowDown: 1, ArrowUp: -1, ArrowLeft: -1, ArrowRight: 1 }[e.key];
