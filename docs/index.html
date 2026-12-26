@@ -87,8 +87,8 @@
     </div>
     <aside class="pane settings">
       <div class="seg" role="tablist" aria-label="Studio sidebar">
-        <button type="button" id="tabSettings" class="on" role="tab" aria-selected="true" aria-controls="settingsPanel">Voice</button>
-        <button type="button" id="tabHistory" role="tab" aria-selected="false" aria-controls="historyPanel">History <span class="tab-badge" id="historyCount" hidden>0</span></button>
+        <button type="button" id="tabSettings" class="on" role="tab" aria-selected="true" aria-controls="settingsPanel" tabindex="0">Voice</button>
+        <button type="button" id="tabHistory" role="tab" aria-selected="false" aria-controls="historyPanel" tabindex="-1">History <span class="tab-badge" id="historyCount" hidden>0</span></button>
       </div>
       <div id="settingsPanel" role="tabpanel" aria-labelledby="tabSettings">
         <details class="menu voice-menu" id="voiceMenu">
@@ -101,12 +101,18 @@
       </div>
       <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
         <p class="small muted" id="historyNotice" role="status" aria-live="polite" hidden></p>
-        <div id="historyList" class="joined" aria-live="polite"></div>
+        <div id="historyList" class="joined"></div>
         <div class="title-row" id="historyFooter">
           <span class="small muted grow" id="historyUsage">0 takes, 0 B</span>
           <button type="button" class="btn xs" id="clearHistory" hidden>Clear history</button>
+          <div class="history-confirm" id="clearHistoryConfirm" role="group" aria-label="Confirm clearing history" hidden>
+            <span class="small muted" id="clearHistoryPrompt">Clear all takes?</span>
+            <button type="button" class="btn xs filled" id="confirmClearHistory">Confirm</button>
+            <button type="button" class="btn xs quiet" id="cancelClearHistory">Cancel</button>
+          </div>
         </div>
       </div>
+      <div id="historyStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     </aside>
   </div>
 </section>
