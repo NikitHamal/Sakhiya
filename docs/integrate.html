@@ -367,8 +367,8 @@ node examples/node_say.js out
 <p>The text front end (normalisation, number reading, Romanized input, phonemes) is written in JavaScript and lives in <code>docs/</code>. The models take phoneme ids, stress marks and per-token controls as input, so use the JavaScript front end, or port it, if you want to run the ONNX files from another language.</p>
 <h2 id="limits">Limits</h2>
 <ul>
-<li>Nepali and English only across the seven shipped models: six Nepali voices (<code>sakhiya-laya</code>, <code>sakhiya-laya-v2</code>, <code>sakhiya-2-lite</code>, <code>sakhiya-2</code>, <code>sakhiya-2-nano</code>, <code>sakhiya-2-femto</code>) and one English voice (<code>sakhiya-laya-en</code>). Other languages are not supported yet.</li>
-<li>Each shipped model has a fixed speaker timbre; use <code>voice.switchModel()</code> to switch between the seven shipped voices.</li>
+<li>Nepali and English only across the nine shipped models: six Nepali voices (<code>sakhiya-laya</code>, <code>sakhiya-laya-v2</code>, <code>sakhiya-2-lite</code>, <code>sakhiya-2</code>, <code>sakhiya-2-nano</code>, <code>sakhiya-2-femto</code>), one English voice (<code>sakhiya-laya-en</code>) and two bilingual Nepali and English voices (<code>sakhiya-laya-bi</code>, <code>sakhiya-2-lite-bi</code>). Other languages are not supported yet.</li>
+<li>Each shipped model has a fixed speaker timbre; use <code>voice.switchModel()</code> to switch between the nine shipped voices.</li>
 <li>Names, abbreviations and unusual numbers can be mispronounced. Check anything important.</li>
 <li>Research preview: model files and behaviour can change between releases. Pin a release for production.</li>
 </ul>

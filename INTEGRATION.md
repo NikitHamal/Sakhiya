@@ -238,8 +238,8 @@ The text front end (normalisation, number reading, romanised input, phonemes) is
 
 ## Limits
 
-- Nepali and English only across the seven shipped models: six Nepali voices (`sakhiya-laya`, `sakhiya-laya-v2`, `sakhiya-2-lite`, `sakhiya-2`, `sakhiya-2-nano`, `sakhiya-2-femto`) and one English voice (`sakhiya-laya-en`). Other languages are not supported yet.
-- Each shipped model has a fixed speaker timbre; use `voice.switchModel()` to switch between the seven shipped voices.
+- Nepali and English only across the nine shipped models: six Nepali voices (`sakhiya-laya`, `sakhiya-laya-v2`, `sakhiya-2-lite`, `sakhiya-2`, `sakhiya-2-nano`, `sakhiya-2-femto`), one English voice (`sakhiya-laya-en`) and two bilingual Nepali and English voices (`sakhiya-laya-bi`, `sakhiya-2-lite-bi`). Other languages are not supported yet.
+- Each shipped model has a fixed speaker timbre; use `voice.switchModel()` to switch between the nine shipped voices.
 - Names, abbreviations and unusual numbers can be mispronounced. Check anything important.
 - Research preview: model files and behaviour can change between releases. Pin a release for production.
 
