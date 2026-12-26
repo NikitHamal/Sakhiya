@@ -100,6 +100,10 @@ def reference(folder, ids, stress):
                 mvf.append(c["consonant_limit"])
             else:
                 mvf.append(12000.0)
+        for i, end in enumerate(np.cumsum(dur)):
+            if ids[i] in vowels and not (i + 1 < len(ids) and ids[i + 1] in phones):   # a vowel that ends a word
+                for left in range(1, min(8, dur[i]) + 1):
+                    mvf[end - left] = min(mvf[end - left], 7800.0 + (2000.0 - 7800.0) * (1 - (left - 1) / 8))
     h, n, f0 = (x.reshape(-1) for x in out[:3])
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)

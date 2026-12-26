@@ -784,6 +784,14 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 			voc->band[f] = kind == 1 ? voc->c.open_limit : kind == 2 || kind == 4 ? voc->c.consonant_limit : 0.0f;
 			voc->hiss[f] = kind == 5;
 		}
+		if (kind == 1 && tab[2] > 0.5f && !(i + 1 < n && ids[i + 1] >= 0 && ids[i + 1] < v->symbols && v->table[ids[i + 1] * 4] > 0.5f)) {
+			/* a vowel that ends a word turns breathy, so its buzz closes over the last frames */
+			float top = voc->c.open_limit < 7800.0f ? voc->c.open_limit : 7800.0f;
+			for (int left = dur[i] < 8 ? dur[i] : 8; left >= 1; left--) {
+				float band = top + (2000.0f - top) * (1.0f - (left - 1) / 8.0f);
+				if (voc->band[f - left] > band) voc->band[f - left] = band;
+			}
+		}
 	}
 	apply(&v->frame_pos, feat, pos, T);
 	for (int t = 0; t < T; t++)

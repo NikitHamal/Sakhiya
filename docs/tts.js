@@ -1213,6 +1213,13 @@ class SakhiyaWeb {
           durs[i] = fr;
           T += fr;
         }
+        if (!hid) {   // a word-ending छ was recorded about 14% longer than other word endings, and it is in most Nepali sentences
+          const chh = symMap.get("tsʰ"), short = symMap.get("ʌ"), by = Number(typeof c.final_chha === "number" ? c.final_chha : 0.86);
+          for (let i = 0; i + 1 < ids.length; i++) {
+            if (ids[i] !== chh || ids[i + 1] !== short || phoneSet.has(ids[i + 2])) continue;
+            for (const k of [i, i + 1]) { const d = Math.max(1, Math.round(durs[k] * by)); T += d - durs[k]; durs[k] = d; }
+          }
+        }
         if (hid && hid.least) {   // hold the vowels of a letter until it is long enough to be heard
           const least = Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed)));
           const isV = i => vowelSet.has(ids[i]);
@@ -1272,6 +1279,16 @@ class SakhiyaWeb {
               mvf[t] = isVoiced ? consLim : 0.0;
             } else {
               mvf[t] = 12000.0;
+            }
+          }
+          // A vowel that ends a word turns breathy in real speech, so its buzz closes over the last frames.
+          const endN = Number(typeof c.word_end_frames === "number" ? c.word_end_frames : 8);
+          const endLim = Number(typeof c.word_end_limit === "number" ? c.word_end_limit : 2000.0), top = Math.min(openLim, 7800.0);
+          for (let i = 0, end = 0; i < ids.length; i++) {
+            end += durs[i];
+            if (!vowelSet.has(ids[i]) || phoneSet.has(ids[i + 1])) continue;
+            for (let left = Math.min(endN, durs[i]); left >= 1; left--) {
+              mvf[end - left] = Math.min(mvf[end - left], top + (endLim - top) * (1.0 - (left - 1) / endN));
             }
           }
         }
