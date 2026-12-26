@@ -25,7 +25,7 @@ import { prepareForAsr } from "./audio_bridge.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SAKHIYA_ROOT = path.resolve(__dirname, "..");
 
-const FIXED_PROMPTS = [
+export const FIXED_PROMPTS = [
   { id: "p01", text: "नेपालको राजधानी काठमाडौँ हिमालको काखमा रहेको एउटा ऐतिहासिक सहर हो।" },
   { id: "p02", text: "आज मौसम निकै रमाइलो र शान्त छ।" },
   { id: "p03", text: "नमस्ते, म सखिया हुँ। आज हामी नेपाली भाषामा कुरा गरौँ।" },
@@ -77,7 +77,7 @@ function parseArgs(argv) {
 }
 
 // Pure JS port of shrota3/text.py normalize_asr & lenient_key + shrota3/metrics.py WER/CER
-function normalizeAsr(text) {
+export function normalizeAsr(text) {
   const digits = { "0": "०", "1": "१", "2": "२", "3": "३", "4": "४", "5": "५", "6": "६", "7": "७", "8": "८", "9": "९" };
   return String(text || "")
     .normalize("NFC")
@@ -90,7 +90,7 @@ function normalizeAsr(text) {
     .trim();
 }
 
-function lenientKey(text) {
+export function lenientKey(text) {
   return normalizeAsr(text)
     .replaceAll("\u0940", "\u093f")
     .replaceAll("\u0942", "\u0941")
@@ -116,7 +116,7 @@ function editDistance(a, b) {
   return prev[b.length];
 }
 
-function scoreSet(refs, hyps) {
+export function scoreSet(refs, hyps) {
   const R = refs.map(normalizeAsr);
   const H = hyps.map(normalizeAsr);
   let wErr = 0, wTot = 0, cErr = 0, cTot = 0, lwErr = 0, lwTot = 0;
@@ -138,7 +138,7 @@ function scoreSet(refs, hyps) {
   };
 }
 
-async function loadOrt(asrDir) {
+export async function loadOrt(asrDir) {
   const vendorDir = path.join(asrDir, "vendor");
   const ort = await import(pathToFileURL(path.join(vendorDir, "ort.wasm.min.mjs")).href);
   ort.env.wasm.wasmPaths = pathToFileURL(vendorDir + path.sep).href;
@@ -207,7 +207,7 @@ async function createSakhiyaEngine(ort, docsDir, tierDir) {
   return tts;
 }
 
-async function createShrotaAsr(ort, asrDir, tierName) {
+export async function createShrotaAsr(ort, asrDir, tierName) {
   const tierDir = path.join(asrDir, tierName);
   const meta = JSON.parse(fs.readFileSync(path.join(tierDir, "meta.json"), "utf-8"));
   const pieces = JSON.parse(fs.readFileSync(path.join(tierDir, "tokenizer.json"), "utf-8")).pieces;
@@ -325,7 +325,9 @@ async function main() {
   console.log(outJson);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

@@ -17,7 +17,7 @@ Sakhiya runs in the visitor's browser. There is no API key, no server and no per
 ### npm / ES Module (TypeScript included)
 
 ```sh
-npm install sakhiya
+npm install github:NikitHamal/Sakhiya
 ```
 
 ```ts
@@ -31,7 +31,7 @@ document.getElementById("listen")?.addEventListener("click", async () => {
 });
 ```
 
-The npm package ships an ES Module wrapper and bundled TypeScript declarations (`index.d.ts`). When imported as an ES Module, `base` defaults to the hosted runtime at `https://nikithamal.github.io/Sakhiya/`; pass `base` and `ort` to `Sakhiya.load()` to self-host.
+The package is not on the npm registry yet, so install it from this repository. It holds an ES Module wrapper and TypeScript declarations (`index.d.ts`), no weights. When imported as an ES Module, `base` defaults to the hosted runtime at `https://nikithamal.github.io/Sakhiya/`; pass `base` and `ort` to `Sakhiya.load()` to self-host.
 
 ### Script tag (HTML)
 
@@ -53,19 +53,21 @@ Playing audio needs a user gesture (a click or tap) in every browser, so call `p
 
 ## Models
 
-| `model` | Name | Size | Parameters | Closed-loop WER / CER | Use it for |
-|---|---|---|---|---|---|
-| `sakhiya-laya` | Sakhiya Laya | 5.1 MB | 4.5 M | 9.78% / 2.44% | Default. Clean, natural and expressive. |
-| `sakhiya-laya-v2` | Sakhiya Laya v2 | 5.2 MB | 4.5 M | — | Updated Nepali source-filter voice with smoother phrasing and cleaner pronunciation. |
-| `sakhiya-laya-en` | Sakhiya Laya EN | 5.2 MB | 4.5 M | — | Compact English source-filter voice running in the browser. |
-| `sakhiya-laya-bi` | Sakhiya Laya Bilingual | 4.8 MB | 4.5 M | 12.44% / 4.36% | One voice for Nepali, English, and mixed sentences. |
-| `sakhiya-2-lite` | Sakhiya 2 Lite | 1.10 MB | 991 K | 9.33% / 2.29% | Clean Laya source-filter voice with sub-10% WER. |
-| `sakhiya-2-lite-bi` | Sakhiya 2 Lite Bilingual | 1.1 MB | 1.0 M | 18.22% / 6.57% | Compact 1M bilingual Nepali and English voice with code switching. |
-| `sakhiya-2` | Sakhiya 2 | 10.5 MB | 9.7 M | 12.89% / 2.73% | Larger voice from the earlier generation. |
-| `sakhiya-2-nano` | Sakhiya 2 Nano | 237 KB | 178 K | 10.67% / 2.66% | Compact source-filter voice for slow connections. |
-| `sakhiya-2-femto` | Sakhiya 2 Femto | 57 KB | 36 K | 18.67% / 5.02% | The smallest option. |
+| `model` | Name | GGUF | ONNX | Parameters | Closed-loop WER / CER | Use it for |
+|---|---|---|---|---|---|---|
+| `sakhiya-laya` | Sakhiya Laya | 4.7 MB | 5.1 MB | 4.5 M | 9.78% / 2.44% | Default. The clearest on long text with names, numbers and English words. |
+| `sakhiya-laya-v2` | Sakhiya Laya v2 | 4.8 MB | 5.2 MB | 4.5 M | 13.33% / 2.88% | A later training of Laya with its own phrasing. Newer, not more accurate: listen to both. |
+| `sakhiya-laya-en` | Sakhiya Laya EN | 4.8 MB | 5.2 MB | 4.5 M | not measured | English only. |
+| `sakhiya-laya-bi` | Sakhiya Laya Bilingual | 4.8 MB | 5.2 MB | 4.5 M | 12.44% / 4.36% | Nepali and English, also inside one sentence. |
+| `sakhiya-2-lite` | Sakhiya 2 Lite | 1.1 MB | 1.1 MB | 991 K | 9.33% / 2.29% | A small Nepali download that stays close to Laya. |
+| `sakhiya-2-lite-bi` | Sakhiya 2 Lite Bilingual | 1.1 MB | 1.2 MB | 997 K | 18.22% / 6.57% | Nepali and English in a small download. |
+| `sakhiya-2` | Sakhiya 2 | 10.5 MB | 10.1 MB | 9.7 M | 12.89% / 2.73% | Larger voice from the earlier generation. The only one that follows `pitch`. |
+| `sakhiya-2-nano` | Sakhiya 2 Nano | 211 KB | 237 KB | 178 K | 10.67% / 2.66% | For slow connections. |
+| `sakhiya-2-femto` | Sakhiya 2 Femto | 55 KB | 57 KB | 36 K | 18.67% / 5.02% | The smallest option. |
 
-All nine run at 24 kHz on CPU (six Nepali voices, one English voice, and two bilingual Nepali and English voices, `sakhiya-laya-bi` and `sakhiya-2-lite-bi`). Smaller models are less natural and make more pronunciation mistakes. Pick `sakhiya-laya` (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.
+All nine run at 24 kHz on CPU (six Nepali voices, one English voice, and two bilingual Nepali and English voices, `sakhiya-laya-bi` and `sakhiya-2-lite-bi`). The browser downloads the GGUF file; the ONNX files are the fallback. Smaller models are less natural and make more pronunciation mistakes. Pick `sakhiya-laya` (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.
+
+The error rates come from a speech recognizer listening to 32 short Nepali prompts. Lower is clearer, a point or two means little, and none of it says how pleasant a voice is. Try your own text before you choose.
 
 ## JavaScript SDK reference
 
@@ -81,7 +83,7 @@ All nine run at 24 kHz on CPU (six Nepali voices, one English voice, and two bil
 
 ### `voice.play(text, options) → Playback`
 
-Streams speech. Returns a `Playback` object with:
+Streams speech. Besides the [speech options](#speech-options) it takes `destination` (an `AudioNode` of yours), `context` (an `AudioContext` of yours) and `lookahead` (pieces to make ahead, 64). Returns a `Playback` object with:
 
 - `stop()`: stop audio playback immediately while allowing background synthesis to finish for export.
 - `cancel()`: stop audio playback and cancel any remaining background worker synthesis.
@@ -93,7 +95,7 @@ Streams speech. Returns a `Playback` object with:
 - `wavBlob()`: return an uncompressed WAV `Blob` for the buffered audio.
 - `exportAudio(format, options)`: encode buffered audio locally as `"wav"`, `"mp3"`, or `"opus"` (with automatic WAV fallback).
 - `done`: a promise that resolves on completion or stop and rejects on synthesis failure.
-- `on(event, fn)`: events `start` (`{ latencyMs }`), `chunk` (`{ index, total, text, norm, buffer, duration }`), `state` (`{ state, currentTime, duration, bufferedDuration, estimatedDuration, bufferedChunks, totalChunks, bufferingComplete, synthesizing, currentChunkIndex }`), `end` (`{ stopped }`) and `error`.
+- `on(event, fn)`: events `start` (`{ latencyMs }`), `chunk` (`{ index, total, text, norm, buffer, pcm16, sampleRate, duration }`), `state` (`{ state, currentTime, duration, bufferedDuration, estimatedDuration, bufferedChunks, totalChunks, bufferingComplete, synthesizing, currentChunkIndex }`), `end` (`{ stopped }`) and `error`.
 - `playing`: `true` once audio has started and while actively playing.
 - `paused`: `true` while playback is paused.
 - `currentTime`: current playback position in seconds.
@@ -105,6 +107,7 @@ Streams speech. Returns a `Playback` object with:
 - `bufferingComplete`: `true` once all chunks have finished synthesising.
 - `synthesizing`: `true` while background synthesis is still active.
 - `currentChunkIndex`: zero-based index of the chunk currently playing.
+- `ignored`: options you gave that this voice does not follow.
 
 Starting a new `play` cancels the previous one. Calling `voice.cancel()` cancels active playback and background synthesis.
 
@@ -119,7 +122,7 @@ voice.play("Hello from Sakhiya.", { lang: "en" });
 
 ### `voice.speak(text, options) → Promise<Result>`
 
-Synthesises the whole text and returns it without playing it. Use it to build a download button or to feed your own audio pipeline.
+Synthesises the whole text and returns it without playing it. Use it to build a download button. Nothing comes back until the last sentence is done, so for anything longer than a sentence or two use `play` or `stream`.
 
 ```js
 const r = await voice.speak("आजको मुख्य समाचार");
@@ -128,31 +131,78 @@ r.sampleRate   // 24000
 r.duration     // seconds
 r.ms           // synthesis time in milliseconds
 r.rtf          // synthesis time divided by audio duration
+r.ignored      // options this voice does not follow, such as ["pitch"]
 r.blob()       // WAV Blob
 r.url()        // object URL for an <audio> element or a download link
 ```
 
+### `voice.stream(text, options) → SpeechStream`
+
+Gives you the sound sentence by sentence, without playing it. The first sentence is ready while the rest is still being made. Use it to feed your own audio pipeline or to send speech elsewhere.
+
+```js
+for await (const piece of voice.stream(longText, { speed: 1.05 })) {
+  piece.samples      // Float32Array, mono, with the pause that follows it at its end
+  piece.sampleRate   // 24000
+  piece.duration     // seconds, the pause included
+  piece.pause        // seconds of silence at the end
+  piece.text         // the sentence, for captions
+  piece.index        // 0, 1, 2 … of piece.total
+}
+```
+
+Pieces are gapless when played back to back. Two of them wait for you at most, so a slow reader does not fill the memory; change that with `lookahead`. Leaving the loop or calling `cancel()` stops the work. A voice says one thing at a time: a new `stream` or `play` ends the one before it.
+
+### Your own equalizer, analyser or lip-sync
+
+Give `play` a node of yours as `destination` and the speech goes there in place of the speakers. You keep streaming, pause and seek, and nothing has to be decoded or scheduled by hand.
+
+```js
+const ctx = new AudioContext();
+const warmth = new BiquadFilterNode(ctx, { type: "lowshelf", frequency: 260, gain: 3 });
+const analyser = new AnalyserNode(ctx, { fftSize: 256 });
+warmth.connect(analyser).connect(ctx.destination);
+const levels = new Uint8Array(analyser.frequencyBinCount);
+
+button.onclick = async () => {
+  await ctx.resume();                                        // inside the tap, before the download
+  voice ||= await Sakhiya.load({ model: "sakhiya-laya" });
+  let talking = true;
+  voice.play(text, { destination: warmth }).on("end", () => { talking = false; });
+  (function mouth() {
+    analyser.getByteFrequencyData(levels);
+    avatar.open = talking && levels.slice(2, 40).reduce((a, b) => a + b) / 38 / 255 > 0.06;
+    if (talking) requestAnimationFrame(mouth);
+  })();
+};
+```
+
+Resuming your context inside the tap also keeps sound working when the first download takes longer than the browser remembers the tap. If you only need that, pass `{ context: ctx }`.
+
 ### Speech options
 
-All are multipliers on the model's recommended delivery, so `1` is the default and you rarely need them.
+Pass them to `play`, `stream` or `speak`. All but `pitch` are multipliers on the model's recommended delivery, so `1` is the default and you rarely need them.
 
-| Option | Range | Effect |
-|---|---|---|
-| `speed` | 0.7 – 1.5 | Speaking rate. |
-| `pause` | 0.3 – 2.5 | Length of pauses. |
-| `expression` | 0.5 – 1.8 | How much the pitch moves. |
-| `pitch` | −0.6 – 0.6 | Pitch offset (added, not multiplied). |
-| `energy` | 0.6 – 1.5 | Loudness shaping. |
-| `lang` | `"ne"` \| `"en"` \| `"auto"` | `"ne"` treats everything as Nepali (English words are transliterated). `"en"` synthesises English text with the English voice (`sakhiya-laya-en`). `"auto"` routes English clauses separately. |
+| Option | Range | Effect | Voices |
+|---|---|---|---|
+| `speed` | 0.7 – 1.5 | Speaking rate. | all |
+| `pause` | 0.3 – 2.5 | Length of pauses. | all |
+| `expression` | 0.5 – 1.8 | How much the pitch moves. | all |
+| `energy` | 0.6 – 1.5 | Loudness. | all |
+| `pitch` | −0.6 – 0.6 | Pitch offset (added, not multiplied; `0` is the default). | `sakhiya-2` only |
 
-Text can be Devanagari, romanised Nepali ("ma ghar jadai chu"), or a mix. Numbers, dates and money are read out in Nepali. Romanised text can load additional transliteration models and the ONNX runtime on first use.
+`voice.controls` lists what the loaded voice follows, and `Sakhiya.models[id].controls` does so before you load it. An option it does not follow changes nothing: the SDK says so once in the console and lists it in `ignored` on the result, the stream or the playback.
+
+`lang` is `"ne"`, `"en"` or `"auto"`. `"ne"` treats everything as Nepali (English words are transliterated). `"en"` synthesises English text with the English voice (`sakhiya-laya-en`). `"auto"` routes English clauses separately. The bilingual voices tell the two languages apart by themselves.
+
+Text can be Devanagari, Romanized Nepali ("ma ghar jadai chu"), or a mix. Numbers, dates and money are read out in Nepali. Romanized text can load additional transliteration models and the ONNX runtime on first use.
 
 ### Other
 
 - `voice.stop()`: stop the current playback.
 - `voice.dispose()`: terminate the worker and free memory. Call it when you are done with a voice.
 - `Sakhiya.warm(model, base)`: fetch the runtime and model into the browser cache when the browser is idle, without starting a worker. Call it on page load so the first tap is fast.
-- `Sakhiya.models`: id → `{ label, bytes, note }`.
+- `Sakhiya.models`: id → `{ label, bytes, note, controls }`, and `lang` for the voices that read English.
 - `Sakhiya.chunkText(text)`: the sentence splitter used by `play`.
 
 ## Example: "Listen to this article"
@@ -190,6 +240,8 @@ Copy the runtime and each required model from the same revision of `docs/`.
   sakhiya.js  sakhiya-worker.js  gguf_session.js  laya_sf.js  g2p.js  voca_frontend.js
   prosody.js  mixed.js  roman.js  modelcache.js  tts.js
   data/frontend.json
+  data/en_lexicon.bin.gz  data/en_lexicon.tsv    (English words)
+  data/en_lexicon_bi79.tsv.gz                     (bilingual voices)
   wasm/sakhiya_voca_wasm.js
   wasm/sakhiya_voca_wasm.wasm
   wasm/sakhiya_laya_wasm.js
@@ -202,6 +254,9 @@ Copy the runtime and each required model from the same revision of `docs/`.
   models/sakhiya-laya-bi/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2-lite-bi/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   models/sakhiya-2/{config.json, model.q8_0.gguf, model.int8.onnx}
+  models/micro-am2/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/nano/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
+  models/femto/{config.json, model.q8_0.gguf, laya_enc.int8.onnx, laya_dec.int8.onnx}
   translit/  (complete directory for Roman input)
 ```
 
@@ -220,7 +275,7 @@ Copy the runtime and each required model from the same revision of `docs/`.
 
 - **Nothing blocks the page.** Text processing, inference and waveform synthesis all run in a worker.
 - **First audio in about a second** once the model is cached, because `play` starts with a single sentence.
-- **One download.** The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start offline-fast. Model weights range from 57 KB to 10.5 MB, plus the shared WASM runtime.
+- **One download.** The model and runtime are kept in Cache Storage and the HTTP cache, so repeat visits start fast. The model size above is not the whole of it: the first visit also fetches the engine, the scripts and `data/frontend.json`, together 5.0 MB, or about 1.3 MB when the server compresses them as GitHub Pages does. So the first visit is about 6 MB for `sakhiya-laya` and 1.4 MB for `sakhiya-2-femto`. Voices that read English add a 0.8 to 0.9 MB dictionary. Romanized Nepali adds about 20 MB and the ONNX runtime, only when someone types it.
 - **Warm early.** `Sakhiya.warm()` uses idle time and low priority, so it does not compete with your page.
 - **Low-end devices.** Prefer `sakhiya-2-lite` where memory is tight. Load a voice only when the user asks for audio, and `dispose()` it when the player closes.
 - **Threads.** The synthesis worker runs on one thread.
@@ -240,7 +295,9 @@ The text front end (normalisation, number reading, romanised input, phonemes) is
 
 - Nepali and English only across the nine shipped models: six Nepali voices (`sakhiya-laya`, `sakhiya-laya-v2`, `sakhiya-2-lite`, `sakhiya-2`, `sakhiya-2-nano`, `sakhiya-2-femto`), one English voice (`sakhiya-laya-en`) and two bilingual Nepali and English voices (`sakhiya-laya-bi`, `sakhiya-2-lite-bi`). Other languages are not supported yet.
 - Each shipped model has a fixed speaker timbre; use `voice.switchModel()` to switch between the nine shipped voices.
-- Names, abbreviations and unusual numbers can be mispronounced. Check anything important.
+- Names, abbreviations and unusual numbers can be mispronounced. Check anything important, and swap words your app uses often for a spelling the voice says right.
+- No emotion tags. A tag such as `[sad]` is read aloud as a word, so take tags out of the text first. `speed`, `expression` and `energy` change the delivery, not the feeling.
+- Every voice but `sakhiya-2` makes its sound with a small source-filter engine rather than a neural vocoder. That keeps it tiny and fast, and a little mechanical.
 - Research preview: model files and behaviour can change between releases. Pin a release for production.
 
 ## License

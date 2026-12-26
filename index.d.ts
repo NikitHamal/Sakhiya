@@ -18,7 +18,11 @@ export interface ModelInfo {
   bytes: number;
   note: string;
   lang?: "ne" | "en" | "ne-en";
+  /** The speech options this voice follows. Others have no effect on it. */
+  controls: SpeechControl[];
 }
+
+export type SpeechControl = "speed" | "pause" | "expression" | "energy" | "pitch";
 
 export type StatusStage = "runtime" | "model" | "roman" | (string & {});
 
@@ -75,12 +79,48 @@ export interface SpeechOptions {
   pause?: number;
   /** Pitch expressiveness multiplier (typically 0.5 - 1.8, default 1). */
   expression?: number;
-  /** Additive pitch offset (typically -0.6 - 0.6, default 0). */
+  /** Additive pitch offset (typically -0.6 - 0.6, default 0). Only `sakhiya-2` follows it. */
   pitch?: number;
   /** Loudness shaping multiplier (typically 0.6 - 1.5, default 1). */
   energy?: number;
   /** Language routing mode: `"ne"` (Nepali), `"en"` (English), or `"auto"` (bilingual clause routing). */
   lang?: SpeechLanguage;
+}
+
+export interface StreamOptions extends SpeechOptions {
+  /** How many finished pieces may wait for you before synthesis pauses (default 2, `Infinity` for all). */
+  lookahead?: number;
+}
+
+export interface PlayOptions extends SpeechOptions {
+  /** How many pieces to synthesise ahead of playback (default 64). */
+  lookahead?: number;
+  /** Send the sound to this node of yours (an equalizer, an analyser) in place of the speakers. Its context is used. */
+  destination?: AudioNode;
+  /** Use this AudioContext, for example one you resumed inside the tap. */
+  context?: AudioContext;
+}
+
+export interface SpeechPiece {
+  index: number;
+  total: number;
+  text: string;
+  norm?: string;
+  /** Mono sound with the pause that follows it at its end, so pieces play back to back. */
+  samples: Float32Array;
+  sampleRate: number;
+  /** Seconds, the pause included. */
+  duration: number;
+  /** Seconds of silence at the end of `samples`. */
+  pause: number;
+}
+
+export interface SpeechStream extends AsyncIterableIterator<SpeechPiece> {
+  readonly total: number;
+  /** Options you gave that this voice does not follow. */
+  readonly ignored: string[];
+  /** Stop synthesising. The loop reading the stream then ends. */
+  cancel(): void;
 }
 
 export interface SpeakResult {
@@ -91,6 +131,8 @@ export interface SpeakResult {
   rtf: number;
   normalized?: string;
   phones?: string;
+  /** Options you gave that this voice does not follow. */
+  ignored: string[];
   blob(): Blob;
   url(): string;
 }
@@ -120,6 +162,8 @@ export interface PlaybackChunkEvent {
   text: string;
   norm?: string;
   buffer: AudioBuffer;
+  pcm16: Int16Array;
+  sampleRate: number;
   duration: number;
 }
 
@@ -153,6 +197,8 @@ export interface AudioExportResult {
 
 export interface Playback {
   readonly done: Promise<void>;
+  /** Options you gave that this voice does not follow. */
+  readonly ignored: string[];
   on<K extends keyof PlaybackEventMap>(
     event: K,
     fn: (payload: PlaybackEventMap[K]) => void
@@ -190,9 +236,12 @@ export interface Voice {
   model: ModelId | (string & {}) | null;
   base: string;
   sampleRate: number;
+  /** The speech options this voice follows. */
+  controls: SpeechControl[];
   info?: VoiceInfo | null;
   speak(text: string, options?: SpeechOptions): Promise<SpeakResult>;
-  play(text: string, options?: SpeechOptions): Playback;
+  play(text: string, options?: PlayOptions): Playback;
+  stream(text: string, options?: StreamOptions): SpeechStream;
   stop(): void;
   cancel(): void;
   switchModel(options?: ModelId | (string & {}) | SwitchModelOptions): Promise<Voice>;

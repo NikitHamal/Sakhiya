@@ -134,7 +134,7 @@ function checkDocs(docText, docName) {
     assert.match(docText, re, `${docName} must document Playback.${key}`);
   }
   assert.match(docText, /`state`|<code>state<\/code>/, `${docName} must document the Playback "state" event`);
-  assert.match(docText, /npm install sakhiya/, `${docName} must document the npm install quickstart`);
+  assert.match(docText, /npm install github:NikitHamal\/Sakhiya/, `${docName} must document the npm install quickstart`);
   assert.match(docText, /"en"|&quot;en&quot;/, `${docName} must document lang: "en"`);
   for (const id of canonicalModelIds) {
     assert.ok(docText.includes(id), `${docName} must document canonical model "${id}"`);

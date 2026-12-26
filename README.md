@@ -2,23 +2,23 @@
 
 Small Nepali text-to-speech models that run right in your browser. No server, no API key, and nothing gets uploaded.
 
-**Sakhiya Laya is the default voice:** clean, expressive Nepali in 5.1 MB, running entirely in the browser on CPU. The other voices go from 57 KB to 10.5 MB.
+**Sakhiya Laya is the default voice:** clean, expressive Nepali in 4.7 MB, running entirely in the browser on CPU. The other voices go from 55 KB to 10.5 MB. A page also fetches the engine and its text rules once, about 1.3 MB compressed.
 
-**Try it:** https://nikithamal.github.io/Sakhiya/ · **Compare voices:** https://nikithamal.github.io/Sakhiya/compare.html · **Integrate it:** [INTEGRATION.md](INTEGRATION.md) · **Download:** [Releases](https://github.com/NikitHamal/Sakhiya/releases/latest)
+**Try it:** https://nikithamal.github.io/Sakhiya/ · **Compare voices:** https://nikithamal.github.io/Sakhiya/compare.html · **Integrate it:** [INTEGRATION.md](INTEGRATION.md) · **Download:** [Hugging Face](https://huggingface.co/NikitHamal)
 
 ## Models
 
-| Model | ID | Size | Parameters | Closed-loop WER / CER | Notes |
-|---|---|---|---|---|---|
-| **Sakhiya Laya** (default) | `sakhiya-laya` | 5.1 MB (ONNX) | 4.5 M | 9.78% / 2.44% | Compact & expressive source-filter voice with sub-10% closed-loop WER. |
-| **Sakhiya Laya v2** | `sakhiya-laya-v2` | 5.2 MB / 4.8 MB (ONNX / GGUF) | 4.5 M | — | Updated Nepali source-filter voice with smoother phrasing and cleaner pronunciation. |
-| **Sakhiya Laya EN** | `sakhiya-laya-en` | 5.2 MB (ONNX) | 4.5 M | — | Compact English source-filter voice running in the browser. |
-| **Sakhiya Laya Bilingual** | `sakhiya-laya-bi` | 5.2 MB / 4.8 MB (ONNX / GGUF) | 4.5 M | 12.44% / 4.36% | One voice for Nepali, English, and mixed sentences. |
-| **Sakhiya 2 Lite** | `sakhiya-2-lite` | 1.10 MB (ONNX) | 991 K | 9.33% / 2.29% | Clean Laya source-filter voice with sub-10% closed-loop WER. |
-| **Sakhiya 2 Lite Bilingual** | `sakhiya-2-lite-bi` | 1.20 MB / 1.14 MB (ONNX / GGUF) | 1.0 M | 18.22% / 6.57% | Compact 1M bilingual Nepali and English voice with code switching. |
-| **Sakhiya 2** | `sakhiya-2` | 10.1 MB / 10.5 MB (ONNX / GGUF) | 9.7 M | 12.89% / 2.73% | Larger voice from the earlier generation. |
-| **Sakhiya 2 Nano** | `sakhiya-2-nano` | 237 KB (ONNX) | 178 K | 10.67% / 2.66% | Compact source-filter voice for slow connections. |
-| **Sakhiya 2 Femto** | `sakhiya-2-femto` | 57 KB (ONNX) | 36 K | 18.67% / 5.02% | The smallest option. |
+| Model | ID | GGUF | ONNX | Parameters | Closed-loop WER / CER | Notes |
+|---|---|---|---|---|---|---|
+| **Sakhiya Laya** (default) | `sakhiya-laya` | 4.7 MB | 5.1 MB | 4.5 M | 9.78% / 2.44% | The clearest on long text with names, numbers and English words. |
+| **Sakhiya Laya v2** | `sakhiya-laya-v2` | 4.8 MB | 5.2 MB | 4.5 M | 13.33% / 2.88% | A later training of Laya with its own phrasing. Newer, not more accurate. |
+| **Sakhiya Laya EN** | `sakhiya-laya-en` | 4.8 MB | 5.2 MB | 4.5 M | not measured | English only. |
+| **Sakhiya Laya Bilingual** | `sakhiya-laya-bi` | 4.8 MB | 5.2 MB | 4.5 M | 12.44% / 4.36% | One voice for Nepali, English, and mixed sentences. |
+| **Sakhiya 2 Lite** | `sakhiya-2-lite` | 1.1 MB | 1.1 MB | 991 K | 9.33% / 2.29% | A small Nepali download that stays close to Laya. |
+| **Sakhiya 2 Lite Bilingual** | `sakhiya-2-lite-bi` | 1.1 MB | 1.2 MB | 997 K | 18.22% / 6.57% | Nepali and English in a small download. |
+| **Sakhiya 2** | `sakhiya-2` | 10.5 MB | 10.1 MB | 9.7 M | 12.89% / 2.73% | Larger voice from the earlier generation, and the only one that follows `pitch`. |
+| **Sakhiya 2 Nano** | `sakhiya-2-nano` | 211 KB | 237 KB | 178 K | 10.67% / 2.66% | For slow connections. |
+| **Sakhiya 2 Femto** | `sakhiya-2-femto` | 55 KB | 57 KB | 36 K | 18.67% / 5.02% | The smallest option. |
 
 All nine run at 24 kHz on CPU with no server calls (six Nepali voices, one English voice, and two bilingual Nepali and English voices, `sakhiya-laya-bi` and `sakhiya-2-lite-bi`). Closed-loop WER and CER are measured on the same 32-prompt Nepali benchmark under production mastering. Smaller models trade naturalness for download speed. Names, abbreviations and unusual numbers can still trip them up, so double-check anything important.
 
@@ -36,7 +36,7 @@ All nine run at 24 kHz on CPU with no server calls (six Nepali voices, one Engli
 </script>
 ```
 
-Synthesis runs in a Web Worker so the page stays smooth, and long text streams sentence by sentence so audio starts fast. See [INTEGRATION.md](INTEGRATION.md) for self-hosting, mobile tips, and Node.js.
+Synthesis runs in a Web Worker so the page stays smooth, and long text streams sentence by sentence so audio starts fast. `voice.stream()` hands you those sentences as sound for your own audio graph, and `play` takes an equalizer or analyser of yours as `destination`. See [INTEGRATION.md](INTEGRATION.md) for self-hosting, mobile tips, and Node.js.
 
 ## Use it in NVDA
 

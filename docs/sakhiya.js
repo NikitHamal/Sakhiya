@@ -14,7 +14,7 @@
     || (typeof location !== "undefined" && location.origin && location.origin !== "null" ? location.origin + "/sakhiya.js" : HOSTED_BASE + "sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "135";
+  var DEFAULT_V = "136";
   var DEFAULT_LOOKAHEAD = 64;
   var AUDIO_BUFFER_WINDOW = 2;
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
@@ -70,6 +70,8 @@
     return resolveModelUrls(base, id)[0];
   }
 
+  // What a voice follows. Anything else it is given has no effect; docs/tiers.json keeps the same lists as supported_controls.
+  var CONTROLS = ["speed", "pause", "expression", "energy"], WITH_PITCH = CONTROLS.concat("pitch");
   var MODELS = {
     "sakhiya-laya": { label: "Sakhiya Laya", bytes: 4715712, note: "Default. Clean, natural and expressive 4.5M source-filter voice." },
     "sakhiya-laya-v2": { label: "Sakhiya Laya v2", bytes: 4840416, note: "Updated 4.5M Nepali source-filter voice (4.8 MB)." },
@@ -85,6 +87,7 @@
     nano: { label: "Sakhiya Nano", bytes: 210624, note: "211 KB." },
     femto: { label: "Sakhiya Femto", bytes: 55200, note: "55 KB." }
   };
+  Object.keys(MODELS).forEach(function (id) { MODELS[id].controls = (id === "sakhiya-2" || id === "v2b" ? WITH_PITCH : CONTROLS).slice(); });
   // Studio Mini was withdrawn; pages that still ask for it get the default voice.
   function currentModel(id) { return id === "sakhiya-studio-mini" ? "sakhiya-laya" : id; }
   var SR_DEFAULT = 24000;
@@ -306,7 +309,8 @@
 
   function Voice(opts) {
     this.model = opts.model; this.base = opts.base; this.sampleRate = SR_DEFAULT;
-    this._pending = {}; this._group = 0; this._ctx = null; this._current = null; this._activeSynth = null;
+    this.controls = controlsOf(opts.model, opts.modelUrl);
+    this._told = {}; this._pending = {}; this._group = 0; this._ctx = null; this._current = null; this._activeSynth = null;
     this._onStatus = typeof opts.onStatus === "function" ? opts.onStatus : null;
     this._onRoman = typeof opts.onRoman === "function" ? opts.onRoman : null;
     this._worker = makeWorker(opts.base, opts.v);
@@ -350,21 +354,64 @@
       modelUrl: urls[0],
       fallbackModelUrl: urls[1] || null,
       expectedBytes: expectedBytes
-    }, [], opts.onStatus).then(function (m) { self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT; return self; });
+    }, [], opts.onStatus).then(function (m) {
+      self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT;
+      self.controls = controlsOf(opts.model, opts.modelUrl, m.info);
+      return self;
+    });
   };
 
   /** Synthesise the whole text. Resolves { samples: Float32Array, sampleRate, duration, ms, blob(), url() }. */
   Voice.prototype.speak = function (text, o) {
-    o = o || {};
-    return this._call({ type: "speak", text: String(text), opts: o, group: -1 }).then(function (m) {
+    var given = speechOptions(this, o || {});
+    return this._call({ type: "speak", text: String(text), opts: given.speech, group: -1 }).then(function (m) {
       var wav = m.wav, sr = m.sr, url = null;
       return {
-        samples: wav, sampleRate: sr, duration: wav.length / sr, ms: m.ms, rtf: wav.length ? m.ms * sr / (1000 * wav.length) : 0, normalized: m.norm, phones: m.phones,
+        samples: wav, sampleRate: sr, duration: wav.length / sr, ms: m.ms, rtf: wav.length ? m.ms * sr / (1000 * wav.length) : 0, normalized: m.norm, phones: m.phones, ignored: given.ignored,
         blob: function () { return wavBlob(wav, sr); },
         url: function () { return url || (url = URL.createObjectURL(wavBlob(wav, sr))); }
       };
     });
   };
+
+  // ---------- speech options ----------
+  var NEUTRAL = { speed: 1, pause: 1, expression: 1, energy: 1, pitch: 0 };
+  var OTHER_OPTIONS = ["lang", "lookahead", "context", "destination", "eval_clean"];
+  function controlsOf(model, modelUrl, info) {
+    // A folder of your own may hold any voice, so there the engine says whether it takes a pitch.
+    if (modelUrl || !MODELS[model]) return (info && info.controls ? WITH_PITCH : CONTROLS).slice();
+    return MODELS[model].controls.slice();
+  }
+  /** The part of the options that goes to the worker, and the names of those this voice does nothing with. */
+  function speechOptions(voice, o) {
+    var speech = {}, ignored = [];
+    Object.keys(o).forEach(function (name) {
+      if (o[name] === undefined) return;
+      if (name in NEUTRAL) {
+        if (voice.controls.indexOf(name) >= 0) speech[name] = o[name];
+        else if (o[name] !== NEUTRAL[name]) ignored.push(name);
+      } else if (name === "lang" || name === "eval_clean") speech[name] = o[name];
+      else if (OTHER_OPTIONS.indexOf(name) < 0) ignored.push(name);
+    });
+    ignored.forEach(function (name) {
+      var key = voice.model + " " + name;
+      if (voice._told[key]) return;
+      voice._told[key] = true;
+      var able = Object.keys(MODELS).filter(function (id) { return MODELS[id].controls.indexOf(name) >= 0 && !/^Alias/.test(MODELS[id].note); });
+      console.warn("Sakhiya: \"" + name + "\" has no effect on " + voice.model + (name in NEUTRAL
+        ? ". Voices that use it: " + able.join(", ") + "."
+        : ". It is not a speech option; this voice takes " + voice.controls.join(", ") + " and lang."));
+    });
+    return { speech: speech, ignored: ignored };
+  }
+
+  /** One piece of the text as sound without the engine's padding, and the length in samples of the pause that follows it. */
+  async function renderChunk(voice, chunks, i, o, speech, group) {
+    const m = await voice._call({ type: 'speak', text: chunks[i].text, opts: speech, group });
+    const pause = Number.isFinite(o.pause) ? Math.max(0, o.pause) : 1;
+    const gap = i + 1 === chunks.length ? 0 : Math.round(m.sr * (chunks[i].para ? 0.42 : 0.2) * pause);
+    return { samples: trimSilence(m.wav, m.sr), sr: m.sr, gap, norm: m.norm };
+  }
 
   function audioContext(self) {
     var AC = window.AudioContext || window.webkitAudioContext;
@@ -373,12 +420,80 @@
     return self._ctx;
   }
 
+  /** Synthesise piece by piece without playing, for your own audio graph or for sending elsewhere:
+   *    for await (const { samples, sampleRate } of voice.stream(text)) ...
+   *  The first piece is one sentence, so it is ready early. Pieces are gapless when played back to back.
+   *  A voice says one thing at a time: a new stream() or play() ends this one, and so does cancel(). */
+  Voice.prototype.stream = function (text, options) {
+    if (this._disposed) throw new Error('Voice disposed');
+    const o = Object.assign({}, options), voice = this, { speech, ignored } = speechOptions(this, o);
+    this.cancel();
+    const group = ++this._group, chunks = chunkText(text), total = chunks.length;
+    const ahead = o.lookahead === Infinity ? Infinity : Number.isFinite(o.lookahead) ? Math.max(1, Math.floor(o.lookahead)) : 2;
+    const ready = [];
+    let asked = 0, working = false, over = total === 0, failure = null, waiting = [];
+    const wake = () => { const all = waiting; waiting = []; for (const go of all) go(); };
+    const end = () => {
+      over = true;
+      if (voice._activeSynth === pieces) voice._activeSynth = null;
+      wake();
+    };
+    const pump = async () => {
+      if (working || over) return;
+      working = true;
+      try {
+        while (!over && asked < total && ready.length < ahead) {
+          const i = asked++, { samples, sr, gap, norm } = await renderChunk(voice, chunks, i, o, speech, group);
+          if (over) return;
+          if (samples.length) {
+            const whole = new Float32Array(samples.length + gap);
+            whole.set(samples);
+            ready.push({ index: i, total, text: chunks[i].text, norm, samples: whole, sampleRate: sr, duration: whole.length / sr, pause: gap / sr });
+            wake();
+          }
+        }
+        if (asked >= total) end();
+      } catch (err) {
+        if (!over && !(err && err.cancelled)) failure = err;
+        end();
+      } finally { working = false; }
+    };
+    const pieces = {
+      total, ignored,
+      async next() {
+        for (;;) {
+          if (ready.length) {
+            const value = ready.shift();
+            pump();
+            return { value, done: false };
+          }
+          if (failure) { const err = failure; failure = null; throw err; }
+          if (over) return { value: undefined, done: true };
+          await new Promise(go => waiting.push(go));
+        }
+      },
+      async return(value) { pieces.cancel(); return { value, done: true }; },
+      cancel() {
+        ready.length = 0;
+        if (over) return;
+        if (!voice._disposed) voice._worker.postMessage({ type: 'cancel', group });
+        end();
+      },
+      [Symbol.asyncIterator]() { return pieces; }
+    };
+    if (!over) this._activeSynth = pieces;
+    pump();
+    return pieces;
+  };
+
   /** Speak chunk by chunk with gapless playback. Call from a click/tap handler (browsers require it).
+   *  `destination` (an AudioNode of yours) sends the sound through your own equalizer or analyser; `context` only picks the AudioContext.
    *  Returns a Playback: { stop(), cancel(), pause(), resume(), seek(seconds), replay(), wavBlob(), exportAudio(format), done: Promise, on("start"|"chunk"|"state"|"end"|"error", fn) }.  */
   Voice.prototype.play = function (text, options) {
     if (this._disposed) throw new Error('Voice disposed');
-    const o = Object.assign({}, options), ctx = audioContext(this);
-    const voice = this;
+    const o = Object.assign({}, options), output = o.destination || null;
+    const ctx = (output && output.context) || o.context || audioContext(this);
+    const voice = this, { speech, ignored } = speechOptions(this, o);
     this.cancel();
     const group = ++this._group, chunks = chunkText(text), total = chunks.length;
     const lookahead = o.lookahead === Infinity ? Infinity
@@ -515,7 +630,7 @@
     const scheduleChunk = (entry, offsetInChunk) => {
       const node = ctx.createBufferSource();
       node.buffer = ensureBuffer(entry);
-      node.connect(ctx.destination);
+      node.connect(output || ctx.destination);
       const at = nodes.size === 0 ? Math.max(next, ctx.currentTime + 0.02) : next;
       if (nodes.size === 0) playStartCtxTime = at - (entry.startTime + offsetInChunk);
       node.onended = () => {
@@ -573,6 +688,7 @@
     const getWavBlob = () => wavFromParts(rendered.map(e => e.pcm16), totalSamples, sampleRate);
     const pb = {
       done,
+      ignored,
       on(name, fn) {
         if (!listeners.has(name)) listeners.set(name, []);
         listeners.get(name).push(fn);
@@ -662,12 +778,9 @@
       try {
         while (!cancelled && synthIndex < total && (rendered.length - playIndex < lookahead)) {
           const i = synthIndex++, chunk = chunks[i];
-          const m = await voice._call({ type: 'speak', text: chunk.text, opts: o, group });
+          const { samples, sr, gap, norm } = await renderChunk(voice, chunks, i, o, speech, group);
           if (cancelled) return;
-          const sr = m.sr, samples = trimSilence(m.wav, sr);
           sampleRate = sr;
-          const pause = Number.isFinite(o.pause) ? Math.max(0, o.pause) : 1;
-          const gap = i + 1 === total ? 0 : Math.round(sr * (chunk.para ? 0.42 : 0.2) * pause);
           bufferedChars += chunk.text.length;
           if (!samples.length) continue;
           const pcm16 = floatToPcm16(samples, gap);
@@ -680,7 +793,7 @@
             startTime: bufferedDuration,
             duration: chunkDuration,
             text: chunk.text,
-            norm: m.norm
+            norm
           };
           rendered.push(entry);
           totalSamples += pcm16.length;
@@ -697,7 +810,7 @@
               index: i,
               total,
               text: chunk.text,
-              norm: m.norm,
+              norm,
               pcm16,
               sampleRate: sr,
               duration: bufferedDuration,
@@ -754,6 +867,7 @@
     return this._call({ type: "switchModel", modelUrl: modelUrl, fallbackModelUrl: fallbackModelUrl, expectedBytes: expectedBytes }, [], opts.onStatus).then(
       function (m) {
         self.model = model;
+        self.controls = controlsOf(model, opts.modelUrl, m.info);
         self.info = m.info;
         self.sampleRate = (m.info && m.info.sampleRate) || SR_DEFAULT;
         return self;

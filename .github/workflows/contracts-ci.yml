@@ -34,6 +34,8 @@ jobs:
         run: node eval/test_warm_cache.mjs
       - name: Run Nepali normalization and playback regression tests
         run: node eval/test_sdk.mjs
+      - name: Run streaming, custom output and ignored option tests
+        run: node eval/test_stream.mjs
       - name: Run GGUF WASM session handle and validation tests
         run: node eval/test_gguf_session.mjs
       - name: Run Laya GGUF engine tests on every Laya voice
