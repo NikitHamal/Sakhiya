@@ -14,7 +14,7 @@
     || (typeof location !== "undefined" && location.origin && location.origin !== "null" ? location.origin + "/sakhiya.js" : HOSTED_BASE + "sakhiya.js");
   var HOME = SELF.replace(/[^/]*$/, "");
   var ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-  var DEFAULT_V = "138";
+  var DEFAULT_V = "139";
   var DEFAULT_LOOKAHEAD = 64;
   var AUDIO_BUFFER_WINDOW = 2;
   var WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
