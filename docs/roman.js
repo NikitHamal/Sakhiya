@@ -64,7 +64,7 @@
   }
   SK.normalizeAsync = async (text, lang) => {
     if (lang === "sa" && window.SA) return window.SA.iastToDeva(text.normalize("NFC"));
-    let t = SK.expand(text);
+    let t = SK.expand(SK.spellSigns ? SK.spellSigns(text, true) : text);
     if (!/[A-Za-z]/.test(t)) return SK.normalize(t, lang);
     if (lang.startsWith("thr")) t = t.replace(/[A-Za-z][A-Za-z'~]*/g, m => SK.strong(m, lang) ?? m);
     if (SK.englishToDeva && /[A-Za-z]/.test(t)) {
