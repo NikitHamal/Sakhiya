@@ -258,6 +258,7 @@
     });
     syncControlCapabilities();
     updateLangNotice();
+    if (typeof flushDraftSave === 'function') flushDraftSave();
     setSidebarTab('settings');
     const msg = $('#msg');
     if (msg) msg.textContent = `Restored text and settings from ${take.modelLabel || take.modelId}.`;
