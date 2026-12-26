@@ -3,13 +3,13 @@
     "data/en_lexicon.v2.bin.gz": "23089adca6097e42f842c3813a0834c75d6614f4406043eb8e0f743dc4cdc4dc"
   },
   "tts": {
-    "app.js": "1d82b403dc108e08b87eb65d6926f4d6a636a7f7aded1b82c114e1bc714f7eff",
-    "compare.js": "c2aff4d579e301ebb0a8213dcba921cb3c4983ff6c6b11d719058f287e776ab9",
+    "app.js": "343c1ca96feede286ed7f8a12c7103252b07801e9c1047ddd3ead047cf8c5253",
+    "compare.js": "74ecddc2bc6a0b41eeaf27899e0beb725ad667c470e81ee0a3cb0436185e71ca",
     "mixed.js": "cb88c7c31340f11e52b281277f26b92450ff415a3771a6651a6353c1961e0fe2",
     "nav.js": "64e9a2b76e7e34c92531adca20073f1a6cbfbc1eae2ed05f2d999dd61045cc5d",
     "prosody.js": "587981adce5ef6f91db537964eb22b7a3dc5436e6ea4950b1254b87f762c0e8e",
-    "roman.js": "c59b964ee7c7b8364e8fd9ed565a06b4b7bd6d0fc59164f6a1ed1a4c44378c27",
-    "tts.js": "504abd82e7cc5574ad8f95007bf93dc011a15f22178fbe0c39ab895a732878ef",
-    "voca_frontend.js": "fb826a6360cb435c9b22e7d13ca08ca5ed7ab1cf5d614c76cd7387ef361baedd"
+    "roman.js": "ae6f945def459e87106d468ca007b48392be65c2c7877fe9b3f7358fcb55ab77",
+    "tts.js": "c499bec3b4295226f9525fdc1f0a337e43fda04367eb560dfc2116f15876eae5",
+    "voca_frontend.js": "7ac2471e4d6ae1f877343ebee45071c3fbb1e641fdaf5718aaad1aac7c42920f"
   }
 }

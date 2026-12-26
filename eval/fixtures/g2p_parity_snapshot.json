@@ -2,8 +2,8 @@
   "schema": "sakhiya-g2p-parity-snapshot-v1",
   "artifacts": {
     "voca_frontend.js": {
-      "sha256": "fb826a6360cb435c9b22e7d13ca08ca5ed7ab1cf5d614c76cd7387ef361baedd",
-      "bytes": 105465
+      "sha256": "7ac2471e4d6ae1f877343ebee45071c3fbb1e641fdaf5718aaad1aac7c42920f",
+      "bytes": 106628
     },
     "data/en_lexicon.v2.bin.gz": {
       "sha256": "23089adca6097e42f842c3813a0834c75d6614f4406043eb8e0f743dc4cdc4dc",

@@ -1200,6 +1200,20 @@ class SakhiyaWeb {
         from = 1 + hid.before.length; to = from + seq.length;
         speed *= hid.slower;
       }
+      // a word on its own: "home" came out as "whom" and "scale" as "skill", so these long vowels are spelled in two parts
+      if (isBi && !sym.includes("|")) {
+        const parts = (p, next) => p === "oʊ" && (next === "m" || next === "n") ? ["ʌ", "u"] : p === "eɪ" && next === "l" ? ["eɪ", "i"] : [p];
+        const said = sym.flatMap((p, i) => parts(p, sym[i + 1]).map((q, k) => [q, k ? 0 : (stress ? stress[i] : 0)]));
+        if (said.every(x => symMap.has(x[0]))) {
+          sym = said.map(x => x[0]);
+          if (stress) stress = said.map(x => x[1]);
+        }
+      }
+      // the bilingual voices learned lone letters and words with their full stop, and say them more clearly with it
+      if (isBi && symMap.has(".") && phoneSet.has(symMap.get(sym[sym.length - 2]))) {
+        sym = [...sym.slice(0, -1), ".", sym[sym.length - 1]];
+        if (stress) stress = [...stress.slice(0, -1), 0, stress[stress.length - 1]];
+      }
       const ids = sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = stress || new Array(ids.length).fill(0);
       let durs, T, hiss, w;

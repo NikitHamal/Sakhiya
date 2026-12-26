@@ -55,15 +55,15 @@ Playing audio needs a user gesture (a click or tap) in every browser, so call `p
 
 | `model` | Name | GGUF | ONNX | Parameters | Closed-loop WER / CER | Use it for |
 |---|---|---|---|---|---|---|
-| `sakhiya-laya` | Sakhiya Laya | 4.7 MB | 5.1 MB | 4.5 M | 11.56% / 2.73% | Default. The clearest on long text with names, numbers and English words. |
-| `sakhiya-laya-v2` | Sakhiya Laya v2 | 4.8 MB | 5.2 MB | 4.5 M | 13.78% / 3.03% | A later training of Laya with its own phrasing. Newer, not more accurate: listen to both. |
+| `sakhiya-laya` | Sakhiya Laya | 4.7 MB | 5.1 MB | 4.5 M | 11.11% / 2.81% | Default. The clearest on long text with names, numbers and English words. |
+| `sakhiya-laya-v2` | Sakhiya Laya v2 | 4.8 MB | 5.2 MB | 4.5 M | 12.44% / 2.66% | A later training of Laya with its own phrasing. Newer, not more accurate: listen to both. |
 | `sakhiya-laya-en` | Sakhiya Laya EN | 4.8 MB | 5.2 MB | 4.5 M | not measured | English only. |
-| `sakhiya-laya-bi` | Sakhiya Laya Bilingual | 4.8 MB | 5.2 MB | 4.5 M | 13.78% / 4.73% | Nepali and English, also inside one sentence. |
-| `sakhiya-2-lite` | Sakhiya 2 Lite | 1.1 MB | 1.1 MB | 991 K | 11.11% / 2.36% | A small Nepali download that stays close to Laya. |
-| `sakhiya-2-lite-bi` | Sakhiya 2 Lite Bilingual | 1.1 MB | 1.2 MB | 997 K | 18.67% / 6.28% | Nepali and English in a small download. |
+| `sakhiya-laya-bi` | Sakhiya Laya Bilingual | 4.8 MB | 5.2 MB | 4.5 M | 14.67% / 3.99% | Nepali and English, also inside one sentence. |
+| `sakhiya-2-lite` | Sakhiya 2 Lite | 1.1 MB | 1.1 MB | 991 K | 10.22% / 2.29% | A small Nepali download that stays close to Laya. |
+| `sakhiya-2-lite-bi` | Sakhiya 2 Lite Bilingual | 1.1 MB | 1.2 MB | 997 K | 18.22% / 5.10% | Nepali and English in a small download. |
 | `sakhiya-2` | Sakhiya 2 | 10.5 MB | 10.1 MB | 9.7 M | 15.56% / 3.25% | Larger voice from the earlier generation. The only one that follows `pitch`. |
-| `sakhiya-2-nano` | Sakhiya 2 Nano | 211 KB | 237 KB | 178 K | 10.22% / 2.44% | For slow connections. |
-| `sakhiya-2-femto` | Sakhiya 2 Femto | 55 KB | 57 KB | 36 K | 21.33% / 5.24% | The smallest option. |
+| `sakhiya-2-nano` | Sakhiya 2 Nano | 211 KB | 237 KB | 178 K | 11.56% / 2.73% | For slow connections. |
+| `sakhiya-2-femto` | Sakhiya 2 Femto | 55 KB | 57 KB | 36 K | 21.33% / 5.32% | The smallest option. |
 
 All nine run at 24 kHz on CPU (six Nepali voices, one English voice, and two bilingual Nepali and English voices, `sakhiya-laya-bi` and `sakhiya-2-lite-bi`). The browser downloads the GGUF file; the ONNX files are the fallback. Smaller models are less natural and make more pronunciation mistakes. Pick `sakhiya-laya` (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.
 
@@ -73,16 +73,16 @@ Short prompts are the easy part. The same recognizer also listened to ten paragr
 
 | `model` | Words wrong | Names | Numbers | English words |
 |---|---|---|---|---|
-| `sakhiya-laya` | 13.2% | 84% | 89% | 93% |
-| `sakhiya-laya-bi` | 14.6% | 71% | 86% | 87% |
+| `sakhiya-laya` | 13.2% | 81% | 86% | 89% |
+| `sakhiya-laya-bi` | 13.7% | 77% | 89% | 87% |
+| `sakhiya-laya-v2` | 14.9% | 74% | 92% | 87% |
 | `sakhiya-2` | 15.4% | 68% | 78% | 89% |
-| `sakhiya-laya-v2` | 16.8% | 71% | 86% | 87% |
-| `sakhiya-2-lite` | 17.4% | 74% | 81% | 86% |
-| `sakhiya-2-lite-bi` | 17.7% | 58% | 81% | 87% |
-| `sakhiya-2-nano` | 18.2% | 68% | 89% | 86% |
-| `sakhiya-2-femto` | 25.2% | 58% | 81% | 69% |
+| `sakhiya-2-lite-bi` | 17.1% | 65% | 83% | 89% |
+| `sakhiya-2-lite` | 17.9% | 68% | 81% | 85% |
+| `sakhiya-2-nano` | 18.2% | 71% | 89% | 84% |
+| `sakhiya-2-femto` | 26.9% | 55% | 83% | 67% |
 
-With the English words in Latin letters (meeting, office), `sakhiya-laya-bi` got 16.5% wrong and `sakhiya-2-lite-bi` 16.8%. The recognizer makes mistakes of its own, so compare the voices with each other. Both tests were run on December 26, 2026 with the files and the worker that websites use: `node eval/shipped_voice_eval.mjs --set long`.
+With the English words in Latin letters (meeting, office), `sakhiya-laya-bi` got 17.7% wrong and `sakhiya-2-lite-bi` 20.5%. The recognizer makes mistakes of its own, so compare the voices with each other. Both tests were run on December 26, 2026 with the files and the worker that websites use: `node eval/shipped_voice_eval.mjs --set long`.
 
 ## JavaScript SDK reference
 

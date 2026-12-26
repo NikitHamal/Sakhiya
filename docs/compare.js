@@ -137,7 +137,7 @@
     return (m[v] && m[v][sentId]) ? m[v][sentId] : null;
   }
 
-  const AUDIO_V = "95";
+  const AUDIO_V = "96";
 
   function announce(msg) {
     const status = $("#compareStatus");

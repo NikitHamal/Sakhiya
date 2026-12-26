@@ -1,11 +1,11 @@
 {
-  "model_rev": "dbf4978c02b5056f",
+  "model_rev": "04410fc9b083fd2e",
   "arch": "sakhiya-laya-bilingual",
   "version": "2.0",
   "tier": "sakhiya-laya",
   "lang": "ne-en",
   "vocab": "bi79",
-  "step": 18000,
+  "step": 8000,
   "laya_sf": true,
   "sample_rate": 24000,
   "hop": 256,

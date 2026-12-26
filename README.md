@@ -10,15 +10,15 @@ Small Nepali text-to-speech models that run right in your browser. No server, no
 
 | Model | ID | GGUF | ONNX | Parameters | Closed-loop WER / CER | Notes |
 |---|---|---|---|---|---|---|
-| **Sakhiya Laya** (default) | `sakhiya-laya` | 4.7 MB | 5.1 MB | 4.5 M | 11.56% / 2.73% | The clearest on long text with names, numbers and English words. |
-| **Sakhiya Laya v2** | `sakhiya-laya-v2` | 4.8 MB | 5.2 MB | 4.5 M | 13.78% / 3.03% | A later training of Laya with its own phrasing. Newer, not more accurate. |
+| **Sakhiya Laya** (default) | `sakhiya-laya` | 4.7 MB | 5.1 MB | 4.5 M | 11.11% / 2.81% | The clearest on long text with names, numbers and English words. |
+| **Sakhiya Laya v2** | `sakhiya-laya-v2` | 4.8 MB | 5.2 MB | 4.5 M | 12.44% / 2.66% | A later training of Laya with its own phrasing. Newer, not more accurate. |
 | **Sakhiya Laya EN** | `sakhiya-laya-en` | 4.8 MB | 5.2 MB | 4.5 M | not measured | English only. |
-| **Sakhiya Laya Bilingual** | `sakhiya-laya-bi` | 4.8 MB | 5.2 MB | 4.5 M | 13.78% / 4.73% | One voice for Nepali, English, and mixed sentences. |
-| **Sakhiya 2 Lite** | `sakhiya-2-lite` | 1.1 MB | 1.1 MB | 991 K | 11.11% / 2.36% | A small Nepali download that stays close to Laya. |
-| **Sakhiya 2 Lite Bilingual** | `sakhiya-2-lite-bi` | 1.1 MB | 1.2 MB | 997 K | 18.67% / 6.28% | Nepali and English in a small download. |
+| **Sakhiya Laya Bilingual** | `sakhiya-laya-bi` | 4.8 MB | 5.2 MB | 4.5 M | 14.67% / 3.99% | One voice for Nepali, English, and mixed sentences. |
+| **Sakhiya 2 Lite** | `sakhiya-2-lite` | 1.1 MB | 1.1 MB | 991 K | 10.22% / 2.29% | A small Nepali download that stays close to Laya. |
+| **Sakhiya 2 Lite Bilingual** | `sakhiya-2-lite-bi` | 1.1 MB | 1.2 MB | 997 K | 18.22% / 5.10% | Nepali and English in a small download. |
 | **Sakhiya 2** | `sakhiya-2` | 10.5 MB | 10.1 MB | 9.7 M | 15.56% / 3.25% | Larger voice from the earlier generation, and the only one that follows `pitch`. |
-| **Sakhiya 2 Nano** | `sakhiya-2-nano` | 211 KB | 237 KB | 178 K | 10.22% / 2.44% | For slow connections. |
-| **Sakhiya 2 Femto** | `sakhiya-2-femto` | 55 KB | 57 KB | 36 K | 21.33% / 5.24% | The smallest option. |
+| **Sakhiya 2 Nano** | `sakhiya-2-nano` | 211 KB | 237 KB | 178 K | 11.56% / 2.73% | For slow connections. |
+| **Sakhiya 2 Femto** | `sakhiya-2-femto` | 55 KB | 57 KB | 36 K | 21.33% / 5.32% | The smallest option. |
 
 All nine run at 24 kHz on CPU with no server calls (six Nepali voices, one English voice, and two bilingual Nepali and English voices, `sakhiya-laya-bi` and `sakhiya-2-lite-bi`). Closed-loop WER and CER come from a speech recognizer listening to 32 Nepali prompts, measured on December 26, 2026 with the files that websites run. The [guide](INTEGRATION.md#models) also has a test on long text with names, numbers and English words, where Sakhiya Laya does best. Smaller models trade naturalness for download speed. Names, abbreviations and unusual numbers can still trip them up, so double-check anything important.
 
