@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
  * Regression & benchmark tests for 1 ms cell Laya post-processing
- * (_levelSpeech and _cleanFloor in docs/tts.js).
+ * (_levelSpeech, _cleanFloor, and _deess in docs/tts.js).
  *
  * Verifies:
  *   1. Numerical parity against the original per-sample reference (RMS diff < 1e-3)
- *      for _levelSpeech, _cleanFloor, and the combined _sayLaya pipeline.
+ *      for _levelSpeech, _cleanFloor, _deess, and the combined _sayLaya pipeline.
  *   2. Edge cases: empty buffer, single-cell / very short buffers, partial trailing
- *      cells (n % cell !== 0), non-24 kHz sample rates, and all-hiss utterances.
+ *      cells (n % cell !== 0), non-24 kHz sample rates, all-hiss utterances, silence,
+ *      loud sibilants, return value identity, and isolated VM sandbox.
  *   3. 10-second 24 kHz benchmark speedup over per-sample reference.
  */
 import assert from "node:assert/strict";
@@ -29,7 +30,7 @@ function loadPostProc(isolated = false) {
     assert.ok(end !== -1, `Could not find end of ${name} in docs/tts.js`);
     return src.slice(from, end + 4);
   };
-  const body = `${extract("_cleanFloor")},\n${extract("_levelSpeech")}`;
+  const body = `${extract("_cleanFloor")},\n${extract("_levelSpeech")},\n${extract("_deess")}`;
   if (isolated) {
     return vm.runInNewContext(`({${body}})`, {
       Math,
@@ -118,6 +119,45 @@ function levelSpeechRef(wav, sr, hisses = []) {
   }
 }
 
+function deessRef(wav, sr) {
+  const MAXRED = 0.45, THRESH_DB = -28, FC = 5000;
+  const w0 = 2 * Math.PI * FC / sr, cw = Math.cos(w0), alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
+  const a0 = 1 + alpha;
+  const b0 = (1 - cw) / 2 / a0, b1 = (1 - cw) / a0, b2 = b0;
+  const a1 = -2 * cw / a0, a2 = (1 - alpha) / a0;
+  const shelf = (hz, db) => {
+    if (hz >= sr * 0.5) return [1, 0, 0, 0, 0, 0, 0];
+    const A = Math.pow(10, db / 40), w = 2 * Math.PI * hz / sr, k = Math.cos(w);
+    const q = Math.sqrt(A) * Math.sin(w) * Math.sqrt((A + 1 / A) * (1 / 0.7 - 1) + 2), s0 = (A + 1) - (A - 1) * k + q;
+    return [A * ((A + 1) + (A - 1) * k + q) / s0, -2 * A * ((A - 1) + (A + 1) * k) / s0, A * ((A + 1) + (A - 1) * k - q) / s0,
+      2 * ((A - 1) - (A + 1) * k) / s0, ((A + 1) - (A - 1) * k - q) / s0, 0, 0];
+  };
+  const shelves = [shelf(7000, -2.5), shelf(10500, -3.5)];
+  const atk = 1 - Math.exp(-1 / (0.001 * sr)), rel = 1 - Math.exp(-1 / (0.070 * sr));
+  const smooth = 1 - Math.exp(-2 * Math.PI * 120 / sr);
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0, env = 0, red = 0;
+  for (let i = 0; i < wav.length; i++) {
+    const x = wav[i];
+    const lp = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1; x1 = x; y2 = y1; y1 = lp;
+    const hf = x - lp;
+    const p = hf * hf;
+    env += (p > env ? atk : rel) * (p - env);
+    const envDb = 10 * Math.log10(env + 1e-12);
+    const target = MAXRED / (1 + Math.exp(-(envDb - THRESH_DB) / 4.0));
+    red += smooth * (target - red);
+    let y = lp + hf * (1 - red);
+    for (const c of shelves) {
+      const v = y;
+      y = c[0] * v + c[5];
+      c[5] = c[1] * v - c[3] * y + c[6];
+      c[6] = c[2] * v - c[4] * y;
+    }
+    wav[i] = y;
+  }
+  return wav;
+}
+
 function rmsDiff(a, b) {
   assert.equal(a.length, b.length);
   let sum = 0;
@@ -193,15 +233,25 @@ const post = loadPostProc();
     assert.ok(diffC < 1e-3, `_cleanFloor(${th}, ${ratio}) RMS diff too large: ${diffC}`);
   }
 
+  // _deess alone
+  const refD = base.slice(), optD = base.slice();
+  deessRef(refD, sr);
+  const retD = post._deess(optD, sr);
+  assert.strictEqual(retD, optD, "_deess must return the input Float32Array in place");
+  const diffD = rmsDiff(refD, optD);
+  assert.ok(diffD < 1e-3, `_deess RMS diff too large: ${diffD}`);
+
   // Combined _sayLaya pipeline
   const refAll = base.slice(), optAll = base.slice();
   levelSpeechRef(refAll, sr, hisses);
   cleanFloorRef(refAll, sr, -52, 2.0);
+  deessRef(refAll, sr);
   post._levelSpeech(optAll, sr, hisses);
   post._cleanFloor(optAll, sr, -52, 2.0);
+  post._deess(optAll, sr);
   const diffAll = rmsDiff(refAll, optAll);
   assert.ok(diffAll < 1e-3, `Combined pipeline RMS diff too large: ${diffAll}`);
-  console.log(`PASS [1/4]: 24 kHz parity (level=${diffL.toExponential(2)}, combined=${diffAll.toExponential(2)} < 1e-3)`);
+  console.log(`PASS [1/4]: 24 kHz parity (level=${diffL.toExponential(2)}, deess=${diffD.toExponential(2)}, combined=${diffAll.toExponential(2)} < 1e-3)`);
 }
 
 // 2. Non-24 kHz sample rates
@@ -209,31 +259,85 @@ const post = loadPostProc();
   for (const sr of [16000, 22050, 48000]) {
     const n = Math.floor(sr * 1.5) + 7;
     const { wav: base, hisses } = makeSyntheticSpeech(n, sr);
+    const refD = base.slice(), optD = base.slice();
+    deessRef(refD, sr);
+    post._deess(optD, sr);
+    const diffD = rmsDiff(refD, optD);
+    assert.ok(diffD < 1e-3, `sr=${sr} _deess RMS diff too large: ${diffD}`);
+
     const ref = base.slice(), opt = base.slice();
     levelSpeechRef(ref, sr, hisses);
     cleanFloorRef(ref, sr, -52, 2.0);
+    deessRef(ref, sr);
     post._levelSpeech(opt, sr, hisses);
     post._cleanFloor(opt, sr, -52, 2.0);
+    post._deess(opt, sr);
     const diff = rmsDiff(ref, opt);
     assert.ok(diff < 1e-3, `sr=${sr} combined RMS diff too large: ${diff}`);
   }
   console.log("PASS [2/4]: Non-24 kHz sample rates (16 kHz, 22.05 kHz, 48 kHz) all < 1e-3 RMS diff");
 }
 
-// 3. Edge cases: empty, single-cell / very short, all-hiss
+// 3. Edge cases: empty, single-cell / very short, partial-cell, silence, sibilant, all-hiss, isolated VM
 {
   // Empty buffer
   const empty = new Float32Array(0);
   post._levelSpeech(empty, 24000, []);
   post._cleanFloor(empty, 24000, -52, 2.0);
+  const emptyRet = post._deess(empty, 24000);
+  assert.strictEqual(emptyRet, empty, "_deess must return input buffer on empty input");
   assert.equal(empty.length, 0);
 
-  // Single-cell / very short buffers (n = 1, 10, 24)
-  for (const n of [1, 10, 24]) {
+  // Single-cell / very short buffers (n = 1, 10, 24) and partial trailing cell (n = 25, 37)
+  for (const n of [1, 10, 24, 25, 37]) {
     const buf = Float32Array.from({ length: n }, (_, i) => 0.1 * Math.sin(i + 1));
+    const refD = buf.slice(), optD = buf.slice();
+    deessRef(refD, 24000);
+    const ret = post._deess(optD, 24000);
+    assert.strictEqual(ret, optD);
+    for (let i = 0; i < n; i++) assert.ok(Number.isFinite(optD[i]), `Non-finite _deess output for n=${n}`);
+    const diffShort = rmsDiff(refD, optD);
+    assert.ok(diffShort < 1e-3, `_deess n=${n} RMS diff too large: ${diffShort}`);
+
     post._levelSpeech(buf, 24000, []);
     post._cleanFloor(buf, 24000, -52, 2.0);
+    post._deess(buf, 24000);
     for (let i = 0; i < n; i++) assert.ok(Number.isFinite(buf[i]), `Non-finite output for n=${n}`);
+  }
+
+  // Silence (all zeros)
+  const silence = new Float32Array(2400 + 5);
+  post._deess(silence, 24000);
+  for (let i = 0; i < silence.length; i++) {
+    assert.equal(silence[i], 0, `Expected exact zero for silence at sample ${i}`);
+  }
+
+  // Loud sibilant burst (8 kHz + 10 kHz tone + HF noise) driving strong gain reduction
+  {
+    const sr = 24000;
+    const n = sr + 11;
+    const sib = new Float32Array(n);
+    let s = 4242;
+    for (let i = 0; i < n; i++) {
+      s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0;
+      const noise = (s / 2147483648) - 1;
+      const t = i / sr;
+      // Burst from 0.2 s to 0.7 s with sharp onset/offset
+      const gate = (i >= sr * 0.2 && i < sr * 0.7) ? 1 : 0.02;
+      sib[i] = gate * (0.35 * Math.sin(2 * Math.PI * 8000 * t) + 0.25 * noise);
+    }
+    const refS = sib.slice(), optS = sib.slice();
+    deessRef(refS, sr);
+    post._deess(optS, sr);
+    const diffSib = rmsDiff(refS, optS);
+    assert.ok(diffSib < 1e-3, `Loud sibilant _deess RMS diff too large: ${diffSib}`);
+    // Verify attenuation actually occurred during sibilant burst
+    let inE = 0, outE = 0;
+    for (let i = Math.floor(sr * 0.3); i < Math.floor(sr * 0.6); i++) {
+      inE += sib[i] * sib[i];
+      outE += optS[i] * optS[i];
+    }
+    assert.ok(outE < inE * 0.5, "Expected significant HF attenuation on loud sibilant");
   }
 
   // All-hiss utterance: fallback gain must be 1.0 (only 0.90 / pk normalization applied)
@@ -246,11 +350,13 @@ const post = loadPostProc();
   assert.ok(diffHiss < 1e-6, `All-hiss fallback gain should be 1.0, got diff=${diffHiss}`);
   // Verify isolated vm.runInNewContext extraction (matching eval/test_laya_split_band.mjs)
   const isolated = loadPostProc(true);
-  const isoBuf = Float32Array.from({ length: 4800 }, (_, i) => 0.3 * Math.sin(i * 0.1));
+  const isoBuf = Float32Array.from({ length: 4800 + 7 }, (_, i) => 0.3 * Math.sin(i * 0.1));
   isolated._levelSpeech(isoBuf, 24000, [[0, 1200]]);
   isolated._cleanFloor(isoBuf, 24000, -52, 2.0);
+  const isoRet = isolated._deess(isoBuf, 24000);
+  assert.strictEqual(isoRet, isoBuf);
   assert.ok(Number.isFinite(isoBuf[0]) && Number.isFinite(isoBuf[isoBuf.length - 1]));
-  console.log("PASS [3/4]: Edge cases (empty, n=1/10/24 single-cell, all-hiss fallback=1.0, isolated VM sandbox)");
+  console.log("PASS [3/4]: Edge cases (empty, n=1/10/24/25/37, silence, sibilant, all-hiss fallback=1.0, isolated VM sandbox)");
 }
 
 // 4. 10-second 24 kHz benchmark: per-sample reference vs 1 ms cells
@@ -265,9 +371,11 @@ const post = loadPostProc();
     work.set(base);
     levelSpeechRef(work, sr, hisses);
     cleanFloorRef(work, sr, -52, 2.0);
+    deessRef(work, sr);
     work.set(base);
     post._levelSpeech(work, sr, hisses);
     post._cleanFloor(work, sr, -52, 2.0);
+    post._deess(work, sr);
   }
 
   const iters = 5;
@@ -293,5 +401,26 @@ const post = loadPostProc();
 
   const speedup = refMs / optMs;
   assert.ok(speedup >= 4.0, `Expected >= 4x speedup on 10 s audio, got ${speedup.toFixed(2)}x (ref=${refMs.toFixed(2)} ms, opt=${optMs.toFixed(2)} ms)`);
-  console.log(`PASS [4/4]: 10 s @ 24 kHz benchmark: ref=${refMs.toFixed(2)} ms -> opt=${optMs.toFixed(2)} ms (${speedup.toFixed(2)}x faster)`);
+
+  let deessRefMs = 0;
+  for (let k = 0; k < iters; k++) {
+    work.set(base);
+    const t0 = performance.now();
+    deessRef(work, sr);
+    deessRefMs += performance.now() - t0;
+  }
+  deessRefMs /= iters;
+
+  let deessOptMs = 0;
+  for (let k = 0; k < iters; k++) {
+    work.set(base);
+    const t0 = performance.now();
+    post._deess(work, sr);
+    deessOptMs += performance.now() - t0;
+  }
+  deessOptMs /= iters;
+
+  const deessSpeedup = deessRefMs / deessOptMs;
+  assert.ok(deessSpeedup >= 3.0, `Expected >= 3x _deess speedup on 10 s audio, got ${deessSpeedup.toFixed(2)}x (ref=${deessRefMs.toFixed(2)} ms, opt=${deessOptMs.toFixed(2)} ms)`);
+  console.log(`PASS [4/4]: 10 s @ 24 kHz benchmark: level+floor ref=${refMs.toFixed(2)} ms -> opt=${optMs.toFixed(2)} ms (${speedup.toFixed(2)}x faster); _deess ref=${deessRefMs.toFixed(2)} ms -> opt=${deessOptMs.toFixed(2)} ms (${deessSpeedup.toFixed(2)}x faster)`);
 }
