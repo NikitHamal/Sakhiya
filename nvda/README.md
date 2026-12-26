@@ -1,17 +1,17 @@
 # Sakhiya for NVDA
 
-An add-on that gives the [NVDA](https://www.nvaccess.org/) screen reader two fast, natural voices: **Sakhiya Laya Bilingual**, which reads Nepali and English, and the tiny **Sakhiya 2 Lite** for Nepali on old computers. The help for users is in [addon/doc/en/readme.html](addon/doc/en/readme.html) and [addon/doc/ne/readme.html](addon/doc/ne/readme.html).
+An add-on that gives the [NVDA](https://www.nvaccess.org/) screen reader two fast, natural voices that read Nepali and English: **Sakhiya Laya Bilingual**, and the tiny **Sakhiya 2 Lite** for old computers. The help for users is in [addon/doc/en/readme.html](addon/doc/en/readme.html) and [addon/doc/ne/readme.html](addon/doc/ne/readme.html).
 
-**Status:** 0.10, not yet tried in a real NVDA. It is tested with NVDA's own driver classes, a pretend sound card and the real DLLs on Windows Python 3.7, 3.11, 3.13 and 3.14 under Wine.
+**Status:** 0.11. Every push builds the add-on and drives it on Windows, 64 and 32 bit, with its own DLLs and a pretend sound card. 0.10 was also tested with NVDA's own driver classes.
 
 ## Build
 
 ```sh
-python3 build.py          # -> build/sakhiya-0.10.0.nvda-addon
+python3 build.py          # -> build/sakhiya-0.11.0.nvda-addon
 python3 build.py --clean  # the same, from nothing
 ```
 
-It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. The DLLs, voices and English lexicon are made from this repository and are not checked in. Each voice in `VOICES` is converted from its exported ONNX folder under `../docs/models/` (`sakhiya-laya-bi`, `micro-am2`). To replace a voice, change its folder there: the add-on sees from the number of symbols in the file whether a voice knows English too.
+It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. The DLLs, voices and English lexicon are made from this repository and are not checked in. Each voice in `VOICES` is converted from its exported ONNX folder under `../docs/models/` (`sakhiya-laya-bi`, `sakhiya-2-lite-bi`). To replace a voice, change its folder there: the add-on sees from the number of symbols in the file whether a voice knows English too.
 
 ## How it works
 
@@ -25,7 +25,7 @@ It needs mingw-w64 (64 and 32 bit), node, and Python with `onnx` and `numpy`. Th
 | `tools/build_text.py` | `text/nepali.py` from the training repository's rules, the English lexicon, and the tables the website shares. |
 | `tools/build_words.py` | Puts `names.txt` (Nepali names in English letters), `words.txt` and British spellings into the English lexicon. To fix how a name is said, add it to `names.txt`, then run this and `build_text.py`. |
 
-The bilingual voice says everything itself. Lite knows only Nepali: a phrase with any Devanagari goes to it, English words included, and a phrase only in Latin letters goes to the bilingual voice, unless it looks like Nepali typed in English letters.
+Both voices read Nepali and English themselves. A voice that knows only Nepali can still take the place of Lite: phrases only in Latin letters then go to the bilingual voice, unless they look like Nepali typed in English letters.
 
 Above 1.25 times normal speed the engine makes speech at 1.25 and shortens the finished frames. At 2 times this gave 15% character errors when read back by Shrota ASR, against 40% when the network itself was asked to speak that fast.
 

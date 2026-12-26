@@ -65,9 +65,8 @@ jobs:
         run: python3 -c "import sys; sys.path.insert(0, 'nvda/tools'); import build_text; build_text.english()"
       - name: Convert SKV voice models
         run: |
-          python3 nvda/tools/convert_voice.py docs/models/micro-am2 nvda/addon/synthDrivers/sakhiya/voices/lite.skv
+          python3 nvda/tools/convert_voice.py docs/models/sakhiya-2-lite-bi nvda/addon/synthDrivers/sakhiya/voices/lite.skv
           python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya-bi nvda/addon/synthDrivers/sakhiya/voices/bilingual.skv
-          python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya-en nvda/addon/synthDrivers/sakhiya/voices/english.skv
       - name: Run NVDA text front-end tests
         run: python3 nvda/tests/test_text.py
       - name: Run NVDA C engine parity tests
@@ -76,3 +75,39 @@ jobs:
         env:
           SAKHIYA_LIB: nvda/build/libsakhiya.so
         run: python3 nvda/tests/test_driver.py
+      - name: Build the add-on
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 gcc-mingw-w64-i686
+          python3 nvda/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nvda-addon
+          path: nvda/build/*.nvda-addon
+
+  nvda-windows:
+    needs: nvda-tests
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.13", arch: x64 }
+          - { python: "3.11", arch: x86 }
+          - { python: "3.7", arch: x86 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.arch }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: nvda-addon
+      - name: Drive the add-on with its own DLL
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+          SAKHIYA_ADDON: addon-out
+        run: |
+          python -c "import glob, zipfile; zipfile.ZipFile(glob.glob('*.nvda-addon')[0]).extractall('addon-out')"
+          python nvda/tests/test_driver.py

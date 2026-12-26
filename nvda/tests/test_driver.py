@@ -192,20 +192,10 @@ said = []
 _orig_say = synth._speaker._play
 synth._speaker._play = lambda turn, piece, ends, blocks: (said.append((piece.lang, piece.source_lang)), _orig_say(turn, piece, ends, blocks))[1]
 speak(["नमस्ते", "Save file"])
-check("the English voice reads English for Lite", said == [("ne", "ne"), ("en", "en")], said)
+check("Lite reads Nepali and English itself", said == [("bi81", "ne"), ("bi81", "en")], said)
 del said[:]
 speak([CharacterModeCommand(True), "a", "क"])
-check("and its letters", [a for a, _ in said] == ["en", "ne"], said)
-synth.voice = "bilingual"
-del said[:]
-speak(["Donate"])
-check("bilingual routes standalone English UI command to english.skv", said == [("en", "en")], said)
-del said[:]
-speak([CharacterModeCommand(True), "a", "क"])
-check("bilingual routes English letters to english.skv and Nepali letters to bilingual.skv", [a for a, _ in said] == ["en", "ne"], said)
-del said[:]
-speak(["आजको server update पछि, everything works cleanly."])
-check("bilingual keeps mixed Nepali-English sentence on bilingual.skv", said and all(lang == "bi81" for lang, _ in said), said)
+check("and its letters", [a for a, _ in said] == ["bi81", "bi81"], said)
 synth._speaker._play = _orig_say
 synth.voice = "lite"
 synth.englishVoice = False
@@ -364,7 +354,7 @@ with tempfile.TemporaryDirectory() as missing_dir:
         sakhiya_engine.voice_path = real_voice_path
         sakhiya_speaker.voice_path = real_voice_path
 
-# Verify Speaker._say applies SHORT slowdown to short English bi81 pieces (and en) but not Nepali or 3+ word English
+# Verify Speaker._say applies SHORT slowdown to short English bi81 pieces (and en) and one Nepali word, but not to longer text
 class _SpyVoice(object):
     def __init__(self, bilingual):
         self.bilingual = bilingual
@@ -384,9 +374,9 @@ class _SpyVoice(object):
         pass
 
 
-spy_bi, spy_lite, spy_en = _SpyVoice(True), _SpyVoice(False), _SpyVoice(False)
+spy_bi, spy_lite = _SpyVoice(True), _SpyVoice(False)
 dummy_speaker = object.__new__(sakhiya_speaker.Speaker)
-dummy_speaker._voices = {"bilingual": spy_bi, "lite": spy_lite, "english": spy_en}
+dummy_speaker._voices = {"bilingual": spy_bi, "lite": spy_lite}
 dummy_speaker._kept, dummy_speaker._kept_bytes = sakhiya_speaker.collections.OrderedDict(), 0
 dummy_speaker._turn = 0
 dummy_speaker._player = player_type.last
@@ -399,19 +389,18 @@ dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], bilingual=True)[0][0], h
 dummy_speaker._say(0, sakhiya_text.pieces(["नमस्ते"], bilingual=True)[0][0], how_bi)
 dummy_speaker._say(0, sakhiya_text.pieces(["No next heading"], bilingual=True)[0][0], how_bi)
 dummy_speaker._kept.clear()
-dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], english_lang="en")[0][0], how_lite)
-dummy_speaker._kept.clear()
-dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], english_lang="en")[0][0], how_bi)
+dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], english_lang="bi81")[0][0], how_lite)
+dummy_speaker._say(0, sakhiya_text.pieces(["मेरो नाम राम हो"], bilingual=True)[0][0], how_bi)
 
 expected_short = how_bi.speed / sakhiya_speaker.SHORT
 check(
     "Speaker._say applies SHORT slowdown to short English bi81 piece",
-    abs(spy_bi.calls[0][1] - expected_short) < 1e-6 and bool(spy_bi.calls[0][2]) and spy_bi.calls[0][3] == ((".", 0),),
+    abs(spy_bi.calls[0][1] - expected_short) < 1e-6 and not spy_bi.calls[0][2] and spy_bi.calls[0][3] == ((".", 0),),
     spy_bi.calls[0],
 )
 check(
-    "Speaker._say keeps normal speed for Nepali bi81 piece",
-    abs(spy_bi.calls[1][1] - how_bi.speed) < 1e-6 and not spy_bi.calls[1][2],
+    "Speaker._say gives one Nepali word more time, and a sentence the normal speed",
+    abs(spy_bi.calls[1][1] - how_bi.speed / sakhiya_speaker.SHORT_NE) < 1e-6 and not spy_bi.calls[1][2] and abs(spy_bi.calls[4][1] - how_bi.speed) < 1e-6,
     spy_bi.calls[1],
 )
 check(
@@ -420,9 +409,9 @@ check(
     spy_bi.calls[2],
 )
 check(
-    "Speaker._say gives Lite and bilingual standalone en pieces to english.skv with SHORT slowdown",
-    not spy_lite.calls and len(spy_en.calls) == 2 and spy_en.calls[0] == spy_en.calls[1] and abs(spy_en.calls[0][1] - expected_short) < 1e-6,
-    spy_en.calls,
+    "Speaker._say gives Lite's English to the bilingual voice, said the same",
+    not spy_lite.calls and spy_bi.calls[3] == spy_bi.calls[0],
+    spy_bi.calls[3],
 )
 
 check("nothing in NVDA's log", not log.errors, "\n".join(log.errors[:3]))

@@ -322,12 +322,31 @@ def _quiet(lang, words, end):
 def _lead_in(piece, last):
     """For English pieces (en or bi81): "The word. Settings." and "The word, no next heading" """
     gap = "<sp>" if piece.lang == "en" else "|"
-    if piece.phones.count(gap) < 2:
+    if piece.lang == "bi81" and piece.phones.count(gap) < 2:
+        # the bilingual voices have practised words on their own, and a hidden phrase takes the start off b, d and g
+        if gap not in piece.phones:
+            _two_part_vowels(piece)
+        if last and piece.phones[-1] not in english.PUNCTUATION:
+            piece.after = ((".", 0),)
+    elif piece.phones.count(gap) < 2:
         piece.before = _quiet(piece.lang, "the word", ".")
         if last and piece.phones[-1] not in english.PUNCTUATION:
             piece.after = ((".", 0),)
     else:
         piece.before = _quiet(piece.lang, "the word", ",")
+
+
+def _two_part_vowels(piece):
+    """In a word on its own "home" came out as "whom" and "scale" as "skill", so these long vowels are spelled in two parts."""
+    phones, stress, at = [], [], []
+    for i, p in enumerate(piece.phones):
+        at.append(len(phones))
+        after = piece.phones[i + 1] if i + 1 < len(piece.phones) else ""
+        parts = ("ʌ", "u") if p == "oʊ" and after in ("m", "n") else ("eɪ", "i") if p == "eɪ" and after == "l" else (p,)
+        phones += parts
+        stress += [piece.stress[i]] + [0] * (len(parts) - 1)
+    at.append(len(phones))
+    piece.phones, piece.stress, piece.marks = phones, stress, [(index, at[k]) for index, k in piece.marks]
 
 
 def _phones(text, lang, bilingual=False):
@@ -345,8 +364,8 @@ def _letter(piece, seq, latin):
     piece.phones, piece.stress, piece.letter = [p for p, _ in seq], [s for _, s in seq], True
     if piece.lang == "en":
         piece.before, piece.after = _quiet("en", "the letter", "."), ((".", 0),)
-    elif piece.lang == "bi81" and latin and piece.source_lang == "en":
-        piece.before, piece.after = _quiet("bi81", "the letter", "."), ((".", 0),)
+    elif piece.lang == "bi81":
+        piece.after = ((".", 0),)  # practised on their own
     elif latin:
         piece.before, piece.after = _quiet("ne", "अक्षर", "|"), again
     else:
@@ -391,7 +410,7 @@ def characters(text, english_voice=True, fallback="ne", bilingual=False, english
         if body:
             piece = Piece(ne_lang, NONE)
             if alone:
-                _letter(piece, body + [(body[-1][0], 0)], False)  # with the vowel held
+                _letter(piece, body if bilingual else body + [(body[-1][0], 0)], False)  # with the vowel held
             else:
                 piece.phones, piece.stress = [p for p, _ in body], [s for _, s in body]
             out.append(piece)

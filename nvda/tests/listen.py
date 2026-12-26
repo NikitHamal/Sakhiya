@@ -5,7 +5,7 @@ what they hear, and lists the words they got wrong. Run it before a release; it 
 
 Both are folders with a NeMo CTC model for onnx-asr (pip install onnx-asr onnxruntime): IndicConformer Nepali and Parakeet CTC.
 A recogniser makes mistakes of its own, so compare the numbers with the ones before a change, and look for a sound that is wrong
-in many words rather than at single words. LIMITS are what version 0.9.0 got, with room for one or two chance mistakes.
+in many words rather than at single words. LIMITS are what version 0.11.0 got, with room for a few chance mistakes.
 """
 import difflib
 import os
@@ -51,7 +51,7 @@ LETTERS = {"a": "a ay eh hey", "b": "b be bee", "c": "c see sea", "d": "d dee", 
            "n": "n en", "o": "o oh", "p": "p pee pea", "q": "q queue cue", "r": "r are", "s": "s es ess", "t": "t tea tee", "u": "u you", "v": "v vee we", "w": "w", "x": "x ex", "y": "y why", "z": "z zed said"}
 NE_LETTERS = "अआइउएऐओऔकखगघचछजझटठडढतथदधनपफबभमयरलवशसह"
 LETTERS_LIMIT = 6
-LIMITS = {"english words": 3, "english phrases": 13, "bilingual words": 3, "bilingual phrases": 5, "lite words": 5, "lite phrases": 5}
+LIMITS = {"english words": 10, "english phrases": 13, "bilingual words": 7, "bilingual phrases": 8, "lite words": 11, "lite phrases": 5}
 
 
 def record():

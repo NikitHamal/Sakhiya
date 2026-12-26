@@ -16,7 +16,7 @@ import convert_voice  # noqa: E402
 from engine import ROOT, Params, Voice, library  # noqa: E402
 
 MODELS = ROOT.parent / "docs/models"
-VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "micro-am2", "english": "sakhiya-laya-en"}
+VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "sakhiya-2-lite-bi"}
 PHRASES = {
     "ne": ["n ʌ m ʌ s t̪ e | , | m e r o | n a m | s ʌ kʰ i j a | h o | .", "a m a", "k", "n e p a l | s u n d̪ ʌ r | d̪ e s | h o | ; | ts ʌ l ʌ n u | dz a u | ?"],
     "en": ["h ə l oʊ , <sp> w ɜː l d .", "s t ɑːɹ t <sp> m ɛ n j uː", "b"],

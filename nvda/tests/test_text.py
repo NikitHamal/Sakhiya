@@ -256,11 +256,10 @@ def behaviour():
     bi_before_syms = {p for p, _ in bi_settings.before}
     bi_after_syms = {p for p, _ in bi_settings.after}
     check(
-        "bi81 short English UI label gets lead-in",
+        "bi81 short English UI label is said on its own, with a full stop",
         bi_settings.lang == "bi81"
         and bi_settings.source_lang == "en"
-        and bool(bi_settings.before)
-        and bi_settings.before[-1] == (".", 0)
+        and not bi_settings.before
         and bi_settings.after == ((".", 0),)
         and bi_before_syms <= bi_syms
         and bi_after_syms <= bi_syms,
@@ -268,8 +267,8 @@ def behaviour():
     )
     bi_two, = T.pieces(["Save file"], bilingual=True)[0]
     check(
-        "bi81 two-word English label gets period lead-in",
-        bi_two.source_lang == "en" and bi_two.phones.count("|") == 1 and bi_two.before[-1] == (".", 0) and bi_two.after == ((".", 0),),
+        "bi81 two-word English label is said on its own, with a full stop",
+        bi_two.source_lang == "en" and bi_two.phones.count("|") == 1 and not bi_two.before and bi_two.after == ((".", 0),),
         repr((bi_two.phones, bi_two.before, bi_two.after)),
     )
     bi_long, = T.pieces(["No next heading"], bilingual=True)[0]
@@ -280,10 +279,18 @@ def behaviour():
     )
     bi_ne, bi_en = T.pieces(["नमस्ते", "Settings"], bilingual=True)[0]
     check(
-        "bi81 Nepali piece has no lead-in while following English piece does",
-        bi_ne.source_lang == "ne" and not bi_ne.before and not bi_ne.after and bi_en.source_lang == "en" and bool(bi_en.before) and bi_en.after == ((".", 0),),
+        "bi81 Nepali piece and a following English word have no lead-in",
+        bi_ne.source_lang == "ne" and not bi_ne.before and not bi_ne.after and bi_en.source_lang == "en" and not bi_en.before and bi_en.after == ((".", 0),),
         repr((bi_ne.before, bi_en.before, bi_en.after)),
     )
+    vowels = {w: "".join(T.pieces([w], bilingual=True)[0][0].phones) for w in ("home", "phone", "scale", "roll", "Home button")}
+    check(
+        "a long vowel before m, n or l is spelled in two parts, in a word on its own only",
+        "ʌum" in vowels["home"] and "ʌun" in vowels["phone"] and "eɪil" in vowels["scale"] and "oʊl" in vowels["roll"] and "oʊm" in vowels["Home button"],
+        vowels,
+    )
+    marked, = T.pieces(["home"], bilingual=True)[0]
+    check("and its stress stays on the first part", len(marked.phones) == len(marked.stress) and marked.stress[marked.phones.index("ʌ")] == 1, marked)
     bi_ne_en, = T.pieces(["Settings"], english_voice=False, bilingual=True)[0]
     check(
         "bi81 honors english_voice=False for Nepali-accented reading",
