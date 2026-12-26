@@ -114,7 +114,44 @@ def main() -> int:
     finally:
         shutil.rmtree(tmp)
 
-    print("PASS: verify_tiers_manifest.py fail-closed accuracy gate tests succeeded.")
+    # 7. GGUF DSP KV mismatch against config.json must fail
+    tmp = Path(tempfile.mkdtemp(prefix="sakhiya_manifest_dsp_test_"))
+    try:
+        docs = tmp / "docs"
+        docs.mkdir()
+        for name in ("sakhiya.js", "sakhiya-worker.js", "index.html", "integrate.html", "tiers.json"):
+            shutil.copy2(DOCS_DIR / name, docs / name)
+        models_dir = docs / "models"
+        models_dir.mkdir()
+        for child in (DOCS_DIR / "models").iterdir():
+            if child.name == "sakhiya-laya":
+                dst = models_dir / child.name
+                dst.mkdir()
+                for f in child.iterdir():
+                    if f.name == "config.json":
+                        cfg = json.loads(f.read_text(encoding="utf-8"))
+                        cfg["noise_scale"] = round(float(cfg.get("noise_scale", 1.0)) + 0.05, 4)
+                        (dst / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+                    else:
+                        (dst / f.name).symlink_to(f)
+            else:
+                (models_dir / child.name).symlink_to(child)
+        errs = verify(docs)
+        assert any("sakhiya-laya" in e and "laya.noise_scale" in e for e in errs), (
+            f"Expected GGUF DSP mismatch to fail, got: {errs}"
+        )
+
+        # Float32 rounding within 1e-5 tolerance must still pass
+        cfg_path = models_dir / "sakhiya-laya" / "config.json"
+        orig_cfg = json.loads((DOCS_DIR / "models" / "sakhiya-laya" / "config.json").read_text(encoding="utf-8"))
+        orig_cfg["noise_scale"] = float(orig_cfg["noise_scale"]) + 1e-6
+        cfg_path.write_text(json.dumps(orig_cfg, indent=2), encoding="utf-8")
+        errs = verify(docs)
+        assert not errs, f"Expected GGUF DSP delta within 1e-5 tolerance to pass, got: {errs}"
+    finally:
+        shutil.rmtree(tmp)
+
+    print("PASS: verify_tiers_manifest.py fail-closed accuracy and GGUF DSP gate tests succeeded.")
     return 0
 
 

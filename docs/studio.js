@@ -93,7 +93,8 @@
   };
   const syncGoButton = playing => {
     setBusy(false, playing ? 'Stop' : 'Speak');
-    $('#go .ms').className = playing ? 'ms i-stop' : 'ms i-play_arrow';
+    const goIcon = $('#go .ms');
+    if (goIcon) goIcon.className = playing ? 'ms i-stop' : 'ms i-play_arrow';
   };
   const syncExportControl = () => {
     if (!dl || !exportSplit) return;
@@ -331,7 +332,7 @@
 
   const DICT_SCOPE_LABELS = { all: 'All', ne: 'Nepali', en: 'English', 'ne-en': 'Bilingual' };
   const syncVoicePronunciations = () => {
-    if (voice && !voice._disposed && typeof voice.setPronunciations === 'function' && D) {
+    if (typeof voice !== 'undefined' && voice && !voice._disposed && typeof voice.setPronunciations === 'function' && D) {
       voice.setPronunciations(D.getActiveRules());
     }
   };
