@@ -102,6 +102,18 @@ def main() -> int:
     finally:
         shutil.rmtree(tmp)
 
+    # 7. Ready English tier with null english_wer must fail
+    tmp = _make_temp_docs(
+        lambda d: _find_model(d, "sakhiya-laya-en")[1]["metrics"].update({"english_wer": None})
+    )
+    try:
+        errs = verify(tmp / "docs")
+        assert any("sakhiya-laya-en" in e and "english_wer" in e for e in errs), (
+            f"Expected null english_wer on sakhiya-laya-en to fail, got: {errs}"
+        )
+    finally:
+        shutil.rmtree(tmp)
+
     print("PASS: verify_tiers_manifest.py fail-closed accuracy gate tests succeeded.")
     return 0
 

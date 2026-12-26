@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ADDON, DRIVER, DOCS = HERE / "addon", HERE / "addon/synthDrivers/sakhiya", HERE.parent / "docs"
 # to replace a voice, name its new folder here. The add-on sees from the file itself whether a voice knows English as well as Nepali
-VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "micro-am2"}
+VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "micro-am2", "english": "sakhiya-laya-en"}
 KEEP = {".py", ".dll", ".skv", ".json", ".lex", ".txt", ".tsv", ".html", ".mo", ".ini", ".md", ""}
 sys.path.insert(0, str(HERE / "tools"))
 

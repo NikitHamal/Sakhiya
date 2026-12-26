@@ -65,6 +65,7 @@ jobs:
         run: |
           python3 nvda/tools/convert_voice.py docs/models/micro-am2 nvda/addon/synthDrivers/sakhiya/voices/lite.skv
           python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya-bi nvda/addon/synthDrivers/sakhiya/voices/bilingual.skv
+          python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya-en nvda/addon/synthDrivers/sakhiya/voices/english.skv
       - name: Run NVDA text front-end tests
         run: python3 nvda/tests/test_text.py
       - name: Run NVDA C engine parity tests

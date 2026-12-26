@@ -33,7 +33,7 @@ ALLOWED_SIZE_KEYS = {
 ALLOWED_LATENCY_KEYS = {"rtf", "rtf_onnx", "rtf_ggml_mt"}
 ALLOWED_METRICS_KEYS = {
     "wer", "wer_all", "cer", "utmos", "ne_pcer", "sa_pcer",
-    "ggml_min_cosine_exact", "closed_loop_wer", "closed_loop_cer",
+    "ggml_min_cosine_exact", "closed_loop_wer", "closed_loop_cer", "english_wer",
 }
 ALLOWED_ARTIFACTS_KEYS = {"variant", "params", "gguf_file", "parts"}
 
@@ -235,6 +235,7 @@ def upgrade_tts_manifest(legacy: dict[str, Any]) -> dict[str, Any]:
                 "ggml_min_cosine_exact": t.get("ggml_min_cosine_exact"),
                 "closed_loop_wer": t.get("closed_loop_wer"),
                 "closed_loop_cer": t.get("closed_loop_cer"),
+                "english_wer": t.get("english_wer"),
             },
             "voices": _normalize_voices(t.get("voices")),
             "artifacts": {
