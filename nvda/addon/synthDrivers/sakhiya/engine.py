@@ -9,9 +9,9 @@ BITS = struct.calcsize("P") * 8
 LIBRARY = os.environ.get("SAKHIYA_LIB") or os.path.join(HERE, "sakhiya%d.dll" % BITS)
 FRAME = 256  # samples
 ONSET = 1.3
-EDGES = ("<s>", "</s>")
-SYMBOLS = {}  # what the voices can say: "ne" for Nepali only, "bi81" for Nepali and English
-for _lang in ("ne", "bi81"):
+EDGES = {"ne": ("<s>", "</s>"), "en": ("<bos>", "<eos>"), "bi81": ("<s>", "</s>")}
+SYMBOLS = {}  # what the voices can say: "ne" for Nepali only, "en" for English only, "bi81" for Nepali and English
+for _lang in ("ne", "en", "bi81"):
     with open(os.path.join(HERE, "voices", _lang + ".json"), "rb") as _f:
         SYMBOLS[_lang] = json.loads(_f.read().decode("utf-8"))
 
@@ -68,7 +68,9 @@ class Voice(object):
         if not lang:
             self.close()
             raise RuntimeError("The voice file %s has %d symbols, which this version does not know" % (name, count))
+        self.lang = lang
         self.bilingual = lang == "bi81"
+        self._edges = EDGES[lang]
         self._ids = {s: i for i, s in enumerate(SYMBOLS[lang])}
         self._buffer = (C.c_int16 * self.BLOCK)()
 
@@ -80,7 +82,7 @@ class Voice(object):
         hurried. least: what is heard lasts at least this many frames.
         """
         n = len(before) + len(phones) + len(after) + 2
-        ids = (C.c_int32 * n)(*[self._ids[p] for p in [EDGES[0]] + [x for x, _ in before] + list(phones) + [x for x, _ in after] + [EDGES[1]]])
+        ids = (C.c_int32 * n)(*[self._ids[p] for p in [self._edges[0]] + [x for x, _ in before] + list(phones) + [x for x, _ in after] + [self._edges[1]]])
         marks = (C.c_int32 * n)(*([0] + [s for _, s in before] + list(stress) + [s for _, s in after]))
         ends = (C.c_int32 * n)()
         p = Params(speed, squeeze_from, pitch, expression, gain, 1.0, ONSET, opening, max_lead, max_trail, len(before), len(after), least, 42, 0)

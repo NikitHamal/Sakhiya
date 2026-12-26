@@ -167,7 +167,11 @@ def verify(docs_dir: Path) -> list[str]:
 
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
             is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
-            req_metrics = ("ggml_min_cosine_exact",) if (is_en or not is_ready) else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            req_metrics = (
+                ("english_wer", "ggml_min_cosine_exact") if (is_en and is_ready)
+                else ("ggml_min_cosine_exact",) if not is_ready
+                else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            )
             if not (isinstance(parts, list) and parts) and not is_en and is_ready:
                 req_metrics = ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
             for k in req_metrics:

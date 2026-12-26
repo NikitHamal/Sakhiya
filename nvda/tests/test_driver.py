@@ -192,11 +192,22 @@ said = []
 _orig_say = synth._speaker._play
 synth._speaker._play = lambda turn, piece, ends, blocks: (said.append((piece.lang, piece.source_lang)), _orig_say(turn, piece, ends, blocks))[1]
 speak(["नमस्ते", "Save file"])
-check("the bilingual voice reads English for Lite", said == [("ne", "ne"), ("bi81", "en")], said)
+check("the English voice reads English for Lite", said == [("ne", "ne"), ("en", "en")], said)
 del said[:]
 speak([CharacterModeCommand(True), "a", "क"])
-check("and its letters", [a for a, _ in said] == ["bi81", "ne"], said)
+check("and its letters", [a for a, _ in said] == ["en", "ne"], said)
+synth.voice = "bilingual"
+del said[:]
+speak(["Donate"])
+check("bilingual routes standalone English UI command to english.skv", said == [("en", "en")], said)
+del said[:]
+speak([CharacterModeCommand(True), "a", "क"])
+check("bilingual routes English letters to english.skv and Nepali letters to bilingual.skv", [a for a, _ in said] == ["en", "ne"], said)
+del said[:]
+speak(["आजको server update पछि, everything works cleanly."])
+check("bilingual keeps mixed Nepali-English sentence on bilingual.skv", said and all(lang == "bi81" for lang, _ in said), said)
 synth._speaker._play = _orig_say
+synth.voice = "lite"
 synth.englishVoice = False
 check("Nepali voice reads English", speak(["Save file"])[0] == ["done"])
 synth.englishVoice = True
@@ -343,12 +354,9 @@ with tempfile.TemporaryDirectory() as missing_dir:
         got, secs, _ = speak(["Settings"])
         check("Lite on its own reads English too", synth.voice == "lite" and got == ["done"] and secs > 0.1 and list(synth._speaker._voices) == ["lite"], (got, "%.2f s" % secs))
         synth.terminate()
-        # a Lite that knows English, as the next one will: nothing is handed to another voice
-        sakhiya_engine.voice_path = sakhiya_speaker.voice_path = lambda name: real_voice_path("bilingual")
+        # a Lite that knows English, as the next one will: nothing is handed to another voice when english.skv is absent
+        sakhiya_engine.voice_path = sakhiya_speaker.voice_path = lambda name: real_voice_path("bilingual") if name == "lite" else os.path.join(missing_dir, name + ".skv")
         synth = sakhiya.SynthDriver()
-        speak(["नमस्ते"])
-        synth.voice = "lite"
-        del synth._speaker._voices["bilingual"]
         got, secs, _ = speak(["नमस्ते! आजको meeting", "Settings", CharacterModeCommand(True), "a"])
         check("a bilingual Lite says English itself", got == ["done"] and secs > 1 and list(synth._speaker._voices) == ["lite"], (got, list(synth._speaker._voices)))
         synth.terminate()
@@ -376,9 +384,9 @@ class _SpyVoice(object):
         pass
 
 
-spy_bi, spy_lite = _SpyVoice(True), _SpyVoice(False)
+spy_bi, spy_lite, spy_en = _SpyVoice(True), _SpyVoice(False), _SpyVoice(False)
 dummy_speaker = object.__new__(sakhiya_speaker.Speaker)
-dummy_speaker._voices = {"bilingual": spy_bi, "lite": spy_lite}
+dummy_speaker._voices = {"bilingual": spy_bi, "lite": spy_lite, "english": spy_en}
 dummy_speaker._kept, dummy_speaker._kept_bytes = sakhiya_speaker.collections.OrderedDict(), 0
 dummy_speaker._turn = 0
 dummy_speaker._player = player_type.last
@@ -391,7 +399,9 @@ dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], bilingual=True)[0][0], h
 dummy_speaker._say(0, sakhiya_text.pieces(["नमस्ते"], bilingual=True)[0][0], how_bi)
 dummy_speaker._say(0, sakhiya_text.pieces(["No next heading"], bilingual=True)[0][0], how_bi)
 dummy_speaker._kept.clear()
-dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], english_lang="bi81")[0][0], how_lite)
+dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], english_lang="en")[0][0], how_lite)
+dummy_speaker._kept.clear()
+dummy_speaker._say(0, sakhiya_text.pieces(["Settings"], english_lang="en")[0][0], how_bi)
 
 expected_short = how_bi.speed / sakhiya_speaker.SHORT
 check(
@@ -410,9 +420,9 @@ check(
     spy_bi.calls[2],
 )
 check(
-    "Speaker._say gives Lite's English to the bilingual voice, said the same",
-    not spy_lite.calls and spy_bi.calls[3] == spy_bi.calls[0],
-    spy_bi.calls[3:],
+    "Speaker._say gives Lite and bilingual standalone en pieces to english.skv with SHORT slowdown",
+    not spy_lite.calls and len(spy_en.calls) == 2 and spy_en.calls[0] == spy_en.calls[1] and abs(spy_en.calls[0][1] - expected_short) < 1e-6,
+    spy_en.calls,
 )
 
 check("nothing in NVDA's log", not log.errors, "\n".join(log.errors[:3]))
