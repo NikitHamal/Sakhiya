@@ -407,8 +407,20 @@
       .replace(/([A-Za-z]["'\u2019\u201D)\]]*)[:\u2026](?=\s|$)/g, "$1 , ")
       .replace(/([A-Za-z])[\/:\u2026](?=[A-Za-z])/g, "$1 ");
   }
+  // Signs that are read out: English words beside Latin letters, Nepali ones beside Nepali. nepali: the voice knows no English.
+  const SIGNS = {"&": ["and", "र", "एन्ड"], "@": ["at", "एट", "एट"], "+": ["plus", "प्लस", "प्लस"], "=": ["equals", "बराबर", "बराबर"], "×": ["times", "गुणा", "गुणा"]};
+  function spellSigns(text, nepali = false) {
+    const t = String(text || "").replace(/&(?:amp|#38);/gi, "&").replace(/(?<=[a-z0-9])\.(?=[a-z]{2,})/g, nepali ? " डट " : " dot ");
+    return t.replace(/[&@+=×]/g, (c, at) => {
+      const before = t.slice(0, at), after = t.slice(at + 1);
+      if (c !== "&" && !(/[A-Za-z0-9\u0900-\u0963\u0966-\u097F)%]\s*$/.test(before) && /^\s*[A-Za-z0-9\u0900-\u0963\u0966-\u097F(]/.test(after))) return c;
+      const near = (before.match(/[A-Za-z\u0900-\u097F](?=[^A-Za-z\u0900-\u097F]*$)/) || after.match(/[A-Za-z\u0900-\u097F]/) || [""])[0];
+      const latin = near ? /[A-Za-z]/.test(near) : !nepali;
+      return " " + SIGNS[c][latin ? (nepali ? 2 : 0) : 1] + " ";
+    });
+  }
   function vocaSymbolsBi(text, lang = "auto", vocabSymbols = null) {
-    const origRaw = String(text || "").normalize("NFC").replace(/\bA\.I\.(?!\w)/gi, "AI").replace(/\bU\.S\.A\.(?!\w)/gi, "USA");
+    const origRaw = spellSigns(text).normalize("NFC").replace(/\bA\.I\.(?!\w)/gi, "AI").replace(/\bU\.S\.A\.(?!\w)/gi, "USA");
     const hasDeva = /[\u0900-\u097F]/.test(origRaw);
     const latinWords = origRaw.match(/[A-Za-z][A-Za-z'\-]*/g) || [];
     const hasRomanNe = !hasDeva && latinWords.some(lw => ROMAN_NE_HINTS.has(lw.replace(/[^A-Za-z']/g, "").toLowerCase()));
@@ -569,7 +581,7 @@
   function normalizeEn(text) {
     let t = String(text || "").normalize("NFC");
     t = t.replace(/[\u2018\u2019\u02BC]/g, "'").replace(/[\u201C\u201D]/g, "\"").replace(/\u2013|--/g, "—").replace(/\.{3}/g, "…");
-    t = t.replace(/\s+([,.;:?!])/g, "$1").replace(/&/g, " and ").replace(/@/g, " at ");
+    t = spellSigns(t).replace(/\s+([,.;:?!])/g, "$1").replace(/@/g, " at ");
     // versions and addresses: 2.0.1, 192.168.1.1
     t = t.replace(/\d+(?:\.\d+){2,}/g, v => v.split(".").map(enDecimalWords).join(" point "));
     t = t.replace(/(^|[\s(=:])[-−](?=[$€£₹]?\d)/g, "$1minus ");
@@ -1163,7 +1175,7 @@
   }
   const isLetter = text => /^[A-Za-z]$/.test(bareText(text)) || ONE_LETTER.test(bareText(text));
   SK.hiddenFor = hiddenFor; SK.isLetter = isLetter;
-  SK.v4Word = sayWord; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.BILINGUAL_SYMBOLS = BI_SYMS;
+  SK.v4Word = sayWord; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.spellSigns = spellSigns; SK.BILINGUAL_SYMBOLS = BI_SYMS;
   SK.setBiEnLexicon = setBiEnLexicon; SK.loadBiEnLexicon = loadBiEnLexicon; SK.hasBiEnLexicon = () => _biEnLexLoaded;
   SK.normalizeEn = normalizeEn; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
   SK.expandBiNumbers = expandBiNumbers; SK.enExpandNumbers = enExpandNumbers;
