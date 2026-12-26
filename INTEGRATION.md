@@ -94,6 +94,7 @@ With the English words in Latin letters (meeting, office), `sakhiya-laya-bi` got
 | `base` | folder of `sakhiya.js` (or hosted GitHub Pages URL via npm) | URL of the folder that contains the runtime files and `models/`. Set this when you self-host. |
 | `ort` | jsDelivr ONNX Runtime Web 1.20.1 `dist/` | Override the ONNX Runtime Web asset folder when self-hosting. |
 | `modelUrl` | `base + "models/<model>/"` | Override the model folder. |
+| `pronunciations` | `[]` | Default custom word and phrase alias rules applied by this voice before normalization. |
 | `onStatus(stage, detail)` | none | Called with `"runtime"`, `"model"` (with download progress), and `"roman"` updates. |
 
 ### `voice.play(text, options) → Playback`
@@ -223,8 +224,46 @@ await voice.speak('First point. <break time="750ms" /> Second point.', { lang: "
 
 Each tag duration is clamped between `0.05s` and `3.0s` and is not multiplied by the global `pause` option, so punctuation pacing and explicit beats stay independent. Leading, trailing, inline and consecutive break tags are supported; malformed break tags are ignored safely.
 
+### Pronunciation rules
+
+Pass `pronunciations` to `Sakhiya.load` for voice-wide defaults, or pass it to `voice.play`, `voice.speak`, or `voice.stream` to merge per-call overrides on top of instance defaults. Rules run in a single, non-recursive, longest-match-first pass inside the worker before text normalization and G2P conversion, without mutating your original text. The rewritten form is returned in `normalized` (for `speak`) or `norm` (for `play` and `stream` chunks).
+
+| Field | Default | Meaning |
+|---|---|---|
+| `from` | required | Source word or phrase to match (Latin, Devanagari, or mixed). Empty or invalid rules are ignored safely. |
+| `to` | required | Spoken replacement spelling substituted before G2P conversion. |
+| `wholeWord` | `true` | Match only on Unicode word boundaries across Latin tokens and Devanagari words (including vowel signs and halant). |
+| `caseSensitive` | `false` | Match exact letter casing when `true`. |
+| `lang` | `"all"` | Optional voice language scope: `"all"`, `"ne"`, `"en"`, or `"ne-en"`. |
+| `enabled` | `true` | Set to `false` to keep a rule inactive (or disable a matching instance default for one call). |
+
+```js
+const voice = await Sakhiya.load({
+  model: "sakhiya-laya",
+  pronunciations: [
+    { from: "OpenAI", to: "ओपन एआई", lang: "ne" },
+    { from: "QR", to: "क्यूआर", caseSensitive: true, wholeWord: true }
+  ]
+});
+
+// Update rules on a loaded voice without reloading weights:
+voice.addPronunciation({ from: "GPT", to: "जीपीटी" });
+voice.setPronunciations([{ from: "OpenAI", to: "ओपन एआई" }]);
+const active = voice.getPronunciations();
+voice.clearPronunciations();
+
+// Or override rules for a single synthesis call:
+const res = await voice.speak("OpenAI QR", {
+  pronunciations: [{ from: "QR", to: "cue are", lang: "all" }]
+});
+console.log(res.normalized);
+```
 ### Other
 
+- `voice.getPronunciations()`: return a copy of the active instance-level pronunciation rules.
+- `voice.setPronunciations(rules)`: replace active instance-level pronunciation rules without reloading model weights.
+- `voice.addPronunciation(rule)`: add or update a single instance-level pronunciation rule.
+- `voice.clearPronunciations()`: remove all instance-level pronunciation rules.
 - `voice.stop()`: stop the current playback.
 - `voice.dispose()`: terminate the worker and free memory. Call it when you are done with a voice.
 - `Sakhiya.warm(model, base)`: fetch the runtime and model into the browser cache when the browser is idle, without starting a worker. Call it on page load so the first tap is fast.

@@ -6,9 +6,41 @@
 self.window = self;
 const WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_frontend.js", "prosody.js", "mixed.js", "roman.js", "modelcache.js", "tts.js"];
 let tts = null, ready = null, queue = Promise.resolve();
+let workerPronunciations = [];
 let cancelledThrough = 0;
 let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false, layaGgufPreloaded = false;
 const post = (m, t) => self.postMessage(m, t || []);
+
+function sanitizeWorkerPronunciations(rules) {
+  if (self.SakhiyaPronunciations && typeof self.SakhiyaPronunciations.sanitize === "function") {
+    return self.SakhiyaPronunciations.sanitize(rules);
+  }
+  if (!Array.isArray(rules)) return [];
+  const validLangs = new Set(["all", "ne", "en", "ne-en"]);
+  const out = [];
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i];
+    if (!r || typeof r !== "object" || typeof r.from !== "string" || typeof r.to !== "string") continue;
+    const from = r.from.normalize("NFC"), to = r.to.normalize("NFC");
+    if (!from.trim() || !to.trim()) continue;
+    const lang = typeof r.lang === "string" && validLangs.has(r.lang.trim().toLowerCase()) ? r.lang.trim().toLowerCase() : "all";
+    out.push({ from, to, caseSensitive: !!r.caseSensitive, wholeWord: r.wholeWord !== false, lang, enabled: r.enabled !== false });
+  }
+  return out;
+}
+
+function mergeWorkerPronunciations(baseRules, overrideRules) {
+  if (self.SakhiyaPronunciations && typeof self.SakhiyaPronunciations.merge === "function") {
+    return self.SakhiyaPronunciations.merge(baseRules, overrideRules);
+  }
+  const base = sanitizeWorkerPronunciations(baseRules);
+  const overrides = sanitizeWorkerPronunciations(overrideRules);
+  if (!overrides.length) return base;
+  if (!base.length) return overrides;
+  const keyOf = r => `${r.caseSensitive ? r.from : r.from.toLowerCase()}\u0000${r.lang}`;
+  const overrideKeys = new Set(overrides.map(keyOf));
+  return base.filter(r => !overrideKeys.has(keyOf(r))).concat(overrides);
+}
 
 function load(cfg) {
   const B = cfg.base, W = (cfg.workerBase || B);
@@ -135,6 +167,9 @@ async function loadModel(cfg) {
 async function init(cfg) {
   post({ type: "status", id: cfg.id, stage: "runtime" });
   load(cfg);
+  if (Array.isArray(cfg.pronunciations)) {
+    workerPronunciations = sanitizeWorkerPronunciations(cfg.pronunciations);
+  }
   if (!frontendReady) {
     frontendReady = self.SK.load(cfg.base + "data/frontend.json").catch(err => {
       frontendReady = null;
@@ -151,7 +186,7 @@ function engineOptions(o) {
   const ctl = !!(tts.sess.single && tts.sess.single.inputNames && tts.sess.single.inputNames.includes("dur_mult"));
   const base = self.STYLES.neutral, n = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
   const spk = (tts.cfg.spk2id || {})[tts.cfg.default_speaker || "sakhiya"] ?? Number(tts.cfg.default_spk || 0);
-  return {
+  const opts = {
     lang: (tts.cfg && tts.cfg.lang) || o.lang || "ne", spk, style: "neutral",
     rate: (tts.cfg.base_rate ?? tts.cfg.default_speed ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),
     pause_scale: base.pause_scale * n(o.pause, 1),
@@ -161,6 +196,11 @@ function engineOptions(o) {
     energy_scale: base.energy_scale,
     eval_clean: !!o.eval_clean
   };
+  const effectivePronunciations = mergeWorkerPronunciations(workerPronunciations, o.pronunciations);
+  if (effectivePronunciations.length) {
+    opts.pronunciations = effectivePronunciations;
+  }
+  return opts;
 }
 
 // Collect sentence metadata because the shared long-form master returns raw text
@@ -229,6 +269,10 @@ self.onmessage = e => {
         ready = null;
         post({ type: "error", id: m.id, message: String(err && err.message || err) });
       }
+    });
+  } else if (m.type === "setPronunciations") {
+    queue = queue.then(() => {
+      workerPronunciations = sanitizeWorkerPronunciations(m.pronunciations);
     });
   } else if (m.type === "cancel") {
     cancelledThrough = Math.max(cancelledThrough, m.group);

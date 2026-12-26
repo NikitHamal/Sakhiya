@@ -382,11 +382,14 @@ async function getVoice() {
       }
     }
   };
+  const studioPronunciations = window.SakhiyaDictionary && typeof window.SakhiyaDictionary.getActiveRules === "function"
+    ? window.SakhiyaDictionary.getActiveRules()
+    : [];
   const canSwitch = voice && !voice._disposed && typeof voice.switchModel === "function";
   if (canSwitch) voiceTier = null;
   const req = canSwitch
     ? voice.switchModel({ model: t.id, expectedBytes: t.int8_bytes, onStatus })
-    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, expectedBytes: t.int8_bytes, onStatus });
+    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, expectedBytes: t.int8_bytes, pronunciations: studioPronunciations, onStatus });
   const p = req
     .then(v => {
       voice = v; loadProgress(null);
