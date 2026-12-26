@@ -88,7 +88,8 @@
     <aside class="pane settings">
       <div class="seg" role="tablist" aria-label="Studio sidebar">
         <button type="button" id="tabSettings" class="on" role="tab" aria-selected="true" aria-controls="settingsPanel">Voice</button>
-        <button type="button" id="tabHistory" role="tab" aria-selected="false" aria-controls="historyPanel">History <span class="tab-badge" id="historyCount" hidden>0</span></button>
+        <button type="button" id="tabDictionary" role="tab" aria-selected="false" aria-controls="dictionaryPanel" tabindex="-1">Dictionary <span class="tab-badge" id="dictCount" hidden>0</span></button>
+        <button type="button" id="tabHistory" role="tab" aria-selected="false" aria-controls="historyPanel" tabindex="-1">History <span class="tab-badge" id="historyCount" hidden>0</span></button>
       </div>
       <div id="settingsPanel" role="tabpanel" aria-labelledby="tabSettings">
         <details class="menu voice-menu" id="voiceMenu">
@@ -98,6 +99,48 @@
         <div id="primarySliders"></div>
         <p class="small muted" id="controlHint" aria-live="polite" hidden></p>
         <button type="button" class="btn xs" id="reset"><span class="ms i-restart_alt" aria-hidden="true"></span>Reset</button>
+      </div>
+      <div id="dictionaryPanel" role="tabpanel" aria-labelledby="tabDictionary" hidden>
+        <form id="dictForm" class="dict-form" autocomplete="off">
+          <div class="dict-fields">
+            <label class="dict-field">
+              <span class="small muted">Word or phrase</span>
+              <input type="text" id="dictFrom" placeholder="e.g. OpenAI or QR" required>
+            </label>
+            <label class="dict-field">
+              <span class="small muted">Pronounce as</span>
+              <input type="text" id="dictTo" placeholder="e.g. ओपन एआई or cue are" required>
+            </label>
+          </div>
+          <div class="dict-options">
+            <label class="dict-scope">
+              <span class="sr-only">Voice language scope</span>
+              <span class="sel">
+                <select id="dictLang" class="select dict-select" aria-label="Language scope">
+                  <option value="all">All voices</option>
+                  <option value="ne">Nepali (ne)</option>
+                  <option value="en">English (en)</option>
+                  <option value="ne-en">Bilingual (ne-en)</option>
+                </select>
+                <span class="ms i-expand_more" aria-hidden="true"></span>
+              </span>
+            </label>
+            <div class="dict-checks">
+              <label class="dict-check"><input type="checkbox" id="dictWholeWord" checked><span>Whole word</span></label>
+              <label class="dict-check"><input type="checkbox" id="dictCaseSensitive"><span>Match case</span></label>
+            </div>
+          </div>
+          <div class="dict-form-actions">
+            <button type="submit" class="btn xs tonal" id="dictSaveBtn">Add rule</button>
+            <button type="button" class="btn xs" id="dictCancelBtn" hidden>Cancel</button>
+          </div>
+        </form>
+        <p class="small muted" id="dictNotice" role="status" aria-live="polite" hidden></p>
+        <div id="dictList" class="joined" aria-live="polite"></div>
+        <div class="title-row" id="dictFooter">
+          <span class="small muted grow" id="dictUsage">0 active rules</span>
+          <button type="button" class="btn xs" id="clearDict" hidden>Clear all</button>
+        </div>
       </div>
       <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
         <p class="small muted" id="historyNotice" role="status" aria-live="polite" hidden></p>
@@ -136,6 +179,6 @@
   </div>
 </div>
 <noscript><p style="padding:24px">Sakhiya needs JavaScript to run the speech models in your browser.</p></noscript>
-<script src="nav.js?v=130"></script><script src="m3e.js?v=130"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=139"></script><script src="history.js?v=1"></script><script src="app.js?v=130"></script><script src="studio.js?v=130"></script>
+<script src="nav.js?v=130"></script><script src="m3e.js?v=130"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=140"></script><script src="history.js?v=1"></script><script src="dictionary.js?v=1"></script><script src="app.js?v=131"></script><script src="studio.js?v=131"></script>
 </body>
 </html>

@@ -44,6 +44,23 @@ export interface RomanStatusEvent {
   [key: string]: unknown;
 }
 
+export type PronunciationScope = "all" | "ne" | "en" | "ne-en";
+
+export interface PronunciationRule {
+  /** Source word or phrase to match before normalization. */
+  from: string;
+  /** Spoken replacement text substituted before G2P conversion. */
+  to: string;
+  /** Whether matching is case-sensitive (default `false`). */
+  caseSensitive?: boolean;
+  /** Whether to match only on whole-word boundaries across Latin and Devanagari text (default `true`). */
+  wholeWord?: boolean;
+  /** Optional language scope restricting which voices apply this rule (default `"all"`). */
+  lang?: PronunciationScope;
+  /** Whether this rule is active (default `true`). */
+  enabled?: boolean;
+}
+
 export interface LoadOptions {
   /** Model ID from `Sakhiya.models`. Defaults to `"sakhiya-laya"`. */
   model?: ModelId | (string & {});
@@ -57,6 +74,8 @@ export interface LoadOptions {
   modelUrl?: string;
   /** Optional expected byte size for model download progress reporting. */
   expectedBytes?: number;
+  /** Default custom pronunciation alias rules applied on this voice instance. */
+  pronunciations?: PronunciationRule[];
   /** Progress callback receiving `"runtime"`, `"model"`, and `"roman"` updates. */
   onStatus?: (stage: StatusStage, detail?: StatusDetail) => void;
   /** Callback for Romanized Nepali transliteration model status updates. */
@@ -85,6 +104,8 @@ export interface SpeechOptions {
   energy?: number;
   /** Language routing mode: `"ne"` (Nepali), `"en"` (English), or `"auto"` (bilingual clause routing). */
   lang?: SpeechLanguage;
+  /** Per-call pronunciation alias rules merged on top of instance defaults. */
+  pronunciations?: PronunciationRule[];
 }
 
 export interface StreamOptions extends SpeechOptions {
@@ -242,6 +263,10 @@ export interface Voice {
   speak(text: string, options?: SpeechOptions): Promise<SpeakResult>;
   play(text: string, options?: PlayOptions): Playback;
   stream(text: string, options?: StreamOptions): SpeechStream;
+  getPronunciations(): PronunciationRule[];
+  setPronunciations(rules: PronunciationRule[]): this;
+  addPronunciation(rule: PronunciationRule): this;
+  clearPronunciations(): this;
   stop(): void;
   cancel(): void;
   switchModel(options?: ModelId | (string & {}) | SwitchModelOptions): Promise<Voice>;

@@ -15,13 +15,21 @@
   const player = $('#player'), toggleBtn = $('#playerToggle'), replayBtn = $('#playerReplay');
   const wave = $('#playerWave'), scrub = $('#playerScrub'), timeEl = $('#playerTime'), metaEl = $('#playerMeta');
   const exportUrls = new Map();
-  const tabSettings = $('#tabSettings'), tabHistory = $('#tabHistory');
-  const settingsPanel = $('#settingsPanel'), historyPanel = $('#historyPanel');
+  const tabSettings = $('#tabSettings'), tabDictionary = $('#tabDictionary'), tabHistory = $('#tabHistory');
+  const settingsPanel = $('#settingsPanel'), dictionaryPanel = $('#dictionaryPanel'), historyPanel = $('#historyPanel');
+  const dictCount = $('#dictCount'), dictNotice = $('#dictNotice');
+  const dictForm = $('#dictForm'), dictFrom = $('#dictFrom'), dictTo = $('#dictTo');
+  const dictLang = $('#dictLang'), dictWholeWord = $('#dictWholeWord'), dictCaseSensitive = $('#dictCaseSensitive');
+  const dictSaveBtn = $('#dictSaveBtn'), dictCancelBtn = $('#dictCancelBtn');
+  const dictList = $('#dictList'), dictUsage = $('#dictUsage'), clearDictBtn = $('#clearDict');
   const historyCount = $('#historyCount'), historyNotice = $('#historyNotice');
   const historyList = $('#historyList'), historyUsage = $('#historyUsage'), clearHistoryBtn = $('#clearHistory');
   const H = window.SakhiyaHistory || null;
+  const D = window.SakhiyaDictionary || null;
 
   let activePb = null, activeTakeMeta = null, rafId = 0, scrubbing = false, exportReady = false, encoding = false;
+  let editingRuleId = null;
+  let dictRules = [];
   let historyItems = [];
   let historyAudio = null;
   let playingTakeId = null;
@@ -186,38 +194,242 @@
       }
     });
   };
+  const sidebarTabs = [
+    { name: 'settings', btn: tabSettings, panel: settingsPanel },
+    { name: 'dictionary', btn: tabDictionary, panel: dictionaryPanel },
+    { name: 'history', btn: tabHistory, panel: historyPanel },
+  ].filter(t => t.btn && t.panel);
+
   const setSidebarTab = (tabName, focusTab = false) => {
-    if (!tabSettings || !tabHistory || !settingsPanel || !historyPanel) return;
-    const isHistory = tabName === 'history';
-    tabSettings.classList.toggle('on', !isHistory);
-    tabSettings.setAttribute('aria-selected', String(!isHistory));
-    tabSettings.tabIndex = isHistory ? -1 : 0;
-    tabHistory.classList.toggle('on', isHistory);
-    tabHistory.setAttribute('aria-selected', String(isHistory));
-    tabHistory.tabIndex = isHistory ? 0 : -1;
-    settingsPanel.hidden = isHistory;
-    historyPanel.hidden = !isHistory;
-    if (focusTab) (isHistory ? tabHistory : tabSettings).focus();
+    if (!sidebarTabs.length) return;
+    const active = sidebarTabs.find(t => t.name === tabName) || sidebarTabs[0];
+    for (const t of sidebarTabs) {
+      const selected = t.name === active.name;
+      t.btn.classList.toggle('on', selected);
+      t.btn.setAttribute('aria-selected', String(selected));
+      t.btn.tabIndex = selected ? 0 : -1;
+      t.panel.hidden = !selected;
+    }
+    if (focusTab) active.btn.focus();
   };
-  if (tabSettings && tabHistory) {
-    tabSettings.onclick = () => setSidebarTab('settings');
-    tabHistory.onclick = () => setSidebarTab('history');
-    const tablist = tabSettings.closest('[role="tablist"]');
+  if (sidebarTabs.length) {
+    for (const t of sidebarTabs) {
+      t.btn.onclick = () => setSidebarTab(t.name);
+    }
+    const tablist = sidebarTabs[0].btn.closest('[role="tablist"]');
     if (tablist) {
       tablist.onkeydown = e => {
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const curIdx = sidebarTabs.findIndex(t => t.btn.getAttribute('aria-selected') === 'true');
+        const idx = curIdx >= 0 ? curIdx : 0;
+        if (e.key === 'ArrowRight') {
           e.preventDefault();
-          const next = tabSettings.getAttribute('aria-selected') === 'true' ? 'history' : 'settings';
-          setSidebarTab(next, true);
+          setSidebarTab(sidebarTabs[(idx + 1) % sidebarTabs.length].name, true);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setSidebarTab(sidebarTabs[(idx - 1 + sidebarTabs.length) % sidebarTabs.length].name, true);
         } else if (e.key === 'Home') {
           e.preventDefault();
-          setSidebarTab('settings', true);
+          setSidebarTab(sidebarTabs[0].name, true);
         } else if (e.key === 'End') {
           e.preventDefault();
-          setSidebarTab('history', true);
+          setSidebarTab(sidebarTabs[sidebarTabs.length - 1].name, true);
         }
       };
     }
+  }
+
+  const DICT_SCOPE_LABELS = { all: 'All', ne: 'Nepali', en: 'English', 'ne-en': 'Bilingual' };
+  const syncVoicePronunciations = () => {
+    if (voice && !voice._disposed && typeof voice.setPronunciations === 'function' && D) {
+      voice.setPronunciations(D.getActiveRules());
+    }
+  };
+  const updateDictNotice = (modeInfo, errorMsg = '') => {
+    if (!dictNotice) return;
+    if (errorMsg) {
+      dictNotice.textContent = errorMsg;
+      dictNotice.classList.add('is-error');
+      dictNotice.hidden = false;
+      return;
+    }
+    dictNotice.classList.remove('is-error');
+    const info = modeInfo || (D && typeof D.getMode === 'function' ? D.getMode() : null);
+    if (info && info.mode === 'memory' && info.fallbackReason) {
+      dictNotice.textContent = info.fallbackReason;
+      dictNotice.hidden = false;
+    } else {
+      dictNotice.textContent = '';
+      dictNotice.hidden = true;
+    }
+  };
+  const resetDictForm = () => {
+    editingRuleId = null;
+    if (dictFrom) dictFrom.value = '';
+    if (dictTo) dictTo.value = '';
+    if (dictLang) dictLang.value = 'all';
+    if (dictWholeWord) dictWholeWord.checked = true;
+    if (dictCaseSensitive) dictCaseSensitive.checked = false;
+    if (dictSaveBtn) dictSaveBtn.textContent = 'Add rule';
+    if (dictCancelBtn) dictCancelBtn.hidden = true;
+  };
+  const startEditRule = rule => {
+    if (!rule) return;
+    editingRuleId = rule.id;
+    if (dictFrom) dictFrom.value = rule.from;
+    if (dictTo) dictTo.value = rule.to;
+    if (dictLang) dictLang.value = rule.lang || 'all';
+    if (dictWholeWord) dictWholeWord.checked = rule.wholeWord !== false;
+    if (dictCaseSensitive) dictCaseSensitive.checked = !!rule.caseSensitive;
+    if (dictSaveBtn) dictSaveBtn.textContent = 'Save rule';
+    if (dictCancelBtn) dictCancelBtn.hidden = false;
+    renderDictionary(dictRules);
+    if (dictFrom) dictFrom.focus();
+  };
+  const renderDictionary = (rules, modeInfo, errorMsg = '') => {
+    dictRules = Array.isArray(rules) ? rules : [];
+    const totalCount = dictRules.length;
+    const activeCount = dictRules.filter(r => r.enabled !== false).length;
+
+    if (dictCount) {
+      dictCount.textContent = String(activeCount);
+      dictCount.hidden = activeCount === 0;
+    }
+    if (dictUsage) {
+      dictUsage.textContent = totalCount === activeCount
+        ? `${activeCount} ${activeCount === 1 ? 'active rule' : 'active rules'}`
+        : `${activeCount} of ${totalCount} active`;
+    }
+    if (clearDictBtn) {
+      clearDictBtn.hidden = totalCount === 0;
+    }
+    updateDictNotice(modeInfo, errorMsg);
+
+    if (!dictList) return;
+    dictList.innerHTML = '';
+    if (!totalCount) {
+      const empty = el('p', 'dict-empty', 'Add custom pronunciations for brand names, acronyms, and loanwords. Saved on this device.');
+      dictList.appendChild(empty);
+      return;
+    }
+
+    for (const rule of dictRules) {
+      const enabled = rule.enabled !== false;
+      const isEditing = rule.id === editingRuleId;
+      const card = el('article', 'dict-item' + (!enabled ? ' is-disabled' : '') + (isEditing ? ' is-editing' : ''));
+      card.dataset.id = rule.id;
+
+      const head = el('div', 'dict-head');
+      const pair = el('div', 'dict-pair');
+      const fromEl = el('span', 'dict-from');
+      fromEl.textContent = rule.from;
+      const arrowEl = el('span', 'dict-arrow');
+      arrowEl.textContent = '→';
+      arrowEl.setAttribute('aria-hidden', 'true');
+      const toEl = el('span', 'dict-to');
+      toEl.textContent = rule.to;
+      pair.append(fromEl, arrowEl, toEl);
+
+      const toggleBtn = el('button', 'switch dict-toggle');
+      toggleBtn.type = 'button';
+      toggleBtn.setAttribute('role', 'switch');
+      toggleBtn.setAttribute('aria-checked', String(enabled));
+      toggleBtn.setAttribute('aria-label', `${enabled ? 'Disable' : 'Enable'} alias ${rule.from}`);
+      toggleBtn.title = enabled ? 'Disable rule' : 'Enable rule';
+      toggleBtn.onclick = () => {
+        if (!D) return;
+        const res = D.toggle(rule.id);
+        cancelBackgroundSynth();
+        syncVoicePronunciations();
+        renderDictionary(res.rules, res);
+      };
+      head.append(pair, toggleBtn);
+
+      const actions = el('div', 'dict-actions');
+      const meta = el('div', 'dict-meta');
+      if (rule.lang && rule.lang !== 'all') {
+        const langTag = el('span', 'dict-tag');
+        langTag.textContent = DICT_SCOPE_LABELS[rule.lang] || rule.lang;
+        meta.appendChild(langTag);
+      }
+      const boundaryTag = el('span', 'dict-tag');
+      boundaryTag.textContent = rule.wholeWord !== false ? 'Whole word' : 'Substring';
+      meta.appendChild(boundaryTag);
+      if (rule.caseSensitive) {
+        const caseTag = el('span', 'dict-tag');
+        caseTag.textContent = 'Case';
+        meta.appendChild(caseTag);
+      }
+
+      const editBtn = el('button', 'btn xs');
+      editBtn.type = 'button';
+      editBtn.dataset.action = 'edit';
+      editBtn.textContent = 'Edit';
+      editBtn.setAttribute('aria-label', `Edit alias ${rule.from}`);
+      editBtn.onclick = () => startEditRule(rule);
+
+      const delBtn = el('button', 'icon-btn xs');
+      delBtn.type = 'button';
+      delBtn.dataset.action = 'delete';
+      delBtn.setAttribute('aria-label', `Delete alias ${rule.from}`);
+      delBtn.title = 'Delete rule';
+      delBtn.innerHTML = '<span class="ms i-delete" aria-hidden="true"></span>';
+      delBtn.onclick = () => {
+        if (!D) return;
+        if (editingRuleId === rule.id) resetDictForm();
+        const res = D.remove(rule.id);
+        cancelBackgroundSynth();
+        syncVoicePronunciations();
+        renderDictionary(res.rules, res);
+      };
+
+      actions.append(meta, editBtn, delBtn);
+      card.append(head, actions);
+      dictList.appendChild(card);
+    }
+  };
+
+  if (dictForm && D) {
+    dictForm.onsubmit = e => {
+      e.preventDefault();
+      const existing = editingRuleId ? dictRules.find(r => r.id === editingRuleId) : null;
+      const res = D.save({
+        id: editingRuleId || undefined,
+        from: dictFrom ? dictFrom.value : '',
+        to: dictTo ? dictTo.value : '',
+        lang: dictLang ? dictLang.value : 'all',
+        wholeWord: dictWholeWord ? dictWholeWord.checked : true,
+        caseSensitive: dictCaseSensitive ? dictCaseSensitive.checked : false,
+        enabled: existing ? existing.enabled : true,
+      });
+      if (!res.ok) {
+        renderDictionary(res.rules, res, res.error || 'Invalid alias rule.');
+        return;
+      }
+      resetDictForm();
+      cancelBackgroundSynth();
+      syncVoicePronunciations();
+      renderDictionary(res.rules, res);
+    };
+  }
+  if (dictCancelBtn) {
+    dictCancelBtn.onclick = () => {
+      resetDictForm();
+      renderDictionary(dictRules);
+    };
+  }
+  if (clearDictBtn && D) {
+    clearDictBtn.onclick = () => {
+      resetDictForm();
+      const res = D.clear();
+      cancelBackgroundSynth();
+      syncVoicePronunciations();
+      renderDictionary(res.rules, res);
+    };
+  }
+  if (D) {
+    renderDictionary(D.list(), D.getMode());
+  } else {
+    renderDictionary([]);
   }
 
   const updateHistoryNotice = modeInfo => {
@@ -593,6 +805,7 @@
     };
     if (previewLabel) previewLabel.textContent = activeLang === 'en' ? 'Normalized text' : 'Devanagari preview';
     if (previewText) previewText.lang = activeLang;
+    syncVoicePronunciations();
     await speak();
     const pb = playback;
     if (!pb) return;

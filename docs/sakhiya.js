@@ -310,6 +310,7 @@
   function Voice(opts) {
     this.model = opts.model; this.base = opts.base; this.sampleRate = SR_DEFAULT;
     this.controls = controlsOf(opts.model, opts.modelUrl);
+    this._pronunciations = sanitizePronunciations(opts.pronunciations);
     this._told = {}; this._pending = {}; this._group = 0; this._ctx = null; this._current = null; this._activeSynth = null;
     this._onStatus = typeof opts.onStatus === "function" ? opts.onStatus : null;
     this._onRoman = typeof opts.onRoman === "function" ? opts.onRoman : null;
@@ -349,12 +350,14 @@
     var expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0)
       ? opts.expectedBytes
       : (!opts.modelUrl && MODELS[opts.model] ? MODELS[opts.model].bytes : 0);
-    return this._call({
+    var initMsg = {
       type: "init", base: opts.base, ort: opts.ort, v: opts.v,
       modelUrl: urls[0],
       fallbackModelUrl: urls[1] || null,
       expectedBytes: expectedBytes
-    }, [], opts.onStatus).then(function (m) {
+    };
+    if (this._pronunciations.length) initMsg.pronunciations = this._pronunciations;
+    return this._call(initMsg, [], opts.onStatus).then(function (m) {
       self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT;
       self.controls = controlsOf(opts.model, opts.modelUrl, m.info);
       return self;
@@ -374,9 +377,35 @@
     });
   };
 
-  // ---------- speech options ----------
+  // ---------- speech options & pronunciation rules ----------
+  var PRON_LANGS = { all: true, ne: true, en: true, "ne-en": true };
+  function sanitizePronunciationRule(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    if (typeof raw.from !== "string" || typeof raw.to !== "string") return null;
+    var from = raw.from.normalize("NFC");
+    var to = raw.to.normalize("NFC");
+    if (!from.trim() || !to.trim()) return null;
+    var rawLang = typeof raw.lang === "string" ? raw.lang.trim().toLowerCase() : "all";
+    return {
+      from: from,
+      to: to,
+      caseSensitive: !!raw.caseSensitive,
+      wholeWord: raw.wholeWord !== false,
+      lang: PRON_LANGS[rawLang] ? rawLang : "all",
+      enabled: raw.enabled !== false
+    };
+  }
+  function sanitizePronunciations(rules) {
+    if (!Array.isArray(rules)) return [];
+    var out = [];
+    for (var i = 0; i < rules.length; i++) {
+      var clean = sanitizePronunciationRule(rules[i]);
+      if (clean) out.push(clean);
+    }
+    return out;
+  }
   var NEUTRAL = { speed: 1, pause: 1, expression: 1, energy: 1, pitch: 0 };
-  var OTHER_OPTIONS = ["lang", "lookahead", "context", "destination", "eval_clean"];
+  var OTHER_OPTIONS = ["lang", "lookahead", "context", "destination", "eval_clean", "pronunciations"];
   function controlsOf(model, modelUrl, info) {
     // A folder of your own may hold any voice, so there the engine says whether it takes a pitch.
     if (modelUrl || !MODELS[model]) return (info && info.controls ? WITH_PITCH : CONTROLS).slice();
@@ -391,6 +420,10 @@
         if (voice.controls.indexOf(name) >= 0) speech[name] = o[name];
         else if (o[name] !== NEUTRAL[name]) ignored.push(name);
       } else if (name === "lang" || name === "eval_clean") speech[name] = o[name];
+      else if (name === "pronunciations") {
+        var cleanRules = sanitizePronunciations(o[name]);
+        if (cleanRules.length) speech.pronunciations = cleanRules;
+      }
       else if (OTHER_OPTIONS.indexOf(name) < 0) ignored.push(name);
     });
     ignored.forEach(function (name) {
@@ -840,6 +873,30 @@
     Promise.resolve(ctx.state === 'suspended' && total ? ctx.resume() : undefined)
       .then(pump, err => finish(false, err));
     return pb;
+  };
+  Voice.prototype.getPronunciations = function () {
+    return this._pronunciations.map(function (r) { return Object.assign({}, r); });
+  };
+  Voice.prototype.setPronunciations = function (rules) {
+    this._pronunciations = sanitizePronunciations(rules);
+    if (!this._disposed) {
+      this._worker.postMessage({ type: "setPronunciations", pronunciations: this._pronunciations });
+    }
+    return this;
+  };
+  Voice.prototype.addPronunciation = function (rule) {
+    var clean = sanitizePronunciationRule(rule);
+    if (!clean) return this;
+    var key = (clean.caseSensitive ? clean.from : clean.from.toLowerCase()) + "\u0000" + clean.lang;
+    var next = this._pronunciations.filter(function (r) {
+      var rk = (r.caseSensitive ? r.from : r.from.toLowerCase()) + "\u0000" + r.lang;
+      return rk !== key;
+    });
+    next.push(clean);
+    return this.setPronunciations(next);
+  };
+  Voice.prototype.clearPronunciations = function () {
+    return this.setPronunciations([]);
   };
   Voice.prototype.stop = function () { if (this._current) this._current.stop(); };
   Voice.prototype.cancel = function () {
