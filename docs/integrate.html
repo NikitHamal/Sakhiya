@@ -90,7 +90,7 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <td>4.7 MB</td>
 <td>5.1 MB</td>
 <td>4.5 M</td>
-<td>9.78% / 2.44%</td>
+<td>11.56% / 2.73%</td>
 <td>Default. The clearest on long text with names, numbers and English words.</td>
 </tr>
 <tr>
@@ -99,7 +99,7 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <td>4.8 MB</td>
 <td>5.2 MB</td>
 <td>4.5 M</td>
-<td>13.33% / 2.88%</td>
+<td>13.78% / 3.03%</td>
 <td>A later training of Laya with its own phrasing. Newer, not more accurate: listen to both.</td>
 </tr>
 <tr>
@@ -117,7 +117,7 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <td>4.8 MB</td>
 <td>5.2 MB</td>
 <td>4.5 M</td>
-<td>12.44% / 4.36%</td>
+<td>13.78% / 4.73%</td>
 <td>Nepali and English, also inside one sentence.</td>
 </tr>
 <tr>
@@ -126,7 +126,7 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <td>1.1 MB</td>
 <td>1.1 MB</td>
 <td>991 K</td>
-<td>9.33% / 2.29%</td>
+<td>11.11% / 2.36%</td>
 <td>A small Nepali download that stays close to Laya.</td>
 </tr>
 <tr>
@@ -135,7 +135,7 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <td>1.1 MB</td>
 <td>1.2 MB</td>
 <td>997 K</td>
-<td>18.22% / 6.57%</td>
+<td>18.67% / 6.28%</td>
 <td>Nepali and English in a small download.</td>
 </tr>
 <tr>
@@ -144,7 +144,7 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <td>10.5 MB</td>
 <td>10.1 MB</td>
 <td>9.7 M</td>
-<td>12.89% / 2.73%</td>
+<td>15.56% / 3.25%</td>
 <td>Larger voice from the earlier generation. The only one that follows <code>pitch</code>.</td>
 </tr>
 <tr>
@@ -153,7 +153,7 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <td>211 KB</td>
 <td>237 KB</td>
 <td>178 K</td>
-<td>10.67% / 2.66%</td>
+<td>10.22% / 2.44%</td>
 <td>For slow connections.</td>
 </tr>
 <tr>
@@ -162,12 +162,81 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <td>55 KB</td>
 <td>57 KB</td>
 <td>36 K</td>
-<td>18.67% / 5.02%</td>
+<td>21.33% / 5.24%</td>
 <td>The smallest option.</td>
 </tr>
 </tbody></table></div>
 <p>All nine run at 24 kHz on CPU (six Nepali voices, one English voice, and two bilingual Nepali and English voices, <code>sakhiya-laya-bi</code> and <code>sakhiya-2-lite-bi</code>). The browser downloads the GGUF file; the ONNX files are the fallback. Smaller models are less natural and make more pronunciation mistakes. Pick <code>sakhiya-laya</code> (the default) for the best balance of clarity and download size, and let users switch if you want to offer a data-saver option.</p>
 <p>The error rates come from a speech recognizer listening to 32 short Nepali prompts. Lower is clearer, a point or two means little, and none of it says how pleasant a voice is. Try your own text before you choose.</p>
+<p>Short prompts are the easy part. The same recognizer also listened to ten paragraphs of 17 to 24 seconds that mix names, numbers and English words such as मिटिङ and अफिस. The columns show how many words it got wrong, and how many of the names, numbers and English words it wrote down.</p>
+<div class="tbl scroll-x"><table class="tiles">
+<thead>
+<tr>
+<th><code>model</code></th>
+<th>Words wrong</th>
+<th>Names</th>
+<th>Numbers</th>
+<th>English words</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>sakhiya-laya</code></td>
+<td>13.2%</td>
+<td>84%</td>
+<td>89%</td>
+<td>93%</td>
+</tr>
+<tr>
+<td><code>sakhiya-laya-bi</code></td>
+<td>14.6%</td>
+<td>71%</td>
+<td>86%</td>
+<td>87%</td>
+</tr>
+<tr>
+<td><code>sakhiya-2</code></td>
+<td>15.4%</td>
+<td>68%</td>
+<td>78%</td>
+<td>89%</td>
+</tr>
+<tr>
+<td><code>sakhiya-laya-v2</code></td>
+<td>16.8%</td>
+<td>71%</td>
+<td>86%</td>
+<td>87%</td>
+</tr>
+<tr>
+<td><code>sakhiya-2-lite</code></td>
+<td>17.4%</td>
+<td>74%</td>
+<td>81%</td>
+<td>86%</td>
+</tr>
+<tr>
+<td><code>sakhiya-2-lite-bi</code></td>
+<td>17.7%</td>
+<td>58%</td>
+<td>81%</td>
+<td>87%</td>
+</tr>
+<tr>
+<td><code>sakhiya-2-nano</code></td>
+<td>18.2%</td>
+<td>68%</td>
+<td>89%</td>
+<td>86%</td>
+</tr>
+<tr>
+<td><code>sakhiya-2-femto</code></td>
+<td>25.2%</td>
+<td>58%</td>
+<td>81%</td>
+<td>69%</td>
+</tr>
+</tbody></table></div>
+<p>With the English words in Latin letters (meeting, office), <code>sakhiya-laya-bi</code> got 16.5% wrong and <code>sakhiya-2-lite-bi</code> 16.8%. The recognizer makes mistakes of its own, so compare the voices with each other. Both tests were run on December 26, 2026 with the files and the worker that websites use: <code>node eval/shipped_voice_eval.mjs --set long</code>.</p>
 <h2 id="javascript-sdk-reference">JavaScript SDK reference</h2>
 <h3 id="sakhiyaloadoptions-promise"><code>Sakhiya.load(options) → Promise&lt;Voice&gt;</code></h3>
 <div class="tbl scroll-x"><table class="tiles">

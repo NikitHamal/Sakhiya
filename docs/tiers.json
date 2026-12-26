@@ -13,8 +13,8 @@
       "onnx_mb": 5.097,
       "rtf": 0.0487,
       "rtf_onnx": 0.025,
-      "closed_loop_wer": 0.0978,
-      "closed_loop_cer": 0.0244,
+      "closed_loop_wer": 0.1156,
+      "closed_loop_cer": 0.0273,
       "desc": "Default. Clean, natural and expressive 4.5M source-filter voice (4.7 MB).",
       "precision": "int8",
       "supported_controls": [
@@ -42,8 +42,8 @@
       "onnx_mb": 5.188,
       "rtf": 0.0496,
       "rtf_onnx": 0.1101,
-      "closed_loop_wer": 0.1333,
-      "closed_loop_cer": 0.0288,
+      "closed_loop_wer": 0.1378,
+      "closed_loop_cer": 0.0303,
       "desc": "Updated 4.5M Nepali source-filter voice (4.8 MB).",
       "precision": "int8",
       "supported_controls": [
@@ -100,8 +100,8 @@
       "onnx_mb": 5.195,
       "rtf": 0.052,
       "rtf_onnx": 0.2445,
-      "closed_loop_wer": 0.1244,
-      "closed_loop_cer": 0.0436,
+      "closed_loop_wer": 0.1378,
+      "closed_loop_cer": 0.0473,
       "desc": "One voice for Nepali and English, with code switching inside a sentence (4.8 MB).",
       "precision": "int8",
       "supported_controls": [
@@ -129,9 +129,9 @@
       "onnx_mb": 1.1,
       "rtf": 0.0141,
       "rtf_onnx": 0.104,
-      "closed_loop_wer": 0.0933,
-      "closed_loop_cer": 0.0229,
-      "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
+      "closed_loop_wer": 0.1111,
+      "closed_loop_cer": 0.0236,
+      "desc": "1M parameters. Clean Laya source-filter voice (1.1 MB).",
       "precision": "int8",
       "supported_controls": [
         "speed",
@@ -159,8 +159,8 @@
       "onnx_mb": 1.197,
       "rtf": 0.015,
       "rtf_onnx": 0.2664,
-      "closed_loop_wer": 0.1822,
-      "closed_loop_cer": 0.0657,
+      "closed_loop_wer": 0.1867,
+      "closed_loop_cer": 0.0628,
       "desc": "Compact 1M bilingual Nepali and English voice with code switching (1.1 MB).",
       "precision": "int8",
       "supported_controls": [
@@ -194,8 +194,8 @@
       "rtf_onnx": 0.02018,
       "rtf_ggml_mt": 0.02721,
       "ggml_min_cosine_exact": 0.999569,
-      "closed_loop_wer": 0.1289,
-      "closed_loop_cer": 0.0273,
+      "closed_loop_wer": 0.1556,
+      "closed_loop_cer": 0.0325,
       "desc": "Larger 9.7M voice from the earlier generation (10.5 MB).",
       "supported_controls": [
         "speed",
@@ -218,8 +218,8 @@
       "onnx_mb": 0.237,
       "rtf": 0.0099,
       "rtf_onnx": 0.1,
-      "closed_loop_wer": 0.1067,
-      "closed_loop_cer": 0.0266,
+      "closed_loop_wer": 0.1022,
+      "closed_loop_cer": 0.0244,
       "desc": "Compact 178K source-filter voice for slow connections (211 KB).",
       "precision": "int8",
       "supported_controls": [
@@ -247,8 +247,8 @@
       "onnx_mb": 0.057,
       "rtf": 0.0086,
       "rtf_onnx": 0.098,
-      "closed_loop_wer": 0.1867,
-      "closed_loop_cer": 0.0502,
+      "closed_loop_wer": 0.2133,
+      "closed_loop_cer": 0.0524,
       "desc": "The smallest Nepali voice we ship (55 KB).",
       "precision": "int8",
       "supported_controls": [
@@ -270,7 +270,7 @@
     "schema_version": "model-manifest.v1",
     "modality": "tts",
     "default_model": "sakhiya-laya",
-    "note": "Measured model sizes, CPU real-time factors, and 32-prompt closed-loop Nepali WER/CER.",
+    "note": "Measured model sizes, CPU real-time factors, and Nepali WER/CER of the shipped worker and GGUF files on 32 prompts (eval/shipped_voice_eval.mjs, December 26, 2026).",
     "models": [
       {
         "id": "sakhiya-laya",
@@ -294,8 +294,8 @@
           "rtf_ggml_mt": 0.0089
         },
         "metrics": {
-          "closed_loop_wer": 0.0978,
-          "closed_loop_cer": 0.0244,
+          "closed_loop_wer": 0.1156,
+          "closed_loop_cer": 0.0273,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -355,8 +355,8 @@
           "rtf_ggml_mt": 0.0099
         },
         "metrics": {
-          "closed_loop_wer": 0.1333,
-          "closed_loop_cer": 0.0288,
+          "closed_loop_wer": 0.1378,
+          "closed_loop_cer": 0.0303,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -477,8 +477,8 @@
           "rtf_ggml_mt": 0.0117
         },
         "metrics": {
-          "closed_loop_wer": 0.1244,
-          "closed_loop_cer": 0.0436,
+          "closed_loop_wer": 0.1378,
+          "closed_loop_cer": 0.0473,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -523,7 +523,7 @@
         "dir": "models/micro-am2/",
         "precision": "int8",
         "ready": true,
-        "desc": "1M parameters. Clean Laya source-filter voice with sub-10% closed-loop WER (1.1 MB).",
+        "desc": "1M parameters. Clean Laya source-filter voice (1.1 MB).",
         "size": {
           "bytes": 1063360,
           "int8_bytes": 1100076,
@@ -538,8 +538,8 @@
           "rtf_ggml_mt": 0.0045
         },
         "metrics": {
-          "closed_loop_wer": 0.0933,
-          "closed_loop_cer": 0.0229,
+          "closed_loop_wer": 0.1111,
+          "closed_loop_cer": 0.0236,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -599,8 +599,8 @@
           "rtf_ggml_mt": 0.0021
         },
         "metrics": {
-          "closed_loop_wer": 0.1822,
-          "closed_loop_cer": 0.0657,
+          "closed_loop_wer": 0.1867,
+          "closed_loop_cer": 0.0628,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -661,15 +661,15 @@
           "rtf_ggml_mt": 0.02721
         },
         "metrics": {
-          "wer": 0.1289,
+          "wer": 0.1556,
           "wer_all": null,
-          "cer": 0.0273,
+          "cer": 0.0325,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
           "ggml_min_cosine_exact": 0.999569,
-          "closed_loop_wer": 0.1289,
-          "closed_loop_cer": 0.0273
+          "closed_loop_wer": 0.1556,
+          "closed_loop_cer": 0.0325
         },
         "voices": [
           {
@@ -726,8 +726,8 @@
           "rtf_ggml_mt": 0.0036
         },
         "metrics": {
-          "closed_loop_wer": 0.1067,
-          "closed_loop_cer": 0.0266,
+          "closed_loop_wer": 0.1022,
+          "closed_loop_cer": 0.0244,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -787,8 +787,8 @@
           "rtf_ggml_mt": 0.0037
         },
         "metrics": {
-          "closed_loop_wer": 0.1867,
-          "closed_loop_cer": 0.0502,
+          "closed_loop_wer": 0.2133,
+          "closed_loop_cer": 0.0524,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
