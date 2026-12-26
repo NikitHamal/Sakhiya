@@ -286,6 +286,18 @@ def main():
     ids, st = [2, 28, 45, 33, 45, 39, 24, 49, 3], [0, 0, 1, 0, 0, 0, 0, 1, 0]
     same = np.array_equal(v.say(ids, st, block=100000), v.say(ids, st, block=77))
     print("block size does not matter:", same)
+    # a word that ends in a hiss must not end in scraps of what was said before it
+    for name in VOICES:
+        c = json.loads((MODELS / VOICES[name] / "config.json").read_text())
+        sym = c["symbols"].index
+        line = lambda text: ([sym(t) for t in ["<s>"] + text.split() + ["</s>"]], [int(t in "aeiouʌ") for t in ["<s>"] + text.split() + ["</s>"]])  # noqa: E731
+        for word in ("s a s", "r a i s", "b a ts", "k ʌ ʃ"):
+            alone, after = Voice(name), Voice(name)
+            for text in ("a m a l e | b a b a l a i | b o l a u n u | bʱ ʌ j o .", "g a u | g a u | g a u | g a u ."):
+                after.say(*line(text))
+            same_end = np.array_equal(alone.say(*line(word), trail=0, block=2400), after.say(*line(word), trail=0, block=2400))
+            bad += not same_end
+            print("ok " if same_end else "BAD", f"{word}, {name}: the same after other speech")
     # the level control must not turn up the hiss of छ against its vowel
     for name in ("bilingual", "lite"):
         c = json.loads((MODELS / VOICES[name] / "config.json").read_text())
