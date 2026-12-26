@@ -31,7 +31,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "test": "node eval/test_audio_bridge.mjs && node eval/test_warm_cache.mjs && node eval/test_sdk.mjs && node eval/test_stream.mjs && node eval/test_export_and_buffering.mjs && node eval/test_onnx_parallel_load.mjs && node eval/test_onnx_lifecycle.mjs && node eval/test_controls.mjs && node eval/test_draft_persistence.mjs && node eval/test_compare_preload.mjs && node eval/test_package_docs_contract.mjs"
+    "test": "node eval/test_audio_bridge.mjs && node eval/test_signs.mjs && node eval/test_warm_cache.mjs && node eval/test_sdk.mjs && node eval/test_stream.mjs && node eval/test_export_and_buffering.mjs && node eval/test_onnx_parallel_load.mjs && node eval/test_onnx_lifecycle.mjs && node eval/test_controls.mjs && node eval/test_draft_persistence.mjs && node eval/test_compare_preload.mjs && node eval/test_package_docs_contract.mjs"
   },
   "dependencies": {},
   "devDependencies": {}
