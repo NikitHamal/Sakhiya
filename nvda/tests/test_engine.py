@@ -18,8 +18,8 @@ from engine import ROOT, Params, Voice, library  # noqa: E402
 MODELS = ROOT.parent / "docs/models"
 VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "micro-am2"}
 PHRASES = {
-    "ne": ["n ʌ m ʌ s t̪ e | , | m e r o | n a m | s ʌ kʰ i j a | h o | .", "a m a", "k", "n e p a l | s u n d̪ ʌ r | d̪ e s | h o | ; | ts ʌ l ʌ n u | dz a u | ?"],
-    "bi81": ["n ʌ m ʌ s t̪ e ! a dz ʌ k o | m i t̪ ɪ ŋ | s t̪ ɑ ɹ t̪ | h u n tsʰ ʌ .", "h ə l oʊ , w ɜ ɹ l d̪ !"],
+    "ne": ["n ʌ m ʌ s t̪ e , m e r o | n a m | s ʌ kʰ i j a | h o | .", "n ʌ m ʌ s t̪ e ,", "a m a", "k", "n e p a l | s u n d̪ ʌ r | d̪ e s | h o | ; | ts ʌ l ʌ n u | dz a u | ?"],
+    "bi81": ["n ʌ m ʌ s t̪ e ! a dz ʌ k o | m i t̪ ɪ ŋ | s t̪ ɑ ɹ t̪ | h u n tsʰ ʌ .", "h ə l oʊ , w ɜ ɹ l d̪ !", "n ʌ m ʌ s t̪ e ,"],
 }
 
 
@@ -70,13 +70,15 @@ def reference(folder, ids, stress):
     feeds = {"tokens": np.int64([ids]), "stress": np.int64([stress])}
     hid, dlog, plog = enc.run(["hidden", "dur_log", "pause_logit"], feeds)
     phones, edges, vowels = set(c["phone_ids"]), set(c["edge_ids"]), set(c["vowel_ids"])
+    comma_id = c.get("comma_id", -1)
+    comma_min = max(14, int(c.get("comma_min_frames", 12)))
     dur = []
     for i, t in enumerate(ids):
         fr = max(1, int(np.floor(np.expm1(np.clip(dlog[0, i], 0, np.log1p(400))) + 0.5)))
         if not (t in phones or t in edges or plog[0, i] > 0):
             fr = 0
-        if t == c["comma_id"] and 0 < i < len(ids) - 2:
-            fr = max(fr, c["comma_min_frames"])
+        if comma_id >= 0 and t == comma_id and 0 < i < len(ids) - 2:
+            fr = max(fr, comma_min)
         dur.append(fr)
     rep = np.repeat(np.arange(len(ids)), dur)
     rel = np.concatenate([(np.arange(d) + 0.5) / d for d in dur if d])
@@ -105,6 +107,44 @@ def reference(folder, ids, stress):
                 for left in range(1, min(8, dur[i]) + 1):
                     mvf[end - left] = min(mvf[end - left], 7800.0 + (2000.0 - 7800.0) * (1 - (left - 1) / 8))
     h, n, f0 = (x.reshape(-1) for x in out[:3])
+    if comma_id >= 0 and len(f0) > 0:
+        tok_start = np.concatenate(([0], np.cumsum(dur)))
+        f0_lo = max(1.0, float(c.get("f0_min", 50.0)))
+        f0_hi = float(c.get("f0_max", 0.0))
+        max_up, max_dn = 0.085, 0.12
+        f0 = f0.copy()
+        for ci in range(1, len(ids) - 1):
+            if ids[ci] != comma_id:
+                continue
+            vi, steps = ci - 1, 0
+            while vi > 0 and steps < 5 and ids[vi] not in vowels:
+                if ids[vi] not in phones:
+                    vi = -1
+                    break
+                vi -= 1
+                steps += 1
+            if vi <= 0 or ids[vi] not in vowels:
+                continue
+            syl_start, syl_end = int(tok_start[vi]), int(tok_start[ci])
+            comma_end = min(len(f0), int(tok_start[ci + 1]))
+            if syl_start >= syl_end or syl_start >= len(f0):
+                continue
+            ref = float(np.log(max(f0_lo, float(f0[syl_start]))))
+            for t in range(syl_start, comma_end):
+                wt = 1.0 - (t - syl_end) / (comma_end - syl_end) if t >= syl_end and comma_end > syl_end else 1.0
+                d_lf = float(np.log(max(f0_lo, float(f0[t])))) - ref
+                if d_lf > 0.0:
+                    d_new = max_up * float(np.tanh(d_lf / (max_up * 2.2)))
+                elif d_lf < 0.0:
+                    d_new = -max_dn * float(np.tanh((-d_lf) / (max_dn * 2.0)))
+                else:
+                    d_new = 0.0
+                val = float(np.exp(ref + (1.0 - wt) * d_lf + wt * d_new))
+                if val < f0_lo:
+                    val = f0_lo
+                if f0_hi > 0.0 and val > f0_hi:
+                    val = f0_hi
+                f0[t] = val
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         (d / "in.json").write_text(json.dumps(dict(h=h.tolist(), n=n.tolist(), f0=f0.tolist(), T=len(rep), lead=dur[0], trail=dur[-1], vm=vm.tolist(), mvf=mvf)))
