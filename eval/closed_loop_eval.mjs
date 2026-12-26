@@ -17,6 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import zlib from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 
@@ -201,6 +202,10 @@ async function createSakhiyaEngine(ort, docsDir, tierDir) {
   }
   await sandbox.SK.load("data/frontend.json");
   await sandbox.SK.loadLinguisticRules?.("data/linguistic-rules.v1.json");
+  const biLexPath = path.join(docsDir, "data", "en_lexicon_bi79.tsv.gz");
+  if (sandbox.SK.setBiEnLexicon && fs.existsSync(biLexPath)) {
+    sandbox.SK.setBiEnLexicon(zlib.gunzipSync(fs.readFileSync(biLexPath)).toString("utf-8"));
+  }
   if (!sandbox.SK.normalizeAsync) sandbox.SK.normalizeAsync = async (t, l) => sandbox.SK.normalize(t, l);
   const tts = new sandbox.SakhiyaWeb();
   await tts.init("tiny", tierDir);

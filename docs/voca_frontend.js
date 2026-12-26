@@ -629,13 +629,13 @@
     t = t.replace(enRx("(^|[^A-Za-z])(?:Rs\\.?|NPR)\\s*", scale + "(?:/-)?"), (_, p, n, long, short) => p + enMoneyWords("₹", n, long || short));
     t = t.replace(enRx("", "\\s*%"), (_, n) => enDecimalWords(n) + " percent");
     t = t.replace(enRx("", "\\s*(?:°(?:\\s*([CF])(?![A-Za-z]))?|(℃)|(℉))"), (_, n, cf, c, f) => enDecimalWords(n) + (n === "1" ? " degree" : " degrees") + (c || /c/i.test(cf || "") ? " celsius" : f || cf ? " fahrenheit" : ""));
-    t = t.replace(/(\d)\s*([ap])(?:\.\s?m\.|m\b)/gi, (_, d, x) => d + " " + x.toLowerCase() + " m");
+    t = t.replace(/(\d)\s*([ap])(?:\.\s?m\.|m\b)/gi, (_, d, x) => d + " " + x.toUpperCase() + " M");
     t = t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y, mo, d) => {
       const mv = +mo, dv = +d;
       if (mv >= 1 && mv <= 12 && dv >= 1 && dv <= 31) return `${EN_MONTHS[mv - 1]} ${enOrdinalWords(dv)}, ${enYearWords(y)}`;
       return m;
     });
-    t = t.replace(/\b(\d{1,2}):(\d{2})(\s[ap] m\b)?/g, (_, h, m, ampm) => {
+    t = t.replace(/\b(\d{1,2}):(\d{2})(\s[AP] M\b)?/g, (_, h, m, ampm) => {
       const hv = +h, mv = +m, suf = ampm || "";
       if (mv === 0) return enIntWords(hv) + (suf ? suf : " o'clock");
       if (mv < 10) return enIntWords(hv) + " oh " + EN_ONES[mv] + suf;
@@ -665,6 +665,8 @@
       return nepali && unit !== "G" ? n + " " + NE_UNITS[unit.toLowerCase()] : m;
     });
   }
+  const BI_UNIT_TOK = /^(?:km\/h|m\/s|ghz|mhz|khz|hz|mg|kg|[µμ]g|mcg|ml|cm|mm|tb|gb|mb|kb|km|g|l|°c|°f|℃|℉|°)[.,?!;।॥]*$/i;
+  const BI_AMPM_TOK = /^(?:[ap]m|[ap]\.m\.)[)\].,?!;।॥"']*$/i;
   function expandBiNumbers(text, lang) {
     const orig = String(text || "");
     if (!SK.expandNumbers) return orig;
@@ -672,7 +674,7 @@
     const toks = neUnits(orig, lang).split(/\s+/).filter(Boolean);
     const kind = toks.map(tok => {
       const latin = tok.match(/[A-Za-z][A-Za-z'-]*/g) || [];
-      const deva = /[\u0900-\u0965\u0970-\u097F]/.test(tok);
+      const deva = /[\u0900-\u097F]/.test(tok);
       const ne = deva || latin.some(w => { const lw = w.toLowerCase().replace(/[^a-z']/g, ""); return ROMAN_NE_HINTS.has(lw) || sureNepali(lw) || looksNepali(lw) || (!!(SK.F && SK.F.direct) && lw in SK.F.direct && !(lw in EN_LEX)); });
       // stricter than isEnglishWord: a lone w, f or x does not make a word English here (wata is Nepali)
       const en = latin.some(w => { const lw = w.toLowerCase().replace(/[^a-z'-]/g, ""); return !ROMAN_NE_HINTS.has(lw) && (lw in EN_LEX || isEnglishKeep(lw) || /^[A-Z]{2,5}(?:'s|s)?$/.test(w) || /(?:tion|sion|ght|ough|qu|kn|wr|oo|ee|ck|dge|tch)/.test(lw)); });
@@ -681,16 +683,31 @@
       if (en && ne) return deva ? "ne" : "en";
       return "";
     });
+    for (let i = 0; i + 1 < toks.length; i++) {
+      if (/^[([\{"']?[0-9]+(?::[0-9]{2})?$/.test(toks[i]) && BI_AMPM_TOK.test(toks[i + 1])) {
+        kind[i] = "en";
+        kind[i + 1] = "en";
+      }
+    }
+    let enCount = 0, neCount = 0;
+    for (const k of kind) { if (k === "en") enCount++; else if (k === "ne") neCount++; }
+    const majority = enCount > neCount ? "en" : neCount > enCount ? "ne" : (lang === "en" ? "en" : "ne");
     const assigned = kind.map((k, i) => {
       if (k) return k;
-      let best = "", bestD = Infinity;
+      let best = "", bestD = Infinity, tied = false;
       for (let j = 0; j < kind.length; j++) {
         if (!kind[j]) continue;
         const d = Math.abs(j - i);
-        if (d < bestD) { bestD = d; best = kind[j]; }
+        if (d < bestD) { bestD = d; best = kind[j]; tied = false; }
+        else if (d === bestD && kind[j] !== best) { tied = true; }
       }
-      return best || (lang === "en" ? "en" : "ne");
+      return (tied ? majority : best) || (lang === "en" ? "en" : "ne");
     });
+    for (let i = 1; i < toks.length; i++) {
+      if (/^[-−+]?[0-9०-९]/.test(toks[i - 1]) && BI_UNIT_TOK.test(toks[i])) {
+        assigned[i] = assigned[i - 1];
+      }
+    }
     const out = [];
     for (let i = 0; i < toks.length;) {
       let j = i;

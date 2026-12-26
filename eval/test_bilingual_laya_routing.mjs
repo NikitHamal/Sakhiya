@@ -484,3 +484,60 @@ function makeBi79Config(biSyms, overrides = {}) {
 
   console.log('PASS: quotes, brackets, curly apostrophes and colons around English words succeeded.');
 }
+
+// 10. Bilingual number expansion (Devanagari digits, spaced units, AM/PM binding & uppercase, tie-breaking)
+{
+  const { env } = await createEnv();
+  const biSyms = env.SK.BILINGUAL_SYMBOLS;
+
+  const checkCases = (phase) => {
+    const cases = [
+      ['-५°C', 'माइनस पाँच डिग्री सेल्सियस'],
+      ['५°C', 'पाँच डिग्री सेल्सियस'],
+      ['५ °C', 'पाँच डिग्री सेल्सियस'],
+      ['आज तापक्रम -५°C छ।', 'आज तापक्रम माइनस पाँच डिग्री सेल्सियस छ।'],
+      ['आज तापक्रम ५°C छ।', 'आज तापक्रम पाँच डिग्री सेल्सियस छ।'],
+      ['५ mg', 'पाँच मिलिग्राम'],
+      ['डाक्टरले ५ mg औषधि दिए।', 'डाक्टरले पाँच मिलिग्राम औषधि दिए।'],
+      ['२ km', 'दुई किलोमिटर'],
+      ['घरदेखि बजार २ km टाढा छ।', 'घरदेखि बजार दुई किलोमिटर टाढा छ।'],
+      ['२kg', 'दुई किलोग्राम'],
+      ['यो झोलामा २kg चामल छ।', 'यो झोलामा दुई किलोग्राम चामल छ।'],
+      ['Meet at 10:30 AM tomorrow.', 'Meet at ten thirty A M tomorrow.'],
+      ['Meet at 7:00 PM today.', 'Meet at seven P M today.'],
+      ['भोलि 10:30 AM मा meeting छ।', 'भोलि ten thirty A M मा meeting छ।'],
+      ['भोलि 10:30 a.m. मा meeting छ।', 'भोलि ten thirty A M मा meeting छ।'],
+      ['Sakhiya 2026 is 5.2 MB.', 'Sakhiya twenty twenty six is five point two megabytes.'],
+      ['आज 5 meeting छ', 'आज पाँच meeting छ'],
+      ['५ µg', 'पाँच माइक्रोग्राम'],
+      ['५ g', 'पाँच ग्राम'],
+      ['५ l', 'पाँच लिटर'],
+    ];
+    for (const [input, want] of cases) {
+      assert.equal(env.SK.expandBiNumbers(input, 'auto'), want, `${phase} expandBiNumbers(${input})`);
+    }
+
+    // Bare single letters g and l must not attach to non-numeric preceding tokens
+    assert.equal(env.SK.expandBiNumbers('The g 5', 'auto'), 'The g five', `${phase} bare g`);
+    assert.equal(env.SK.expandBiNumbers('The l 5', 'auto'), 'The l five', `${phase} bare l`);
+    if (phase === 'post-lex') {
+      assert.equal(env.SK.expandBiNumbers('नेपाल g 5', 'auto'), 'नेपाल g five', `${phase} bare g after Nepali word`);
+      assert.equal(env.SK.expandBiNumbers('नेपाल l 5', 'auto'), 'नेपाल l five', `${phase} bare l after Nepali word`);
+    }
+
+    // Uppercase A M in enExpandNumbers() must emit eɪ (not schwa ə) in vocaSymbolsBi()
+    for (const sent of ['Meet at 10:30 AM tomorrow.', 'भोलि 10:30 AM मा meeting छ।']) {
+      const syms = Array.from(env.SK.vocaSymbolsBi(sent, 'auto', biSyms).sym);
+      const joined = syms.join(' ');
+      assert.ok(joined.includes('eɪ | ɛ m'), `${phase} ${sent} should pronounce A M as eɪ | ɛ m, got: ${joined}`);
+      assert.ok(!joined.includes('ə | ɛ m'), `${phase} ${sent} must not pronounce A M with schwa, got: ${joined}`);
+    }
+  };
+
+  checkCases('pre-lex');
+  env.SK.setBiEnLexicon(zlib.gunzipSync(BI_LEX_GZ).toString('utf8'));
+  checkCases('post-lex');
+
+  console.log('PASS: bilingual number expansion, spaced units, AM/PM, and tie-breaking tests succeeded.');
+}
+
