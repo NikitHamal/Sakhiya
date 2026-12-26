@@ -17,14 +17,17 @@
   const exportUrls = new Map();
   const tabSettings = $('#tabSettings'), tabHistory = $('#tabHistory');
   const settingsPanel = $('#settingsPanel'), historyPanel = $('#historyPanel');
-  const historyCount = $('#historyCount'), historyNotice = $('#historyNotice');
+  const historyCount = $('#historyCount'), historyNotice = $('#historyNotice'), historyStatus = $('#historyStatus');
   const historyList = $('#historyList'), historyUsage = $('#historyUsage'), clearHistoryBtn = $('#clearHistory');
+  const clearHistoryConfirm = $('#clearHistoryConfirm'), clearHistoryPrompt = $('#clearHistoryPrompt');
+  const confirmClearHistoryBtn = $('#confirmClearHistory'), cancelClearHistoryBtn = $('#cancelClearHistory');
   const H = window.SakhiyaHistory || null;
 
   let activePb = null, activeTakeMeta = null, rafId = 0, scrubbing = false, exportReady = false, encoding = false;
   let historyItems = [];
   let historyAudio = null;
   let playingTakeId = null;
+  let confirmingClear = false;
   const takeUrls = new Map();
 
   const fmtLabel = fmt => String(fmt || 'wav').toUpperCase();
@@ -186,9 +189,74 @@
       }
     });
   };
+  const announceHistoryStatus = message => {
+    if (!historyStatus || !message) return;
+    historyStatus.textContent = message;
+  };
+  const resetActivePlayer = () => {
+    if (activePb) {
+      if (typeof activePb.cancel === 'function') activePb.cancel();
+      else activePb.stop();
+      activePb = null;
+      stopTick();
+    }
+    if (playback) stopPlayback();
+    clearExportUrls();
+    activeTakeMeta = null;
+    exportReady = false;
+    encoding = false;
+    syncExportControl();
+    if (dl) dl.removeAttribute('href');
+    if (preview) {
+      preview.hidden = true;
+      if (previewText) {
+        previewText.textContent = '';
+        previewText.removeAttribute('title');
+      }
+    }
+    if (player) player.hidden = true;
+    syncGoButton(false);
+  };
+  const openClearConfirm = () => {
+    if (!clearHistoryConfirm || !historyItems.length) return;
+    confirmingClear = true;
+    const count = historyItems.length;
+    if (clearHistoryPrompt) {
+      clearHistoryPrompt.textContent = `Clear ${count} ${count === 1 ? 'take' : 'takes'}?`;
+    }
+    if (historyUsage) historyUsage.hidden = true;
+    if (clearHistoryBtn) clearHistoryBtn.hidden = true;
+    clearHistoryConfirm.hidden = false;
+    if (cancelClearHistoryBtn) cancelClearHistoryBtn.focus();
+  };
+  const cancelClearConfirm = (restoreFocus = false) => {
+    const wasOpen = confirmingClear;
+    confirmingClear = false;
+    if (clearHistoryConfirm) clearHistoryConfirm.hidden = true;
+    if (historyUsage) historyUsage.hidden = false;
+    if (clearHistoryBtn) clearHistoryBtn.hidden = historyItems.length === 0;
+    if (restoreFocus && wasOpen && clearHistoryBtn && !clearHistoryBtn.hidden) {
+      clearHistoryBtn.focus();
+    }
+  };
+  const focusAfterDelete = deletedIndex => {
+    if (historyList) {
+      const cards = [...historyList.querySelectorAll('.history-item')];
+      if (cards.length > 0) {
+        const targetIdx = Math.min(Math.max(0, deletedIndex), cards.length - 1);
+        const nextDel = cards[targetIdx].querySelector('[data-action="delete"]');
+        if (nextDel) {
+          nextDel.focus();
+          return;
+        }
+      }
+    }
+    if (tabHistory) tabHistory.focus();
+  };
   const setSidebarTab = (tabName, focusTab = false) => {
     if (!tabSettings || !tabHistory || !settingsPanel || !historyPanel) return;
     const isHistory = tabName === 'history';
+    if (!isHistory && confirmingClear) cancelClearConfirm(false);
     tabSettings.classList.toggle('on', !isHistory);
     tabSettings.setAttribute('aria-selected', String(!isHistory));
     tabSettings.tabIndex = isHistory ? -1 : 0;
@@ -218,6 +286,7 @@
         }
       };
     }
+    setSidebarTab('settings');
   }
 
   const updateHistoryNotice = modeInfo => {
@@ -234,7 +303,9 @@
 
   const restoreTake = take => {
     if (!take) return;
+    cancelClearConfirm(false);
     stopHistoryPlayback();
+    resetActivePlayer();
     const ta = $('#text');
     if (ta) {
       ta.value = take.text || '';
@@ -259,8 +330,8 @@
     syncControlCapabilities();
     updateLangNotice();
     setSidebarTab('settings');
-    const msg = $('#msg');
-    if (msg) msg.textContent = `Restored text and settings from ${take.modelLabel || take.modelId}.`;
+    if (ta) ta.focus();
+    announceHistoryStatus(`Restored text and settings from ${take.modelLabel || take.modelId}.`);
   };
 
   const togglePlayTake = take => {
@@ -331,7 +402,13 @@
     if (historyUsage) {
       historyUsage.textContent = `${count} ${count === 1 ? 'take' : 'takes'}, ${fmtStorage(totalBytes)}`;
     }
-    if (clearHistoryBtn) {
+    if (count === 0 && confirmingClear) {
+      cancelClearConfirm(false);
+    } else if (confirmingClear) {
+      if (clearHistoryPrompt) clearHistoryPrompt.textContent = `Clear ${count} ${count === 1 ? 'take' : 'takes'}?`;
+      if (clearHistoryBtn) clearHistoryBtn.hidden = true;
+      if (historyUsage) historyUsage.hidden = true;
+    } else if (clearHistoryBtn) {
       clearHistoryBtn.hidden = count === 0;
     }
     updateHistoryNotice(modeInfo);
@@ -399,6 +476,8 @@
       delBtn.title = 'Delete take';
       delBtn.innerHTML = '<span class="ms i-delete" aria-hidden="true"></span>';
       delBtn.onclick = async () => {
+        const deletedIndex = historyItems.findIndex(x => x.id === take.id);
+        cancelClearConfirm(false);
         if (playingTakeId === take.id) stopHistoryPlayback();
         revokeTakeUrl(take.id);
         if (H) {
@@ -407,6 +486,9 @@
         } else {
           renderHistory(historyItems.filter(x => x.id !== take.id));
         }
+        focusAfterDelete(deletedIndex);
+        const rem = historyItems.length;
+        announceHistoryStatus(rem === 0 ? 'Take deleted. History is now empty.' : `Take deleted. ${rem} ${rem === 1 ? 'take' : 'takes'} remaining.`);
       };
 
       actions.append(playBtn, restoreBtn, dlBtn, delBtn);
@@ -416,7 +498,15 @@
   };
 
   if (clearHistoryBtn) {
-    clearHistoryBtn.onclick = async () => {
+    clearHistoryBtn.onclick = () => openClearConfirm();
+  }
+  if (cancelClearHistoryBtn) {
+    cancelClearHistoryBtn.onclick = () => cancelClearConfirm(true);
+  }
+  if (confirmClearHistoryBtn) {
+    confirmClearHistoryBtn.onclick = async () => {
+      const clearedCount = historyItems.length;
+      cancelClearConfirm(false);
       stopHistoryPlayback();
       revokeAllTakeUrls();
       if (H) {
@@ -425,7 +515,17 @@
       } else {
         renderHistory([]);
       }
+      if (tabHistory) tabHistory.focus();
+      announceHistoryStatus(`Cleared ${clearedCount} ${clearedCount === 1 ? 'take' : 'takes'} from history.`);
     };
+  }
+  if (historyPanel) {
+    historyPanel.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && confirmingClear) {
+        e.preventDefault();
+        cancelClearConfirm(true);
+      }
+    });
   }
 
   window.addEventListener('pagehide', () => {
@@ -634,6 +734,8 @@
                 }
               }
               renderHistory(res.items, res);
+              const savedCount = res.items.length;
+              announceHistoryStatus(`Saved take to history. ${savedCount} ${savedCount === 1 ? 'take' : 'takes'} saved.`);
             }).catch(() => {});
           }
         }
