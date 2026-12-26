@@ -38,6 +38,19 @@
     <div class="pane editor">
       <div class="title-row">
         <h1><label for="text">Speech studio</label></h1>
+        <div class="split-btn break-control">
+          <button type="button" id="insertBreak" class="btn xs quiet" title="Insert 1.0s pause at cursor"><span class="ms i-pause" aria-hidden="true"></span>Insert break</button>
+          <details class="menu break-menu" id="breakMenu">
+            <summary class="btn xs quiet break-caret" aria-label="Choose break duration" title="Choose break duration"><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+            <div class="pop" id="breakPresets" role="menu" aria-label="Break duration presets">
+              <button type="button" class="opt" role="menuitem" data-break="0.5s">0.5s<small>Short beat</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="1.0s">1.0s<small>Default pause</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="1.5s">1.5s<small>Dramatic beat</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="2.0s">2.0s<small>Long pause</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="3.0s">3.0s<small>Maximum</small></button>
+            </div>
+          </details>
+        </div>
         <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
           <div class="pop" id="presets"></div>
         </details>

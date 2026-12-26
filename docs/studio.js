@@ -560,6 +560,57 @@
   const presetsEl = $('#presets');
   if (presetsEl) presetsEl.addEventListener('click', cancelBackgroundSynth);
 
+  const insertBreakBtn = $('#insertBreak');
+  const breakMenu = $('#breakMenu');
+  const breakPresets = $('#breakPresets');
+  const stripParsedBreaks = s => typeof stripBreakTags === 'function'
+    ? stripBreakTags(s)
+    : String(s || '').replace(/<break\s+time\s*=\s*(?:"\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*"|'\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*')\s*\/>/gi, '');
+  const insertBreakTag = (dur = '1.0s') => {
+    if (!ta) return;
+    const tag = `<break time="${dur}" />`;
+    const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+    const end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : start;
+    const before = ta.value.slice(0, start);
+    const after = ta.value.slice(end);
+    const leadSpace = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+    const trailSpace = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
+    const insertion = leadSpace + tag + trailSpace;
+    ta.focus();
+    if (typeof ta.setRangeText === 'function') {
+      ta.setRangeText(insertion, start, end, 'end');
+    } else {
+      ta.value = before + insertion + after;
+      const pos = start + insertion.length;
+      if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(pos, pos);
+    }
+    ta.dispatchEvent(new Event('input'));
+    if (breakMenu) breakMenu.open = false;
+    ta.focus();
+  };
+  if (insertBreakBtn) {
+    insertBreakBtn.onclick = () => insertBreakTag('1.0s');
+  }
+  if (breakPresets) {
+    breakPresets.addEventListener('click', e => {
+      const btn = e.target.closest('[data-break]');
+      if (!btn) return;
+      insertBreakTag(btn.dataset.break || '1.0s');
+    });
+  }
+  if (breakMenu) {
+    document.addEventListener('click', e => {
+      if (!breakMenu.contains(e.target)) breakMenu.open = false;
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && breakMenu.open) {
+        breakMenu.open = false;
+        const summary = breakMenu.querySelector('summary');
+        if (summary) summary.focus();
+      }
+    });
+  }
+
   go.onclick = async () => {
     stopHistoryPlayback();
     // Stop silences playback immediately while letting background synthesis finish.
@@ -583,7 +634,7 @@
     const currentTier = tier();
     const activeLang = (currentTier && currentTier.lang) || 'ne';
     const rawText = $('#text')?.value || '';
-    const rawInput = rawText.trim().replace(/\s+/g, ' ');
+    const rawInput = stripParsedBreaks(rawText).trim().replace(/\s+/g, ' ');
     const genSnap = {
       text: rawText,
       modelId: (currentTier && currentTier.id) || st.tier,

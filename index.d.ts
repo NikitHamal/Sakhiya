@@ -251,6 +251,8 @@ export interface Voice {
 export interface TextChunk {
   text: string;
   para: boolean;
+  /** Explicit silence duration in seconds following this chunk, parsed from inline `<break time="..." />` tags (clamped to 0.05–3.0 s). */
+  breakAfter?: number;
 }
 
 export interface SakhiyaSDK {

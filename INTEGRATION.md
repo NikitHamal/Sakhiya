@@ -212,6 +212,17 @@ Pass them to `play`, `stream` or `speak`. All but `pitch` are multipliers on the
 
 Text can be Devanagari, Romanized Nepali ("ma ghar jadai chu"), or a mix. Numbers, dates and money are read out in Nepali. Romanized text can load additional transliteration models and the ONNX runtime on first use.
 
+### Inline pauses (SSML `<break>`)
+
+Insert exact timed pauses anywhere in a script using self-closing SSML break tags in seconds (`s`) or milliseconds (`ms`). Tags work in `voice.play`, `voice.speak` and `voice.stream`, are stripped before synthesis, and are preserved in exported WAV, MP3 and Opus files:
+
+```js
+voice.play('आजको मुख्य समाचार। <break time="1.5s" /> काठमाडौँमा आज मौसम सफा छ।');
+await voice.speak('First point. <break time="750ms" /> Second point.', { lang: "en" });
+```
+
+Each tag duration is clamped between `0.05s` and `3.0s` and is not multiplied by the global `pause` option, so punctuation pacing and explicit beats stay independent. Leading, trailing, inline and consecutive break tags are supported; malformed break tags are ignored safely.
+
 ### Other
 
 - `voice.stop()`: stop the current playback.
