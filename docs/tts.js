@@ -251,16 +251,16 @@ class SakhiyaWeb {
       const encUrl = base + encF + cv, decUrl = base + decF + cv;
       let lexP = null;
       let biLexP = null, biLexUrl = null;
-      if (this.bi && typeof SK !== "undefined" && SK && typeof SK.loadBiEnLexicon === "function") {
+      if (this.bi && typeof SK !== "undefined" && SK && typeof SK.loadEnLexicon === "function") {
         biLexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
-          ? (self.SAKHIYA_BASE + "data/en_lexicon_bi79.tsv.gz")
-          : resolveUrl(base, "../../data/en_lexicon_bi79.tsv.gz");
-        biLexP = SK.loadBiEnLexicon(biLexUrl);
+          ? (self.SAKHIYA_BASE + "data/en_lexicon.v2.bin.gz")
+          : resolveUrl(base, "../../data/en_lexicon.v2.bin.gz");
+        biLexP = SK.loadEnLexicon(biLexUrl);
         this._biLexPromise = biLexP;
       } else if (this.cfg.lang === "en" && typeof SK !== "undefined" && SK && typeof SK.loadEnLexicon === "function") {
         const lexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
-          ? (self.SAKHIYA_BASE + "data/en_lexicon.tsv")
-          : resolveUrl(base, "../../data/en_lexicon.tsv");
+          ? (self.SAKHIYA_BASE + "data/en_lexicon.v2.bin.gz")
+          : resolveUrl(base, "../../data/en_lexicon.v2.bin.gz");
         lexP = SK.loadEnLexicon(lexUrl);
       }
       if (this.cfg.gguf_file && window.SakhiyaGGUF && typeof window.SakhiyaGGUF.createLayaSession === "function") {
@@ -1088,7 +1088,7 @@ class SakhiyaWeb {
   async _sayLaya(text, opt = {}) {
     // English words need the dictionary: without it "reads" is guessed from its letters
     if (this.bi && this._biLexUrl && /[A-Za-z]{2}/.test(String(text)) && !SK.hasBiEnLexicon() && !(performance.now() < this._biLexRetry)) {
-      if (!await SK.loadBiEnLexicon(this._biLexUrl)) this._biLexRetry = performance.now() + 60000;
+      if (!await SK.loadEnLexicon(this._biLexUrl)) this._biLexRetry = performance.now() + 60000;
     }
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
     const evalClean = !!opt.eval_clean;
