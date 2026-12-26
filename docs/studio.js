@@ -23,7 +23,10 @@
   const confirmClearHistoryBtn = $('#confirmClearHistory'), cancelClearHistoryBtn = $('#cancelClearHistory');
   const H = window.SakhiyaHistory || null;
 
-  let activePb = null, activeTakeMeta = null, rafId = 0, scrubbing = false, exportReady = false, encoding = false;
+  let activePb = null, activeTakeMeta = null, rafId = 0, scrubbing = false;
+  let exportState = 'idle'; // 'idle' | 'buffering' | 'ready' | 'encoding' | 'cancelled_partial'
+  let takeGen = 0;
+  let encodingFmt = null;
   let historyItems = [];
   let historyAudio = null;
   let playingTakeId = null;
@@ -32,6 +35,11 @@
 
   const fmtLabel = fmt => String(fmt || 'wav').toUpperCase();
   const selectedFormat = () => (exportFmt && exportFmt.value ? exportFmt.value : 'wav').toLowerCase();
+  const setExportUrl = (key, url) => {
+    const prev = exportUrls.get(key);
+    if (prev && prev !== url) URL.revokeObjectURL(prev);
+    exportUrls.set(key, url);
+  };
   const clearExportUrls = () => {
     for (const u of exportUrls.values()) URL.revokeObjectURL(u);
     exportUrls.clear();
@@ -81,47 +89,60 @@
   };
   const syncExportControl = () => {
     if (!dl || !exportSplit) return;
-    if (!activePb) {
+    if (!activePb || exportState === 'idle') {
       exportSplit.hidden = true;
       dl.hidden = true;
+      dl.disabled = true;
+      dl.classList.remove('is-buffering');
+      dl.removeAttribute('aria-busy');
+      dl.removeAttribute('title');
       return;
     }
     exportSplit.hidden = false;
     dl.hidden = false;
     const fmt = selectedFormat();
     const label = fmtLabel(fmt);
-    if (encoding) {
+    const total = activePb.totalChunks || 0;
+    const done = activePb.bufferedChunks || 0;
+    if (exportState === 'encoding') {
+      const encLabel = fmtLabel(encodingFmt || fmt);
+      dl.disabled = true;
       dl.classList.add('is-buffering');
-      dl.setAttribute('aria-disabled', 'true');
-      if (dlLbl) dlLbl.textContent = `Encoding ${label}…`;
+      dl.setAttribute('aria-busy', 'true');
+      if (dlLbl) dlLbl.textContent = `Encoding ${encLabel}…`;
+      dl.title = `Encoding audio as ${encLabel}…`;
       return;
     }
-    if (!exportReady) {
-      dl.classList.add('is-buffering');
-      dl.setAttribute('aria-disabled', 'true');
-      dl.removeAttribute('href');
-      const total = activePb.totalChunks || 0;
-      const done = activePb.bufferedChunks || 0;
-      if (dlLbl) dlLbl.textContent = total > 1 ? `Buffering ${done}/${total}…` : 'Buffering…';
-      return;
+    if (exportState === 'buffering') {
+      if (activePb.synthesizing) {
+        dl.disabled = true;
+        dl.classList.add('is-buffering');
+        dl.setAttribute('aria-busy', 'true');
+        if (dlLbl) dlLbl.textContent = total > 1 ? `Buffering ${done}/${total}…` : 'Buffering…';
+        dl.title = total > 1 ? `Buffering audio (${done} of ${total} sentences)…` : 'Buffering audio…';
+        return;
+      }
+      exportState = activePb.bufferingComplete ? 'ready' : 'cancelled_partial';
     }
     dl.classList.remove('is-buffering');
-    dl.setAttribute('aria-disabled', 'false');
+    dl.removeAttribute('aria-busy');
+    if (exportState === 'cancelled_partial') {
+      if (done > 0) {
+        dl.disabled = false;
+        if (dlLbl) dlLbl.textContent = `Save partial ${label}`;
+        const fname = buildFilename(activeTakeMeta ? activeTakeMeta.modelId : st.tier, activeTakeMeta ? activeTakeMeta.createdAt : Date.now(), fmt);
+        dl.title = `Download partial audio (${done} of ${total || done} buffered sentences) as ${label} (${fname})`;
+      } else {
+        dl.disabled = true;
+        if (dlLbl) dlLbl.textContent = 'Export unavailable';
+        dl.title = 'Synthesis was cancelled before any audio was buffered';
+      }
+      return;
+    }
+    dl.disabled = false;
     if (dlLbl) dlLbl.textContent = `Save ${label}`;
     const fname = buildFilename(activeTakeMeta ? activeTakeMeta.modelId : st.tier, activeTakeMeta ? activeTakeMeta.createdAt : Date.now(), fmt);
-    dl.download = fname;
     dl.title = `Download full audio as ${label} (${fname})`;
-    if (fmt === 'wav') {
-      if (!exportUrls.has('wav') && typeof activePb.wavBlob === 'function') {
-        const wb = activePb.wavBlob();
-        if (wb) exportUrls.set('wav', URL.createObjectURL(wb));
-      }
-      if (exportUrls.has('wav')) dl.href = exportUrls.get('wav');
-    } else if (exportUrls.has(fmt)) {
-      dl.href = exportUrls.get(fmt);
-    } else {
-      dl.removeAttribute('href');
-    }
   };
   const triggerDownload = (href, filename) => {
     const a = document.createElement('a');
@@ -560,7 +581,7 @@
     const total = activePb.totalChunks || 1;
     const sent = Math.min(total, (activePb.currentChunkIndex || 0) + 1);
     let suffix;
-    if (exportReady) suffix = 'Ready to save';
+    if (activePb.bufferingComplete || exportState === 'ready') suffix = 'Ready to save';
     else if (activePb.synthesizing) suffix = `Buffering (${activePb.bufferedChunks}/${total})…`;
     else suffix = `Buffered (${activePb.bufferedChunks}/${total})`;
     metaEl.textContent = total > 1 ? `Sentence ${sent} of ${total}. ${suffix}` : suffix;
@@ -578,6 +599,9 @@
   const cancelBackgroundSynth = () => {
     if (activePb && activePb.synthesizing && typeof activePb.cancel === 'function') {
       activePb.cancel();
+      if (exportState === 'buffering' && !activePb.synthesizing && !activePb.bufferingComplete) {
+        exportState = 'cancelled_partial';
+      }
       renderPlayer();
     }
   };
@@ -614,38 +638,57 @@
   if (exportFmt) {
     exportFmt.onchange = () => syncExportControl();
   }
-  dl.onclick = async e => {
-    if (!activePb || !exportReady || encoding) {
-      e.preventDefault();
-      return;
-    }
+  dl.onclick = async () => {
+    const pb = activePb;
+    const gen = takeGen;
+    const meta = activeTakeMeta;
+    const canExport = exportState === 'ready' || (exportState === 'cancelled_partial' && pb && (pb.bufferedChunks || 0) > 0);
+    if (!pb || !canExport) return;
     const fmt = selectedFormat();
-    const modelId = activeTakeMeta ? activeTakeMeta.modelId : st.tier;
-    const createdAt = activeTakeMeta ? activeTakeMeta.createdAt : Date.now();
-    if (fmt === 'wav' && dl.getAttribute('href')) return; // Native instant anchor download.
-    e.preventDefault();
+    const modelId = meta ? meta.modelId : st.tier;
+    const createdAt = meta ? meta.createdAt : Date.now();
     if (exportUrls.has(fmt)) {
       triggerDownload(exportUrls.get(fmt), buildFilename(modelId, createdAt, fmt));
       return;
     }
-    encoding = true;
+    if (fmt === 'wav' && typeof pb.wavBlob === 'function') {
+      const wb = pb.wavBlob();
+      if (wb) {
+        const u = URL.createObjectURL(wb);
+        setExportUrl('wav', u);
+        triggerDownload(u, buildFilename(modelId, createdAt, 'wav'));
+        return;
+      }
+    }
+    exportState = 'encoding';
+    encodingFmt = fmt;
     syncExportControl();
     try {
-      const res = await activePb.exportAudio(fmt);
-      const u = URL.createObjectURL(res.blob);
-      const outExt = res.ext || res.format || 'wav';
-      exportUrls.set(res.format || fmt, u);
+      const res = await pb.exportAudio(fmt);
+      const u = res && res.blob ? URL.createObjectURL(res.blob) : null;
+      if (gen !== takeGen || activePb !== pb) {
+        if (u) URL.revokeObjectURL(u);
+        return;
+      }
+      if (!u) return;
+      const outKey = res.format || fmt;
+      const outExt = res.ext || outKey || 'wav';
+      setExportUrl(outKey, u);
       if (res.fallback) {
         const msg = $('#msg');
         if (msg) msg.textContent = `${fmtLabel(fmt)} encoding is unavailable in this browser — saved WAV instead.`;
       }
       triggerDownload(u, buildFilename(modelId, createdAt, outExt));
     } catch (err) {
+      if (gen !== takeGen || activePb !== pb) return;
       const msg = $('#msg');
       if (msg) msg.textContent = 'Export error: ' + ((err && err.message) || err);
     } finally {
-      encoding = false;
-      syncExportControl();
+      if (gen === takeGen && activePb === pb && exportState === 'encoding') {
+        encodingFmt = null;
+        exportState = pb.bufferingComplete ? 'ready' : 'cancelled_partial';
+        syncExportControl();
+      }
     }
   };
 
@@ -665,6 +708,8 @@
     // Stop silences playback immediately while letting background synthesis finish.
     if (playback && playback.playing) { stopPlayback(); return; }
     if (go.classList.contains('busy')) return;
+    takeGen++;
+    const gen = takeGen;
     if (activePb) {
       if (typeof activePb.cancel === 'function') activePb.cancel();
       else activePb.stop();
@@ -673,11 +718,9 @@
     }
     clearExportUrls();
     activeTakeMeta = null;
-    exportReady = false;
-    encoding = false;
-    if (exportSplit) exportSplit.hidden = true;
-    dl.hidden = true;
-    dl.removeAttribute('href');
+    encodingFmt = null;
+    exportState = 'idle';
+    syncExportControl();
     if (preview) { preview.hidden = true; previewText.textContent = ''; previewText.removeAttribute('title'); }
     if (player) player.hidden = true;
     const currentTier = tier();
@@ -694,16 +737,18 @@
     if (previewLabel) previewLabel.textContent = activeLang === 'en' ? 'Normalized text' : 'Devanagari preview';
     if (previewText) previewText.lang = activeLang;
     await speak();
+    if (gen !== takeGen) return;
     const pb = playback;
     if (!pb) return;
     activePb = pb;
     activeTakeMeta = { modelId: genSnap.modelId, createdAt: Date.now() };
+    exportState = pb.bufferingComplete ? 'ready' : (pb.synthesizing ? 'buffering' : 'cancelled_partial');
     syncExportControl();
     const norms = [];
     let savedToHistory = false;
     const onBufferingFinished = () => {
-      if (activePb !== pb) return;
-      exportReady = true;
+      if (gen !== takeGen || activePb !== pb) return;
+      if (exportState !== 'encoding') exportState = 'ready';
       if (!savedToHistory) {
         savedToHistory = true;
         const createdAt = Date.now();
@@ -711,7 +756,7 @@
         const wavBlob = typeof pb.wavBlob === 'function' ? pb.wavBlob() : null;
         if (wavBlob) {
           const filename = buildFilename(genSnap.modelId, createdAt, 'wav');
-          if (!exportUrls.has('wav')) exportUrls.set('wav', URL.createObjectURL(wavBlob));
+          if (!exportUrls.has('wav')) setExportUrl('wav', URL.createObjectURL(wavBlob));
           const duration = pb.bufferedDuration || pb.duration || 0;
           if (H) {
             H.add({
@@ -742,13 +787,13 @@
       }
     };
     pb.on('start', () => {
-      if (activePb !== pb) return;
+      if (gen !== takeGen || activePb !== pb) return;
       if (player) player.hidden = false;
       renderPlayer();
       startTick();
     });
     pb.on('chunk', ({ index, total, norm, bufferingComplete }) => {
-      if (activePb !== pb) return;
+      if (gen !== takeGen || activePb !== pb) return;
       if (norm && preview && previewText) {
         norms[index] = String(norm).trim();
         const joined = norms.filter(Boolean).join(' ');
@@ -771,8 +816,9 @@
       renderPlayer();
     });
     pb.on('state', ({ state, bufferingComplete }) => {
-      if (activePb !== pb) return;
+      if (gen !== takeGen || activePb !== pb) return;
       if (bufferingComplete) onBufferingFinished();
+      else if (exportState === 'buffering' && !pb.synthesizing) exportState = 'cancelled_partial';
       if (state === 'playing') {
         playback = pb;
         syncGoButton(true);
@@ -785,11 +831,13 @@
       renderPlayer();
     });
     pb.on('error', () => {
-      if (activePb === pb) {
+      if (gen === takeGen && activePb === pb) {
         stopTick();
         activePb = null;
         activeTakeMeta = null;
-        exportReady = false;
+        encodingFmt = null;
+        clearExportUrls();
+        exportState = 'idle';
         syncExportControl();
       }
     });

@@ -35,7 +35,8 @@ main>section.on { animation:fade var(--slow-effects); }
 #playerToggle { width:52px; }
 #playerToggle:active { width:60px; }
 #playerToggle:active+#playerReplay { width:34px; }
-#dl[aria-disabled=true] { cursor:progress; color:color-mix(in srgb,var(--on-secondary-container) 60%,transparent); }
+.split-btn #dl:disabled,.split-btn #dl[aria-disabled=true] { cursor:not-allowed; opacity:.75; }
+.split-btn #dl.is-buffering { cursor:progress; background:var(--secondary-container); color:color-mix(in srgb,var(--on-secondary-container) 60%,transparent); opacity:1; }
 .deva-preview { padding:8px 6px 2px; color:var(--on-surface-variant); }
 #devaPreviewText { font-size:15px; color:var(--on-surface); overflow-wrap:anywhere; max-height:140px; overflow:auto; }
 .settings { display:grid; gap:12px; padding:12px; }
