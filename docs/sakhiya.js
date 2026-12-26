@@ -126,15 +126,38 @@
     return sents.length ? sents : [para];
   }
 
-  // ---------- text chunking (first chunk is one sentence so speech starts quickly) ----------
-  function chunkText(text) {
+  // ---------- SSML <break time="..." /> parsing ----------
+  var BREAK_MIN_SEC = 0.05;
+  var BREAK_MAX_SEC = 3.0;
+  var BREAK_TAG_RE = /<break\b[^>]*\/>/gi;
+  var BREAK_TIME_ATTR_RE = /\btime\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+  var BREAK_TIME_VAL_RE = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(ms|s)\s*$/i;
+
+  function parseBreakTag(tag) {
+    var attr = BREAK_TIME_ATTR_RE.exec(tag);
+    if (!attr) return null;
+    var rawVal = attr[1] !== undefined ? attr[1] : attr[2];
+    var m = BREAK_TIME_VAL_RE.exec(rawVal);
+    if (!m) return null;
+    var num = parseFloat(m[1]);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    var sec = m[2].toLowerCase() === "ms" ? num / 1000 : num;
+    return Math.min(BREAK_MAX_SEC, Math.max(BREAK_MIN_SEC, sec));
+  }
+
+  function hasBreakTag(text) {
+    BREAK_TAG_RE.lastIndex = 0;
+    return BREAK_TAG_RE.test(text);
+  }
+
+  function chunkPlainText(text, isStart) {
     var out = [], paras = String(text).replace(/\r/g, "").split(/\n+/);
     for (var p = 0; p < paras.length; p++) {
       var para = paras[p].trim(); if (!para) continue;
       var sents = splitSentences(para), cur = "";
       sents = sents.map(function (s) { return s.trim(); }).filter(Boolean);
       for (var i = 0; i < sents.length; i++) {
-        var first = out.length === 0 && !cur;
+        var first = isStart && out.length === 0 && !cur;
         if (cur && (cur.length + sents[i].length > 200)) { out.push({ text: cur, para: false }); cur = ""; }
         cur = cur ? cur + " " + sents[i] : sents[i];
         if (first || cur.length >= 120) { out.push({ text: cur, para: false }); cur = ""; }
@@ -162,6 +185,48 @@
       if (rest) parts.push({ text: rest, para: chunk.para });
       return parts;
     });
+  }
+
+  // ---------- text chunking (first chunk is one sentence so speech starts quickly) ----------
+  function chunkText(text) {
+    var src = String(text).replace(/\r/g, "");
+    if (!hasBreakTag(src)) return chunkPlainText(src, true);
+
+    var tokens = [], lastIdx = 0, match;
+    BREAK_TAG_RE.lastIndex = 0;
+    while ((match = BREAK_TAG_RE.exec(src)) !== null) {
+      if (match.index > lastIdx) {
+        var seg = src.slice(lastIdx, match.index);
+        if (tokens.length && tokens[tokens.length - 1].type === "text") tokens[tokens.length - 1].value += seg;
+        else tokens.push({ type: "text", value: seg });
+      }
+      var sec = parseBreakTag(match[0]);
+      if (sec !== null) {
+        tokens.push({ type: "break", sec: sec });
+      }
+      lastIdx = match.index + match[0].length;
+    }
+    if (lastIdx < src.length) {
+      var tailSeg = src.slice(lastIdx);
+      if (tokens.length && tokens[tokens.length - 1].type === "text") tokens[tokens.length - 1].value += tailSeg;
+      else tokens.push({ type: "text", value: tailSeg });
+    }
+
+    var out = [];
+    for (var t = 0; t < tokens.length; t++) {
+      var tok = tokens[t];
+      if (tok.type === "text") {
+        var pieces = chunkPlainText(tok.value, out.length === 0);
+        for (var k = 0; k < pieces.length; k++) out.push(pieces[k]);
+      } else {
+        if (out.length > 0 && out[out.length - 1].breakAfter === undefined) {
+          out[out.length - 1].breakAfter = tok.sec;
+        } else {
+          out.push({ text: "", para: false, breakAfter: tok.sec });
+        }
+      }
+    }
+    return out;
   }
 
   function trimSilence(w, sr) {   // drop the engine's lead/tail padding; gaps are re-inserted when playing
@@ -361,10 +426,61 @@
     });
   };
 
+  async function speakWithBreaks(voice, raw, o, given) {
+    if (voice._disposed) throw new Error('Voice disposed');
+    const chunks = chunkText(raw);
+    let sampleRate = voice.sampleRate || SR_DEFAULT;
+    if (!chunks.length) {
+      const empty = new Float32Array(0);
+      let emptyUrl = null;
+      return {
+        samples: empty, sampleRate, duration: 0, ms: 0, rtf: 0, normalized: "", phones: "", ignored: given.ignored,
+        blob: function () { return wavBlob(empty, sampleRate); },
+        url: function () { return emptyUrl || (emptyUrl = URL.createObjectURL(wavBlob(empty, sampleRate))); }
+      };
+    }
+    const parts = [], norms = [], phoneParts = [];
+    let totalSamples = 0, totalMs = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      const { samples, sr, gap, norm, ms, phones } = await renderChunk(voice, chunks, i, o, given.speech, -1);
+      sampleRate = sr;
+      if (samples.length || gap > 0) {
+        parts.push({ samples, gap });
+        totalSamples += samples.length + gap;
+      }
+      totalMs += ms || 0;
+      if (norm) norms.push(norm);
+      if (phones) phoneParts.push(phones);
+    }
+    const wav = new Float32Array(totalSamples);
+    let off = 0;
+    for (let k = 0; k < parts.length; k++) {
+      const p = parts[k];
+      if (p.samples.length) {
+        wav.set(p.samples, off);
+        off += p.samples.length;
+      }
+      off += p.gap;
+    }
+    let url = null;
+    return {
+      samples: wav, sampleRate, duration: wav.length / sampleRate, ms: totalMs,
+      rtf: wav.length ? totalMs * sampleRate / (1000 * wav.length) : 0,
+      normalized: norms.join(" "), phones: phoneParts.join(" "), ignored: given.ignored,
+      blob: function () { return wavBlob(wav, sampleRate); },
+      url: function () { return url || (url = URL.createObjectURL(wavBlob(wav, sampleRate))); }
+    };
+  }
+
   /** Synthesise the whole text. Resolves { samples: Float32Array, sampleRate, duration, ms, blob(), url() }. */
   Voice.prototype.speak = function (text, o) {
-    var given = speechOptions(this, o || {});
-    return this._call({ type: "speak", text: String(text), opts: given.speech, group: -1 }).then(function (m) {
+    var opts = o || {};
+    var given = speechOptions(this, opts);
+    var raw = String(text);
+    if (hasBreakTag(raw)) {
+      return speakWithBreaks(this, raw, opts, given);
+    }
+    return this._call({ type: "speak", text: raw, opts: given.speech, group: -1 }).then(function (m) {
       var wav = m.wav, sr = m.sr, url = null;
       return {
         samples: wav, sampleRate: sr, duration: wav.length / sr, ms: m.ms, rtf: wav.length ? m.ms * sr / (1000 * wav.length) : 0, normalized: m.norm, phones: m.phones, ignored: given.ignored,
@@ -407,10 +523,19 @@
 
   /** One piece of the text as sound without the engine's padding, and the length in samples of the pause that follows it. */
   async function renderChunk(voice, chunks, i, o, speech, group) {
-    const m = await voice._call({ type: 'speak', text: chunks[i].text, opts: speech, group });
+    const chunk = chunks[i];
+    const hasBreak = typeof chunk.breakAfter === 'number' && Number.isFinite(chunk.breakAfter) && chunk.breakAfter > 0;
+    if (!chunk.text) {
+      const sr = voice.sampleRate || SR_DEFAULT;
+      const gap = hasBreak ? Math.round(sr * chunk.breakAfter) : 0;
+      return { samples: new Float32Array(0), sr, gap, norm: '', ms: 0, phones: '' };
+    }
+    const m = await voice._call({ type: 'speak', text: chunk.text, opts: speech, group });
     const pause = Number.isFinite(o.pause) ? Math.max(0, o.pause) : 1;
-    const gap = i + 1 === chunks.length ? 0 : Math.round(m.sr * (chunks[i].para ? 0.42 : 0.2) * pause);
-    return { samples: trimSilence(m.wav, m.sr), sr: m.sr, gap, norm: m.norm };
+    const gap = hasBreak
+      ? Math.round(m.sr * chunk.breakAfter)
+      : (i + 1 === chunks.length ? 0 : Math.round(m.sr * (chunk.para ? 0.42 : 0.2) * pause));
+    return { samples: trimSilence(m.wav, m.sr), sr: m.sr, gap, norm: m.norm, ms: m.ms || 0, phones: m.phones };
   }
 
   function audioContext(self) {
@@ -445,9 +570,9 @@
         while (!over && asked < total && ready.length < ahead) {
           const i = asked++, { samples, sr, gap, norm } = await renderChunk(voice, chunks, i, o, speech, group);
           if (over) return;
-          if (samples.length) {
+          if (samples.length || gap > 0) {
             const whole = new Float32Array(samples.length + gap);
-            whole.set(samples);
+            if (samples.length) whole.set(samples);
             ready.push({ index: i, total, text: chunks[i].text, norm, samples: whole, sampleRate: sr, duration: whole.length / sr, pause: gap / sr });
             wake();
           }
@@ -773,7 +898,11 @@
     // Synthesize chunks in the background up to `lookahead` ahead of playback,
     // while keeping at most two active Web Audio nodes scheduled (`nodes.size < 2`).
     const pump = async () => {
-      if (rendering || cancelled || synthDone) return;
+      if (rendering || cancelled) return;
+      if (synthDone) {
+        if (state === 'playing' && !nodes.size && playIndex >= rendered.length) endPlayback();
+        return;
+      }
       rendering = true;
       try {
         while (!cancelled && synthIndex < total && (rendered.length - playIndex < lookahead)) {
@@ -782,7 +911,7 @@
           if (cancelled) return;
           sampleRate = sr;
           bufferedChars += chunk.text.length;
-          if (!samples.length) continue;
+          if (!samples.length && gap <= 0) continue;
           const pcm16 = floatToPcm16(samples, gap);
           const chunkDuration = pcm16.length / sr;
           const entry = {

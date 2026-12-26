@@ -6,6 +6,8 @@ const DEVA_RE = /[\u0900-\u097F]/;
 const EN_TOKEN_RE = /[A-Za-z0-9]/;
 const DRAFT_STORAGE_KEY = "sakhiya-studio-draft-v1";
 const DRAFT_SAVE_DEBOUNCE_MS = 200;
+const BREAK_TAG_RE = /<break\s+time\s*=\s*(?:"\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*"|'\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*')\s*\/>/gi;
+const stripBreakTags = s => String(s || "").replace(BREAK_TAG_RE, "");
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
 let tiersLoaded = false, initialDraft = null, draftSaveTimer = null;
 const PRESETS = [
@@ -221,7 +223,7 @@ function updateLangNotice(forceNoEnglish = false) {
   if (!notice || !ta) return;
   const t = tier();
   const lang = (t && t.lang) || "ne";
-  const cur = ta.value.trim();
+  const cur = stripBreakTags(ta.value).trim();
   const hasDeva = DEVA_RE.test(cur);
   const noEnTokens = cur.length > 0 && !EN_TOKEN_RE.test(cur);
   if (lang === "en" && (hasDeva || (forceNoEnglish && noEnTokens))) {
@@ -408,7 +410,8 @@ async function speak() {
   const text = $("#text").value.trim(); if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
   if (playback && playback.playing) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; return; }
   const activeLang = (tier() && tier().lang) || "ne";
-  if (activeLang === "en" && !EN_TOKEN_RE.test(text)) {
+  const spoken = stripBreakTags(text).trim();
+  if (activeLang === "en" && spoken.length > 0 && !EN_TOKEN_RE.test(spoken)) {
     $("#msg").textContent = "";
     updateLangNotice(true);
     return;
@@ -454,7 +457,8 @@ async function download() {   // full-length WAV, rendered in the worker
   const a = $("#dl"); if (a.dataset.busy) return;
   const text = $("#text").value.trim();
   const activeLang = (tier() && tier().lang) || "ne";
-  if (activeLang === "en" && !EN_TOKEN_RE.test(text)) { updateLangNotice(true); return; }
+  const spoken = stripBreakTags(text).trim();
+  if (activeLang === "en" && spoken.length > 0 && !EN_TOKEN_RE.test(spoken)) { updateLangNotice(true); return; }
   a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
   try { const t = tier(), v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: activeLang }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = makeWavFilename(t && t.id); document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
   catch (e) { $("#msg").textContent = "Error: " + e.message; }
@@ -464,7 +468,7 @@ async function download() {   // full-length WAV, rendered in the worker
 function init() {
   initialDraft = readDraft();
   const hasSavedText = !!(initialDraft && typeof initialDraft.text === "string");
-  const ta = $("#text"), count = () => $("#count").textContent = ta.value.length;
+  const ta = $("#text"), count = () => $("#count").textContent = stripBreakTags(ta.value).length;
   ta.value = hasSavedText ? initialDraft.text : PRESETS[0][1]; count(); ta.oninput = count;
   const examples = $('.examples');
   const clearNotice = $('#clearNotice');

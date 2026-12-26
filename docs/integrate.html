@@ -396,6 +396,12 @@ button.onclick = async () =&gt; {
 <p><code>voice.controls</code> lists what the loaded voice follows, and <code>Sakhiya.models[id].controls</code> does so before you load it. An option it does not follow changes nothing: the SDK says so once in the console and lists it in <code>ignored</code> on the result, the stream or the playback.</p>
 <p><code>lang</code> is <code>&quot;ne&quot;</code>, <code>&quot;en&quot;</code>, <code>&quot;auto&quot;</code> or <code>&quot;ne-en&quot;</code>. <code>&quot;ne&quot;</code> treats everything as Nepali (English words are transliterated). <code>&quot;en&quot;</code> synthesises English text with the English voice (<code>sakhiya-laya-en</code>) or forces English on a bilingual voice. <code>&quot;auto&quot;</code> routes English clauses separately. The bilingual voices (<code>sakhiya-laya-bi</code> and <code>sakhiya-2-lite-bi</code>) tell Nepali and English apart automatically on mixed text by default—passing <code>&quot;ne-en&quot;</code> or <code>&quot;auto&quot;</code> keeps automatic switching, while <code>&quot;ne&quot;</code> or <code>&quot;en&quot;</code> forces one language.</p>
 <p>Text can be Devanagari, Romanized Nepali ("ma ghar jadai chu"), or a mix. Numbers, dates and money are read out in Nepali. Romanized text can load additional transliteration models and the ONNX runtime on first use.</p>
+<h3 id="inline-pauses-ssml-break">Inline pauses (SSML <code>&lt;break&gt;</code>)</h3>
+<p>Insert exact timed pauses anywhere in a script using self-closing SSML break tags in seconds (<code>s</code>) or milliseconds (<code>ms</code>). Tags work in <code>voice.play</code>, <code>voice.speak</code> and <code>voice.stream</code>, are stripped before synthesis, and are preserved in exported WAV, MP3 and Opus files:</p>
+<pre><code class="language-js">voice.play(&#39;आजको मुख्य समाचार। &lt;break time=&quot;1.5s&quot; /&gt; काठमाडौँमा आज मौसम सफा छ।&#39;);
+await voice.speak(&#39;First point. &lt;break time=&quot;750ms&quot; /&gt; Second point.&#39;, { lang: &quot;en&quot; });
+</code></pre>
+<p>Each tag duration is clamped between <code>0.05s</code> and <code>3.0s</code> and is not multiplied by the global <code>pause</code> option, so punctuation pacing and explicit beats stay independent. Leading, trailing, inline and consecutive break tags are supported; malformed break tags are ignored safely.</p>
 <h3 id="other">Other</h3>
 <ul>
 <li><code>voice.stop()</code>: stop the current playback.</li>
