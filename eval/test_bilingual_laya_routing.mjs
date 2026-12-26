@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS = path.join(ROOT, 'docs');
 const FRONTEND_JSON = JSON.parse(fs.readFileSync(path.join(DOCS, 'data', 'frontend.json'), 'utf8'));
-const BI_LEX_GZ = fs.readFileSync(path.join(DOCS, 'data', 'en_lexicon_bi79.tsv.gz'));
+const BI_LEX_GZ = fs.readFileSync(path.join(DOCS, 'data', 'en_lexicon.v1.bin.gz'));
+const BI_LEX_SLX1 = new Uint8Array(zlib.gunzipSync(BI_LEX_GZ));
 const NE_LAYA_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-laya', 'config.json'), 'utf8'));
 const EN_LAYA_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-laya-en', 'config.json'), 'utf8'));
 const SINGLE_GRAPH_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-2', 'config.json'), 'utf8'));
@@ -133,7 +134,7 @@ function makeBi79Config(biSyms, overrides = {}) {
   const mc = {
     async get(url) {
       cacheGets.push(String(url));
-      if (String(url).endsWith('en_lexicon_bi79.tsv.gz')) {
+      if (String(url).endsWith('en_lexicon.v1.bin.gz')) {
         return BI_LEX_GZ.buffer.slice(BI_LEX_GZ.byteOffset, BI_LEX_GZ.byteOffset + BI_LEX_GZ.byteLength);
       }
       return new Uint8Array(8).buffer;
@@ -165,9 +166,9 @@ function makeBi79Config(biSyms, overrides = {}) {
     assert.equal(sw.laya, true);
   }
 
-  assert.equal(env.SK.hasBiEnLexicon(), true, 'Lazy bi79 lexicon should be loaded');
-  assert.ok(cacheGets.some(u => u.endsWith('data/en_lexicon_bi79.tsv.gz')), 'Lexicon must load via window.MC cache when available');
-  assert.equal(cacheGets.filter(u => u.endsWith('data/en_lexicon_bi79.tsv.gz')).length, 1, 'Lexicon should be loaded once and memoized');
+  assert.equal(env.SK.hasBiEnLexicon(), true, 'Lazy lexicon should be loaded');
+  assert.ok(cacheGets.some(u => u.endsWith('data/en_lexicon.v1.bin.gz')), 'Lexicon must load via window.MC cache when available');
+  assert.equal(cacheGets.filter(u => u.endsWith('data/en_lexicon.v1.bin.gz')).length, 1, 'Lexicon should be loaded once and memoized');
 
   // Synthesize a code-switched sentence with a comma-separated English-only clause
   activeCfg = makeBi79Config(biSyms);
@@ -227,7 +228,7 @@ function makeBi79Config(biSyms, overrides = {}) {
     fetchHandler: async (url) => {
       if (url.endsWith('config.json')) return { ok: true, json: async () => activeCfg };
       if (url.endsWith('.onnx') || url.includes('.onnx?')) return { ok: true, arrayBuffer: async () => new Uint8Array(8).buffer };
-      if (url.endsWith('en_lexicon_bi79.tsv.gz')) {
+      if (url.endsWith('en_lexicon.v1.bin.gz')) {
         return await new Promise((resolve) => { resolveSlow = resolve; });
       }
       throw new Error('Unexpected fetch: ' + url);
@@ -268,7 +269,7 @@ function makeBi79Config(biSyms, overrides = {}) {
   let shouldFail = true;
   const { env } = await createEnv({
     fetchHandler: async (url) => {
-      if (url.endsWith('en_lexicon_bi79.tsv.gz')) {
+      if (url.endsWith('en_lexicon.v1.bin.gz')) {
         if (shouldFail) return { ok: false, status: 500 };
         return {
           ok: true,
@@ -278,11 +279,11 @@ function makeBi79Config(biSyms, overrides = {}) {
       throw new Error('Unexpected fetch: ' + url);
     },
   });
-  const ok1 = await env.SK.loadBiEnLexicon('https://example.org/docs/data/en_lexicon_bi79.tsv.gz');
+  const ok1 = await env.SK.loadBiEnLexicon('https://example.org/docs/data/en_lexicon.v1.bin.gz');
   assert.equal(ok1, false);
   assert.equal(env.SK.hasBiEnLexicon(), false);
   shouldFail = false;
-  const ok2 = await env.SK.loadBiEnLexicon('https://example.org/docs/data/en_lexicon_bi79.tsv.gz');
+  const ok2 = await env.SK.loadBiEnLexicon('https://example.org/docs/data/en_lexicon.v1.bin.gz');
   assert.equal(ok2, true);
   assert.equal(env.SK.hasBiEnLexicon(), true);
 }
@@ -294,7 +295,7 @@ function makeBi79Config(biSyms, overrides = {}) {
   const { env, recorded, fetchedUrls } = await createEnv({
     fetchHandler: async (url) => {
       if (url.endsWith('config.json')) return { ok: true, json: async () => activeCfg };
-      if (url.endsWith('en_lexicon.tsv')) return { ok: true, text: async () => 'hello\th ə l ˈoʊ\n' };
+      if (url.endsWith('en_lexicon.v1.bin.gz')) return { ok: true, arrayBuffer: async () => BI_LEX_GZ.buffer.slice(BI_LEX_GZ.byteOffset, BI_LEX_GZ.byteOffset + BI_LEX_GZ.byteLength) };
       return { ok: true, arrayBuffer: async () => new Uint8Array(8).buffer };
     },
   });
@@ -303,7 +304,7 @@ function makeBi79Config(biSyms, overrides = {}) {
   const swNe = new env.SakhiyaWeb();
   await swNe.init('tiny', 'models/sakhiya-laya/');
   assert.equal(swNe.bi, false, 'sakhiya-laya must remain non-bilingual');
-  assert.equal(fetchedUrls.some(u => u.includes('en_lexicon_bi79')), false, 'Nepali LayaSF must not fetch bi79 lexicon');
+  assert.equal(fetchedUrls.some(u => u.includes('en_lexicon')), false, 'Nepali LayaSF must not fetch English lexicon');
   recorded.length = 0;
   await swNe.say('नमस्ते, नेपाल सुन्दर छ।', { eval_clean: true });
   const neMap = new Map(NE_LAYA_CFG.symbols.map((s, i) => [s, i]));
@@ -315,7 +316,7 @@ function makeBi79Config(biSyms, overrides = {}) {
   const swEn = new env.SakhiyaWeb();
   await swEn.init('tiny', 'models/sakhiya-laya-en/');
   assert.equal(swEn.bi, false, 'sakhiya-laya-en must remain English-only');
-  assert.equal(fetchedUrls.some(u => u.includes('en_lexicon_bi79')), false, 'English LayaSF must not fetch bi79 lexicon');
+  assert.equal(fetchedUrls.some(u => u.includes('en_lexicon.v1.bin.gz')), true, 'English LayaSF must fetch unified en_lexicon.v1.bin.gz');
   recorded.length = 0;
   await swEn.say('Hello world.', { eval_clean: true });
   const enMap = new Map(EN_LAYA_CFG.symbols.map((s, i) => [s, i]));
@@ -327,7 +328,7 @@ function makeBi79Config(biSyms, overrides = {}) {
   await swSg.init('tiny', 'models/sakhiya-2/');
   assert.equal(swSg.bi, false, 'sakhiya-2 (61-symbol single-graph) must remain non-bilingual');
   assert.equal(swSg.laya, false);
-  assert.equal(fetchedUrls.some(u => u.includes('en_lexicon_bi79')), false, 'Single-graph Nepali must not fetch bi79 lexicon');
+  assert.equal(fetchedUrls.some(u => u.includes('en_lexicon_bi79')), false, 'Single-graph Nepali must not fetch legacy bi79 lexicon');
 }
 
 // 6. Verify 15-prompt benchmark OOV rate drops from >50% to <10% with en_lexicon_bi79.tsv.gz
@@ -349,11 +350,13 @@ function makeBi79Config(biSyms, overrides = {}) {
     'Artificial intelligence, machine learning, and speech synthesis work offline.',
     'नमस्ते, please verify your credentials, त्यसपछि dashboard खुल्नेछ।',
   ];
-  const rawTsv = zlib.gunzipSync(BI_LEX_GZ).toString('utf8');
   const loadedSet = new Set();
-  for (const line of rawTsv.split(/\r?\n/)) {
-    const tab = line.indexOf('\t');
-    if (tab > 0) loadedSet.add(line.slice(0, tab));
+  for (let i = 5; i < BI_LEX_SLX1.length;) {
+    let tab = i;
+    while (tab < BI_LEX_SLX1.length && BI_LEX_SLX1[tab] !== 9) tab++;
+    if (tab > i) loadedSet.add(Buffer.from(BI_LEX_SLX1.subarray(i, tab)).toString('utf8'));
+    while (tab < BI_LEX_SLX1.length && BI_LEX_SLX1[tab] !== 10) tab++;
+    i = tab + 1;
   }
   const { env } = await createEnv();
   const vocaSrc = fs.readFileSync(path.join(DOCS, 'voca_frontend.js'), 'utf8');
@@ -400,9 +403,8 @@ function makeBi79Config(biSyms, overrides = {}) {
     }
   }
 
-  // Load full bi79 CMUdict lexicon and verify all bi81 & ne61 vectors
-  const rawTsv = zlib.gunzipSync(BI_LEX_GZ).toString('utf8');
-  env.SK.setBiEnLexicon(rawTsv);
+  // Load full SLX1 CMUdict lexicon and verify all bi81 & ne61 vectors
+  env.SK.setEnLexicon(BI_LEX_SLX1);
 
   for (const group of ['bi81_plural_acronyms', 'bi81_possessive_acronyms', 'bi81_lowercase_us_is_controls']) {
     for (const item of vectors[group]) {
@@ -440,7 +442,7 @@ function makeBi79Config(biSyms, overrides = {}) {
   }
 
   // After external lexicon loads
-  env.SK.setBiEnLexicon(zlib.gunzipSync(BI_LEX_GZ).toString('utf8'));
+  env.SK.setEnLexicon(BI_LEX_SLX1);
   for (const [text, wantSym] of [
     ['A', ['<s>', 'eɪ', '</s>']],
     ['letter A', ['<s>', 'l', 'ɛ', 't̪', 'ə', 'ɹ', '|', 'eɪ', '</s>']],
@@ -462,7 +464,7 @@ function makeBi79Config(biSyms, overrides = {}) {
 {
   const { env } = await createEnv();
   const biSyms = env.SK.BILINGUAL_SYMBOLS;
-  env.SK.setBiEnLexicon(zlib.gunzipSync(BI_LEX_GZ).toString('utf8'));
+  env.SK.setEnLexicon(BI_LEX_SLX1);
   const read = (text, lang) => Array.from(env.SK.vocaSymbolsBi(text, lang, biSyms).sym).join(' ');
   for (const [marked, plain] of [
     ['He said "inner city" and "city centre".', 'He said inner city and city centre.'],

@@ -96,16 +96,86 @@ def _stressed(phones):
     return out
 
 
-def nepali_text(text):
+_BI_EN_DIGIT = re.compile(r"[0-9]")
+_BI_NE_UNITS = {
+    "km/h": "किलोमिटर प्रति घण्टा", "m/s": "मिटर प्रति सेकेन्ड",
+    "mg": "मिलिग्राम", "kg": "किलोग्राम", "g": "ग्राम", "ml": "मिलिलिटर",
+    "km": "किलोमिटर", "cm": "सेन्टिमिटर", "mm": "मिलिमिटर",
+    "tb": "टिबी", "gb": "जिबी", "mb": "एमबी", "kb": "केबी",
+    "ghz": "गिगाहर्ज", "mhz": "मेगाहर्ज", "khz": "किलोहर्ज", "hz": "हर्ज",
+}
+_BI_NE_UNIT_RX = re.compile(
+    r"([0-9०-९][0-9०-९.,]*)\s*(km/h|m/s|ghz|mhz|khz|hz|mg|kg|ml|km|cm|mm|tb|gb|mb|kb|g)(?![A-Za-z0-9])",
+    re.I,
+)
+_LATIN_SLASH = re.compile(r"(?<![\\/.:])\b([A-Za-z]+)/([A-Za-z]+)\b(?![/.:])")
+_LATIN_AMP = re.compile(r"(?<=[A-Za-z])\s*&\s*(?=[A-Za-z])")
+
+
+def _expand_bi_numbers(text):
+    """Expand numbers in bilingual text: English stretches via english.normalize, Nepali via expand_numbers."""
+    if not _BI_EN_DIGIT.search(text) or not _LATIN.search(text):
+        return expand_numbers(text)
+
+    def _ne_unit_repl(m):
+        n, unit = m.group(1), m.group(2)
+        before = re.search(r"[A-Za-z\u0900-\u097F][^\sA-Za-z\u0900-\u097F]*\s*$", text[:m.start()])
+        nepali = bool(_DEVA_DIGIT.search(n)) or (bool(_DEVA.search(before.group(0))) if before else bool(_DEVA.search(text)))
+        return (n + " " + _BI_NE_UNITS[unit.lower()]) if (nepali and unit != "G") else m.group(0)
+
+    toks = _BI_NE_UNIT_RX.sub(_ne_unit_repl, text).split()
+    kinds = []
+    for tok in toks:
+        has_deva = bool(_DEVA.search(tok) or _DEVA_DIGIT.search(tok))
+        lat = re.findall(r"[A-Za-z][A-Za-z'\-]*", tok)
+        has_ne = has_deva or any(roman.is_nepali([w.lower()]) for w in lat)
+        has_en = any(not roman.is_nepali([w.lower()]) and (english.known(w.lower()) or bool(re.fullmatch(r"[A-Z]{2,5}(?:'s|s)?", w))) for w in lat)
+        if has_en and not has_ne:
+            kinds.append("en")
+        elif has_ne and not has_en:
+            kinds.append("ne")
+        elif has_en and has_ne:
+            kinds.append("ne" if has_deva else "en")
+        else:
+            kinds.append("")
+    assigned = []
+    for i, k in enumerate(kinds):
+        if k:
+            assigned.append(k)
+            continue
+        best, best_d = "", 10**9
+        for j, kj in enumerate(kinds):
+            if kj and abs(j - i) < best_d:
+                best, best_d = kj, abs(j - i)
+        assigned.append(best or "ne")
+    out, i = [], 0
+    while i < len(toks):
+        j = i
+        while j < len(toks) and assigned[j] == assigned[i]:
+            j += 1
+        seg = " ".join(toks[i:j])
+        if assigned[i] == "en" and _BI_EN_DIGIT.search(seg):
+            seg = english.normalize(seg)
+        else:
+            seg = expand_numbers(seg)
+        out.append(seg)
+        i = j
+    return " ".join(out)
+
+
+def nepali_text(text, bilingual=False):
     """Digits, signs and abbreviations written out."""
     t = text.replace("\u200d", "").replace("\u200c", "").replace("\u2212", "-")
-    t = expand_numbers(t)
+    t = _expand_bi_numbers(t) if bilingual else expand_numbers(t)
     if "." in t:
         for rx, by in _ABBREVIATIONS:
             t = rx.sub(by + " ", t)
         t = _DOTTED.sub(lambda m: m.group(0).replace(".", ""), t)
         t = english._INNER_DOT.sub(" डट ", t)
     t = _JOIN.sub(" ", t)
+    t = _LATIN_SLASH.sub(r"\1 \2", t)
+    if bilingual:
+        t = _LATIN_AMP.sub(" and ", t)
     return (
         t.replace("%", " प्रतिशत ")
         .replace("&", " र ")
@@ -131,7 +201,7 @@ def _latin_name(w):
 
 def _nepali_phones(text, latin_is_nepali=False, bilingual=False):
     """[(phone, stress)] of a clause in the Nepali or unified bi81 voice, words joined with |."""
-    text = nepali_text(text)
+    text = nepali_text(text, bilingual=bilingual)
     items = [(m.group(0), m.start(), m.end()) for m in _ITEM.finditer(text)]
     words = ["" if _LATIN.match(w) else w for w, _, _ in items]
     out = []
@@ -140,18 +210,25 @@ def _nepali_phones(text, latin_is_nepali=False, bilingual=False):
         said = w if words[i] else english.sense(w, items[i - 1][0] if i else "", items[i + 1][0] if items[i + 1:] else "")
         if words[i]:
             near = [words[j] if 0 <= j < len(words) else "" for j in (i - 1, i + 1, i - 2, i + 2)]
-            seq = _stressed(context_phones(w, list(_nepali_word(w)), *near))
+            seqs = [_stressed(context_phones(w, list(_nepali_word(w)), *near))]
         elif latin_is_nepali and not roman.is_english(w):
-            seq = _stressed(list(_nepali_word(roman.to_devanagari(w))))
+            seqs = [_stressed(list(_nepali_word(roman.to_devanagari(w))))]
         elif bilingual:
-            seq = _latin_name(w) or english.bi81_phones(english.word(said))
+            name_seq = _latin_name(w)
+            if name_seq:
+                seqs = [name_seq]
+            elif "-" in w and not english.look_up(w.lower()):
+                seqs = [english.bi81_phones(english.word(p)) for p in w.split("-") if p]
+            else:
+                seqs = [english.bi81_phones(english.word(said))]
         else:
-            seq = _latin_name(w) or english.nepali_word(said)
-        if not seq:
-            continue
-        if out and not glued:
-            out.append(("|", 0))
-        out += seq
+            seqs = [_latin_name(w) or english.nepali_word(said)]
+        for k, seq in enumerate(seqs):
+            if not seq:
+                continue
+            if out and not (glued and k == 0):
+                out.append(("|", 0))
+            out += seq
     return out
 
 

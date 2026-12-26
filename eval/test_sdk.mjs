@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import zlib from 'node:zlib';
 import { setImmediate as flush } from 'node:timers/promises';
 
 const source = name => readFileSync(new URL('../docs/' + name, import.meta.url), 'utf8');
@@ -526,36 +527,33 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
   lexEnv.window = lexEnv;
   lexEnv.SK = { F: { symbols: [] }, normalize: s => s, wordToPhones: () => [] };
   vm.runInContext(source('voca_frontend.js'), lexEnv, { filename: 'voca_frontend.js' });
-  const ok = await lexEnv.SK.loadEnLexicon('https://example.org/data/en_lexicon.tsv');
+  const ok = await lexEnv.SK.loadEnLexicon('https://example.org/data/en_lexicon.v1.bin.gz');
   assert.equal(ok, true, 'loadEnLexicon should succeed via window.MC.get');
-  assert.deepEqual(mcUrls, ['https://example.org/data/en_lexicon.tsv']);
+  assert.deepEqual(mcUrls, ['https://example.org/data/en_lexicon.v1.bin.gz']);
 
-  // 2. Load full en_lexicon.tsv and verify 0 spurious post-punctuation <sp>, abbreviations, and acronyms
-  const enLexText = source('data/en_lexicon.tsv');
-  assert.ok(SK.setEnLexicon(enLexText) > 100000, 'en_lexicon.tsv should load >100k entries');
+  // 2. Load full en_lexicon.v1.bin.gz (SLX1 binary) and verify 0 spurious post-punctuation <sp>, abbreviations, and acronyms
+  const enLexGz = readFileSync(new URL('../docs/data/en_lexicon.v1.bin.gz', import.meta.url));
+  assert.ok(enLexGz.byteLength < 1024 * 1024, `en_lexicon.v1.bin.gz must be < 1 MB (got ${enLexGz.byteLength})`);
+  const enLexBin = new Uint8Array(zlib.gunzipSync(enLexGz));
+  assert.ok(SK.setEnLexicon(enLexBin) > 1000000, 'en_lexicon.v1.bin.gz should load SLX1 binary (>1MB unpacked)');
 
-  // 2b. The packed dictionary gives the same phonemes as the .tsv, and the .tsv is read where the packed one cannot be
+  // 2b. Verify loadEnLexicon decompresses en_lexicon.v1.bin.gz via window.MC.get and matches direct setEnLexicon
   {
-    const packUrl = 'https://example.org/data/en_lexicon.bin.gz', tsvUrl = 'https://example.org/data/en_lexicon.tsv';
-    const open = async (extra, packed = readFileSync(new URL('../docs/data/en_lexicon.bin.gz', import.meta.url))) => {
-      const urls = [];
-      const env = vm.createContext({ console, URL, TextDecoder, ...extra,
-        MC: { async get(u) { urls.push(u); if (u === packUrl && !packed) throw new Error('HTTP 404'); return u === packUrl ? packed : new TextEncoder().encode(enLexText); } } });
-      env.window = env;
-      env.SK = { F: { symbols: [] }, normalize: s => s, wordToPhones: () => [] };
-      vm.runInContext(source('voca_frontend.js'), env, { filename: 'voca_frontend.js' });
-      assert.equal(await env.SK.loadEnLexicon(tsvUrl), true);
-      return { urls, say: w => { const v = env.SK.vocaSymbolsEn(w); return v.sym.join(' ') + Array.from(v.stress).join(''); } };
-    };
-    const modern = { DecompressionStream, Response };
-    const small = await open(modern), old = await open({}), missing = await open(modern, null), broken = await open(modern, Buffer.from('not gzip'));
-    assert.deepEqual(small.urls, [packUrl], 'only the packed dictionary is downloaded');
-    assert.deepEqual(old.urls, [tsvUrl], 'a browser that cannot unpack reads the .tsv');
-    assert.deepEqual(missing.urls, [packUrl, tsvUrl]);
-    assert.deepEqual(broken.urls, [packUrl, tsvUrl]);
-    const words = enLexText.split('\n').filter(Boolean).map(l => l.split('\t')[0]);
-    const some = words.filter((_, i) => i % 40 === 0).concat(words[0], words.at(-1), "we're", "didn't", 'fifteen', 'really', 'colonel', 'psychology', 'zzxqv', 'walked', 'readings');
-    for (const w of some) for (const other of [small, missing, broken]) assert.equal(other.say(w), old.say(w), w);
+    const packUrl = 'https://example.org/data/en_lexicon.v1.bin.gz';
+    const urls = [];
+    const env = vm.createContext({
+      console, URL, TextDecoder, DecompressionStream, Response,
+      MC: { async get(u) { urls.push(u); return enLexGz.buffer.slice(enLexGz.byteOffset, enLexGz.byteOffset + enLexGz.byteLength); } },
+    });
+    env.window = env;
+    env.SK = { F: { symbols: [] }, normalize: s => s, wordToPhones: () => [] };
+    vm.runInContext(source('voca_frontend.js'), env, { filename: 'voca_frontend.js' });
+    assert.equal(await env.SK.loadEnLexicon(packUrl), true);
+    assert.deepEqual(urls, [packUrl], 'only en_lexicon.v1.bin.gz is downloaded');
+    const say = (ctx, w) => { const v = ctx.vocaSymbolsEn(w); return v.sym.join(' ') + Array.from(v.stress).join(''); };
+    for (const w of ["we're", "didn't", 'fifteen', 'really', 'colonel', 'psychology', 'zzxqv', 'walked', 'readings']) {
+      assert.equal(say(env.SK, w), say(SK, w), w);
+    }
   }
 
   // "no." is "number" only before a number

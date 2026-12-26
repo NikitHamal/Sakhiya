@@ -40,8 +40,11 @@ def gold():
 
 
 def website():
+    import gzip
     words = sorted(set(json.loads((DOCS / "data/frontend.json").read_text(encoding="utf-8"))["ne"].values()))
-    en = [w.split("\t")[0] for w in (DOCS / "data/en_lexicon.tsv").read_text(encoding="utf-8").splitlines()]
+    with gzip.open(DOCS / "data/en_lexicon.v1.bin.gz", "rb") as f:
+        assert f.readline() == b"SLX1\n"
+        en = [line.split(b"\t", 1)[0].decode("utf-8") for line in f if b"\t" in line]
     random.Random(1).shuffle(en)
     en = [w for w in en if w[-1] != "'"][:4000]  # an apostrophe at the end is a quotation mark
     with tempfile.TemporaryDirectory() as d:

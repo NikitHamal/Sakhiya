@@ -68,7 +68,7 @@
     if (!/[A-Za-z]/.test(t)) return SK.normalize(t, lang);
     if (lang.startsWith("thr")) t = t.replace(/[A-Za-z][A-Za-z'~]*/g, m => SK.strong(m, lang) ?? m);
     if (SK.englishToDeva && /[A-Za-z]/.test(t)) {
-      if (SK.needsEnglish(t)) await SK.loadEnLexicon((self.SAKHIYA_BASE || "") + "data/en_lexicon.tsv");
+      if (SK.needsEnglish(t)) await SK.loadEnLexicon((self.SAKHIYA_BASE || "") + "data/en_lexicon.v1.bin.gz");
       t = SK.englishToDeva(t);
     }
     if (/[A-Za-z]/.test(t)) {

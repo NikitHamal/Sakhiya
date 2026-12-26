@@ -80,14 +80,38 @@ def tidy():
 
 
 def english():
+    import gzip
     symbols = json.loads((DOCS / "models/sakhiya-laya-en/config.json").read_text(encoding="utf-8"))["symbols"]
     js = (DOCS / "voca_frontend.js").read_text(encoding="utf-8")
     raw = js[js.index("const RAW_EN76_LEX = ") + len("const RAW_EN76_LEX = "):]
     raw = raw[: raw.index("};") + 1]
-    lex = json.loads(subprocess.check_output(["node", "-e", f"console.log(JSON.stringify({raw}))"]))
-    for line in (DOCS / "data/en_lexicon.tsv").read_text(encoding="utf-8").splitlines():
-        w, p = line.split("\t")[:2]
+    raw_lex = json.loads(subprocess.check_output(["node", "-e", f"console.log(JSON.stringify({raw}))"]))
+    # Decode SLX1 binary lexicon (docs/data/en_lexicon.v1.bin.gz) matching lookupEn76 precedence:
+    # EN76_LEX_OVERRIDES > en_lexicon.v1.bin.gz > RAW_EN76_LEX
+    lex = {}
+    with gzip.open(DOCS / "data/en_lexicon.v1.bin.gz", "rb") as f:
+        header = f.readline()
+        assert header == b"SLX1\n", f"unexpected SLX1 header: {header!r}"
+        for line in f:
+            line = line.rstrip(b"\n")
+            if not line or b"\t" not in line:
+                continue
+            w_b, p_b = line.split(b"\t", 1)
+            w = w_b.decode("utf-8").lower()
+            toks = []
+            for byte in p_b:
+                code = byte - 32
+                st = code // 60
+                sym_id = 17 + (code - st * 60)
+                ph = symbols[sym_id]
+                toks.append(("ˈ" if st == 1 else "ˌ" if st == 2 else "") + ph)
+            lex[w] = " ".join(toks)
+    for w, p in raw_lex.items():
         lex.setdefault(w.lower(), p)
+    m_ov = re.search(r"for \(const \[k, spec\] of Object\.entries\((\{[^\n]+\})\)\) EN76_LEX_OVERRIDES\[k\]", js)
+    if m_ov:
+        for w, p in json.loads(m_ov.group(1)).items():
+            lex[w.lower()] = p
     used = sorted({t.lstrip("ˈˌ") for p in lex.values() for t in p.split()} & set(symbols), key=symbols.index)
     assert 0x21 + 3 * len(used) < 256
     rows = []

@@ -145,6 +145,7 @@ def normalize(text):
     if _HAS_DIGIT(t):
         for rx, by in _DIGIT_RULES:
             t = rx.sub(by, t)
+    t = re.sub(r"(?<![\\/.:])\b([A-Za-z]+)/([A-Za-z]+)\b(?![/.:])", r"\1 \2", t)
     return t.replace("#", " hash ").replace("\\", " backslash ").replace("/", " slash ")
 
 
@@ -415,14 +416,17 @@ def phonemize(text):
             spaced = True
             continue
         if t in ("a", "A") and tokens[i + 1:] and tokens[i + 1] not in PUNCTUATION and (t == "a" or not i or tokens[i - 1] in PUNCTUATION):
-            seq = (("ə", 0),)  # an article; anywhere else it is the letter
+            parts = [(("ə", 0),)]  # an article; anywhere else it is the letter
+        elif "-" in t and not look_up(t.lower()):
+            parts = [word(p) for p in t.split("-") if p]
         else:
-            seq = word(sense(t, tokens[i - 1] if i else "", tokens[i + 1] if tokens[i + 1:] else ""))
-        if seq:
-            if not spaced:
-                out.append(("<sp>", 0))
-            out += seq
-            spaced = False
+            parts = [word(sense(t, tokens[i - 1] if i else "", tokens[i + 1] if tokens[i + 1:] else ""))]
+        for seq in parts:
+            if seq:
+                if not spaced:
+                    out.append(("<sp>", 0))
+                out += seq
+                spaced = False
     return out
 
 
