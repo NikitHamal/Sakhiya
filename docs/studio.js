@@ -350,6 +350,7 @@
     });
     syncControlCapabilities();
     updateLangNotice();
+    if (typeof flushDraftSave === 'function') flushDraftSave();
     setSidebarTab('settings');
     if (ta) ta.focus();
     announceHistoryStatus(`Restored text and settings from ${take.modelLabel || take.modelId}.`);

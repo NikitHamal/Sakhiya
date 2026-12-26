@@ -44,6 +44,10 @@
         <button type="button" id="clearText" class="icon-btn xs" aria-label="Clear text" title="Clear text"><span class="ms i-delete" aria-hidden="true"></span></button>
       </div>
       <textarea id="text" lang="ne" rows="5" spellcheck="false" placeholder="यहाँ नेपाली लेख्नुहोस्…" aria-label="Text to speak"></textarea>
+      <div class="clear-notice" id="clearNotice" role="status" aria-live="polite" hidden>
+        <p id="clearNoticeText">Text cleared.</p>
+        <button class="btn xs tonal" id="undoClear" type="button"><span class="ms i-undo" aria-hidden="true"></span>Undo</button>
+      </div>
       <div class="lang-notice" id="langNotice" role="status" aria-live="polite" hidden>
         <p id="langNoticeText">Sakhiya Laya EN speaks English text. Your Nepali draft is preserved.</p>
         <button class="btn xs tonal" id="switchNeVoice" type="button">Switch to Nepali voice</button>

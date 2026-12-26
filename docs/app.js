@@ -4,7 +4,10 @@ const st = { tier: "sakhiya-laya" };
 const lastTierByLang = { ne: "sakhiya-laya", en: "sakhiya-laya-en" };
 const DEVA_RE = /[\u0900-\u097F]/;
 const EN_TOKEN_RE = /[A-Za-z0-9]/;
+const DRAFT_STORAGE_KEY = "sakhiya-studio-draft-v1";
+const DRAFT_SAVE_DEBOUNCE_MS = 200;
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
+let tiersLoaded = false, initialDraft = null, draftSaveTimer = null;
 const PRESETS = [
 ["Greeting", "नमस्ते! म सखिया हुँ। आज तपाईंको दिन कस्तो बित्यो? आफ्नो मनपर्ने कथा यहाँ लेख्नुहोस् र मेरो आवाजमा सुन्नुहोस्।", "ne"],
 ["Romanized Nepali", "namaste, tapai lai kasto chha? ma aaja ghar jadai chhu.", "ne"],
@@ -77,6 +80,77 @@ const resetSliders = () => {
     $("#v_" + k).textContent = (+r.value).toFixed(2) + u;
   });
 };
+
+/* ---- studio draft persistence ---- */
+function readDraft() {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage) return null;
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const out = {};
+    if (typeof parsed.text === "string") out.text = parsed.text;
+    if (typeof parsed.tier === "string" && parsed.tier) out.tier = parsed.tier;
+    if (parsed.sliders && typeof parsed.sliders === "object" && !Array.isArray(parsed.sliders)) {
+      const sliders = {};
+      SLIDERS.forEach(([k, , lo, hi]) => {
+        const val = parsed.sliders[k];
+        if (typeof val === "number" && Number.isFinite(val)) {
+          sliders[k] = Math.max(lo, Math.min(hi, val));
+        }
+      });
+      out.sliders = sliders;
+    }
+    return out;
+  } catch (_) {
+    return null;
+  }
+}
+function saveDraft() {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage) return;
+    const ta = $("#text");
+    const sliders = {};
+    SLIDERS.forEach(([k, , lo, hi]) => {
+      const r = $("#r_" + k);
+      if (!r) return;
+      const num = Number(r.value);
+      if (Number.isFinite(num)) sliders[k] = Math.max(lo, Math.min(hi, num));
+    });
+    const payload = {
+      text: ta ? ta.value : "",
+      tier: tiersLoaded ? st.tier : ((initialDraft && initialDraft.tier) || st.tier),
+      sliders
+    };
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload));
+  } catch (_) {}
+}
+function scheduleDraftSave() {
+  if (draftSaveTimer) clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(() => {
+    draftSaveTimer = null;
+    saveDraft();
+  }, DRAFT_SAVE_DEBOUNCE_MS);
+}
+function flushDraftSave() {
+  if (draftSaveTimer) {
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = null;
+  }
+  saveDraft();
+}
+function applySavedSliders(sliders) {
+  if (!sliders || typeof sliders !== "object") return;
+  SLIDERS.forEach(([k, , lo, hi, , , u]) => {
+    const val = sliders[k];
+    if (typeof val !== "number" || !Number.isFinite(val)) return;
+    const clamped = Math.max(lo, Math.min(hi, val));
+    const r = $("#r_" + k), v = $("#v_" + k);
+    if (r) r.value = String(clamped);
+    if (v) v.textContent = clamped.toFixed(2) + u;
+  });
+}
 
 /* ---- models kept on this device ---- */
 const tierPrefixes = t => {
@@ -177,6 +251,7 @@ function selectTier(id, opts = {}) {
   put("#mdl", voiceTier === t.id ? t.label + " ready" : "");
   syncControlCapabilities();
   syncTierLang(t, opts);
+  if (!opts.skipSave) flushDraftSave();
   return t;
 }
 
@@ -365,27 +440,53 @@ async function download() {   // full-length WAV, rendered in the worker
 }
 
 function init() {
+  initialDraft = readDraft();
+  const hasSavedText = !!(initialDraft && typeof initialDraft.text === "string");
   const ta = $("#text"), count = () => $("#count").textContent = ta.value.length;
-  ta.value = PRESETS[0][1]; count(); ta.oninput = count;
+  ta.value = hasSavedText ? initialDraft.text : PRESETS[0][1]; count(); ta.oninput = count;
   const examples = $('.examples');
+  const clearNotice = $('#clearNotice');
+  const undoClearBtn = $('#undoClear');
+  let undoSnapshot = null;
+  const showClearBanner = () => { if (clearNotice) clearNotice.hidden = false; };
+  const hideClearBanner = () => { if (clearNotice) clearNotice.hidden = true; };
   const replaceText = text => {
     stopPlayback();
-    ta.value = text;
-    ta.dispatchEvent(new Event('input'));
     examples.open = false;
+    let sawInput = false;
+    const onInput = () => { sawInput = true; };
+    ta.addEventListener('input', onInput);
     ta.focus();
+    if (typeof ta.select === 'function') ta.select();
+    else if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(0, ta.value.length);
+    let inserted = false;
+    if (typeof document.execCommand === 'function') {
+      try {
+        inserted = !!document.execCommand('insertText', false, text);
+      } catch (_) {
+        inserted = false;
+      }
+    }
+    if (!inserted || ta.value !== text) {
+      ta.value = text;
+    }
+    if (typeof ta.removeEventListener === 'function') ta.removeEventListener('input', onInput);
+    if (!sawInput) ta.dispatchEvent(new Event('input'));
   };
   const P = $('#presets');
   PRESETS.forEach(([name, text, presetLang]) => {
     const button = el('button', 'opt', name);
     button.type = 'button';
     button.onclick = () => {
+      const prev = ta.value;
+      if (prev && prev !== text) undoSnapshot = prev;
       const targetLang = presetLang === 'en' ? 'en' : 'ne';
       const curTier = tier();
       if (curTier && (curTier.lang || 'ne') !== targetLang) {
         selectTier(lastTierForLang(targetLang), { preserveText: true });
       }
       replaceText(text);
+      flushDraftSave();
     };
     P.appendChild(button);
   });
@@ -402,8 +503,11 @@ function init() {
     tryEnBtn.onclick = () => {
       const enSample = PRESETS.find(p => p[2] === 'en');
       if (enSample) {
+        const prev = ta.value;
+        if (prev && prev !== enSample[1]) undoSnapshot = prev;
         $('#msg').textContent = '';
         replaceText(enSample[1]);
+        flushDraftSave();
       }
     };
   }
@@ -413,10 +517,37 @@ function init() {
       $('#go').click();
     }
   });
-  ta.addEventListener('input', () => { $('#msg').textContent = ''; updateLangNotice(); });
-  $('#clearText').onclick = () => replaceText('');
-  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "slider-row", `<label for="r_${k}">${n}</label><span class="m3-slider"><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}"></span><b id="v_${k}">${def}${u}</b>`); $("#primarySliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
-  $("#reset").onclick = resetSliders; resetSliders();
+  ta.addEventListener('input', () => {
+    $('#msg').textContent = '';
+    hideClearBanner();
+    updateLangNotice();
+    scheduleDraftSave();
+  });
+  $('#clearText').onclick = () => {
+    const prev = ta.value;
+    if (!prev) { ta.focus(); return; }
+    undoSnapshot = prev;
+    replaceText('');
+    flushDraftSave();
+    showClearBanner();
+  };
+  if (undoClearBtn) {
+    undoClearBtn.onclick = () => {
+      if (undoSnapshot === null) return;
+      const restored = undoSnapshot;
+      undoSnapshot = null;
+      hideClearBanner();
+      replaceText(restored);
+      flushDraftSave();
+    };
+  }
+  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "slider-row", `<label for="r_${k}">${n}</label><span class="m3-slider"><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}"></span><b id="v_${k}">${def}${u}</b>`); $("#primarySliders").appendChild(w); w.querySelector("input").oninput = e => { $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; flushDraftSave(); }; });
+  $("#reset").onclick = () => { resetSliders(); flushDraftSave(); };
+  resetSliders();
+  if (initialDraft && initialDraft.sliders) applySavedSliders(initialDraft.sliders);
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("pagehide", flushDraftSave);
+  }
   $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
   $("#clearModels").onclick = async () => { if (window.MC) { await MC.clear(); renderStorage(); } };
   fetch("tiers.json").then(r => r.json()).then(j => {
@@ -440,7 +571,14 @@ function init() {
         artifacts: { gguf_file: t.gguf_file ?? null, parts: t.parts ?? null }
       }));
     }
-    renderTiers(); renderStorage(); Sakhiya.warm(st.tier);
+    tiersLoaded = true;
+    if (initialDraft && initialDraft.tier && TIERS.some(t => t.id === initialDraft.tier)) {
+      st.tier = initialDraft.tier;
+    }
+    renderTiers();
+    syncTierLang(tier(), { preserveText: true });
+    renderStorage();
+    Sakhiya.warm(st.tier);
   }).catch(() => { $("#msg").textContent = "Could not load the model list."; });
 }
 init();
