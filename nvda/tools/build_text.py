@@ -3,6 +3,7 @@
 nepali.py is taken from the G2P the voices were trained with (sakhiya/g2p.py and sakhiya/voca/frontend.py), plus the
 words the website added later. english.lex holds the website's English lexicon, one byte per phone, sorted.
 """
+import gzip
 import importlib
 import json
 import re
@@ -85,9 +86,23 @@ def english():
     raw = js[js.index("const RAW_EN76_LEX = ") + len("const RAW_EN76_LEX = "):]
     raw = raw[: raw.index("};") + 1]
     lex = json.loads(subprocess.check_output(["node", "-e", f"console.log(JSON.stringify({raw}))"]))
-    for line in (DOCS / "data/en_lexicon.tsv").read_text(encoding="utf-8").splitlines():
-        w, p = line.split("\t")[:2]
-        lex.setdefault(w.lower(), p)
+    raw_bin = gzip.decompress((DOCS / "data/en_lexicon.v2.bin.gz").read_bytes())
+    assert raw_bin.startswith(b"SLX1\n"), "en_lexicon.v2.bin.gz must be SLX1 format"
+    for row in raw_bin[5:].splitlines():
+        if b"\t" not in row:
+            continue
+        w_bytes, code_bytes = row.split(b"\t", 1)
+        w = w_bytes.decode("ascii").lower()
+        if w in lex:
+            continue
+        toks = []
+        for b in code_bytes:
+            c = b - 32
+            st = c // 60
+            sym_id = 17 + (c - st * 60)
+            prefix = "ˈ" if st == 1 else ("ˌ" if st == 2 else "")
+            toks.append(prefix + symbols[sym_id])
+        lex[w] = " ".join(toks)
     used = sorted({t.lstrip("ˈˌ") for p in lex.values() for t in p.split()} & set(symbols), key=symbols.index)
     assert 0x21 + 3 * len(used) < 256
     rows = []
