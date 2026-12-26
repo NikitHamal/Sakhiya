@@ -601,7 +601,7 @@ static void level(sk_vocoder *v) {
 			continue;
 		}
 		/* a hiss takes the gain of the speech beside it, so the balance stays as the voice made it */
-		if (e < N && !REACH(e, 70)) break;
+		if (e < N ? !REACH(e, 70) : have < N) break; /* a hiss that ends the sound has to be made before it can be levelled */
 		float g = e < N ? speech_gain(v, e) : 1.0f;
 		if (k > 0) {
 			float before = (float)(v->g_sum[k] - v->g_sum[k - 1]);
