@@ -648,11 +648,21 @@
   // Bilingual number expansion: a number is said in the language around it. English stretches go through
   // enExpandNumbers, Nepali stretches through SK.expandNumbers, and a number with no clear neighbour
   // keeps the old Nepali reading unless the caller asked for English.
+  // "५ mg", "2 km" in a Nepali stretch: say the unit in Nepali, not as English letters.
+  const NE_UNITS = { "km/h": "किलोमिटर प्रति घण्टा", "m/s": "मिटर प्रति सेकेन्ड", mg: "मिलिग्राम", kg: "किलोग्राम", g: "ग्राम", ml: "मिलिलिटर", km: "किलोमिटर", cm: "सेन्टिमिटर", mm: "मिलिमिटर", tb: "टिबी", gb: "जिबी", mb: "एमबी", kb: "केबी", ghz: "गिगाहर्ज", mhz: "मेगाहर्ज", khz: "किलोहर्ज", hz: "हर्ज" };
+  function neUnits(text, lang) {
+    if (lang === "en") return text;
+    return text.replace(/([0-9०-९][0-9०-९.,]*)\s*(km\/h|m\/s|ghz|mhz|khz|hz|mg|kg|ml|km|cm|mm|tb|gb|mb|kb|g)(?![A-Za-z0-9])/gi, (m, n, unit, at, all) => {
+      const before = all.slice(0, at).match(/[A-Za-z\u0900-\u097F][^\sA-Za-z\u0900-\u097F]*\s*$/);
+      const nepali = /[०-९]/.test(n) || (before ? /[\u0900-\u097F]/.test(before[0]) : /[\u0900-\u097F]/.test(all));
+      return nepali && unit !== "G" ? n + " " + NE_UNITS[unit.toLowerCase()] : m;
+    });
+  }
   function expandBiNumbers(text, lang) {
     const orig = String(text || "");
     if (!SK.expandNumbers) return orig;
     if (lang === "sa" || !/[0-9०-९]/.test(orig)) return SK.expandNumbers(orig);
-    const toks = orig.split(/\s+/).filter(Boolean);
+    const toks = neUnits(orig, lang).split(/\s+/).filter(Boolean);
     const kind = toks.map(tok => {
       const latin = tok.match(/[A-Za-z][A-Za-z'-]*/g) || [];
       const deva = /[\u0900-\u0965\u0970-\u097F]/.test(tok);
