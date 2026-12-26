@@ -735,8 +735,8 @@
       lang: activeLang,
       settings: { ...sliderValues() }
     };
-    if (previewLabel) previewLabel.textContent = activeLang === 'en' ? 'Normalized text' : 'Devanagari preview';
-    if (previewText) previewText.lang = activeLang;
+    if (previewLabel) previewLabel.textContent = (activeLang === 'en' || activeLang === 'ne-en') ? 'Normalized text' : 'Devanagari preview';
+    if (previewText) previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, rawText) : (activeLang === 'en' ? 'en' : 'ne');
     await speak();
     if (gen !== takeGen) return;
     const pb = playback;
@@ -801,6 +801,7 @@
         const normalizedJoined = joined.replace(/\s+/g, ' ').trim();
         const hideUnchanged = normalizedJoined === rawInput;   // nothing was changed, so nothing to show
         if (joined && !hideUnchanged) {
+          previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, joined) : (activeLang === 'en' ? 'en' : 'ne');
           previewText.textContent = joined;
           previewText.title = joined;
           preview.hidden = false;

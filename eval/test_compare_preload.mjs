@@ -224,7 +224,7 @@ function createCompareEnv() {
   }
 
   const ids = [
-    "langNe", "langEn", "modeAll", "modeDuel", "cats", "sentText",
+    "langNe", "langEn", "langBi", "modeAll", "modeDuel", "cats", "sentText",
     "prevSent", "nextSent", "sentCounter", "loopBtn", "viewAll", "grid",
     "viewDuel", "pickerGroup", "pickA", "pickB", "blindBanner", "shuffleBtn",
     "duelCards", "voteA", "voteTie", "voteB", "scoreBox", "kbdPlayHint",
@@ -364,8 +364,26 @@ assert.ok(
   assert.ok(cats.length >= 10, "Expected Nepali sentence category chips");
   cats[cats.length - 1].click(); // Longest sentence ("long")
 
-  // Switch to English and back to Nepali, and toggle Duel mode
+  // Switch across Nepali, English, and Bilingual tabs and verify model counts, A/B duel availability, and valid BCP 47 lang
+  assert.equal(grid.children.length, 8, `Expected 8 Nepali-capable model cards (6 Nepali + 2 bilingual), got ${grid.children.length}`);
+  assert.equal(env.byId.get("#sentText").lang, "ne");
+  assert.equal(env.byId.get("#modeDuel").hidden, false);
+
   env.byId.get("#langEn").click();
+  assert.equal(grid.children.length, 3, `Expected 3 English-capable model cards (1 English + 2 bilingual), got ${grid.children.length}`);
+  assert.equal(env.byId.get("#sentText").lang, "en");
+  assert.equal(env.byId.get("#modeDuel").hidden, false);
+
+  env.byId.get("#langBi").click();
+  assert.equal(grid.children.length, 2, `Expected 2 Bilingual model cards, got ${grid.children.length}`);
+  assert.notEqual(env.byId.get("#sentText").lang, "ne-en", "#sentText must never emit invalid BCP 47 lang='ne-en'");
+  assert.ok(["ne", "en"].includes(env.byId.get("#sentText").lang), "Bilingual #sentText must use a valid BCP 47 lang");
+  assert.equal(env.byId.get("#modeDuel").hidden, false, "A/B test must be enabled on the Bilingual tab");
+  env.byId.get("#modeDuel").click();
+  assert.equal(env.byId.get("#duelCards").children.length, 2, "Bilingual A/B duel must render 2 candidate cards");
+  assert.notEqual(env.byId.get("#sentText").lang, "ne-en", "Duel mode #sentText must never emit invalid BCP 47 lang='ne-en'");
+  env.byId.get("#modeAll").click();
+
   env.byId.get("#langNe").click();
   env.byId.get("#modeDuel").click();
   env.byId.get("#modeAll").click();
