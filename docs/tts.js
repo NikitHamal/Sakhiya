@@ -1406,6 +1406,7 @@ class SakhiyaWeb {
           hisses,
           level: !isEn,
           cleanFloor: !isEn,
+          deess: true,
           roomTone: isLong && wav.length > 0,
           isLong,
           clearSpeech: doClear,
