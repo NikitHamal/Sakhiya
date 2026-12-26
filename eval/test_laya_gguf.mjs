@@ -399,6 +399,27 @@ async function testMasterAudioValidationAndOom() {
   // Disposed session rejects masterAudio
   sess.dispose();
   assert.throws(() => sess.masterAudio(new Float32Array(16)), /disposed/i);
+
+  // Backward compatibility: older 10-arg WASM build without do_deess parameter
+  let legacyArgCount = -1, legacyPtr = 1024;
+  const legacySb = makeSandbox({
+    SakhiyaLayaWasm: async () => ({
+      HEAPU8: heapU8,
+      HEAP32: heap32,
+      HEAPF32: heapF32,
+      _malloc: (sz) => { const p = legacyPtr; legacyPtr += ((sz + 7) & ~7); return p; },
+      _free: () => {},
+      _sl_create_from_buffer: () => 1,
+      _sl_destroy: () => {},
+      _sl_get_sample_rate: () => 24000,
+      _sl_get_channels: () => 64,
+      _sl_master_audio: function (a, b, c, d, e, f, g, h, i, j) { legacyArgCount = arguments.length; return 0; },
+    }),
+  });
+  const legacySess = await legacySb.SakhiyaGGUF.createLayaSession(new Uint8Array([1, 2, 3, 4]));
+  legacySess.masterAudio(new Float32Array(8), { sampleRate: 24000, deess: true, level: true });
+  assert.equal(legacyArgCount, 10, "Older 10-arg WASM _sl_master_audio must be called with 10 args");
+  legacySess.dispose();
 }
 
 async function testMasterAudioParityAndRtfGate() {
@@ -429,6 +450,7 @@ async function testMasterAudioParityAndRtfGate() {
         hisses,
         level: !isEn,
         cleanFloor: !isEn,
+        deess: true,
         roomTone: isLong,
         isLong,
         clearSpeech: wantClear,
@@ -439,6 +461,7 @@ async function testMasterAudioParityAndRtfGate() {
         refTts._levelSpeech(jsWav, sr, hisses);
         refTts._cleanFloor(jsWav, sr, -52, 2.0);
       }
+      refTts._deess(jsWav, sr);
       if (isLong && jsWav.length > 0) {
         const rt = refTts._roomNoise(jsWav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < jsWav.length; i++) jsWav[i] += rt[i] * ra;
@@ -469,13 +492,13 @@ async function testMasterAudioParityAndRtfGate() {
   }
   const benchHisses = [[2400, 3600], [24000, 26000], [72000, 74000]];
   // Warmup
-  sessLaya.masterAudio(tiled.slice(), { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, roomTone: true, isLong: true, clearSpeech: true });
+  sessLaya.masterAudio(tiled.slice(), { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, deess: true, roomTone: true, isLong: true, clearSpeech: true });
   const runs = 4;
   let elapsedMs = 0;
   for (let r = 0; r < runs; r++) {
     const buf = tiled.slice();
     const t0 = nodePerf.now();
-    sessLaya.masterAudio(buf, { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, roomTone: true, isLong: true, clearSpeech: true });
+    sessLaya.masterAudio(buf, { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, deess: true, roomTone: true, isLong: true, clearSpeech: true });
     elapsedMs += nodePerf.now() - t0;
   }
   const masterRtf = (elapsedMs / 1000) / (5 * runs);
@@ -515,6 +538,7 @@ async function testWasmMasteringRoutingAndWorker() {
   // Poison JS mastering methods to fail if _sayLaya ever reverts to pure-JS mastering on GGUF WASM
   eng._levelSpeech = () => { throw new Error("JS _levelSpeech must NOT be called on GGUF Laya WASM session"); };
   eng._cleanFloor = () => { throw new Error("JS _cleanFloor must NOT be called on GGUF Laya WASM session"); };
+  eng._deess = () => { throw new Error("JS _deess must NOT be called on GGUF Laya WASM session"); };
   eng._roomNoise = () => { throw new Error("JS _roomNoise must NOT be called on GGUF Laya WASM session"); };
 
   const origMaster = eng.sess.laya_gguf.masterAudio.bind(eng.sess.laya_gguf);
@@ -528,6 +552,7 @@ async function testWasmMasteringRoutingAndWorker() {
   assert.equal(masterCalls.length, 1);
   assert.equal(masterCalls[0].level, true);
   assert.equal(masterCalls[0].cleanFloor, true);
+  assert.equal(masterCalls[0].deess, true);
   assert.equal(masterCalls[0].clearSpeech, true);
   assert.equal(rProd.clear_speech_applied, true);
 
@@ -582,6 +607,7 @@ async function testWasmMasteringRoutingAndWorker() {
   assert.equal(enCalls.length, 1);
   assert.equal(enCalls[0].level, false, "English Laya must skip _levelSpeech");
   assert.equal(enCalls[0].cleanFloor, false, "English Laya must skip _cleanFloor");
+  assert.equal(enCalls[0].deess, true, "English Laya must apply _deess");
   assert.equal(enCalls[0].clearSpeech, true, "English Laya must still run clearSpeech");
   await engEn.disposeSessions();
 
