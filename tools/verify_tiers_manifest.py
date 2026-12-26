@@ -19,6 +19,17 @@ GGUF_MAGIC = 0x46554747
 GGML_TYPE_Q8_0 = 8
 GGML_TYPE_I8 = 24
 REMAKE = "run scripts/make_laya_gguf.py from the tts repository"
+LAYA_DSP_TOL = 1e-5
+LAYA_DSP_FIELDS = (
+    ("phase_noise", 0.0),
+    ("phase_noise_start", 500.0),
+    ("phase_noise_full", 2000.0),
+    ("jitter", 0.0),
+    ("shimmer", 0.0),
+    ("breath_depth", 0.0),
+    ("breath_kappa", 0.0),
+    ("noise_scale", 1.0),
+)
 
 
 def read_gguf(gguf_path: Path) -> tuple[dict, int]:
@@ -167,7 +178,11 @@ def verify(docs_dir: Path) -> list[str]:
 
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
             is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
-            req_metrics = ("ggml_min_cosine_exact",) if (is_en or not is_ready) else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            req_metrics = (
+                ("english_wer", "ggml_min_cosine_exact") if (is_en and is_ready)
+                else ("ggml_min_cosine_exact",) if not is_ready
+                else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            )
             if not (isinstance(parts, list) and parts) and not is_en and is_ready:
                 req_metrics = ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
             for k in req_metrics:
@@ -178,6 +193,19 @@ def verify(docs_dir: Path) -> list[str]:
             kv, q8_count = read_gguf(gguf_path)
             if kv.get("laya.model_rev") and cfg.get("model_rev") and kv["laya.model_rev"] != cfg["model_rev"]:
                 errors.append(f"{mid}: {gguf_name} was made from revision {kv['laya.model_rev']}, the model is now {cfg['model_rev']}: {REMAKE}")
+            if any(k.startswith("laya.") for k in kv):
+                for field, default in LAYA_DSP_FIELDS:
+                    kv_key = f"laya.{field}"
+                    if kv_key not in kv:
+                        errors.append(f"{mid}: {gguf_name} is missing DSP KV field {kv_key}: {REMAKE}")
+                        continue
+                    expected_val = float(cfg.get(field, default))
+                    actual_val = float(kv[kv_key])
+                    if abs(actual_val - expected_val) > LAYA_DSP_TOL:
+                        errors.append(
+                            f"{mid}: {gguf_name} {kv_key}={actual_val:g} != config.json {field}={expected_val:g} "
+                            f"(tol {LAYA_DSP_TOL:g}): {REMAKE}"
+                        )
             if q8_count <= 0:
                 errors.append(f"{mid}: {gguf_name} contains 0 quantized (Q8_0/I8) tensors")
             if mid in ("nano", "sakhiya-2-nano") and actual_gguf >= 250_000:

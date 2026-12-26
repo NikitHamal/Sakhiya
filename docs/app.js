@@ -1,10 +1,15 @@
 /* Sakhiya Studio. UI only: synthesis runs in a Web Worker through sakhiya.js. */
 const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h !== undefined) e.innerHTML = h; return e; };
 const st = { tier: "sakhiya-laya" };
-const lastTierByLang = { ne: "sakhiya-laya", en: "sakhiya-laya-en" };
+const lastTierByLang = { ne: "sakhiya-laya", en: "sakhiya-laya-en", "ne-en": "sakhiya-laya-bi" };
 const DEVA_RE = /[\u0900-\u097F]/;
 const EN_TOKEN_RE = /[A-Za-z0-9]/;
+const DRAFT_STORAGE_KEY = "sakhiya-studio-draft-v1";
+const DRAFT_SAVE_DEBOUNCE_MS = 200;
+const BREAK_TAG_RE = /<break\s+time\s*=\s*(?:"\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*"|'\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*')\s*\/>/gi;
+const stripBreakTags = s => String(s || "").replace(BREAK_TAG_RE, "");
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
+let tiersLoaded = false, initialDraft = null, draftSaveTimer = null;
 const PRESETS = [
 ["Greeting", "नमस्ते! म सखिया हुँ। आज तपाईंको दिन कस्तो बित्यो? आफ्नो मनपर्ने कथा यहाँ लेख्नुहोस् र मेरो आवाजमा सुन्नुहोस्।", "ne"],
 ["Romanized Nepali", "namaste, tapai lai kasto chha? ma aaja ghar jadai chhu.", "ne"],
@@ -15,7 +20,9 @@ const PRESETS = [
 ["समाचार · बैंकिङ","नेपाल राष्ट्र बैंकका अनुसार पछिल्लो एक वर्षमा मोबाइल बैंकिङ र क्यूआर कोडमार्फत हुने डिजिटल कारोबारमा उल्लेखनीय वृद्धि भएसँगै साइबर सुरक्षामा विशेष सतर्कता अपनाइएको छ।","ne"],
 ["समाचार · मौसम","पश्चिमी वायुको सामान्य प्रभावका कारण आज काठमाडौँ उपत्यका लगायत पहाडी भूभागमा मौसम आंशिक बदली रहे पनि आन्तरिक तथा अन्तर्राष्ट्रिय हवाई उडानहरू नियमित रूपमा सञ्चालन भइरहेका छन्।","ne"],
 ["English · Greeting","Hello! I'm Sakhiya Laya, a compact English voice running right in your browser. Type any sentence here and press Speak to hear it.","en"],
-["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 5.2 megabyte model can speak naturally right on your laptop or phone!","en"]];
+["English · Demo","On-device speech synthesis doesn't need a server. In 2026, a 5.2 megabyte model can speak naturally right on your laptop or phone!","en"],
+["Bilingual · Everyday","नमस्ते! आजको team meeting 3 PM मा छ, कृपया Zoom link र agenda पठाइदिनुहोला।","ne-en"],
+["Bilingual · Tech","Sakhiya ले browser भित्रै Nepali र English speech चलाउँछ, no server and no API key required!","ne-en"]];
 // Multipliers on each model's recommended delivery (1.00 = recommended).
 const SLIDERS = [["speed", "Speed", .7, 1.5, .01, 1, "×"], ["pause", "Pauses", .3, 2.5, .01, 1, "×"], ["expression", "Expressiveness", .5, 1.8, .01, 1, "×"], ["pitch", "Pitch", -.6, .6, .01, 0, ""], ["energy", "Loudness", .6, 1.5, .01, 1, "×"]];
 // One Material shape per voice, drawn to the model's download size.
@@ -78,6 +85,77 @@ const resetSliders = () => {
   });
 };
 
+/* ---- studio draft persistence ---- */
+function readDraft() {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage) return null;
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const out = {};
+    if (typeof parsed.text === "string") out.text = parsed.text;
+    if (typeof parsed.tier === "string" && parsed.tier) out.tier = parsed.tier;
+    if (parsed.sliders && typeof parsed.sliders === "object" && !Array.isArray(parsed.sliders)) {
+      const sliders = {};
+      SLIDERS.forEach(([k, , lo, hi]) => {
+        const val = parsed.sliders[k];
+        if (typeof val === "number" && Number.isFinite(val)) {
+          sliders[k] = Math.max(lo, Math.min(hi, val));
+        }
+      });
+      out.sliders = sliders;
+    }
+    return out;
+  } catch (_) {
+    return null;
+  }
+}
+function saveDraft() {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage) return;
+    const ta = $("#text");
+    const sliders = {};
+    SLIDERS.forEach(([k, , lo, hi]) => {
+      const r = $("#r_" + k);
+      if (!r) return;
+      const num = Number(r.value);
+      if (Number.isFinite(num)) sliders[k] = Math.max(lo, Math.min(hi, num));
+    });
+    const payload = {
+      text: ta ? ta.value : "",
+      tier: tiersLoaded ? st.tier : ((initialDraft && initialDraft.tier) || st.tier),
+      sliders
+    };
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload));
+  } catch (_) {}
+}
+function scheduleDraftSave() {
+  if (draftSaveTimer) clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(() => {
+    draftSaveTimer = null;
+    saveDraft();
+  }, DRAFT_SAVE_DEBOUNCE_MS);
+}
+function flushDraftSave() {
+  if (draftSaveTimer) {
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = null;
+  }
+  saveDraft();
+}
+function applySavedSliders(sliders) {
+  if (!sliders || typeof sliders !== "object") return;
+  SLIDERS.forEach(([k, , lo, hi, , , u]) => {
+    const val = sliders[k];
+    if (typeof val !== "number" || !Number.isFinite(val)) return;
+    const clamped = Math.max(lo, Math.min(hi, val));
+    const r = $("#r_" + k), v = $("#v_" + k);
+    if (r) r.value = String(clamped);
+    if (v) v.textContent = clamped.toFixed(2) + u;
+  });
+}
+
 /* ---- models kept on this device ---- */
 const tierPrefixes = t => {
   const out = [];
@@ -111,13 +189,32 @@ async function renderStorage() {
   }
 }
 
+function tierLang(t) {
+  return (t && t.lang) || "ne";
+}
+
+function tierSupportsLang(t, targetLang) {
+  const cap = tierLang(t);
+  if (cap === "ne-en") return targetLang === "ne" || targetLang === "en" || targetLang === "ne-en";
+  return cap === targetLang;
+}
+
+function htmlLangFor(lang, text = "") {
+  if (lang === "en") return "en";
+  if (lang === "ne") return "ne";
+  const s = String(text || "");
+  if (DEVA_RE.test(s)) return "ne";
+  if (EN_TOKEN_RE.test(s)) return "en";
+  return "ne";
+}
+
 function lastTierForLang(lang) {
-  const want = lang === "en" ? "en" : "ne";
+  const want = lang === "en" ? "en" : lang === "ne-en" ? "ne-en" : "ne";
   const remembered = lastTierByLang[want];
-  if (remembered && TIERS.some(t => t.id === remembered && (t.lang || "ne") === want)) return remembered;
-  const fallbackId = want === "en" ? "sakhiya-laya-en" : "sakhiya-laya";
+  if (remembered && TIERS.some(t => t.id === remembered && tierLang(t) === want)) return remembered;
+  const fallbackId = want === "en" ? "sakhiya-laya-en" : want === "ne-en" ? "sakhiya-laya-bi" : "sakhiya-laya";
   if (TIERS.some(t => t.id === fallbackId)) return fallbackId;
-  const firstMatch = TIERS.find(t => (t.lang || "ne") === want);
+  const firstMatch = TIERS.find(t => tierLang(t) === want);
   return firstMatch ? firstMatch.id : (TIERS[0] ? TIERS[0].id : fallbackId);
 }
 
@@ -126,7 +223,7 @@ function updateLangNotice(forceNoEnglish = false) {
   if (!notice || !ta) return;
   const t = tier();
   const lang = (t && t.lang) || "ne";
-  const cur = ta.value.trim();
+  const cur = stripBreakTags(ta.value).trim();
   const hasDeva = DEVA_RE.test(cur);
   const noEnTokens = cur.length > 0 && !EN_TOKEN_RE.test(cur);
   if (lang === "en" && (hasDeva || (forceNoEnglish && noEnTokens))) {
@@ -145,22 +242,23 @@ function updateLangNotice(forceNoEnglish = false) {
 function syncTierLang(t, opts = {}) {
   const ta = $("#text");
   if (!ta || !t) return;
-  const lang = t.lang || "ne";
+  const lang = tierLang(t);
   lastTierByLang[lang] = t.id;
-  ta.lang = lang;
-  ta.placeholder = lang === "en" ? "Type or paste English text here…" : "यहाँ नेपाली लेख्नुहोस्…";
   if (!opts.preserveText) {
     const cur = ta.value.trim();
-    const isNePreset = PRESETS.some(p => p[2] !== "en" && p[1].trim() === cur);
-    const isEnPreset = PRESETS.some(p => p[2] === "en" && p[1].trim() === cur);
-    if (lang === "en" && (!cur || isNePreset)) {
-      const enSample = PRESETS.find(p => p[2] === "en");
-      if (enSample) { ta.value = enSample[1]; ta.dispatchEvent(new Event("input")); }
-    } else if (lang !== "en" && (!cur || isEnPreset)) {
-      ta.value = PRESETS[0][1];
-      ta.dispatchEvent(new Event("input"));
+    const curPreset = PRESETS.find(p => p[1].trim() === cur);
+    const curPresetLang = curPreset ? (curPreset[2] || "ne") : null;
+    if (!cur || (curPresetLang && !tierSupportsLang(t, curPresetLang))) {
+      const sample = PRESETS.find(p => (p[2] || "ne") === lang) || PRESETS[0];
+      if (sample) { ta.value = sample[1]; ta.dispatchEvent(new Event("input")); }
     }
   }
+  ta.lang = htmlLangFor(lang, ta.value);
+  ta.placeholder = lang === "en"
+    ? "Type or paste English text here…"
+    : lang === "ne-en"
+      ? "नेपाली वा English यहाँ लेख्नुहोस्…"
+      : "यहाँ नेपाली लेख्नुहोस्…";
   updateLangNotice();
 }
 
@@ -177,6 +275,7 @@ function selectTier(id, opts = {}) {
   put("#mdl", voiceTier === t.id ? t.label + " ready" : "");
   syncControlCapabilities();
   syncTierLang(t, opts);
+  if (!opts.skipSave) flushDraftSave();
   return t;
 }
 
@@ -283,11 +382,14 @@ async function getVoice() {
       }
     }
   };
+  const studioPronunciations = window.SakhiyaDictionary && typeof window.SakhiyaDictionary.getActiveRules === "function"
+    ? window.SakhiyaDictionary.getActiveRules()
+    : [];
   const canSwitch = voice && !voice._disposed && typeof voice.switchModel === "function";
   if (canSwitch) voiceTier = null;
   const req = canSwitch
     ? voice.switchModel({ model: t.id, expectedBytes: t.int8_bytes, onStatus })
-    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, expectedBytes: t.int8_bytes, onStatus });
+    : Sakhiya.load({ model: t.id, base: new URL("./", location.href).href, expectedBytes: t.int8_bytes, pronunciations: studioPronunciations, onStatus });
   const p = req
     .then(v => {
       voice = v; loadProgress(null);
@@ -311,7 +413,8 @@ async function speak() {
   const text = $("#text").value.trim(); if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
   if (playback && playback.playing) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; return; }
   const activeLang = (tier() && tier().lang) || "ne";
-  if (activeLang === "en" && !EN_TOKEN_RE.test(text)) {
+  const spoken = stripBreakTags(text).trim();
+  if (activeLang === "en" && spoken.length > 0 && !EN_TOKEN_RE.test(spoken)) {
     $("#msg").textContent = "";
     updateLangNotice(true);
     return;
@@ -357,7 +460,8 @@ async function download() {   // full-length WAV, rendered in the worker
   const a = $("#dl"); if (a.dataset.busy) return;
   const text = $("#text").value.trim();
   const activeLang = (tier() && tier().lang) || "ne";
-  if (activeLang === "en" && !EN_TOKEN_RE.test(text)) { updateLangNotice(true); return; }
+  const spoken = stripBreakTags(text).trim();
+  if (activeLang === "en" && spoken.length > 0 && !EN_TOKEN_RE.test(spoken)) { updateLangNotice(true); return; }
   a.dataset.busy = "1"; const lab = a.lastChild; const old = lab.textContent; lab.textContent = "Preparing…";
   try { const t = tier(), v = await getVoice(), r = await v.speak($("#text").value, Object.assign({ lang: activeLang }, sliderValues())); const u = r.url(), l = document.createElement("a"); l.href = u; l.download = makeWavFilename(t && t.id); document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
   catch (e) { $("#msg").textContent = "Error: " + e.message; }
@@ -365,27 +469,53 @@ async function download() {   // full-length WAV, rendered in the worker
 }
 
 function init() {
-  const ta = $("#text"), count = () => $("#count").textContent = ta.value.length;
-  ta.value = PRESETS[0][1]; count(); ta.oninput = count;
+  initialDraft = readDraft();
+  const hasSavedText = !!(initialDraft && typeof initialDraft.text === "string");
+  const ta = $("#text"), count = () => $("#count").textContent = stripBreakTags(ta.value).length;
+  ta.value = hasSavedText ? initialDraft.text : PRESETS[0][1]; count(); ta.oninput = count;
   const examples = $('.examples');
+  const clearNotice = $('#clearNotice');
+  const undoClearBtn = $('#undoClear');
+  let undoSnapshot = null;
+  const showClearBanner = () => { if (clearNotice) clearNotice.hidden = false; };
+  const hideClearBanner = () => { if (clearNotice) clearNotice.hidden = true; };
   const replaceText = text => {
     stopPlayback();
-    ta.value = text;
-    ta.dispatchEvent(new Event('input'));
     examples.open = false;
+    let sawInput = false;
+    const onInput = () => { sawInput = true; };
+    ta.addEventListener('input', onInput);
     ta.focus();
+    if (typeof ta.select === 'function') ta.select();
+    else if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(0, ta.value.length);
+    let inserted = false;
+    if (typeof document.execCommand === 'function') {
+      try {
+        inserted = !!document.execCommand('insertText', false, text);
+      } catch (_) {
+        inserted = false;
+      }
+    }
+    if (!inserted || ta.value !== text) {
+      ta.value = text;
+    }
+    if (typeof ta.removeEventListener === 'function') ta.removeEventListener('input', onInput);
+    if (!sawInput) ta.dispatchEvent(new Event('input'));
   };
   const P = $('#presets');
   PRESETS.forEach(([name, text, presetLang]) => {
     const button = el('button', 'opt', name);
     button.type = 'button';
     button.onclick = () => {
-      const targetLang = presetLang === 'en' ? 'en' : 'ne';
+      const prev = ta.value;
+      if (prev && prev !== text) undoSnapshot = prev;
+      const targetLang = presetLang === 'en' ? 'en' : presetLang === 'ne-en' ? 'ne-en' : 'ne';
       const curTier = tier();
-      if (curTier && (curTier.lang || 'ne') !== targetLang) {
+      if (curTier && !tierSupportsLang(curTier, targetLang)) {
         selectTier(lastTierForLang(targetLang), { preserveText: true });
       }
       replaceText(text);
+      flushDraftSave();
     };
     P.appendChild(button);
   });
@@ -402,37 +532,53 @@ function init() {
     tryEnBtn.onclick = () => {
       const enSample = PRESETS.find(p => p[2] === 'en');
       if (enSample) {
+        const prev = ta.value;
+        if (prev && prev !== enSample[1]) undoSnapshot = prev;
         $('#msg').textContent = '';
         replaceText(enSample[1]);
+        flushDraftSave();
       }
     };
   }
-  document.addEventListener('click', e => {
-    if (!examples.contains(e.target)) examples.open = false;
-  });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && examples.open) {
-      examples.open = false;
-      examples.querySelector('summary').focus();
-    }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && $('#studio').classList.contains('on')) {
       e.preventDefault();
       $('#go').click();
     }
   });
-  ta.addEventListener('input', () => { $('#msg').textContent = ''; updateLangNotice(); });
-  $('#clearText').onclick = () => replaceText('');
-  $('#tiers').onkeydown = e => {
-    const step = { ArrowDown: 1, ArrowUp: -1, ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    const choices = [...e.currentTarget.children];
-    const next = choices[(choices.indexOf(e.target) + step + choices.length) % choices.length];
-    next.focus();
-    next.click();
+  ta.addEventListener('input', () => {
+    $('#msg').textContent = '';
+    hideClearBanner();
+    const curTier = tier();
+    if (curTier) ta.lang = htmlLangFor(tierLang(curTier), ta.value);
+    updateLangNotice();
+    scheduleDraftSave();
+  });
+  $('#clearText').onclick = () => {
+    const prev = ta.value;
+    if (!prev) { ta.focus(); return; }
+    undoSnapshot = prev;
+    replaceText('');
+    flushDraftSave();
+    showClearBanner();
   };
-  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "slider-row", `<label for="r_${k}">${n}</label><span class="m3-slider"><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}"></span><b id="v_${k}">${def}${u}</b>`); $("#primarySliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
-  $("#reset").onclick = resetSliders; resetSliders();
+  if (undoClearBtn) {
+    undoClearBtn.onclick = () => {
+      if (undoSnapshot === null) return;
+      const restored = undoSnapshot;
+      undoSnapshot = null;
+      hideClearBanner();
+      replaceText(restored);
+      flushDraftSave();
+    };
+  }
+  SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "slider-row", `<label for="r_${k}">${n}</label><span class="m3-slider"><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}"></span><b id="v_${k}">${def}${u}</b>`); $("#primarySliders").appendChild(w); w.querySelector("input").oninput = e => { $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; flushDraftSave(); }; });
+  $("#reset").onclick = () => { resetSliders(); flushDraftSave(); };
+  resetSliders();
+  if (initialDraft && initialDraft.sliders) applySavedSliders(initialDraft.sliders);
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("pagehide", flushDraftSave);
+  }
   $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
   $("#clearModels").onclick = async () => { if (window.MC) { await MC.clear(); renderStorage(); } };
   fetch("tiers.json").then(r => r.json()).then(j => {
@@ -456,7 +602,14 @@ function init() {
         artifacts: { gguf_file: t.gguf_file ?? null, parts: t.parts ?? null }
       }));
     }
-    renderTiers(); renderStorage(); Sakhiya.warm(st.tier);
+    tiersLoaded = true;
+    if (initialDraft && initialDraft.tier && TIERS.some(t => t.id === initialDraft.tier)) {
+      st.tier = initialDraft.tier;
+    }
+    renderTiers();
+    syncTierLang(tier(), { preserveText: true });
+    renderStorage();
+    Sakhiya.warm(st.tier);
   }).catch(() => { $("#msg").textContent = "Could not load the model list."; });
 }
 init();

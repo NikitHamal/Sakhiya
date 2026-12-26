@@ -9,7 +9,11 @@ const rootFile = rel => readFileSync(new URL('../' + rel, import.meta.url), 'utf
 const pkg = JSON.parse(rootFile('package.json'));
 const dts = rootFile('index.d.ts');
 const md = rootFile('INTEGRATION.md');
+const readme = rootFile('README.md');
 const html = rootFile('docs/integrate.html');
+const tiersDoc = JSON.parse(rootFile('docs/tiers.json'));
+const compareManifest = JSON.parse(rootFile('docs/compare/manifest.json'));
+const comparePeaks = JSON.parse(rootFile('docs/compare/peaks.json'));
 const sakhiyaSrc = rootFile('docs/sakhiya.js');
 
 // 1. Validate package.json public npm configuration and tarball allowlist
@@ -117,7 +121,7 @@ for (const key of statePayloadKeys) {
 for (const requiredType of ['ModelId', 'LoadOptions', 'SpeechOptions', 'PlaybackState', 'Voice', 'Playback', 'Sakhiya']) {
   assert.match(dts, new RegExp(`\\b${requiredType}\\b`), `index.d.ts must declare ${requiredType}`);
 }
-assert.match(dts, /"ne"\s*\|\s*"en"\s*\|\s*"auto"/, 'index.d.ts must type SpeechOptions.lang as "ne" | "en" | "auto"');
+assert.match(dts, /"ne"\s*\|\s*"en"\s*\|\s*"auto"\s*\|\s*"ne-en"/, 'index.d.ts must type SpeechOptions.lang as "ne" | "en" | "auto" | "ne-en"');
 
 for (const id of allModelIds) {
   assert.ok(dts.includes(`"${id}"`), `index.d.ts must include model id "${id}"`);
@@ -136,15 +140,57 @@ function checkDocs(docText, docName) {
   assert.match(docText, /`state`|<code>state<\/code>/, `${docName} must document the Playback "state" event`);
   assert.match(docText, /npm install github:NikitHamal\/Sakhiya/, `${docName} must document the npm install quickstart`);
   assert.match(docText, /"en"|&quot;en&quot;/, `${docName} must document lang: "en"`);
+  assert.match(docText, /"ne-en"|&quot;ne-en&quot;/, `${docName} must document lang: "ne-en"`);
   for (const id of canonicalModelIds) {
     assert.ok(docText.includes(id), `${docName} must document canonical model "${id}"`);
   }
   assert.doesNotMatch(docText, /nepali only\./i, `${docName} must not contain stale "Nepali only." claim`);
   assert.doesNotMatch(docText, /one voice\./i, `${docName} must not contain stale "One voice." claim`);
+  assert.doesNotMatch(docText, /\bseven shipped (models|voices)\b/i, `${docName} must not contain stale seven-model copy`);
+  assert.doesNotMatch(docText, /\beight shipped (models|voices)\b/i, `${docName} must not contain stale eight-model copy`);
 }
 
 checkDocs(md, 'INTEGRATION.md');
 checkDocs(html, 'docs/integrate.html');
+
+// 4b. Verify README.md, docs/tiers.json, and docs/compare/manifest.json agree on all 9 canonical models
+for (const id of canonicalModelIds) {
+  assert.ok(readme.includes(id), `README.md must document canonical model "${id}"`);
+}
+assert.doesNotMatch(readme, /\bseven shipped (models|voices)\b/i, 'README.md must not contain stale seven-model copy');
+assert.doesNotMatch(readme, /\beight shipped (models|voices)\b/i, 'README.md must not contain stale eight-model copy');
+
+const tierModelIds = (tiersDoc.manifest_v1?.models || []).map(m => m.id);
+assert.equal(tierModelIds.length, 9, `docs/tiers.json must ship 9 models, found ${tierModelIds.length}`);
+for (const id of canonicalModelIds) {
+  assert.ok(tierModelIds.includes(id), `docs/tiers.json must include canonical model "${id}"`);
+}
+
+const CLIP_KEY_BY_TIER = {
+  'sakhiya-2': 'v2b',
+  'sakhiya-2-lite': 'micro-am2',
+  'sakhiya-2-nano': 'nano',
+  'sakhiya-2-femto': 'femto',
+};
+for (const id of canonicalModelIds) {
+  const clipKey = CLIP_KEY_BY_TIER[id] || id;
+  assert.ok(compareManifest.clips && compareManifest.clips[clipKey], `docs/compare/manifest.json must include clips for "${id}" (key "${clipKey}")`);
+}
+const neSents = compareManifest.sentences.filter(s => (s.lang || 'ne') === 'ne');
+const enSents = compareManifest.sentences.filter(s => s.lang === 'en');
+const biSents = compareManifest.sentences.filter(s => s.lang === 'ne-en');
+assert.ok(neSents.length >= 1, 'docs/compare/manifest.json must include Nepali sentences');
+assert.ok(enSents.length >= 1, 'docs/compare/manifest.json must include English sentences');
+assert.ok(biSents.length >= 2, 'docs/compare/manifest.json must include code-switched Bilingual ("ne-en") sentences');
+for (const biModel of ['sakhiya-laya-bi', 'sakhiya-2-lite-bi']) {
+  const voiceClips = Object.values(compareManifest.clips[biModel])[0];
+  for (const s of [...neSents, ...enSents, ...biSents]) {
+    const clip = voiceClips[s.id];
+    assert.ok(clip && clip.file, `docs/compare/manifest.json must include clip for ${biModel} / ${s.id}`);
+    assert.ok(Array.isArray(comparePeaks[clip.file]) && comparePeaks[clip.file].length === 100,
+      `docs/compare/peaks.json must include 100-bin peaks for ${clip.file}`);
+  }
+}
 
 // Verify docs/integrate.html includes accessible copy-button wiring for code blocks
 assert.match(html, /copy-btn/, 'docs/integrate.html must render copy buttons for code blocks');

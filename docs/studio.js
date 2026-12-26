@@ -15,20 +15,39 @@
   const player = $('#player'), toggleBtn = $('#playerToggle'), replayBtn = $('#playerReplay');
   const wave = $('#playerWave'), scrub = $('#playerScrub'), timeEl = $('#playerTime'), metaEl = $('#playerMeta');
   const exportUrls = new Map();
-  const tabSettings = $('#tabSettings'), tabHistory = $('#tabHistory');
-  const settingsPanel = $('#settingsPanel'), historyPanel = $('#historyPanel');
-  const historyCount = $('#historyCount'), historyNotice = $('#historyNotice');
+  const tabSettings = $('#tabSettings'), tabDictionary = $('#tabDictionary'), tabHistory = $('#tabHistory');
+  const settingsPanel = $('#settingsPanel'), dictionaryPanel = $('#dictionaryPanel'), historyPanel = $('#historyPanel');
+  const dictCount = $('#dictCount'), dictNotice = $('#dictNotice');
+  const dictForm = $('#dictForm'), dictFrom = $('#dictFrom'), dictTo = $('#dictTo');
+  const dictLang = $('#dictLang'), dictWholeWord = $('#dictWholeWord'), dictCaseSensitive = $('#dictCaseSensitive');
+  const dictSaveBtn = $('#dictSaveBtn'), dictCancelBtn = $('#dictCancelBtn');
+  const dictList = $('#dictList'), dictUsage = $('#dictUsage'), clearDictBtn = $('#clearDict');
+  const historyCount = $('#historyCount'), historyNotice = $('#historyNotice'), historyStatus = $('#historyStatus');
   const historyList = $('#historyList'), historyUsage = $('#historyUsage'), clearHistoryBtn = $('#clearHistory');
+  const clearHistoryConfirm = $('#clearHistoryConfirm'), clearHistoryPrompt = $('#clearHistoryPrompt');
+  const confirmClearHistoryBtn = $('#confirmClearHistory'), cancelClearHistoryBtn = $('#cancelClearHistory');
   const H = window.SakhiyaHistory || null;
+  const D = window.SakhiyaDictionary || null;
 
-  let activePb = null, activeTakeMeta = null, rafId = 0, scrubbing = false, exportReady = false, encoding = false;
+  let activePb = null, activeTakeMeta = null, rafId = 0, scrubbing = false;
+  let exportState = 'idle'; // 'idle' | 'buffering' | 'ready' | 'encoding' | 'cancelled_partial'
+  let takeGen = 0;
+  let encodingFmt = null;
+  let editingRuleId = null;
+  let dictRules = [];
   let historyItems = [];
   let historyAudio = null;
   let playingTakeId = null;
+  let confirmingClear = false;
   const takeUrls = new Map();
 
   const fmtLabel = fmt => String(fmt || 'wav').toUpperCase();
   const selectedFormat = () => (exportFmt && exportFmt.value ? exportFmt.value : 'wav').toLowerCase();
+  const setExportUrl = (key, url) => {
+    const prev = exportUrls.get(key);
+    if (prev && prev !== url) URL.revokeObjectURL(prev);
+    exportUrls.set(key, url);
+  };
   const clearExportUrls = () => {
     for (const u of exportUrls.values()) URL.revokeObjectURL(u);
     exportUrls.clear();
@@ -74,51 +93,65 @@
   };
   const syncGoButton = playing => {
     setBusy(false, playing ? 'Stop' : 'Speak');
-    $('#go .ms').className = playing ? 'ms i-stop' : 'ms i-play_arrow';
+    const goIcon = $('#go .ms');
+    if (goIcon) goIcon.className = playing ? 'ms i-stop' : 'ms i-play_arrow';
   };
   const syncExportControl = () => {
     if (!dl || !exportSplit) return;
-    if (!activePb) {
+    if (!activePb || exportState === 'idle') {
       exportSplit.hidden = true;
       dl.hidden = true;
+      dl.disabled = true;
+      dl.classList.remove('is-buffering');
+      dl.removeAttribute('aria-busy');
+      dl.removeAttribute('title');
       return;
     }
     exportSplit.hidden = false;
     dl.hidden = false;
     const fmt = selectedFormat();
     const label = fmtLabel(fmt);
-    if (encoding) {
+    const total = activePb.totalChunks || 0;
+    const done = activePb.bufferedChunks || 0;
+    if (exportState === 'encoding') {
+      const encLabel = fmtLabel(encodingFmt || fmt);
+      dl.disabled = true;
       dl.classList.add('is-buffering');
-      dl.setAttribute('aria-disabled', 'true');
-      if (dlLbl) dlLbl.textContent = `Encoding ${label}…`;
+      dl.setAttribute('aria-busy', 'true');
+      if (dlLbl) dlLbl.textContent = `Encoding ${encLabel}…`;
+      dl.title = `Encoding audio as ${encLabel}…`;
       return;
     }
-    if (!exportReady) {
-      dl.classList.add('is-buffering');
-      dl.setAttribute('aria-disabled', 'true');
-      dl.removeAttribute('href');
-      const total = activePb.totalChunks || 0;
-      const done = activePb.bufferedChunks || 0;
-      if (dlLbl) dlLbl.textContent = total > 1 ? `Buffering ${done}/${total}…` : 'Buffering…';
-      return;
+    if (exportState === 'buffering') {
+      if (activePb.synthesizing) {
+        dl.disabled = true;
+        dl.classList.add('is-buffering');
+        dl.setAttribute('aria-busy', 'true');
+        if (dlLbl) dlLbl.textContent = total > 1 ? `Buffering ${done}/${total}…` : 'Buffering…';
+        dl.title = total > 1 ? `Buffering audio (${done} of ${total} sentences)…` : 'Buffering audio…';
+        return;
+      }
+      exportState = activePb.bufferingComplete ? 'ready' : 'cancelled_partial';
     }
     dl.classList.remove('is-buffering');
-    dl.setAttribute('aria-disabled', 'false');
+    dl.removeAttribute('aria-busy');
+    if (exportState === 'cancelled_partial') {
+      if (done > 0) {
+        dl.disabled = false;
+        if (dlLbl) dlLbl.textContent = `Save partial ${label}`;
+        const fname = buildFilename(activeTakeMeta ? activeTakeMeta.modelId : st.tier, activeTakeMeta ? activeTakeMeta.createdAt : Date.now(), fmt);
+        dl.title = `Download partial audio (${done} of ${total || done} buffered sentences) as ${label} (${fname})`;
+      } else {
+        dl.disabled = true;
+        if (dlLbl) dlLbl.textContent = 'Export unavailable';
+        dl.title = 'Synthesis was cancelled before any audio was buffered';
+      }
+      return;
+    }
+    dl.disabled = false;
     if (dlLbl) dlLbl.textContent = `Save ${label}`;
     const fname = buildFilename(activeTakeMeta ? activeTakeMeta.modelId : st.tier, activeTakeMeta ? activeTakeMeta.createdAt : Date.now(), fmt);
-    dl.download = fname;
     dl.title = `Download full audio as ${label} (${fname})`;
-    if (fmt === 'wav') {
-      if (!exportUrls.has('wav') && typeof activePb.wavBlob === 'function') {
-        const wb = activePb.wavBlob();
-        if (wb) exportUrls.set('wav', URL.createObjectURL(wb));
-      }
-      if (exportUrls.has('wav')) dl.href = exportUrls.get('wav');
-    } else if (exportUrls.has(fmt)) {
-      dl.href = exportUrls.get(fmt);
-    } else {
-      dl.removeAttribute('href');
-    }
   };
   const triggerDownload = (href, filename) => {
     const a = document.createElement('a');
@@ -186,38 +219,309 @@
       }
     });
   };
-  const setSidebarTab = (tabName, focusTab = false) => {
-    if (!tabSettings || !tabHistory || !settingsPanel || !historyPanel) return;
-    const isHistory = tabName === 'history';
-    tabSettings.classList.toggle('on', !isHistory);
-    tabSettings.setAttribute('aria-selected', String(!isHistory));
-    tabSettings.tabIndex = isHistory ? -1 : 0;
-    tabHistory.classList.toggle('on', isHistory);
-    tabHistory.setAttribute('aria-selected', String(isHistory));
-    tabHistory.tabIndex = isHistory ? 0 : -1;
-    settingsPanel.hidden = isHistory;
-    historyPanel.hidden = !isHistory;
-    if (focusTab) (isHistory ? tabHistory : tabSettings).focus();
+  const announceHistoryStatus = message => {
+    if (!historyStatus || !message) return;
+    historyStatus.textContent = message;
   };
-  if (tabSettings && tabHistory) {
-    tabSettings.onclick = () => setSidebarTab('settings');
-    tabHistory.onclick = () => setSidebarTab('history');
-    const tablist = tabSettings.closest('[role="tablist"]');
+  const resetActivePlayer = () => {
+    if (activePb) {
+      if (typeof activePb.cancel === 'function') activePb.cancel();
+      else activePb.stop();
+      activePb = null;
+      stopTick();
+    }
+    if (playback) stopPlayback();
+    clearExportUrls();
+    activeTakeMeta = null;
+    takeGen++;
+    exportState = 'idle';
+    encodingFmt = null;
+    syncExportControl();
+    if (dl) dl.removeAttribute('href');
+    if (preview) {
+      preview.hidden = true;
+      if (previewText) {
+        previewText.textContent = '';
+        previewText.removeAttribute('title');
+      }
+    }
+    if (player) player.hidden = true;
+    syncGoButton(false);
+  };
+  const openClearConfirm = () => {
+    if (!clearHistoryConfirm || !historyItems.length) return;
+    confirmingClear = true;
+    const count = historyItems.length;
+    if (clearHistoryPrompt) {
+      clearHistoryPrompt.textContent = `Clear ${count} ${count === 1 ? 'take' : 'takes'}?`;
+    }
+    if (historyUsage) historyUsage.hidden = true;
+    if (clearHistoryBtn) clearHistoryBtn.hidden = true;
+    clearHistoryConfirm.hidden = false;
+    if (cancelClearHistoryBtn) cancelClearHistoryBtn.focus();
+  };
+  const cancelClearConfirm = (restoreFocus = false) => {
+    const wasOpen = confirmingClear;
+    confirmingClear = false;
+    if (clearHistoryConfirm) clearHistoryConfirm.hidden = true;
+    if (historyUsage) historyUsage.hidden = false;
+    if (clearHistoryBtn) clearHistoryBtn.hidden = historyItems.length === 0;
+    if (restoreFocus && wasOpen && clearHistoryBtn && !clearHistoryBtn.hidden) {
+      clearHistoryBtn.focus();
+    }
+  };
+  const focusAfterDelete = deletedIndex => {
+    if (historyList) {
+      const cards = [...historyList.querySelectorAll('.history-item')];
+      if (cards.length > 0) {
+        const targetIdx = Math.min(Math.max(0, deletedIndex), cards.length - 1);
+        const nextDel = cards[targetIdx].querySelector('[data-action="delete"]');
+        if (nextDel) {
+          nextDel.focus();
+          return;
+        }
+      }
+    }
+    if (tabHistory) tabHistory.focus();
+  };
+  const sidebarTabs = [
+    { name: 'settings', btn: tabSettings, panel: settingsPanel },
+    { name: 'dictionary', btn: tabDictionary, panel: dictionaryPanel },
+    { name: 'history', btn: tabHistory, panel: historyPanel },
+  ].filter(t => t.btn && t.panel);
+
+  const setSidebarTab = (tabName, focusTab = false) => {
+    if (!sidebarTabs.length) return;
+    const active = sidebarTabs.find(t => t.name === tabName) || sidebarTabs[0];
+    if (active.name !== 'history' && confirmingClear) cancelClearConfirm(false);
+    for (const t of sidebarTabs) {
+      const selected = t.name === active.name;
+      t.btn.classList.toggle('on', selected);
+      t.btn.setAttribute('aria-selected', String(selected));
+      t.btn.tabIndex = selected ? 0 : -1;
+      t.panel.hidden = !selected;
+    }
+    if (focusTab) active.btn.focus();
+  };
+  if (sidebarTabs.length) {
+    for (const t of sidebarTabs) {
+      t.btn.onclick = () => setSidebarTab(t.name);
+    }
+    const tablist = sidebarTabs[0].btn.closest('[role="tablist"]');
     if (tablist) {
       tablist.onkeydown = e => {
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const curIdx = sidebarTabs.findIndex(t => t.btn.getAttribute('aria-selected') === 'true');
+        const idx = curIdx >= 0 ? curIdx : 0;
+        if (e.key === 'ArrowRight') {
           e.preventDefault();
-          const next = tabSettings.getAttribute('aria-selected') === 'true' ? 'history' : 'settings';
-          setSidebarTab(next, true);
+          setSidebarTab(sidebarTabs[(idx + 1) % sidebarTabs.length].name, true);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setSidebarTab(sidebarTabs[(idx - 1 + sidebarTabs.length) % sidebarTabs.length].name, true);
         } else if (e.key === 'Home') {
           e.preventDefault();
-          setSidebarTab('settings', true);
+          setSidebarTab(sidebarTabs[0].name, true);
         } else if (e.key === 'End') {
           e.preventDefault();
-          setSidebarTab('history', true);
+          setSidebarTab(sidebarTabs[sidebarTabs.length - 1].name, true);
         }
       };
     }
+    setSidebarTab('settings');
+  }
+
+  const DICT_SCOPE_LABELS = { all: 'All', ne: 'Nepali', en: 'English', 'ne-en': 'Bilingual' };
+  const syncVoicePronunciations = () => {
+    if (typeof voice !== 'undefined' && voice && !voice._disposed && typeof voice.setPronunciations === 'function' && D) {
+      voice.setPronunciations(D.getActiveRules());
+    }
+  };
+  const updateDictNotice = (modeInfo, errorMsg = '') => {
+    if (!dictNotice) return;
+    if (errorMsg) {
+      dictNotice.textContent = errorMsg;
+      dictNotice.classList.add('is-error');
+      dictNotice.hidden = false;
+      return;
+    }
+    dictNotice.classList.remove('is-error');
+    const info = modeInfo || (D && typeof D.getMode === 'function' ? D.getMode() : null);
+    if (info && info.mode === 'memory' && info.fallbackReason) {
+      dictNotice.textContent = info.fallbackReason;
+      dictNotice.hidden = false;
+    } else {
+      dictNotice.textContent = '';
+      dictNotice.hidden = true;
+    }
+  };
+  const resetDictForm = () => {
+    editingRuleId = null;
+    if (dictFrom) dictFrom.value = '';
+    if (dictTo) dictTo.value = '';
+    if (dictLang) dictLang.value = 'all';
+    if (dictWholeWord) dictWholeWord.checked = true;
+    if (dictCaseSensitive) dictCaseSensitive.checked = false;
+    if (dictSaveBtn) dictSaveBtn.textContent = 'Add rule';
+    if (dictCancelBtn) dictCancelBtn.hidden = true;
+  };
+  const startEditRule = rule => {
+    if (!rule) return;
+    editingRuleId = rule.id;
+    if (dictFrom) dictFrom.value = rule.from;
+    if (dictTo) dictTo.value = rule.to;
+    if (dictLang) dictLang.value = rule.lang || 'all';
+    if (dictWholeWord) dictWholeWord.checked = rule.wholeWord !== false;
+    if (dictCaseSensitive) dictCaseSensitive.checked = !!rule.caseSensitive;
+    if (dictSaveBtn) dictSaveBtn.textContent = 'Save rule';
+    if (dictCancelBtn) dictCancelBtn.hidden = false;
+    renderDictionary(dictRules);
+    if (dictFrom) dictFrom.focus();
+  };
+  const renderDictionary = (rules, modeInfo, errorMsg = '') => {
+    dictRules = Array.isArray(rules) ? rules : [];
+    const totalCount = dictRules.length;
+    const activeCount = dictRules.filter(r => r.enabled !== false).length;
+
+    if (dictCount) {
+      dictCount.textContent = String(activeCount);
+      dictCount.hidden = activeCount === 0;
+    }
+    if (dictUsage) {
+      dictUsage.textContent = totalCount === activeCount
+        ? `${activeCount} ${activeCount === 1 ? 'active rule' : 'active rules'}`
+        : `${activeCount} of ${totalCount} active`;
+    }
+    if (clearDictBtn) {
+      clearDictBtn.hidden = totalCount === 0;
+    }
+    updateDictNotice(modeInfo, errorMsg);
+
+    if (!dictList) return;
+    dictList.innerHTML = '';
+    if (!totalCount) {
+      const empty = el('p', 'dict-empty', 'Add custom pronunciations for brand names, acronyms, and loanwords. Saved on this device.');
+      dictList.appendChild(empty);
+      return;
+    }
+
+    for (const rule of dictRules) {
+      const enabled = rule.enabled !== false;
+      const isEditing = rule.id === editingRuleId;
+      const card = el('article', 'dict-item' + (!enabled ? ' is-disabled' : '') + (isEditing ? ' is-editing' : ''));
+      card.dataset.id = rule.id;
+
+      const head = el('div', 'dict-head');
+      const pair = el('div', 'dict-pair');
+      const fromEl = el('span', 'dict-from');
+      fromEl.textContent = rule.from;
+      const arrowEl = el('span', 'dict-arrow');
+      arrowEl.textContent = '→';
+      arrowEl.setAttribute('aria-hidden', 'true');
+      const toEl = el('span', 'dict-to');
+      toEl.textContent = rule.to;
+      pair.append(fromEl, arrowEl, toEl);
+
+      const toggleBtn = el('button', 'switch dict-toggle');
+      toggleBtn.type = 'button';
+      toggleBtn.setAttribute('role', 'switch');
+      toggleBtn.setAttribute('aria-checked', String(enabled));
+      toggleBtn.setAttribute('aria-label', `${enabled ? 'Disable' : 'Enable'} alias ${rule.from}`);
+      toggleBtn.title = enabled ? 'Disable rule' : 'Enable rule';
+      toggleBtn.onclick = () => {
+        if (!D) return;
+        const res = D.toggle(rule.id);
+        cancelBackgroundSynth();
+        syncVoicePronunciations();
+        renderDictionary(res.rules, res);
+      };
+      head.append(pair, toggleBtn);
+
+      const actions = el('div', 'dict-actions');
+      const meta = el('div', 'dict-meta');
+      if (rule.lang && rule.lang !== 'all') {
+        const langTag = el('span', 'dict-tag');
+        langTag.textContent = DICT_SCOPE_LABELS[rule.lang] || rule.lang;
+        meta.appendChild(langTag);
+      }
+      const boundaryTag = el('span', 'dict-tag');
+      boundaryTag.textContent = rule.wholeWord !== false ? 'Whole word' : 'Substring';
+      meta.appendChild(boundaryTag);
+      if (rule.caseSensitive) {
+        const caseTag = el('span', 'dict-tag');
+        caseTag.textContent = 'Case';
+        meta.appendChild(caseTag);
+      }
+
+      const editBtn = el('button', 'btn xs');
+      editBtn.type = 'button';
+      editBtn.dataset.action = 'edit';
+      editBtn.textContent = 'Edit';
+      editBtn.setAttribute('aria-label', `Edit alias ${rule.from}`);
+      editBtn.onclick = () => startEditRule(rule);
+
+      const delBtn = el('button', 'icon-btn xs');
+      delBtn.type = 'button';
+      delBtn.dataset.action = 'delete';
+      delBtn.setAttribute('aria-label', `Delete alias ${rule.from}`);
+      delBtn.title = 'Delete rule';
+      delBtn.innerHTML = '<span class="ms i-delete" aria-hidden="true"></span>';
+      delBtn.onclick = () => {
+        if (!D) return;
+        if (editingRuleId === rule.id) resetDictForm();
+        const res = D.remove(rule.id);
+        cancelBackgroundSynth();
+        syncVoicePronunciations();
+        renderDictionary(res.rules, res);
+      };
+
+      actions.append(meta, editBtn, delBtn);
+      card.append(head, actions);
+      dictList.appendChild(card);
+    }
+  };
+
+  if (dictForm && D) {
+    dictForm.onsubmit = e => {
+      e.preventDefault();
+      const existing = editingRuleId ? dictRules.find(r => r.id === editingRuleId) : null;
+      const res = D.save({
+        id: editingRuleId || undefined,
+        from: dictFrom ? dictFrom.value : '',
+        to: dictTo ? dictTo.value : '',
+        lang: dictLang ? dictLang.value : 'all',
+        wholeWord: dictWholeWord ? dictWholeWord.checked : true,
+        caseSensitive: dictCaseSensitive ? dictCaseSensitive.checked : false,
+        enabled: existing ? existing.enabled : true,
+      });
+      if (!res.ok) {
+        renderDictionary(res.rules, res, res.error || 'Invalid alias rule.');
+        return;
+      }
+      resetDictForm();
+      cancelBackgroundSynth();
+      syncVoicePronunciations();
+      renderDictionary(res.rules, res);
+    };
+  }
+  if (dictCancelBtn) {
+    dictCancelBtn.onclick = () => {
+      resetDictForm();
+      renderDictionary(dictRules);
+    };
+  }
+  if (clearDictBtn && D) {
+    clearDictBtn.onclick = () => {
+      resetDictForm();
+      const res = D.clear();
+      cancelBackgroundSynth();
+      syncVoicePronunciations();
+      renderDictionary(res.rules, res);
+    };
+  }
+  if (D) {
+    renderDictionary(D.list(), D.getMode());
+  } else {
+    renderDictionary([]);
   }
 
   const updateHistoryNotice = modeInfo => {
@@ -234,7 +538,9 @@
 
   const restoreTake = take => {
     if (!take) return;
+    cancelClearConfirm(false);
     stopHistoryPlayback();
+    resetActivePlayer();
     const ta = $('#text');
     if (ta) {
       ta.value = take.text || '';
@@ -258,9 +564,10 @@
     });
     syncControlCapabilities();
     updateLangNotice();
+    if (typeof flushDraftSave === 'function') flushDraftSave();
     setSidebarTab('settings');
-    const msg = $('#msg');
-    if (msg) msg.textContent = `Restored text and settings from ${take.modelLabel || take.modelId}.`;
+    if (ta) ta.focus();
+    announceHistoryStatus(`Restored text and settings from ${take.modelLabel || take.modelId}.`);
   };
 
   const togglePlayTake = take => {
@@ -331,7 +638,13 @@
     if (historyUsage) {
       historyUsage.textContent = `${count} ${count === 1 ? 'take' : 'takes'}, ${fmtStorage(totalBytes)}`;
     }
-    if (clearHistoryBtn) {
+    if (count === 0 && confirmingClear) {
+      cancelClearConfirm(false);
+    } else if (confirmingClear) {
+      if (clearHistoryPrompt) clearHistoryPrompt.textContent = `Clear ${count} ${count === 1 ? 'take' : 'takes'}?`;
+      if (clearHistoryBtn) clearHistoryBtn.hidden = true;
+      if (historyUsage) historyUsage.hidden = true;
+    } else if (clearHistoryBtn) {
       clearHistoryBtn.hidden = count === 0;
     }
     updateHistoryNotice(modeInfo);
@@ -399,6 +712,8 @@
       delBtn.title = 'Delete take';
       delBtn.innerHTML = '<span class="ms i-delete" aria-hidden="true"></span>';
       delBtn.onclick = async () => {
+        const deletedIndex = historyItems.findIndex(x => x.id === take.id);
+        cancelClearConfirm(false);
         if (playingTakeId === take.id) stopHistoryPlayback();
         revokeTakeUrl(take.id);
         if (H) {
@@ -407,6 +722,9 @@
         } else {
           renderHistory(historyItems.filter(x => x.id !== take.id));
         }
+        focusAfterDelete(deletedIndex);
+        const rem = historyItems.length;
+        announceHistoryStatus(rem === 0 ? 'Take deleted. History is now empty.' : `Take deleted. ${rem} ${rem === 1 ? 'take' : 'takes'} remaining.`);
       };
 
       actions.append(playBtn, restoreBtn, dlBtn, delBtn);
@@ -416,7 +734,15 @@
   };
 
   if (clearHistoryBtn) {
-    clearHistoryBtn.onclick = async () => {
+    clearHistoryBtn.onclick = () => openClearConfirm();
+  }
+  if (cancelClearHistoryBtn) {
+    cancelClearHistoryBtn.onclick = () => cancelClearConfirm(true);
+  }
+  if (confirmClearHistoryBtn) {
+    confirmClearHistoryBtn.onclick = async () => {
+      const clearedCount = historyItems.length;
+      cancelClearConfirm(false);
       stopHistoryPlayback();
       revokeAllTakeUrls();
       if (H) {
@@ -425,7 +751,17 @@
       } else {
         renderHistory([]);
       }
+      if (tabHistory) tabHistory.focus();
+      announceHistoryStatus(`Cleared ${clearedCount} ${clearedCount === 1 ? 'take' : 'takes'} from history.`);
     };
+  }
+  if (historyPanel) {
+    historyPanel.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && confirmingClear) {
+        e.preventDefault();
+        cancelClearConfirm(true);
+      }
+    });
   }
 
   window.addEventListener('pagehide', () => {
@@ -460,7 +796,7 @@
     const total = activePb.totalChunks || 1;
     const sent = Math.min(total, (activePb.currentChunkIndex || 0) + 1);
     let suffix;
-    if (exportReady) suffix = 'Ready to save';
+    if (activePb.bufferingComplete || exportState === 'ready') suffix = 'Ready to save';
     else if (activePb.synthesizing) suffix = `Buffering (${activePb.bufferedChunks}/${total})…`;
     else suffix = `Buffered (${activePb.bufferedChunks}/${total})`;
     metaEl.textContent = total > 1 ? `Sentence ${sent} of ${total}. ${suffix}` : suffix;
@@ -478,6 +814,9 @@
   const cancelBackgroundSynth = () => {
     if (activePb && activePb.synthesizing && typeof activePb.cancel === 'function') {
       activePb.cancel();
+      if (exportState === 'buffering' && !activePb.synthesizing && !activePb.bufferingComplete) {
+        exportState = 'cancelled_partial';
+      }
       renderPlayer();
     }
   };
@@ -514,38 +853,57 @@
   if (exportFmt) {
     exportFmt.onchange = () => syncExportControl();
   }
-  dl.onclick = async e => {
-    if (!activePb || !exportReady || encoding) {
-      e.preventDefault();
-      return;
-    }
+  dl.onclick = async () => {
+    const pb = activePb;
+    const gen = takeGen;
+    const meta = activeTakeMeta;
+    const canExport = exportState === 'ready' || (exportState === 'cancelled_partial' && pb && (pb.bufferedChunks || 0) > 0);
+    if (!pb || !canExport) return;
     const fmt = selectedFormat();
-    const modelId = activeTakeMeta ? activeTakeMeta.modelId : st.tier;
-    const createdAt = activeTakeMeta ? activeTakeMeta.createdAt : Date.now();
-    if (fmt === 'wav' && dl.getAttribute('href')) return; // Native instant anchor download.
-    e.preventDefault();
+    const modelId = meta ? meta.modelId : st.tier;
+    const createdAt = meta ? meta.createdAt : Date.now();
     if (exportUrls.has(fmt)) {
       triggerDownload(exportUrls.get(fmt), buildFilename(modelId, createdAt, fmt));
       return;
     }
-    encoding = true;
+    if (fmt === 'wav' && typeof pb.wavBlob === 'function') {
+      const wb = pb.wavBlob();
+      if (wb) {
+        const u = URL.createObjectURL(wb);
+        setExportUrl('wav', u);
+        triggerDownload(u, buildFilename(modelId, createdAt, 'wav'));
+        return;
+      }
+    }
+    exportState = 'encoding';
+    encodingFmt = fmt;
     syncExportControl();
     try {
-      const res = await activePb.exportAudio(fmt);
-      const u = URL.createObjectURL(res.blob);
-      const outExt = res.ext || res.format || 'wav';
-      exportUrls.set(res.format || fmt, u);
+      const res = await pb.exportAudio(fmt);
+      const u = res && res.blob ? URL.createObjectURL(res.blob) : null;
+      if (gen !== takeGen || activePb !== pb) {
+        if (u) URL.revokeObjectURL(u);
+        return;
+      }
+      if (!u) return;
+      const outKey = res.format || fmt;
+      const outExt = res.ext || outKey || 'wav';
+      setExportUrl(outKey, u);
       if (res.fallback) {
         const msg = $('#msg');
         if (msg) msg.textContent = `${fmtLabel(fmt)} encoding is unavailable in this browser — saved WAV instead.`;
       }
       triggerDownload(u, buildFilename(modelId, createdAt, outExt));
     } catch (err) {
+      if (gen !== takeGen || activePb !== pb) return;
       const msg = $('#msg');
       if (msg) msg.textContent = 'Export error: ' + ((err && err.message) || err);
     } finally {
-      encoding = false;
-      syncExportControl();
+      if (gen === takeGen && activePb === pb && exportState === 'encoding') {
+        encodingFmt = null;
+        exportState = pb.bufferingComplete ? 'ready' : 'cancelled_partial';
+        syncExportControl();
+      }
     }
   };
 
@@ -560,11 +918,64 @@
   const presetsEl = $('#presets');
   if (presetsEl) presetsEl.addEventListener('click', cancelBackgroundSynth);
 
+  const insertBreakBtn = $('#insertBreak');
+  const breakMenu = $('#breakMenu');
+  const breakPresets = $('#breakPresets');
+  const stripParsedBreaks = s => typeof stripBreakTags === 'function'
+    ? stripBreakTags(s)
+    : String(s || '').replace(/<break\s+time\s*=\s*(?:"\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*"|'\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*')\s*\/>/gi, '');
+  const insertBreakTag = (dur = '1.0s') => {
+    if (!ta) return;
+    const tag = `<break time="${dur}" />`;
+    const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+    const end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : start;
+    const before = ta.value.slice(0, start);
+    const after = ta.value.slice(end);
+    const leadSpace = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+    const trailSpace = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
+    const insertion = leadSpace + tag + trailSpace;
+    ta.focus();
+    if (typeof ta.setRangeText === 'function') {
+      ta.setRangeText(insertion, start, end, 'end');
+    } else {
+      ta.value = before + insertion + after;
+      const pos = start + insertion.length;
+      if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(pos, pos);
+    }
+    ta.dispatchEvent(new Event('input'));
+    if (breakMenu) breakMenu.open = false;
+    ta.focus();
+  };
+  if (insertBreakBtn) {
+    insertBreakBtn.onclick = () => insertBreakTag('1.0s');
+  }
+  if (breakPresets) {
+    breakPresets.addEventListener('click', e => {
+      const btn = e.target.closest('[data-break]');
+      if (!btn) return;
+      insertBreakTag(btn.dataset.break || '1.0s');
+    });
+  }
+  if (breakMenu) {
+    document.addEventListener('click', e => {
+      if (!breakMenu.contains(e.target)) breakMenu.open = false;
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && breakMenu.open) {
+        breakMenu.open = false;
+        const summary = breakMenu.querySelector('summary');
+        if (summary) summary.focus();
+      }
+    });
+  }
+
   go.onclick = async () => {
     stopHistoryPlayback();
     // Stop silences playback immediately while letting background synthesis finish.
     if (playback && playback.playing) { stopPlayback(); return; }
     if (go.classList.contains('busy')) return;
+    takeGen++;
+    const gen = takeGen;
     if (activePb) {
       if (typeof activePb.cancel === 'function') activePb.cancel();
       else activePb.stop();
@@ -573,17 +984,15 @@
     }
     clearExportUrls();
     activeTakeMeta = null;
-    exportReady = false;
-    encoding = false;
-    if (exportSplit) exportSplit.hidden = true;
-    dl.hidden = true;
-    dl.removeAttribute('href');
+    encodingFmt = null;
+    exportState = 'idle';
+    syncExportControl();
     if (preview) { preview.hidden = true; previewText.textContent = ''; previewText.removeAttribute('title'); }
     if (player) player.hidden = true;
     const currentTier = tier();
     const activeLang = (currentTier && currentTier.lang) || 'ne';
     const rawText = $('#text')?.value || '';
-    const rawInput = rawText.trim().replace(/\s+/g, ' ');
+    const rawInput = stripParsedBreaks(rawText).trim().replace(/\s+/g, ' ');
     const genSnap = {
       text: rawText,
       modelId: (currentTier && currentTier.id) || st.tier,
@@ -591,19 +1000,22 @@
       lang: activeLang,
       settings: { ...sliderValues() }
     };
-    if (previewLabel) previewLabel.textContent = activeLang === 'en' ? 'Normalized text' : 'Devanagari preview';
-    if (previewText) previewText.lang = activeLang;
+    if (previewLabel) previewLabel.textContent = (activeLang === 'en' || activeLang === 'ne-en') ? 'Normalized text' : 'Devanagari preview';
+    if (previewText) previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, rawText) : (activeLang === 'en' ? 'en' : 'ne');
+    syncVoicePronunciations();
     await speak();
+    if (gen !== takeGen) return;
     const pb = playback;
     if (!pb) return;
     activePb = pb;
     activeTakeMeta = { modelId: genSnap.modelId, createdAt: Date.now() };
+    exportState = pb.bufferingComplete ? 'ready' : (pb.synthesizing ? 'buffering' : 'cancelled_partial');
     syncExportControl();
     const norms = [];
     let savedToHistory = false;
     const onBufferingFinished = () => {
-      if (activePb !== pb) return;
-      exportReady = true;
+      if (gen !== takeGen || activePb !== pb) return;
+      if (exportState !== 'encoding') exportState = 'ready';
       if (!savedToHistory) {
         savedToHistory = true;
         const createdAt = Date.now();
@@ -611,7 +1023,7 @@
         const wavBlob = typeof pb.wavBlob === 'function' ? pb.wavBlob() : null;
         if (wavBlob) {
           const filename = buildFilename(genSnap.modelId, createdAt, 'wav');
-          if (!exportUrls.has('wav')) exportUrls.set('wav', URL.createObjectURL(wavBlob));
+          if (!exportUrls.has('wav')) setExportUrl('wav', URL.createObjectURL(wavBlob));
           const duration = pb.bufferedDuration || pb.duration || 0;
           if (H) {
             H.add({
@@ -634,25 +1046,28 @@
                 }
               }
               renderHistory(res.items, res);
+              const savedCount = res.items.length;
+              announceHistoryStatus(`Saved take to history. ${savedCount} ${savedCount === 1 ? 'take' : 'takes'} saved.`);
             }).catch(() => {});
           }
         }
       }
     };
     pb.on('start', () => {
-      if (activePb !== pb) return;
+      if (gen !== takeGen || activePb !== pb) return;
       if (player) player.hidden = false;
       renderPlayer();
       startTick();
     });
     pb.on('chunk', ({ index, total, norm, bufferingComplete }) => {
-      if (activePb !== pb) return;
+      if (gen !== takeGen || activePb !== pb) return;
       if (norm && preview && previewText) {
         norms[index] = String(norm).trim();
         const joined = norms.filter(Boolean).join(' ');
         const normalizedJoined = joined.replace(/\s+/g, ' ').trim();
         const hideUnchanged = normalizedJoined === rawInput;   // nothing was changed, so nothing to show
         if (joined && !hideUnchanged) {
+          previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, joined) : (activeLang === 'en' ? 'en' : 'ne');
           previewText.textContent = joined;
           previewText.title = joined;
           preview.hidden = false;
@@ -669,8 +1084,9 @@
       renderPlayer();
     });
     pb.on('state', ({ state, bufferingComplete }) => {
-      if (activePb !== pb) return;
+      if (gen !== takeGen || activePb !== pb) return;
       if (bufferingComplete) onBufferingFinished();
+      else if (exportState === 'buffering' && !pb.synthesizing) exportState = 'cancelled_partial';
       if (state === 'playing') {
         playback = pb;
         syncGoButton(true);
@@ -683,11 +1099,13 @@
       renderPlayer();
     });
     pb.on('error', () => {
-      if (activePb === pb) {
+      if (gen === takeGen && activePb === pb) {
         stopTick();
         activePb = null;
         activeTakeMeta = null;
-        exportReady = false;
+        encodingFmt = null;
+        clearExportUrls();
+        exportState = 'idle';
         syncExportControl();
       }
     });

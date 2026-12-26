@@ -261,8 +261,14 @@ const H = loadHistoryModule();
   assert.ok(!/download\s*=\s*["']sakhiya\.wav["']/.test(studioJs), 'docs/studio.js must not hardcode sakhiya.wav');
   assert.ok(indexHtml.includes('id="tabSettings"'), 'docs/index.html must include Settings tab');
   assert.ok(indexHtml.includes('id="tabHistory"'), 'docs/index.html must include History tab');
+  assert.ok(/id="tabSettings"[^>]*tabindex="0"/.test(indexHtml), 'docs/index.html must set tabindex="0" on #tabSettings');
+  assert.ok(/id="tabHistory"[^>]*tabindex="-1"/.test(indexHtml), 'docs/index.html must set tabindex="-1" on #tabHistory');
   assert.ok(indexHtml.includes('id="historyPanel"'), 'docs/index.html must include History panel');
+  assert.ok(!/<div[^>]*id="historyList"[^>]*aria-live=/.test(indexHtml), 'docs/index.html must not set aria-live on #historyList');
+  assert.ok(indexHtml.includes('id="historyStatus"'), 'docs/index.html must include dedicated #historyStatus live region');
   assert.ok(indexHtml.includes('id="clearHistory"'), 'docs/index.html must include Clear history button');
+  assert.ok(indexHtml.includes('id="confirmClearHistory"') && indexHtml.includes('id="cancelClearHistory"'), 'docs/index.html must include inline clear confirmation buttons');
+  assert.ok(studioJs.includes("setSidebarTab('settings')"), 'docs/studio.js must initialize sidebar tab state at startup');
   assert.ok(
     indexHtml.indexOf('history.js') < indexHtml.indexOf('app.js') &&
       indexHtml.indexOf('app.js') < indexHtml.indexOf('studio.js'),

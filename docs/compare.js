@@ -77,8 +77,24 @@
     votes: {},
   };
 
+  const DEVA_RE = /[\u0900-\u097F]/;
+  const EN_TOKEN_RE = /[A-Za-z0-9]/;
+
+  function htmlLangFor(lang, text = "") {
+    if (lang === "en") return "en";
+    if (lang === "ne") return "ne";
+    const s = String(text || "");
+    if (DEVA_RE.test(s)) return "ne";
+    if (EN_TOKEN_RE.test(s)) return "en";
+    return "ne";
+  }
+
   function modelsForLang(lang) {
-    const list = MODELS.filter(m => (m.lang || "ne").split("-").includes(lang)); // "ne-en" reads both
+    const list = MODELS.filter(m => {
+      const ml = m.lang || "ne";
+      if (lang === "ne-en") return ml === "ne-en";
+      return ml === lang || ml.split("-").includes(lang); // "ne-en" reads both
+    });
     return list.length ? list : MODELS;
   }
 
@@ -371,7 +387,7 @@
     const sent = sents[st.sentIdx] || sents[0];
     if (!sent) return;
     const sentEl = $("#sentText");
-    sentEl.lang = sent.lang || st.lang || "ne";
+    sentEl.lang = htmlLangFor(sent.lang || st.lang || "ne", sent.text);
     sentEl.textContent = sent.text;
     const models = modelsForLang(st.lang);
     const grid = $("#grid"); grid.innerHTML = "";
@@ -426,7 +442,7 @@
     const sent = sents[st.sentIdx] || sents[0];
     if (!sent) return;
     const sentEl = $("#sentText");
-    sentEl.lang = sent.lang || st.lang || "ne";
+    sentEl.lang = htmlLangFor(sent.lang || st.lang || "ne", sent.text);
     sentEl.textContent = sent.text;
     const leftId = st.swapped ? st.sideB : st.sideA;
     const rightId = st.swapped ? st.sideA : st.sideB;
@@ -551,7 +567,7 @@
       modeDuelBtn.setAttribute("aria-selected", String(st.mode === "duel"));
       modeDuelBtn.tabIndex = st.mode === "duel" ? 0 : -1;
     }
-    const langNeBtn = $("#langNe"), langEnBtn = $("#langEn");
+    const langNeBtn = $("#langNe"), langEnBtn = $("#langEn"), langBiBtn = $("#langBi");
     if (langNeBtn) {
       langNeBtn.classList.toggle("on", st.lang === "ne");
       langNeBtn.setAttribute("aria-selected", String(st.lang === "ne"));
@@ -561,6 +577,11 @@
       langEnBtn.classList.toggle("on", st.lang === "en");
       langEnBtn.setAttribute("aria-selected", String(st.lang === "en"));
       langEnBtn.tabIndex = st.lang === "en" ? 0 : -1;
+    }
+    if (langBiBtn) {
+      langBiBtn.classList.toggle("on", st.lang === "ne-en");
+      langBiBtn.setAttribute("aria-selected", String(st.lang === "ne-en"));
+      langBiBtn.tabIndex = st.lang === "ne-en" ? 0 : -1;
     }
     renderCats();
     $("#viewAll").hidden = st.mode !== "all";
@@ -587,7 +608,7 @@
     renderAll();
     const sents = sentencesForLang(st.lang);
     const sent = sents[st.sentIdx];
-    const langLabel = lang === "en" ? "English" : "Nepali";
+    const langLabel = lang === "en" ? "English" : lang === "ne-en" ? "Bilingual" : "Nepali";
     announce(sent
       ? `Language changed to ${langLabel}. Sentence 1 of ${sents.length}: ${sent.cat}.`
       : `Language changed to ${langLabel}.`);
@@ -619,9 +640,10 @@
 
   function wire() {
     wireTablists();
-    const langNeBtn = $("#langNe"), langEnBtn = $("#langEn");
+    const langNeBtn = $("#langNe"), langEnBtn = $("#langEn"), langBiBtn = $("#langBi");
     if (langNeBtn) langNeBtn.onclick = () => setLang("ne");
     if (langEnBtn) langEnBtn.onclick = () => setLang("en");
+    if (langBiBtn) langBiBtn.onclick = () => setLang("ne-en");
     $("#modeAll").onclick = () => {
       const changed = st.mode !== "all";
       st.mode = "all";

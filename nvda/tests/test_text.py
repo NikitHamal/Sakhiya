@@ -2,6 +2,7 @@
 
     python3 tests/test_text.py [TTS_REPO]
 """
+import gzip
 import json
 import random
 import re
@@ -41,7 +42,7 @@ def gold():
 
 def website():
     words = sorted(set(json.loads((DOCS / "data/frontend.json").read_text(encoding="utf-8"))["ne"].values()))
-    en = [w.split("\t")[0] for w in (DOCS / "data/en_lexicon.tsv").read_text(encoding="utf-8").splitlines()]
+    en = [r.split(b"\t", 1)[0].decode("ascii") for r in gzip.decompress((DOCS / "data/en_lexicon.v2.bin.gz").read_bytes())[5:].splitlines() if b"\t" in r]
     random.Random(1).shuffle(en)
     en = [w for w in en if w[-1] != "'"][:4000]  # an apostrophe at the end is a quotation mark
     with tempfile.TemporaryDirectory() as d:

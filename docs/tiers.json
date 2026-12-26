@@ -72,6 +72,7 @@
       "onnx_mb": 5.184,
       "rtf": 0.0672,
       "rtf_onnx": 0.052,
+      "english_wer": 0.0365,
       "desc": "Compact English voice. 4.54M source-filter TTS running entirely in the browser (4.8 MB).",
       "precision": "int8+fp16",
       "supported_controls": [
@@ -102,6 +103,7 @@
       "rtf_onnx": 0.2445,
       "closed_loop_wer": 0.1378,
       "closed_loop_cer": 0.0473,
+      "english_wer": 0.25,
       "desc": "One voice for Nepali and English, with code switching inside a sentence (4.8 MB).",
       "precision": "int8",
       "supported_controls": [
@@ -418,6 +420,7 @@
         "metrics": {
           "closed_loop_wer": null,
           "closed_loop_cer": null,
+          "english_wer": 0.0365,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -479,6 +482,7 @@
         "metrics": {
           "closed_loop_wer": 0.1378,
           "closed_loop_cer": 0.0473,
+          "english_wer": 0.25,
           "ggml_min_cosine_exact": 1
         },
         "voices": [

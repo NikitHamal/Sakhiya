@@ -32,7 +32,8 @@ from sakhiya import text  # noqa: E402
 
 EN_WORDS = """Settings|Open|Close|Cancel|Desktop|Chrome|Downloads|Recycle Bin|Google Chrome|Edit|Button|Password edit|Link|List|Next|Previous|Save|Delete|Rename|Paste|Refresh
 |Microsoft Edge|File Explorer|Notifications|Volume|Reply|Search|Menu|Check box|Heading|Graphic|Visited link|Minimize|Maximize|Window|Folder|Documents|Pictures|Music|Videos
-|Network|Bluetooth|Battery|Language|Restart|Shut down|Sleep|Sign out|Properties|New folder|Print|Help|About|Yes|No|Apply|Continue|Laya|Lite|Cut|File|Home|End|Up|Space|Tab|Undo""".replace("\n", "").split("|")
+|Network|Bluetooth|Battery|Language|Restart|Shut down|Sleep|Sign out|Properties|New folder|Print|Help|About|Yes|No|Apply|Continue|Laya|Lite|Cut|File|Home|End|Up|Space|Tab|Undo
+|Donate|Exit|Braille|Curtain|Tools|Cell|View|Row|Create|Audio|Shutdown""".replace("\n", "").split("|")
 EN_PHRASES = """No next heading|Report spelling errors|Pan the view to the left|Move the mouse to the current object|Reset the configuration to factory defaults|Loading the page, please wait
 |Unable to open the file|Show the list of links|Turn off the screen curtain|Notify me when updates are ready|Restart the computer now|Update the selected files|Browse mode is on
 |Remove this item from the list|Left aligned text in the table|Speak typed characters|No suggestions were found|Copy the address to the clipboard|Enable touch support|Last changed yesterday
@@ -50,7 +51,7 @@ LETTERS = {"a": "a ay eh hey", "b": "b be bee", "c": "c see sea", "d": "d dee", 
            "n": "n en", "o": "o oh", "p": "p pee pea", "q": "q queue cue", "r": "r are", "s": "s es ess", "t": "t tea tee", "u": "u you", "v": "v vee we", "w": "w", "x": "x ex", "y": "y why", "z": "z zed said"}
 NE_LETTERS = "अआइउएऐओऔकखगघचछजझटठडढतथदधनपफबभमयरलवशसह"
 LETTERS_LIMIT = 6
-LIMITS = {"english words": 11, "english phrases": 13, "bilingual words": 3, "bilingual phrases": 5, "lite words": 5, "lite phrases": 5}
+LIMITS = {"english words": 3, "english phrases": 13, "bilingual words": 3, "bilingual phrases": 5, "lite words": 5, "lite phrases": 5}
 
 
 def record():

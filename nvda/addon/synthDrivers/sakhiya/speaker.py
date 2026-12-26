@@ -16,7 +16,7 @@ FIRST_BLOCK, BLOCK = 480, 2400  # samples: the first is small so that sound star
 LETTER = {"ne": 0.8, "en": 0.65}  # English and Nepali letters on their own are said this much slower than words
 # so many vowels at the start of a longer piece are not hurried. Lite slurs the first word otherwise; the bilingual voice does not, and is better left alone
 OPENING = {"lite": 2}
-ENGLISH = "bilingual"  # says the English pieces for a voice that knows only Nepali
+ENGLISH = "english"  # says standalone English pieces and English for a voice that knows only Nepali
 COMMA = ((",", 0),)
 SHORT = 1.18  # one or two English words on their own are said this much slower
 LETTER_LEAST = 49  # frames of 10.7 ms that a letter lasts at least, at normal speed
@@ -109,7 +109,7 @@ class Speaker(object):
             try:
                 if what == "warm":
                     bilingual = self._voice(items).bilingual
-                    if not bilingual and os.path.isfile(voice_path(ENGLISH)):
+                    if os.path.isfile(voice_path(ENGLISH)):
                         self._voice(ENGLISH)
                     text.pieces(["नमस्ते hello"], bilingual=bilingual)
                 elif turn == self._turn:
@@ -148,7 +148,12 @@ class Speaker(object):
                 continue
             kind, parts, how = item
             bilingual = self._voice(how.voice).bilingual
-            english_voice = how.english_voice and (bilingual or os.path.isfile(voice_path(ENGLISH)))
+            has_english = os.path.isfile(voice_path(ENGLISH))
+            english_voice = how.english_voice and (bilingual or has_english)
+            use_english = has_english and english_voice
+            has_nepali = any(isinstance(p, str) and (text._DEVA.search(p) or text._DEVA_DIGIT.search(p)) for p in parts)
+            use_bilingual = bilingual and (has_nepali or not use_english)
+            en_lang = "en" if use_english else "bi81"
             waiting = []
             if kind == "characters":
                 out = []
@@ -159,10 +164,10 @@ class Speaker(object):
                         else:
                             waiting.append(p)
                     else:
-                        out += text.characters(p, english_voice, how.fallback, bilingual=bilingual, english_lang="bi81")
+                        out += text.characters(p, english_voice, how.fallback, bilingual=bilingual and not use_english, english_lang=en_lang)
                 pieces, left = out, []
             else:
-                pieces, left = text.pieces(parts, english_voice, how.fallback, bilingual=bilingual, english_lang="bi81")
+                pieces, left = text.pieces(parts, english_voice, how.fallback, bilingual=use_bilingual, english_lang=en_lang)
             for index in waiting:
                 if not self._feed(turn, silence(1), index):
                     return
@@ -183,7 +188,7 @@ class Speaker(object):
                 self._on_done()
 
     def _say(self, turn, piece, how):
-        name = how.voice if piece.lang == "ne" or self._voice(how.voice).bilingual else ENGLISH
+        name = ENGLISH if piece.lang == "en" else how.voice if piece.lang == "ne" or self._voice(how.voice).bilingual else ENGLISH
         key = None
         if len(piece.phones) <= 14 or piece.letter:
             key = (name, tuple(piece.phones), tuple(piece.stress), piece.before, piece.after, how.speed, how.pitch, how.expression, how.gain)

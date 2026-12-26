@@ -251,16 +251,16 @@ class SakhiyaWeb {
       const encUrl = base + encF + cv, decUrl = base + decF + cv;
       let lexP = null;
       let biLexP = null, biLexUrl = null;
-      if (this.bi && typeof SK !== "undefined" && SK && typeof SK.loadBiEnLexicon === "function") {
+      if (this.bi && typeof SK !== "undefined" && SK && typeof SK.loadEnLexicon === "function") {
         biLexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
-          ? (self.SAKHIYA_BASE + "data/en_lexicon_bi79.tsv.gz")
-          : resolveUrl(base, "../../data/en_lexicon_bi79.tsv.gz");
-        biLexP = SK.loadBiEnLexicon(biLexUrl);
+          ? (self.SAKHIYA_BASE + "data/en_lexicon.v2.bin.gz")
+          : resolveUrl(base, "../../data/en_lexicon.v2.bin.gz");
+        biLexP = SK.loadEnLexicon(biLexUrl);
         this._biLexPromise = biLexP;
       } else if (this.cfg.lang === "en" && typeof SK !== "undefined" && SK && typeof SK.loadEnLexicon === "function") {
         const lexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
-          ? (self.SAKHIYA_BASE + "data/en_lexicon.tsv")
-          : resolveUrl(base, "../../data/en_lexicon.tsv");
+          ? (self.SAKHIYA_BASE + "data/en_lexicon.v2.bin.gz")
+          : resolveUrl(base, "../../data/en_lexicon.v2.bin.gz");
         lexP = SK.loadEnLexicon(lexUrl);
       }
       if (this.cfg.gguf_file && window.SakhiyaGGUF && typeof window.SakhiyaGGUF.createLayaSession === "function") {
@@ -878,6 +878,8 @@ class SakhiyaWeb {
   // fricative is actually loud, then a gentle HF shelf so the top octave sits back.
   // Vowels keep their 2-4 kHz presence, so clarity stays.
   _deess(wav, sr) {
+    const n = wav.length;
+    if (!n) return wav;
     const MAXRED = 0.45, THRESH_DB = -28, FC = 5000;
     // RBJ biquad lowpass, Q = 1/sqrt(2)
     const w0 = 2 * Math.PI * FC / sr, cw = Math.cos(w0), alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
@@ -885,33 +887,55 @@ class SakhiyaWeb {
     const b0 = (1 - cw) / 2 / a0, b1 = (1 - cw) / a0, b2 = b0;
     const a1 = -2 * cw / a0, a2 = (1 - alpha) / a0;
     const shelf = (hz, db) => {
+      if (hz >= sr * 0.5) return [1, 0, 0, 0, 0];
       const A = Math.pow(10, db / 40), w = 2 * Math.PI * hz / sr, k = Math.cos(w);
       const q = Math.sqrt(A) * Math.sin(w) * Math.sqrt((A + 1 / A) * (1 / 0.7 - 1) + 2), s0 = (A + 1) - (A - 1) * k + q;
       return [A * ((A + 1) + (A - 1) * k + q) / s0, -2 * A * ((A - 1) + (A + 1) * k) / s0, A * ((A + 1) + (A - 1) * k - q) / s0,
-        2 * ((A - 1) - (A + 1) * k) / s0, ((A + 1) - (A - 1) * k - q) / s0, 0, 0];
+        2 * ((A - 1) - (A + 1) * k) / s0, ((A + 1) - (A - 1) * k - q) / s0];
     };
-    const shelves = [shelf(7000, -2.5), shelf(10500, -3.5)];
+    const [s1b0, s1b1, s1b2, s1a1, s1a2] = shelf(7000, -2.5);
+    const [s2b0, s2b1, s2b2, s2a1, s2a2] = shelf(10500, -3.5);
+    let s1z1 = 0, s1z2 = 0, s2z1 = 0, s2z2 = 0;
     const atk = 1 - Math.exp(-1 / (0.001 * sr)), rel = 1 - Math.exp(-1 / (0.070 * sr));
-    const smooth = 1 - Math.exp(-2 * Math.PI * 120 / sr);
+    const cell = Math.max(1, Math.round(sr * 0.001));
+    const smoothK = -2 * Math.PI * 120 / sr;
+    const smoothCell = 1 - Math.exp(smoothK * cell);
+    const hfBuf = new Float64Array(cell);
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0, env = 0, red = 0;
-    for (let i = 0; i < wav.length; i++) {
-      const x = wav[i];
-      const lp = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-      x2 = x1; x1 = x; y2 = y1; y1 = lp;
-      const hf = x - lp;
-      const p = hf * hf;
-      env += (p > env ? atk : rel) * (p - env);
-      const envDb = 10 * Math.log10(env + 1e-12);
-      const target = MAXRED / (1 + Math.exp(-(envDb - THRESH_DB) / 4.0));
-      red += smooth * (target - red);
-      let y = lp + hf * (1 - red);
-      for (const c of shelves) {
-        const v = y;
-        y = c[0] * v + c[5];
-        c[5] = c[1] * v - c[3] * y + c[6];
-        c[6] = c[2] * v - c[4] * y;
+    for (let i0 = 0; i0 < n; i0 += cell) {
+      const i1 = i0 + cell < n ? i0 + cell : n;
+      const len = i1 - i0;
+      let envSum = 0;
+      for (let j = 0; j < len; j++) {
+        const x = wav[i0 + j];
+        const lp = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = lp;
+        const hf = x - lp;
+        hfBuf[j] = hf;
+        const p = hf * hf;
+        env += (p > env ? atk : rel) * (p - env);
+        envSum += env;
       }
-      wav[i] = y;
+      const envDb = 10 * Math.log10(envSum / len + 1e-12);
+      const target = MAXRED / (1 + Math.exp(-(envDb - THRESH_DB) / 4.0));
+      const sm = len === cell ? smoothCell : 1 - Math.exp(smoothK * len);
+      const redPrev = red;
+      red += sm * (target - red);
+      const redStep = (red - redPrev) / len;
+      let r = redPrev;
+      for (let j = 0; j < len; j++) {
+        r += redStep;
+        let y = wav[i0 + j] - hfBuf[j] * r;
+        const v1 = y;
+        y = s1b0 * v1 + s1z1;
+        s1z1 = s1b1 * v1 - s1a1 * y + s1z2;
+        s1z2 = s1b2 * v1 - s1a2 * y;
+        const v2 = y;
+        y = s2b0 * v2 + s2z1;
+        s2z1 = s2b1 * v2 - s2a1 * y + s2z2;
+        s2z2 = s2b2 * v2 - s2a2 * y;
+        wav[i0 + j] = y;
+      }
     }
     return wav;
   }
@@ -1062,9 +1086,14 @@ class SakhiyaWeb {
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
   }
   async _sayLaya(text, opt = {}) {
+    if (!opt._pronApplied && Array.isArray(opt.pronunciations) && opt.pronunciations.length) {
+      const scopeLang = resolvePronunciationScope(this.cfg, opt);
+      text = applyPronunciations(text, opt.pronunciations, scopeLang);
+      opt = Object.assign({}, opt, { _pronApplied: true });
+    }
     // English words need the dictionary: without it "reads" is guessed from its letters
     if (this.bi && this._biLexUrl && /[A-Za-z]{2}/.test(String(text)) && !SK.hasBiEnLexicon() && !(performance.now() < this._biLexRetry)) {
-      if (!await SK.loadBiEnLexicon(this._biLexUrl)) this._biLexRetry = performance.now() + 60000;
+      if (!await SK.loadEnLexicon(this._biLexUrl)) this._biLexRetry = performance.now() + 60000;
     }
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
     const evalClean = !!opt.eval_clean;
@@ -1382,6 +1411,7 @@ class SakhiyaWeb {
           hisses,
           level: !isEn,
           cleanFloor: !isEn,
+          deess: true,
           roomTone: isLong && wav.length > 0,
           isLong,
           clearSpeech: doClear,
@@ -1410,6 +1440,11 @@ class SakhiyaWeb {
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], clear_speech_applied: clearSpeechApplied, audio_contract: this.audioContract(sr, evalClean, scope) };
   }
   async say(text, opt = {}) {
+    if (!opt._pronApplied && Array.isArray(opt.pronunciations) && opt.pronunciations.length) {
+      const scopeLang = resolvePronunciationScope(this.cfg, opt);
+      text = applyPronunciations(text, opt.pronunciations, scopeLang);
+      opt = Object.assign({}, opt, { _pronApplied: true });
+    }
     if (this.laya) return this._sayLaya(text, opt);
     // these voices hurry over a letter that stands alone
     if (!opt.eval_clean && (opt.lang || "ne") === "ne" && SK.isLetter && SK.isLetter(text)) opt = Object.assign({}, opt, { rate: 0.8 * Number(opt.rate || this.cfg.default_speed || 1) });
@@ -1459,4 +1494,169 @@ function wavBlob(f32, sr) {
   w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f32[i])) * 32767, true); return new Blob([buf], { type: "audio/wav" });
 }
+const PRON_WORD_CHAR_RE = /[\p{L}\p{M}\p{N}_]/u;
+const PRON_VALID_LANGS = new Set(["all", "ne", "en", "ne-en"]);
+
+function normalizePronunciationLang(lang) {
+  const s = typeof lang === "string" ? lang.trim().toLowerCase() : "";
+  return PRON_VALID_LANGS.has(s) ? s : "all";
+}
+
+function sanitizePronunciationRule(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (typeof raw.from !== "string" || typeof raw.to !== "string") return null;
+  const from = raw.from.normalize("NFC");
+  const to = raw.to.normalize("NFC");
+  if (!from.trim() || !to.trim()) return null;
+  return {
+    from,
+    to,
+    caseSensitive: !!raw.caseSensitive,
+    wholeWord: raw.wholeWord !== false,
+    lang: normalizePronunciationLang(raw.lang),
+    enabled: raw.enabled !== false,
+  };
+}
+
+function sanitizePronunciations(rules) {
+  if (!Array.isArray(rules)) return [];
+  const out = [];
+  for (let i = 0; i < rules.length; i++) {
+    const clean = sanitizePronunciationRule(rules[i]);
+    if (clean) out.push(clean);
+  }
+  return out;
+}
+
+function pronunciationRuleKey(rule) {
+  const f = rule.caseSensitive ? rule.from : rule.from.toLowerCase();
+  return `${f}\u0000${rule.lang}`;
+}
+
+function mergePronunciations(baseRules, overrideRules) {
+  const base = sanitizePronunciations(baseRules);
+  const overrides = sanitizePronunciations(overrideRules);
+  if (!overrides.length) return base;
+  if (!base.length) return overrides;
+  const overrideKeys = new Set(overrides.map(pronunciationRuleKey));
+  const merged = [];
+  for (let i = 0; i < base.length; i++) {
+    if (!overrideKeys.has(pronunciationRuleKey(base[i]))) merged.push(base[i]);
+  }
+  for (let i = 0; i < overrides.length; i++) {
+    merged.push(overrides[i]);
+  }
+  return merged;
+}
+
+function resolvePronunciationScope(cfg, opt) {
+  const o = opt || {};
+  if (cfg && isBilingualConfig(cfg)) {
+    if (o.lang === "en" || o.lang === "ne") return o.lang;
+    return "ne-en";
+  }
+  if (cfg && (cfg.lang === "en" || (Array.isArray(cfg.symbols) && cfg.symbols[1] === "<bos>"))) {
+    return "en";
+  }
+  if (o.lang === "en" || o.lang === "ne-en") return o.lang;
+  return "ne";
+}
+
+function charAtBoundary(str, idx, backward) {
+  if (idx < 0 || idx >= str.length) return "";
+  const code = str.charCodeAt(idx);
+  if (backward && code >= 0xDC00 && code <= 0xDFFF && idx > 0) {
+    const hi = str.charCodeAt(idx - 1);
+    if (hi >= 0xD800 && hi <= 0xDBFF) return str.slice(idx - 1, idx + 1);
+  } else if (!backward && code >= 0xD800 && code <= 0xDBFF && idx + 1 < str.length) {
+    const lo = str.charCodeAt(idx + 1);
+    if (lo >= 0xDC00 && lo <= 0xDFFF) return str.slice(idx, idx + 2);
+  }
+  return str[idx];
+}
+
+function isPronWordChar(str, idx, backward) {
+  const ch = charAtBoundary(str, idx, backward);
+  return ch ? PRON_WORD_CHAR_RE.test(ch) : false;
+}
+
+function applyPronunciations(text, rules, scopeLang = "all") {
+  const input = String(text ?? "").normalize("NFC");
+  if (!input || !Array.isArray(rules) || !rules.length) return input;
+  const scope = normalizePronunciationLang(scopeLang);
+  const active = [];
+  for (let i = 0; i < rules.length; i++) {
+    const r = sanitizePronunciationRule(rules[i]);
+    if (!r || !r.enabled) continue;
+    if (r.lang !== "all" && scope !== "all" && r.lang !== scope) continue;
+    const matchFrom = r.caseSensitive ? r.from : r.from.toLowerCase();
+    const firstKey = r.from[0].toLowerCase();
+    active.push({
+      from: r.from,
+      to: r.to,
+      matchFrom,
+      len: r.from.length,
+      caseSensitive: r.caseSensitive,
+      wholeWord: r.wholeWord,
+      startsWord: isPronWordChar(r.from, 0, false),
+      endsWord: isPronWordChar(r.from, r.from.length - 1, true),
+      firstKey,
+      order: i,
+    });
+  }
+  if (!active.length) return input;
+  // Deterministic longest-match-first ordering; later rules break exact ties so per-call overrides win.
+  active.sort((a, b) => {
+    if (b.len !== a.len) return b.len - a.len;
+    if (a.caseSensitive !== b.caseSensitive) return a.caseSensitive ? -1 : 1;
+    if (a.wholeWord !== b.wholeWord) return a.wholeWord ? -1 : 1;
+    return b.order - a.order;
+  });
+  const buckets = new Map();
+  for (let i = 0; i < active.length; i++) {
+    const rule = active[i];
+    let list = buckets.get(rule.firstKey);
+    if (!list) { list = []; buckets.set(rule.firstKey, list); }
+    list.push(rule);
+  }
+  let out = "";
+  let pos = 0;
+  const n = input.length;
+  while (pos < n) {
+    const key = input[pos].toLowerCase();
+    const candidates = buckets.get(key);
+    let matched = null;
+    if (candidates) {
+      for (let c = 0; c < candidates.length; c++) {
+        const rule = candidates[c];
+        const end = pos + rule.len;
+        if (end > n) continue;
+        const slice = input.slice(pos, end);
+        if ((rule.caseSensitive ? slice : slice.toLowerCase()) !== rule.matchFrom) continue;
+        if (rule.wholeWord) {
+          if (rule.startsWord && pos > 0 && isPronWordChar(input, pos - 1, true)) continue;
+          if (rule.endsWord && end < n && isPronWordChar(input, end, false)) continue;
+        }
+        matched = rule;
+        break;
+      }
+    }
+    if (matched) {
+      out += matched.to;
+      pos += matched.len;
+    } else {
+      out += input[pos];
+      pos += 1;
+    }
+  }
+  return out;
+}
+
 window.SakhiyaWeb = SakhiyaWeb; window.wavBlob = wavBlob; window.STYLES = STYLES;
+window.SakhiyaPronunciations = {
+  sanitizeRule: sanitizePronunciationRule,
+  sanitize: sanitizePronunciations,
+  merge: mergePronunciations,
+  apply: applyPronunciations,
+  resolveScope: resolvePronunciationScope,
+};

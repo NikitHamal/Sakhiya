@@ -38,12 +38,29 @@
     <div class="pane editor">
       <div class="title-row">
         <h1><label for="text">Speech studio</label></h1>
+        <div class="split-btn break-control">
+          <button type="button" id="insertBreak" class="btn xs quiet" title="Insert 1.0s pause at cursor"><span class="ms i-pause" aria-hidden="true"></span>Insert break</button>
+          <details class="menu break-menu" id="breakMenu">
+            <summary class="btn xs quiet break-caret" aria-label="Choose break duration" title="Choose break duration"><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+            <div class="pop" id="breakPresets" role="menu" aria-label="Break duration presets">
+              <button type="button" class="opt" role="menuitem" data-break="0.5s">0.5s<small>Short beat</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="1.0s">1.0s<small>Default pause</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="1.5s">1.5s<small>Dramatic beat</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="2.0s">2.0s<small>Long pause</small></button>
+              <button type="button" class="opt" role="menuitem" data-break="3.0s">3.0s<small>Maximum</small></button>
+            </div>
+          </details>
+        </div>
         <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
           <div class="pop" id="presets"></div>
         </details>
         <button type="button" id="clearText" class="icon-btn xs" aria-label="Clear text" title="Clear text"><span class="ms i-delete" aria-hidden="true"></span></button>
       </div>
       <textarea id="text" lang="ne" rows="5" spellcheck="false" placeholder="यहाँ नेपाली लेख्नुहोस्…" aria-label="Text to speak"></textarea>
+      <div class="clear-notice" id="clearNotice" role="status" aria-live="polite" hidden>
+        <p id="clearNoticeText">Text cleared.</p>
+        <button class="btn xs tonal" id="undoClear" type="button"><span class="ms i-undo" aria-hidden="true"></span>Undo</button>
+      </div>
       <div class="lang-notice" id="langNotice" role="status" aria-live="polite" hidden>
         <p id="langNoticeText">Sakhiya Laya EN speaks English text. Your Nepali draft is preserved.</p>
         <button class="btn xs tonal" id="switchNeVoice" type="button">Switch to Nepali voice</button>
@@ -71,7 +88,7 @@
         <div class="player-row">
           <p class="small muted" id="playerMeta"></p>
           <div class="split-btn" id="exportSplit" hidden>
-            <a class="btn tonal" id="dl" role="button" aria-disabled="true"><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></a>
+            <button type="button" class="btn tonal" id="dl" disabled><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></button>
             <span class="split-end"><select id="exportFmt" aria-label="Export audio format">
               <option value="wav">WAV</option>
               <option value="mp3">MP3</option>
@@ -87,26 +104,75 @@
     </div>
     <aside class="pane settings">
       <div class="seg" role="tablist" aria-label="Studio sidebar">
-        <button type="button" id="tabSettings" class="on" role="tab" aria-selected="true" aria-controls="settingsPanel">Voice</button>
-        <button type="button" id="tabHistory" role="tab" aria-selected="false" aria-controls="historyPanel">History <span class="tab-badge" id="historyCount" hidden>0</span></button>
+        <button type="button" id="tabSettings" class="on" role="tab" aria-selected="true" aria-controls="settingsPanel" tabindex="0">Voice</button>
+        <button type="button" id="tabDictionary" role="tab" aria-selected="false" aria-controls="dictionaryPanel" tabindex="-1">Dictionary <span class="tab-badge" id="dictCount" hidden>0</span></button>
+        <button type="button" id="tabHistory" role="tab" aria-selected="false" aria-controls="historyPanel" tabindex="-1">History <span class="tab-badge" id="historyCount" hidden>0</span></button>
       </div>
       <div id="settingsPanel" role="tabpanel" aria-labelledby="tabSettings">
         <details class="menu voice-menu" id="voiceMenu">
-          <summary class="state" aria-label="Choose a voice model"><span class="shape" id="voiceShape" aria-hidden="true"></span><span class="tx"><b id="voiceName">Voice</b><small id="voiceMeta"></small></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+          <summary class="state"><span class="sr-only">Voice model: </span><span class="shape" id="voiceShape" aria-hidden="true"></span><span class="tx"><b id="voiceName">Voice</b> <small id="voiceMeta"></small></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
           <div class="pop" id="tiers" role="radiogroup" aria-label="Voice model"></div>
         </details>
         <div id="primarySliders"></div>
         <p class="small muted" id="controlHint" aria-live="polite" hidden></p>
         <button type="button" class="btn xs" id="reset"><span class="ms i-restart_alt" aria-hidden="true"></span>Reset</button>
       </div>
+      <div id="dictionaryPanel" role="tabpanel" aria-labelledby="tabDictionary" hidden>
+        <form id="dictForm" class="dict-form" autocomplete="off">
+          <div class="dict-fields">
+            <label class="dict-field">
+              <span class="small muted">Word or phrase</span>
+              <input type="text" id="dictFrom" placeholder="e.g. OpenAI or QR" required>
+            </label>
+            <label class="dict-field">
+              <span class="small muted">Pronounce as</span>
+              <input type="text" id="dictTo" placeholder="e.g. ओपन एआई or cue are" required>
+            </label>
+          </div>
+          <div class="dict-options">
+            <label class="dict-scope">
+              <span class="sr-only">Voice language scope</span>
+              <span class="sel">
+                <select id="dictLang" class="select dict-select" aria-label="Language scope">
+                  <option value="all">All voices</option>
+                  <option value="ne">Nepali (ne)</option>
+                  <option value="en">English (en)</option>
+                  <option value="ne-en">Bilingual (ne-en)</option>
+                </select>
+                <span class="ms i-expand_more" aria-hidden="true"></span>
+              </span>
+            </label>
+            <div class="dict-checks">
+              <label class="dict-check"><input type="checkbox" id="dictWholeWord" checked><span>Whole word</span></label>
+              <label class="dict-check"><input type="checkbox" id="dictCaseSensitive"><span>Match case</span></label>
+            </div>
+          </div>
+          <div class="dict-form-actions">
+            <button type="submit" class="btn xs tonal" id="dictSaveBtn">Add rule</button>
+            <button type="button" class="btn xs" id="dictCancelBtn" hidden>Cancel</button>
+          </div>
+        </form>
+        <p class="small muted" id="dictNotice" role="status" aria-live="polite" hidden></p>
+        <div id="dictList" class="joined" aria-live="polite"></div>
+        <div class="title-row" id="dictFooter">
+          <span class="small muted grow" id="dictUsage">0 active rules</span>
+          <button type="button" class="btn xs" id="clearDict" hidden>Clear all</button>
+        </div>
+      </div>
       <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
         <p class="small muted" id="historyNotice" role="status" aria-live="polite" hidden></p>
-        <div id="historyList" class="joined" aria-live="polite"></div>
+        <div id="historyList" class="joined"></div>
         <div class="title-row" id="historyFooter">
           <span class="small muted grow" id="historyUsage">0 takes, 0 B</span>
           <button type="button" class="btn xs" id="clearHistory" hidden>Clear history</button>
+          <div class="history-confirm" id="clearHistoryConfirm" role="group" aria-label="Confirm clearing history" hidden>
+            <span class="small muted" id="clearHistoryPrompt">Clear all takes?</span>
+            <button type="button" class="btn xs filled" id="confirmClearHistory">Confirm</button>
+            <button type="button" class="btn xs quiet" id="cancelClearHistory">Cancel</button>
+          </div>
         </div>
       </div>
+      <div id="historyStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     </aside>
   </div>
 </section>
@@ -136,6 +202,6 @@
   </div>
 </div>
 <noscript><p style="padding:24px">Sakhiya needs JavaScript to run the speech models in your browser.</p></noscript>
-<script src="nav.js?v=130"></script><script src="m3e.js?v=130"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=139"></script><script src="history.js?v=1"></script><script src="app.js?v=130"></script><script src="studio.js?v=130"></script>
+<script src="nav.js?v=130"></script><script src="m3e.js?v=130"></script><script src="modelcache.js?v=5"></script><script src="sakhiya.js?v=140"></script><script src="history.js?v=1"></script><script src="dictionary.js?v=1"></script><script src="app.js?v=131"></script><script src="studio.js?v=131"></script>
 </body>
 </html>

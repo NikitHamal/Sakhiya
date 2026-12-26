@@ -277,3 +277,376 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   assert.ok(encPosted[0].buffer.byteLength > 0);
   console.log('PASS: Ogg Opus muxer (RFC 7845 + CRC-32), resampler, and MP3 worker encoding contract');
 }
+
+// 3. Studio export button markup, CSS cursor rules, and generation-guarded state machine tests.
+{
+  const html = source('index.html');
+  assert.match(
+    html,
+    /<button\s+type="button"\s+class="btn tonal"\s+id="dl"\s+disabled>/,
+    'docs/index.html must declare #dl as a native <button type="button" class="btn tonal" id="dl" disabled>'
+  );
+  assert.doesNotMatch(
+    html,
+    /<a\b[^>]*\bid="dl"/,
+    'docs/index.html must not declare #dl as an anchor tag'
+  );
+
+  const css = source('styles/workspace.css');
+  assert.match(
+    css,
+    /\.split-btn\s+#dl:disabled,\.split-btn\s+#dl\[aria-disabled=true\]\s*\{[^}]*cursor:not-allowed[^}]*\}/,
+    'workspace.css must apply cursor:not-allowed to disabled #dl when not buffering'
+  );
+  assert.match(
+    css,
+    /\.split-btn\s+#dl\.is-buffering\s*\{[^}]*cursor:progress[^}]*\}/,
+    'workspace.css must scope cursor:progress to .is-buffering'
+  );
+
+  // Minimal DOM harness to execute docs/studio.js and verify export state machine,
+  // generation guards, URL revocation, and mid-buffer cancellation.
+  const makeClassList = () => {
+    const set = new Set();
+    return {
+      add(...xs) { for (const x of xs) set.add(x); },
+      remove(...xs) { for (const x of xs) set.delete(x); },
+      toggle(x, force) {
+        const on = force === undefined ? !set.has(x) : Boolean(force);
+        if (on) set.add(x); else set.delete(x);
+        return on;
+      },
+      contains(x) { return set.has(x); }
+    };
+  };
+  const makeEl = (tag = 'div', id = '') => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const node = {
+      tagName: tag.toUpperCase(),
+      id,
+      hidden: false,
+      disabled: false,
+      value: '',
+      textContent: '',
+      title: '',
+      className: '',
+      dataset: {},
+      classList: makeClassList(),
+      children: [],
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatchEvent(ev) {
+        const type = typeof ev === 'string' ? ev : ev.type;
+        for (const fn of listeners.get(type) || []) fn(ev);
+        if (type === 'change' && typeof node.onchange === 'function') node.onchange(ev);
+        if (type === 'click' && typeof node.onclick === 'function') node.onclick(ev);
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      closest() { return null; },
+      append() {},
+      appendChild() {},
+      remove() {},
+      click() {}
+    };
+    return node;
+  };
+
+  const els = new Map();
+  const reg = (sel, tag = 'div', id = '') => {
+    const node = makeEl(tag, id);
+    els.set(sel, node);
+    return node;
+  };
+
+  const goBtn = reg('#go', 'button', 'go');
+  const goMs = reg('#go .ms', 'span');
+  const dlBtn = reg('#dl', 'button', 'dl');
+  dlBtn.disabled = true;
+  const dlLbl = reg('#dlLbl', 'span', 'dlLbl');
+  const exportSplit = reg('#exportSplit', 'div', 'exportSplit');
+  exportSplit.hidden = true;
+  const exportFmt = reg('#exportFmt', 'select', 'exportFmt');
+  exportFmt.value = 'wav';
+  const msgEl = reg('#msg', 'p', 'msg');
+  const textEl = reg('#text', 'textarea', 'text');
+  textEl.value = 'पहिलो वाक्य। दोस्रो वाक्य।';
+  const tiersEl = reg('#tiers', 'div', 'tiers');
+  const clearTextEl = reg('#clearText', 'button', 'clearText');
+  const presetsEl = reg('#presets', 'div', 'presets');
+  const playerEl = reg('#player', 'div', 'player');
+  playerEl.hidden = true;
+  const toggleBtn = reg('#playerToggle', 'button', 'playerToggle');
+  const toggleMs = makeEl('span');
+  toggleBtn.querySelector = s => (s === '.ms' ? toggleMs : null);
+  const replayBtn = reg('#playerReplay', 'button', 'playerReplay');
+  const waveEl = reg('#playerWave', 'm3-wave', 'playerWave');
+  const scrubEl = reg('#playerScrub', 'input', 'playerScrub');
+  const timeEl = reg('#playerTime', 'span', 'playerTime');
+  const metaEl = reg('#playerMeta', 'p', 'playerMeta');
+  const previewEl = reg('#devaPreview', 'div', 'devaPreview');
+  const previewTextEl = reg('#devaPreviewText', 'p', 'devaPreviewText');
+  const previewLabelEl = reg('#devaPreviewLabel', 'span', 'devaPreviewLabel');
+
+  const downloads = [];
+  const createdUrls = [];
+  const revokedUrls = [];
+  const liveUrls = new Set();
+  let urlSeq = 0;
+
+  const MockURL = {
+    createObjectURL(blob) {
+      const u = `blob:mock/${++urlSeq}`;
+      createdUrls.push({ url: u, blob });
+      liveUrls.add(u);
+      return u;
+    },
+    revokeObjectURL(u) {
+      revokedUrls.push(u);
+      liveUrls.delete(u);
+    }
+  };
+
+  const makeMockPb = ({ totalChunks = 3, exportAudioImpl } = {}) => {
+    const handlers = new Map();
+    const pb = {
+      playing: true,
+      paused: false,
+      currentTime: 0,
+      duration: 0,
+      bufferedDuration: 0,
+      estimatedDuration: 3,
+      bufferedChunks: 0,
+      totalChunks,
+      bufferingComplete: false,
+      synthesizing: true,
+      currentChunkIndex: 0,
+      on(name, fn) {
+        if (!handlers.has(name)) handlers.set(name, []);
+        handlers.get(name).push(fn);
+        return pb;
+      },
+      emit(name, payload) {
+        for (const fn of handlers.get(name) || []) fn(payload);
+      },
+      stop() {
+        pb.playing = false;
+        pb.emit('state', { state: 'stopped', bufferingComplete: pb.bufferingComplete });
+      },
+      cancel() {
+        pb.playing = false;
+        pb.synthesizing = false;
+        pb.emit('state', { state: 'stopped', bufferingComplete: pb.bufferingComplete });
+      },
+      pause() { pb.playing = false; pb.paused = true; },
+      resume() { pb.playing = true; pb.paused = false; },
+      seek() {},
+      replay() {},
+      wavBlob() {
+        return new Blob([`wav-${pb.bufferedChunks}`], { type: 'audio/wav' });
+      },
+      exportAudio(fmt) {
+        if (exportAudioImpl) return exportAudioImpl(fmt, pb);
+        return Promise.resolve({
+          blob: new Blob([`${fmt}-${pb.bufferedChunks}`], { type: 'audio/mpeg' }),
+          format: fmt,
+          ext: fmt,
+          fallback: false
+        });
+      }
+    };
+    return pb;
+  };
+
+  let nextPb = null;
+  const studioEnv = vm.createContext({
+    console,
+    Map,
+    Set,
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Promise,
+    Blob,
+    URL: MockURL,
+    Event: class { constructor(type) { this.type = type; } },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    document: {
+      createElement(tag) {
+        const a = makeEl(tag);
+        a.click = () => downloads.push({ href: a.href, download: a.download });
+        return a;
+      },
+      body: { appendChild() {} }
+    },
+    window: null,
+    $: sel => els.get(sel) || null,
+    el: (tag, cls, txt) => { const n = makeEl(tag); n.className = cls || ''; n.textContent = txt || ''; return n; },
+    TIERS: [{ id: 'sakhiya-laya', label: 'Sakhiya Laya', lang: 'ne', int8_bytes: 1000 }],
+    st: { tier: 'sakhiya-laya' },
+    playback: null,
+    renderTiers: () => {},
+    tier: () => studioEnv.TIERS[0],
+    sliderValues: () => ({ speed: 1 }),
+    setBusy: () => {},
+    stopPlayback: () => { if (studioEnv.playback) { studioEnv.playback.stop(); studioEnv.playback = null; } },
+    speak: async () => { studioEnv.playback = nextPb; },
+    Sakhiya: { models: { 'sakhiya-laya': { label: 'Sakhiya Laya', bytes: 1000 } }, supportedExportFormats: () => ({ wav: true, mp3: true, opus: true }) },
+    SakhiyaHistory: null,
+    fmtBytes: b => `${b} B`,
+    makeWavFilename: (m, ts) => `sakhiya-${m}-${ts}.wav`
+  });
+  studioEnv.window = studioEnv;
+  studioEnv.addEventListener = () => {};
+  vm.runInContext(source('studio.js'), studioEnv, { filename: 'studio.js' });
+
+  // Scenario A: Buffering -> Ready -> WAV & MP3 export through triggerDownload() without href
+  let resolveSlowMp3;
+  const pb1 = makeMockPb({
+    totalChunks: 2,
+    exportAudioImpl: fmt => new Promise(res => { resolveSlowMp3 = () => res({ blob: new Blob(['mp3-take1']), format: fmt, ext: fmt, fallback: false }); })
+  });
+  nextPb = pb1;
+  await goBtn.onclick();
+  assert.equal(exportSplit.hidden, false);
+  assert.equal(dlBtn.disabled, true);
+  assert.equal(dlBtn.classList.contains('is-buffering'), true);
+  assert.equal(dlLbl.textContent, 'Buffering 0/2…');
+
+  pb1.bufferedChunks = 1;
+  pb1.emit('chunk', { index: 0, total: 2, norm: '', bufferingComplete: false });
+  assert.equal(dlLbl.textContent, 'Buffering 1/2…');
+  assert.equal(dlBtn.disabled, true);
+
+  pb1.bufferedChunks = 2;
+  pb1.bufferingComplete = true;
+  pb1.synthesizing = false;
+  pb1.emit('chunk', { index: 1, total: 2, norm: '', bufferingComplete: true });
+  assert.equal(dlBtn.disabled, false);
+  assert.equal(dlBtn.classList.contains('is-buffering'), false);
+  assert.equal(dlLbl.textContent, 'Save WAV');
+  assert.equal(dlBtn.getAttribute('href'), null, '#dl must never rely on href');
+
+  // Export WAV via triggerDownload()
+  await dlBtn.onclick();
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0].download, /\.wav$/);
+
+  // Switch to MP3: stays enabled (focusable) even before MP3 is cached
+  exportFmt.value = 'mp3';
+  exportFmt.dispatchEvent({ type: 'change' });
+  assert.equal(dlBtn.disabled, false);
+  assert.equal(dlLbl.textContent, 'Save MP3');
+
+  // Scenario B: Start MP3 encode on take 1, then start take 2 before encode resolves
+  const encPromise = dlBtn.onclick();
+  assert.equal(dlBtn.disabled, true);
+  assert.equal(dlBtn.classList.contains('is-buffering'), true);
+  assert.equal(dlLbl.textContent, 'Encoding MP3…');
+
+  // Start take 2 while take 1's MP3 encode is still in flight
+  pb1.playing = false;
+  studioEnv.playback = null;
+  let fallbackResolve;
+  const pb2 = makeMockPb({
+    totalChunks: 2,
+    exportAudioImpl: () => Promise.resolve({
+      blob: new Blob(['wav-fallback-take2'], { type: 'audio/wav' }),
+      format: 'wav',
+      ext: 'wav',
+      fallback: true
+    })
+  });
+  nextPb = pb2;
+  await goBtn.onclick();
+  assert.equal(dlBtn.disabled, true);
+  assert.equal(dlLbl.textContent, 'Buffering 0/2…');
+
+  // Now resolve stale take 1 MP3 encode -> must revoke stale URL, not download, not mutate take 2
+  const downloadsBeforeStale = downloads.length;
+  const liveBeforeStale = liveUrls.size;
+  resolveSlowMp3();
+  await encPromise;
+  assert.equal(downloads.length, downloadsBeforeStale, 'stale encode must not trigger a download');
+  assert.equal(liveUrls.size, liveBeforeStale, 'stale encode must revoke its created blob URL immediately');
+  assert.equal(dlLbl.textContent, 'Buffering 0/2…', 'stale encode must not clobber take 2 export state');
+  assert.equal(msgEl.textContent, '', 'stale encode must not clobber #msg');
+
+  // Scenario C: WAV fallback overwrites cached WAV URL and revokes the previous WAV URL
+  pb2.bufferedChunks = 2;
+  pb2.bufferingComplete = true;
+  pb2.synthesizing = false;
+  pb2.emit('chunk', { index: 1, total: 2, norm: '', bufferingComplete: true });
+  assert.equal(dlBtn.disabled, false);
+  const cachedWavUrls = [...liveUrls];
+  assert.equal(cachedWavUrls.length, 1, 'take 2 should have exactly one cached WAV URL');
+  const prevWavUrl = cachedWavUrls[0];
+
+  exportFmt.value = 'opus';
+  exportFmt.dispatchEvent({ type: 'change' });
+  await dlBtn.onclick();
+  assert.ok(revokedUrls.includes(prevWavUrl), 'WAV fallback must revoke prior cached WAV URL via setExportUrl');
+  assert.equal(liveUrls.size, 1, 'only the new WAV URL should remain live');
+  assert.match(msgEl.textContent, /saved WAV instead/i);
+
+  // Scenario D: Mid-buffer cancel with >0 chunks -> Save partial <FMT>, valid partial download, then clean full take
+  pb2.playing = false;
+  studioEnv.playback = null;
+  const pb3 = makeMockPb({ totalChunks: 4 });
+  nextPb = pb3;
+  exportFmt.value = 'wav';
+  exportFmt.dispatchEvent({ type: 'change' });
+  await goBtn.onclick();
+  pb3.bufferedChunks = 2;
+  pb3.emit('chunk', { index: 1, total: 4, norm: '', bufferingComplete: false });
+  assert.equal(dlLbl.textContent, 'Buffering 2/4…');
+  assert.equal(dlBtn.classList.contains('is-buffering'), true);
+
+  // User edits text mid-buffer -> triggers cancelBackgroundSynth()
+  textEl.dispatchEvent({ type: 'input' });
+  assert.equal(pb3.synthesizing, false);
+  assert.equal(dlBtn.classList.contains('is-buffering'), false, 'cancel must immediately clear .is-buffering');
+  assert.equal(dlBtn.disabled, false, 'cancel with buffered chunks must enable partial export');
+  assert.equal(dlLbl.textContent, 'Save partial WAV');
+  assert.match(dlBtn.title, /partial/i);
+
+  const dlCountBeforePartial = downloads.length;
+  await dlBtn.onclick();
+  assert.equal(downloads.length, dlCountBeforePartial + 1, 'partial export must trigger download');
+
+  // Scenario E: Mid-buffer cancel with 0 chunks -> disabled Export unavailable without .is-buffering
+  pb3.playing = false;
+  studioEnv.playback = null;
+  const pb4 = makeMockPb({ totalChunks: 3 });
+  nextPb = pb4;
+  await goBtn.onclick();
+  assert.equal(dlLbl.textContent, 'Buffering 0/3…');
+  clearTextEl.dispatchEvent({ type: 'click' });
+  assert.equal(dlBtn.classList.contains('is-buffering'), false, 'cancel with 0 chunks must clear .is-buffering');
+  assert.equal(dlBtn.disabled, true, 'cancel with 0 chunks must disable #dl');
+  assert.equal(dlLbl.textContent, 'Export unavailable');
+
+  // Subsequent full take after partial/cancelled takes works cleanly
+  pb4.playing = false;
+  studioEnv.playback = null;
+  const pb5 = makeMockPb({ totalChunks: 1 });
+  nextPb = pb5;
+  await goBtn.onclick();
+  pb5.bufferedChunks = 1;
+  pb5.bufferingComplete = true;
+  pb5.synthesizing = false;
+  pb5.emit('chunk', { index: 0, total: 1, norm: '', bufferingComplete: true });
+  assert.equal(dlBtn.disabled, false);
+  assert.equal(dlLbl.textContent, 'Save WAV');
+
+  console.log('PASS: Studio export button markup, CSS cursor rules, generation-guarded state machine, URL revocation, and partial-cancel transitions');
+}

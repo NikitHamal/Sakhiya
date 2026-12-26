@@ -268,6 +268,11 @@ document.getElementById(&quot;listen&quot;)?.addEventListener(&quot;click&quot;,
 <td>Override the model folder.</td>
 </tr>
 <tr>
+<td><code>pronunciations</code></td>
+<td><code>[]</code></td>
+<td>Default custom word and phrase alias rules applied by this voice before normalization.</td>
+</tr>
+<tr>
 <td><code>onStatus(stage, detail)</code></td>
 <td>none</td>
 <td>Called with <code>&quot;runtime&quot;</code>, <code>&quot;model&quot;</code> (with download progress), and <code>&quot;roman&quot;</code> updates.</td>
@@ -394,10 +399,81 @@ button.onclick = async () =&gt; {
 </tr>
 </tbody></table></div>
 <p><code>voice.controls</code> lists what the loaded voice follows, and <code>Sakhiya.models[id].controls</code> does so before you load it. An option it does not follow changes nothing: the SDK says so once in the console and lists it in <code>ignored</code> on the result, the stream or the playback.</p>
-<p><code>lang</code> is <code>&quot;ne&quot;</code>, <code>&quot;en&quot;</code> or <code>&quot;auto&quot;</code>. <code>&quot;ne&quot;</code> treats everything as Nepali (English words are transliterated). <code>&quot;en&quot;</code> synthesises English text with the English voice (<code>sakhiya-laya-en</code>). <code>&quot;auto&quot;</code> routes English clauses separately. The bilingual voices tell the two languages apart by themselves.</p>
+<p><code>lang</code> is <code>&quot;ne&quot;</code>, <code>&quot;en&quot;</code>, <code>&quot;auto&quot;</code> or <code>&quot;ne-en&quot;</code>. <code>&quot;ne&quot;</code> treats everything as Nepali (English words are transliterated). <code>&quot;en&quot;</code> synthesises English text with the English voice (<code>sakhiya-laya-en</code>) or forces English on a bilingual voice. <code>&quot;auto&quot;</code> routes English clauses separately. The bilingual voices (<code>sakhiya-laya-bi</code> and <code>sakhiya-2-lite-bi</code>) tell Nepali and English apart automatically on mixed text by default—passing <code>&quot;ne-en&quot;</code> or <code>&quot;auto&quot;</code> keeps automatic switching, while <code>&quot;ne&quot;</code> or <code>&quot;en&quot;</code> forces one language.</p>
 <p>Text can be Devanagari, Romanized Nepali ("ma ghar jadai chu"), or a mix. Numbers, dates and money are read out in Nepali. Romanized text can load additional transliteration models and the ONNX runtime on first use.</p>
+<h3 id="inline-pauses-ssml-break">Inline pauses (SSML <code>&lt;break&gt;</code>)</h3>
+<p>Insert exact timed pauses anywhere in a script using self-closing SSML break tags in seconds (<code>s</code>) or milliseconds (<code>ms</code>). Tags work in <code>voice.play</code>, <code>voice.speak</code> and <code>voice.stream</code>, are stripped before synthesis, and are preserved in exported WAV, MP3 and Opus files:</p>
+<pre><code class="language-js">voice.play(&#39;आजको मुख्य समाचार। &lt;break time=&quot;1.5s&quot; /&gt; काठमाडौँमा आज मौसम सफा छ।&#39;);
+await voice.speak(&#39;First point. &lt;break time=&quot;750ms&quot; /&gt; Second point.&#39;, { lang: &quot;en&quot; });
+</code></pre>
+<p>Each tag duration is clamped between <code>0.05s</code> and <code>3.0s</code> and is not multiplied by the global <code>pause</code> option, so punctuation pacing and explicit beats stay independent. Leading, trailing, inline and consecutive break tags are supported; malformed break tags are ignored safely.</p>
+<h3 id="pronunciation-rules">Pronunciation rules</h3>
+<p>Pass <code>pronunciations</code> to <code>Sakhiya.load</code> for voice-wide defaults, or pass it to <code>voice.play</code>, <code>voice.speak</code>, or <code>voice.stream</code> to merge per-call overrides on top of instance defaults. Rules run in a single, non-recursive, longest-match-first pass inside the worker before text normalization and G2P conversion, without mutating your original text. The rewritten form is returned in <code>normalized</code> (for <code>speak</code>) or <code>norm</code> (for <code>play</code> and <code>stream</code> chunks).</p>
+<div class="tbl scroll-x"><table class="tiles">
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>from</code></td>
+<td>required</td>
+<td>Source word or phrase to match (Latin, Devanagari, or mixed). Empty or invalid rules are ignored safely.</td>
+</tr>
+<tr>
+<td><code>to</code></td>
+<td>required</td>
+<td>Spoken replacement spelling substituted before G2P conversion.</td>
+</tr>
+<tr>
+<td><code>wholeWord</code></td>
+<td><code>true</code></td>
+<td>Match only on Unicode word boundaries across Latin tokens and Devanagari words (including vowel signs and halant).</td>
+</tr>
+<tr>
+<td><code>caseSensitive</code></td>
+<td><code>false</code></td>
+<td>Match exact letter casing when <code>true</code>.</td>
+</tr>
+<tr>
+<td><code>lang</code></td>
+<td><code>&quot;all&quot;</code></td>
+<td>Optional voice language scope: <code>&quot;all&quot;</code>, <code>&quot;ne&quot;</code>, <code>&quot;en&quot;</code>, or <code>&quot;ne-en&quot;</code>.</td>
+</tr>
+<tr>
+<td><code>enabled</code></td>
+<td><code>true</code></td>
+<td>Set to <code>false</code> to keep a rule inactive (or disable a matching instance default for one call).</td>
+</tr>
+</tbody></table></div>
+<pre><code class="language-js">const voice = await Sakhiya.load({
+  model: &quot;sakhiya-laya&quot;,
+  pronunciations: [
+    { from: &quot;OpenAI&quot;, to: &quot;ओपन एआई&quot;, lang: &quot;ne&quot; },
+    { from: &quot;QR&quot;, to: &quot;क्यूआर&quot;, caseSensitive: true, wholeWord: true }
+  ]
+});
+
+// Update rules on a loaded voice without reloading weights:
+voice.addPronunciation({ from: &quot;GPT&quot;, to: &quot;जीपीटी&quot; });
+voice.setPronunciations([{ from: &quot;OpenAI&quot;, to: &quot;ओपन एआई&quot; }]);
+const active = voice.getPronunciations();
+voice.clearPronunciations();
+
+// Or override rules for a single synthesis call:
+const res = await voice.speak(&quot;OpenAI QR&quot;, {
+  pronunciations: [{ from: &quot;QR&quot;, to: &quot;cue are&quot;, lang: &quot;all&quot; }]
+});
+console.log(res.normalized);
+</code></pre>
 <h3 id="other">Other</h3>
 <ul>
+<li><code>voice.getPronunciations()</code>: return a copy of the active instance-level pronunciation rules.</li>
+<li><code>voice.setPronunciations(rules)</code>: replace active instance-level pronunciation rules without reloading model weights.</li>
+<li><code>voice.addPronunciation(rule)</code>: add or update a single instance-level pronunciation rule.</li>
+<li><code>voice.clearPronunciations()</code>: remove all instance-level pronunciation rules.</li>
 <li><code>voice.stop()</code>: stop the current playback.</li>
 <li><code>voice.dispose()</code>: terminate the worker and free memory. Call it when you are done with a voice.</li>
 <li><code>Sakhiya.warm(model, base)</code>: fetch the runtime and model (defaults to <code>&quot;sakhiya-laya&quot;</code>) into the browser cache when the browser is idle, without starting a worker. Call it on page load so the first tap is fast.</li>

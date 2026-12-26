@@ -129,7 +129,8 @@
             "sa_pcer": { "$ref": "#/$defs/nullableNumber" },
             "ggml_min_cosine_exact": { "$ref": "#/$defs/nullableNumber" },
             "closed_loop_wer": { "$ref": "#/$defs/nullableNumber" },
-            "closed_loop_cer": { "$ref": "#/$defs/nullableNumber" }
+            "closed_loop_cer": { "$ref": "#/$defs/nullableNumber" },
+            "english_wer": { "$ref": "#/$defs/nullableNumber" }
           }
         },
         "voices": {
