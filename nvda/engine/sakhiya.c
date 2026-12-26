@@ -314,6 +314,7 @@ sk_voice *sk_load(const void *data, size_t size) {
 	v->stress = steal(&b, "enc.", "stress.weight", st->size);
 	v->comma_id = (int)cfg(&b, "comma_id");
 	v->comma_min = (int)cfg(&b, "comma_min_frames");
+	if (v->comma_min < 14) v->comma_min = 14;
 	v->dur_norm_first = cfg(&b, "dur_norm_first") > 0.5f;
 	sk_vocoder_cfg *c = &v->voc.c;
 	c->sr = (int)cfg(&b, "sample_rate");
@@ -836,6 +837,58 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 		pr[t * 3] = clampf(mean + (pr[t * 3] - mean) * p->expression, -2.0f, 1.8f);
 		pr[t * 3 + 2] = clampf(pr[t * 3 + 2], -4.5f, 3.0f);
 		voc->f0[t] = clampf(expf(pr[t * 3]) * 200.0f, 50.0f, 1100.0f);
+	}
+	/* tame exaggerated pre-comma continuation pitch spikes (+4..+8 st -> gentle +0.6..+1.6 st lift) */
+	if (v->comma_id >= 0 && T > 0) {
+		const float f0_lo = voc->c.f0_min > 1.0f ? voc->c.f0_min : 1.0f;
+		const float f0_hi = voc->c.f0_max;
+		const float max_up = 0.085f;
+		const float max_dn = 0.12f;
+		int ci_start = dur[0];
+		for (int ci = 1; ci < n - 1; ci++) {
+			if (ids[ci] == v->comma_id) {
+				int vi = ci - 1, steps = 0;
+				while (vi > 0 && steps < 5) {
+					int vid = ids[vi] >= 0 && ids[vi] < v->symbols ? ids[vi] : 0;
+					if (v->table[vid * 4 + 2] > 0.5f) break;
+					if (!(v->table[vid * 4] > 0.5f)) {
+						vi = -1;
+						break;
+					}
+					vi--;
+					steps++;
+				}
+				if (vi > 0) {
+					int vid = ids[vi] >= 0 && ids[vi] < v->symbols ? ids[vi] : 0;
+					if (v->table[vid * 4 + 2] > 0.5f) {
+						int syl_start = ci_start;
+						for (int k = vi; k < ci; k++) syl_start -= dur[k];
+						int syl_end = ci_start;
+						int comma_end = ci_start + dur[ci];
+						if (comma_end > T) comma_end = T;
+						if (syl_start < syl_end && syl_start < T) {
+							float f0_ref = voc->f0[syl_start] > f0_lo ? voc->f0[syl_start] : f0_lo;
+							float ref = logf(f0_ref);
+							for (int t = syl_start; t < comma_end; t++) {
+								float wt = (t >= syl_end && comma_end > syl_end)
+								               ? 1.0f - (float)(t - syl_end) / (float)(comma_end - syl_end)
+								               : 1.0f;
+								float f0_cur = voc->f0[t] > f0_lo ? voc->f0[t] : f0_lo;
+								float d_lf = logf(f0_cur) - ref;
+								float d_new = 0.0f;
+								if (d_lf > 0.0f) d_new = max_up * tanhf(d_lf / (max_up * 2.2f));
+								else if (d_lf < 0.0f) d_new = -max_dn * tanhf((-d_lf) / (max_dn * 2.0f));
+								float val = expf(ref + (1.0f - wt) * d_lf + wt * d_new);
+								if (val < f0_lo) val = f0_lo;
+								if (f0_hi > 0.0f && val > f0_hi) val = f0_hi;
+								voc->f0[t] = val;
+							}
+						}
+					}
+				}
+			}
+			ci_start += dur[ci];
+		}
 	}
 	apply(&v->pros_proj, pr, pos, T);
 	for (size_t i = 0; i < (size_t)T * ch; i++) x[i] += pos[i];
