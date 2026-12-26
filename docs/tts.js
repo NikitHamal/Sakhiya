@@ -1376,12 +1376,14 @@ class SakhiyaWeb {
     let clearSpeechApplied = false;
     if (!evalClean) {
       const doClear = !!(opt.clear_speech && c.clear_speech !== false && !(window.SK && window.SK.isLetter && window.SK.isLetter(text)));
+      const doDeess = opt.deess !== false;
       if (useLayaGGUF && typeof this.sess.laya_gguf.masterAudio === "function") {
         this.sess.laya_gguf.masterAudio(wav, {
           sampleRate: sr,
           hisses,
           level: !isEn,
           cleanFloor: !isEn,
+          deess: doDeess,
           roomTone: isLong && wav.length > 0,
           isLong,
           clearSpeech: doClear,
@@ -1392,7 +1394,7 @@ class SakhiyaWeb {
           this._levelSpeech(wav, sr, hisses);
           this._cleanFloor(wav, sr, -52, 2.0);
         }
-        this._deess(wav, sr);
+        if (doDeess) this._deess(wav, sr);
         if (isLong && wav.length > 0) {
           const rt = this._roomNoise(wav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
           for (let i = 0; i < wav.length; i++) wav[i] += rt[i] * ra;

@@ -452,6 +452,7 @@
         const doRoomTone = opts && opts.roomTone ? 1 : 0;
         const isLong = opts && opts.isLong ? 1 : 0;
         const doClearSpeech = opts && opts.clearSpeech ? 1 : 0;
+        const doDeess = (opts && opts.deess !== undefined) ? (opts.deess ? 1 : 0) : 1;
 
         let pWav = 0, pHiss = 0;
         try {
@@ -465,7 +466,7 @@
           }
           const rc = mod._sl_master_audio(
             pWav, n, sr, pHiss, nHissRanges,
-            doLevel, doCleanFloor, doRoomTone, isLong, doClearSpeech
+            doLevel, doCleanFloor, doRoomTone, isLong, doClearSpeech, doDeess
           );
           if (rc !== 0) throw new Error("Laya GGUF masterAudio failed");
           wav.set(mod.HEAPF32.subarray(pWav >> 2, (pWav >> 2) + n));

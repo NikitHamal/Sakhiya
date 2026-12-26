@@ -429,6 +429,7 @@ async function testMasterAudioParityAndRtfGate() {
         hisses,
         level: !isEn,
         cleanFloor: !isEn,
+        deess: true,
         roomTone: isLong,
         isLong,
         clearSpeech: wantClear,
@@ -439,6 +440,7 @@ async function testMasterAudioParityAndRtfGate() {
         refTts._levelSpeech(jsWav, sr, hisses);
         refTts._cleanFloor(jsWav, sr, -52, 2.0);
       }
+      refTts._deess(jsWav, sr);
       if (isLong && jsWav.length > 0) {
         const rt = refTts._roomNoise(jsWav.length, 11, 0.06), ra = Math.pow(10, -62 / 20);
         for (let i = 0; i < jsWav.length; i++) jsWav[i] += rt[i] * ra;
@@ -455,6 +457,32 @@ async function testMasterAudioParityAndRtfGate() {
       const cos = cosineSimilarity(wasmWav, jsWav);
       assert.ok(cos >= 0.999, `${tier} (isLong=${isLong}): WASM mastering cosine ${cos.toFixed(6)} < 0.999`);
     }
+
+    // Verify deess: false disables the de-esser stage (reversible A/B or rollback)
+    const noDeessWasm = out.wav.slice();
+    sess.masterAudio(noDeessWasm, {
+      sampleRate: sr,
+      hisses,
+      level: !isEn,
+      cleanFloor: !isEn,
+      deess: false,
+      roomTone: false,
+      isLong: false,
+      clearSpeech: wantClear,
+    });
+    const noDeessJs = out.wav.slice();
+    if (!isEn) {
+      refTts._levelSpeech(noDeessJs, sr, hisses);
+      refTts._cleanFloor(noDeessJs, sr, -52, 2.0);
+    }
+    let ndPeak = 1e-6;
+    for (let i = 0; i < noDeessJs.length; i++) { const a = Math.abs(noDeessJs[i]); if (a > ndPeak) ndPeak = a; }
+    const ndSc = 0.90 / ndPeak;
+    for (let i = 0; i < noDeessJs.length; i++) noDeessJs[i] = Math.max(-1, Math.min(1, noDeessJs[i] * ndSc));
+    if (wantClear) refTts.clearSpeech(noDeessJs, sr);
+    const cosNoDeess = cosineSimilarity(noDeessWasm, noDeessJs);
+    assert.ok(cosNoDeess >= 0.999, `${tier} (deess=false): WASM mastering cosine ${cosNoDeess.toFixed(6)} < 0.999`);
+
     sess.dispose();
   }
 
@@ -469,13 +497,13 @@ async function testMasterAudioParityAndRtfGate() {
   }
   const benchHisses = [[2400, 3600], [24000, 26000], [72000, 74000]];
   // Warmup
-  sessLaya.masterAudio(tiled.slice(), { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, roomTone: true, isLong: true, clearSpeech: true });
+  sessLaya.masterAudio(tiled.slice(), { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, deess: true, roomTone: true, isLong: true, clearSpeech: true });
   const runs = 4;
   let elapsedMs = 0;
   for (let r = 0; r < runs; r++) {
     const buf = tiled.slice();
     const t0 = nodePerf.now();
-    sessLaya.masterAudio(buf, { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, roomTone: true, isLong: true, clearSpeech: true });
+    sessLaya.masterAudio(buf, { sampleRate: sr, hisses: benchHisses, level: true, cleanFloor: true, deess: true, roomTone: true, isLong: true, clearSpeech: true });
     elapsedMs += nodePerf.now() - t0;
   }
   const masterRtf = (elapsedMs / 1000) / (5 * runs);
@@ -488,7 +516,7 @@ async function testWasmMasteringRoutingAndWorker() {
   const gguf = GGUF_BYTES["nano"];
   const factory = createWasmFactory();
 
-  // 1. Verify _sayLaya uses WASM masterAudio and NEVER falls back to JS _levelSpeech/_cleanFloor/_roomNoise
+  // 1. Verify _sayLaya uses WASM masterAudio and NEVER falls back to JS _levelSpeech/_cleanFloor/_deess/_roomNoise
   let isLetterFlag = false;
   const masterCalls = [];
   const sb = makeSandbox({
@@ -515,6 +543,7 @@ async function testWasmMasteringRoutingAndWorker() {
   // Poison JS mastering methods to fail if _sayLaya ever reverts to pure-JS mastering on GGUF WASM
   eng._levelSpeech = () => { throw new Error("JS _levelSpeech must NOT be called on GGUF Laya WASM session"); };
   eng._cleanFloor = () => { throw new Error("JS _cleanFloor must NOT be called on GGUF Laya WASM session"); };
+  eng._deess = () => { throw new Error("JS _deess must NOT be called on GGUF Laya WASM session"); };
   eng._roomNoise = () => { throw new Error("JS _roomNoise must NOT be called on GGUF Laya WASM session"); };
 
   const origMaster = eng.sess.laya_gguf.masterAudio.bind(eng.sess.laya_gguf);
@@ -528,6 +557,7 @@ async function testWasmMasteringRoutingAndWorker() {
   assert.equal(masterCalls.length, 1);
   assert.equal(masterCalls[0].level, true);
   assert.equal(masterCalls[0].cleanFloor, true);
+  assert.equal(masterCalls[0].deess, true);
   assert.equal(masterCalls[0].clearSpeech, true);
   assert.equal(rProd.clear_speech_applied, true);
 
@@ -582,6 +612,7 @@ async function testWasmMasteringRoutingAndWorker() {
   assert.equal(enCalls.length, 1);
   assert.equal(enCalls[0].level, false, "English Laya must skip _levelSpeech");
   assert.equal(enCalls[0].cleanFloor, false, "English Laya must skip _cleanFloor");
+  assert.equal(enCalls[0].deess, true, "English Laya must run de-esser");
   assert.equal(enCalls[0].clearSpeech, true, "English Laya must still run clearSpeech");
   await engEn.disposeSessions();
 
