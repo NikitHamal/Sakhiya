@@ -123,16 +123,96 @@
   new MutationObserver(function (list) { list.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType === 1) { if (n.matches(".m3-slider>input")) slider(n); scan(n); } }); }); }).observe(document.documentElement, { childList: true, subtree: true });
   scan(document);
 
-  /* Menus close on a press outside, a press on the scrim, a choice, or Escape. */
+  /* Menus: open focuses the checked or first option; arrows/Home/End navigate; Enter/Space/click selects and closes;
+     mobile bottom sheets trap Tab; desktop popovers close on focusout; Escape restores focus to summary. */
+  var sheet = matchMedia("(max-width:599px)");
   var openMenus = function () { return document.querySelectorAll("details.menu[open]"); };
+  var menuOpts = function (d) {
+    var pop = d.querySelector(":scope > .pop");
+    if (!pop) return [];
+    return Array.prototype.slice.call(pop.querySelectorAll(".opt")).filter(function (o) {
+      return !o.disabled && !o.hidden && o.getAttribute("aria-disabled") !== "true";
+    });
+  };
+  var menuFocusables = function (d) {
+    var pop = d.querySelector(":scope > .pop");
+    if (!pop) return [];
+    return Array.prototype.slice.call(pop.querySelectorAll('button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(function (el) {
+      return !el.hidden && el.getAttribute("aria-disabled") !== "true";
+    });
+  };
+  var closeMenu = function (d, restoreFocus) {
+    if (!d.open) return;
+    var hadFocus = d.contains(document.activeElement);
+    d.open = false;
+    if (restoreFocus && hadFocus) {
+      var s = d.querySelector("summary");
+      if (s) s.focus();
+    }
+  };
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d || !d.matches || !d.matches("details.menu") || !d.open) return;
+    var opts = menuOpts(d);
+    if (!opts.length) return;
+    var target = opts.find(function (o) { return o.getAttribute("aria-checked") === "true"; }) || opts[0];
+    if (target) target.focus();
+  }, true);
   document.addEventListener("click", function (e) {
+    var opt = e.target && e.target.closest && e.target.closest(".opt");
+    var activeOpt = opt && !opt.disabled && opt.getAttribute("aria-disabled") !== "true" ? opt : null;
     openMenus().forEach(function (d) {
-      if (!d.contains(e.target) || (e.detail > 0 && e.target.closest(".opt"))) d.open = false;
+      if (!d.contains(e.target)) closeMenu(d, false);
+      else if (activeOpt && d.contains(activeOpt)) closeMenu(d, true);
     });
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape") return;
-    openMenus().forEach(function (d) { d.open = false; d.querySelector("summary").focus(); });
+    if (e.key === "Escape") {
+      var menus = openMenus();
+      if (!menus.length) return;
+      e.preventDefault();
+      menus.forEach(function (d) {
+        d.open = false;
+        var s = d.querySelector("summary");
+        if (s) s.focus();
+      });
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+      var pop = e.target && e.target.closest && e.target.closest("details.menu[open] > .pop");
+      if (!pop) return;
+      var opts = menuOpts(pop.parentElement);
+      if (!opts.length) return;
+      e.preventDefault();
+      var cur = e.target.closest(".opt");
+      var idx = opts.indexOf(cur);
+      var next;
+      if (e.key === "Home") next = opts[0];
+      else if (e.key === "End") next = opts[opts.length - 1];
+      else if (e.key === "ArrowDown") next = opts[idx < 0 ? 0 : (idx + 1) % opts.length];
+      else next = opts[idx < 0 ? opts.length - 1 : (idx - 1 + opts.length) % opts.length];
+      if (next) next.focus();
+      return;
+    }
+    if (e.key === "Tab" && sheet.matches) {
+      var d = (e.target && e.target.closest && e.target.closest("details.menu[open]")) || openMenus()[0];
+      if (!d) return;
+      var items = menuFocusables(d);
+      if (!items.length) { e.preventDefault(); return; }
+      var i = items.indexOf(document.activeElement);
+      if (e.shiftKey) {
+        if (i <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
+      } else if (i < 0 || i === items.length - 1) {
+        e.preventDefault(); items[0].focus();
+      }
+    }
+  });
+  document.addEventListener("focusout", function (e) {
+    if (sheet.matches) return;
+    var d = e.target && e.target.closest && e.target.closest("details.menu[open]");
+    if (!d) return;
+    if (!e.relatedTarget || d.contains(e.relatedTarget)) return;
+    d.open = false;
   });
 
   /* Ripple from the point of the press. */

@@ -407,14 +407,7 @@ function init() {
       }
     };
   }
-  document.addEventListener('click', e => {
-    if (!examples.contains(e.target)) examples.open = false;
-  });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && examples.open) {
-      examples.open = false;
-      examples.querySelector('summary').focus();
-    }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && $('#studio').classList.contains('on')) {
       e.preventDefault();
       $('#go').click();
@@ -422,15 +415,6 @@ function init() {
   });
   ta.addEventListener('input', () => { $('#msg').textContent = ''; updateLangNotice(); });
   $('#clearText').onclick = () => replaceText('');
-  $('#tiers').onkeydown = e => {
-    const step = { ArrowDown: 1, ArrowUp: -1, ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    const choices = [...e.currentTarget.children];
-    const next = choices[(choices.indexOf(e.target) + step + choices.length) % choices.length];
-    next.focus();
-    next.click();
-  };
   SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "slider-row", `<label for="r_${k}">${n}</label><span class="m3-slider"><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}"></span><b id="v_${k}">${def}${u}</b>`); $("#primarySliders").appendChild(w); w.querySelector("input").oninput = e => $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; });
   $("#reset").onclick = resetSliders; resetSliders();
   $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
