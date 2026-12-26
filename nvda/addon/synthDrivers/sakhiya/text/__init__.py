@@ -137,15 +137,16 @@ def _nepali_phones(text, latin_is_nepali=False, bilingual=False):
     out = []
     for i, (w, start, _) in enumerate(items):
         glued = i and items[i - 1][2] == start  # Facebookमा
+        said = w if words[i] else english.sense(w, items[i - 1][0] if i else "", items[i + 1][0] if items[i + 1:] else "")
         if words[i]:
             near = [words[j] if 0 <= j < len(words) else "" for j in (i - 1, i + 1, i - 2, i + 2)]
             seq = _stressed(context_phones(w, list(_nepali_word(w)), *near))
         elif latin_is_nepali and not roman.is_english(w):
             seq = _stressed(list(_nepali_word(roman.to_devanagari(w))))
         elif bilingual:
-            seq = _latin_name(w) or english.bi81_phones(english.word(w))
+            seq = _latin_name(w) or english.bi81_phones(english.word(said))
         else:
-            seq = _latin_name(w) or english.nepali_word(w)
+            seq = _latin_name(w) or english.nepali_word(said)
         if not seq:
             continue
         if out and not glued:

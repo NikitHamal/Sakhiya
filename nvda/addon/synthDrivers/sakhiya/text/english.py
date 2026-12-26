@@ -167,6 +167,7 @@ EXTRA = {k: _spec(v) for k, v in {
     "bhaktapur": "b ˈʌ k t ə p ʊɹ", "lumbini": "l ˈuː m b ɪ n i", "devanagari": "d ˌeɪ v ə n ˈɑː ɡ ə ɹ i", "tiktok": "t ˈɪ k t ˌɑː k",
     "clickable": "k l ˈɪ k ə b əl", "wi": "w ˈaɪ", "fi": "f ˈaɪ", "esewa": "ˈiː s ˌeɪ w ə", "khalti": "k ˈɑː l t i", "ok": "oʊ k ˈeɪ", "https": "ˌeɪ tʃ t iː t iː p iː ˈɛ s",
     "ctrl": "k ə n t ɹ ˈoʊ l", "esc": "ɪ s k ˈeɪ p", "btn": "b ˈʌ t ə n", "msg": "m ˈɛ s ɪ dʒ", "pgup": "p eɪ dʒ ˈʌ p", "pgdn": "p eɪ dʒ d ˈaʊ n",
+    "read": "ɹ ˈiː d", "read2": "ɹ ˈɛ d", "use": "j ˈuː z", "use2": "j ˈuː s", "live": "l ˈaɪ v", "live2": "l ˈɪ v", "lead": "l ˈiː d", "wind": "w ˈɪ n d", "wind2": "w ˈaɪ n d",
     "http": "ˌeɪ tʃ t iː t iː p ˈiː", "gui": "dʒ iː j uː ˈaɪ", "exe": "ˌiː ɛ k s ˈiː", "docx": "d ˈɑː k ɛ k s", "xlsx": "ˌɛ k s ɛ l ɛ s ˈɛ k s",
 }.items()}
 # said as words even in capitals
@@ -389,6 +390,20 @@ PUNCTUATION = frozenset(",.?!;:—…")
 _TOKENS = re.compile(r"[A-Za-z]+(?:['\-][A-Za-z]+)*|[,.?!;:—…]")
 
 
+# Words written one way and said two: "read" is said reed, "have read" red. The words beside it decide.
+_SENSE_AFTER = {k: frozenset(v.split()) for k, v in {'read': "have has had having i've we've you've they've is are was were be been being already", 'use': 'the of in for no any its this their your my our his her every daily personal single public common current heavy make made making', 'live': "to i we you they who people can will would could should still not don't didn't", 'wind': 'to'}.items()}
+_SENSE_BEFORE = {k: frozenset(v.split()) for k, v in {'live': 'in with together near alone here there among without', 'wind': 'up down', 'read': 'by'}.items()}
+_STAYS_LIVE = frozenset('go goes going went is are was were be'.split())
+
+
+def sense(word, prev="", after=""):
+    """The word, or the key of its other pronunciation: read2, use2, live2, wind2."""
+    w, p, n = word.lower(), prev.lower(), after.lower()
+    if w not in _SENSE_AFTER or (w == "live" and p in _STAYS_LIVE):
+        return word
+    return w + "2" if p in _SENSE_AFTER[w] or n in _SENSE_BEFORE.get(w, ()) else word
+
+
 def phonemize(text):
     """-> [(phone, stress)] without the edges; words are joined with <sp>."""
     out, spaced = [], True
@@ -402,7 +417,7 @@ def phonemize(text):
         if t in ("a", "A") and tokens[i + 1:] and tokens[i + 1] not in PUNCTUATION and (t == "a" or not i or tokens[i - 1] in PUNCTUATION):
             seq = (("ə", 0),)  # an article; anywhere else it is the letter
         else:
-            seq = word(t)
+            seq = word(sense(t, tokens[i - 1] if i else "", tokens[i + 1] if tokens[i + 1:] else ""))
         if seq:
             if not spaced:
                 out.append(("<sp>", 0))

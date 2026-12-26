@@ -242,24 +242,25 @@ function makeBi79Config(biSyms, overrides = {}) {
   assert.ok(elapsed < 1500, `Slow lexicon must not block init indefinitely (took ${elapsed.toFixed(0)}ms)`);
   assert.equal(env.SK.hasBiEnLexicon(), false, 'Lexicon still pending during first playback');
 
-  // First playback succeeds immediately using RAW_EN_LEX + enLtsWord fallback
+  // The first sentence waits for the dictionary: a word guessed from its letters is a wrong word
   recorded.length = 0;
-  const fallbackRes = await sw.say('आजको choreography एकदम राम्रो छ।', { eval_clean: true });
-  assert.ok(fallbackRes.wav.length > 0 && recorded.length === 1);
-  const fallbackIds = recorded[0].ids.slice();
-
-  // Now complete the slow lexicon fetch -> subsequent playback upgrades automatically
-  resolveSlow({
+  const first = sw.say('आजको choreography एकदम राम्रो छ।', { eval_clean: true });
+  setTimeout(() => resolveSlow({
     ok: true,
     arrayBuffer: async () => BI_LEX_GZ.buffer.slice(BI_LEX_GZ.byteOffset, BI_LEX_GZ.byteOffset + BI_LEX_GZ.byteLength),
-  });
-  await sw._biLexPromise;
-  assert.equal(env.SK.hasBiEnLexicon(), true, 'Lexicon should upgrade once background fetch completes');
-
+  }), 300);
+  assert.ok((await first).wav.length > 0 && recorded.length === 1);
+  assert.equal(env.SK.hasBiEnLexicon(), true, 'The first sentence is spoken with the dictionary');
+  const firstIds = recorded[0].ids.slice();
   recorded.length = 0;
   await sw.say('आजको choreography एकदम राम्रो छ।', { eval_clean: true });
-  const upgradedIds = recorded[0].ids.slice();
-  assert.notDeepEqual(upgradedIds, fallbackIds, 'Subsequent utterance should upgrade from LTS fallback to CMUdict IPA');
+  assert.deepEqual(recorded[0].ids.slice(), firstIds, 'and the next one says the word the same way');
+
+  // Words written one way and said two
+  const said = t => env.SK.vocaSymbolsBi(t, 'en', biSyms).sym.slice(1, -1).join('').replaceAll('|', ' ');
+  for (const [t, want] of [['reads even', 'ɹid̪z ivɪn'], ['read', 'ɹid̪'], ['I have read it', 'aɪ hæv ɹɛd̪ ɪt̪'], ['like to read more', 'laɪk t̪u ɹid̪ mɔɹ'],
+    ['Use this app', 'juz ðɪs æp'], ['the use of it', 'ðə jus ʌv ɪt̪'], ['people live in', 'pipəl lɪv ɪn'], ['we go live in', 'wi goʊ laɪv ɪn'],
+    ['lead', 'lid̪'], ['the wind', 'ðə wɪnd̪'], ['wind up', 'waɪnd̪ ʌp']]) assert.equal(said(t), want, t);
 }
 
 // 4. Test network failure (HTTP 500) falls back cleanly and allows retry

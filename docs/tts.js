@@ -250,9 +250,9 @@ class SakhiyaWeb {
       const cv = this.cfg.model_rev ? ("?rev=" + this.cfg.model_rev) : "?v=106";
       const encUrl = base + encF + cv, decUrl = base + decF + cv;
       let lexP = null;
-      let biLexP = null;
+      let biLexP = null, biLexUrl = null;
       if (this.bi && typeof SK !== "undefined" && SK && typeof SK.loadBiEnLexicon === "function") {
-        const biLexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
+        biLexUrl = (typeof self !== "undefined" && self.SAKHIYA_BASE)
           ? (self.SAKHIYA_BASE + "data/en_lexicon_bi79.tsv.gz")
           : resolveUrl(base, "../../data/en_lexicon_bi79.tsv.gz");
         biLexP = SK.loadBiEnLexicon(biLexUrl);
@@ -274,6 +274,7 @@ class SakhiyaWeb {
           this.sess.laya_gguf = await window.SakhiyaGGUF.createLayaSession(bytes);
           if (lexP) await lexP;
           if (biLexP) {
+            this._biLexUrl = biLexUrl;
             let timer = null;
             await Promise.race([
               biLexP,
@@ -302,6 +303,7 @@ class SakhiyaWeb {
       this.sess.c_dec = await createSessionWithFallback(decBytes, decUrl);
       if (lexP) await lexP;
       if (biLexP) {
+        this._biLexUrl = biLexUrl;
         let timer = null;
         await Promise.race([
           biLexP,
@@ -1060,6 +1062,10 @@ class SakhiyaWeb {
     return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
   }
   async _sayLaya(text, opt = {}) {
+    // English words need the dictionary: without it "reads" is guessed from its letters
+    if (this.bi && this._biLexUrl && /[A-Za-z]{2}/.test(String(text)) && !SK.hasBiEnLexicon() && !(performance.now() < this._biLexRetry)) {
+      if (!await SK.loadBiEnLexicon(this._biLexUrl)) this._biLexRetry = performance.now() + 60000;
+    }
     const t0 = performance.now(), c = this.cfg, sr = Number(c.sample_rate || 24000);
     const evalClean = !!opt.eval_clean;
     const isBi = isBilingualConfig(c);
