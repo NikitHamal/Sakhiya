@@ -209,21 +209,64 @@
     }
   }
 
+  function hasWasmThreads() {
+    try {
+      return Boolean(
+        typeof root.document === "undefined" &&
+        root.crossOriginIsolated &&
+        typeof SharedArrayBuffer !== "undefined" &&
+        typeof Atomics !== "undefined"
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function resolveLayaThreads(wasmBaseOrOpts) {
+    if (wasmBaseOrOpts && typeof wasmBaseOrOpts === "object" && Number.isInteger(wasmBaseOrOpts.threads) && wasmBaseOrOpts.threads >= 1) {
+      return Math.min(4, wasmBaseOrOpts.threads);
+    }
+    const hc = (root.navigator && root.navigator.hardwareConcurrency) || 2;
+    return Math.min(4, Math.max(1, hc));
+  }
+
   async function startLayaModule(base, version, name) {
-    await loadScript(appendVersion(base + name + ".js", version));
+    const scriptUrl = appendVersion(base + name + ".js", version);
+    await loadScript(scriptUrl);
     layaGlueLoaded = true;
-    return root.SakhiyaLayaWasm({ locateFile: (p) => appendVersion(base + p, version) });
+    const opts = { locateFile: (p) => appendVersion(base + p, version) };
+    if (name.endsWith("_mt") && typeof importScripts === "function") {
+      try {
+        opts.mainScriptUrlOrBlob = root.location && root.location.href
+          ? new URL(scriptUrl, root.location.href).href
+          : scriptUrl;
+      } catch (_) {
+        opts.mainScriptUrlOrBlob = scriptUrl;
+      }
+    }
+    return root.SakhiyaLayaWasm(opts);
   }
 
   async function getLayaModule(wasmBaseOrOpts, versionArg) {
     const { base, version } = resolveConfig(wasmBaseOrOpts, versionArg);
-    const key = base + "|laya|" + version;
+    const mtAllowed = !(wasmBaseOrOpts && typeof wasmBaseOrOpts === "object" && wasmBaseOrOpts.mt === false);
+    const wantMt = mtAllowed && hasWasmThreads();
+    const key = base + "|laya|" + (wantMt ? "mt|" : "st|") + version;
     if (!layaWasmPromise || layaWasmCacheKey !== key) {
       layaWasmCacheKey = key;
       layaWasmPromise = (async () => {
         if (typeof root.SakhiyaLayaWasm === "function" && !layaGlueLoaded) {
           // The page brought its own copy of the engine.
           return await root.SakhiyaLayaWasm({ locateFile: (p) => appendVersion(base + p, version) });
+        }
+        if (wantMt) {
+          try {
+            const mtMod = await startLayaModule(base, version, "sakhiya_laya_wasm_mt");
+            mtMod._isMt = true;
+            return mtMod;
+          } catch (err) {
+            console.warn("Multi-threaded Laya engine unavailable, falling back to single-threaded:", err && err.message ? err.message : err);
+          }
         }
         if (hasRelaxedSimd()) {
           // Same engine built with fused multiply-add: about a third faster on the large voices.
@@ -262,10 +305,20 @@
     }
     if (!handle) throw new Error("Failed to parse Sakhiya Laya GGUF model");
 
+    if (typeof mod._sl_set_threads === "function") {
+      const threads = (mod._isMt || (wasmBaseOrOpts && typeof wasmBaseOrOpts === "object" && Number.isInteger(wasmBaseOrOpts.threads)))
+        ? resolveLayaThreads(wasmBaseOrOpts)
+        : 1;
+      mod._sl_set_threads(handle, threads);
+    }
+
     return {
       _isGGUF: true,
       _isLayaGGUF: true,
       _handle: handle,
+      getThreads() {
+        return handle && typeof mod._sl_get_threads === "function" ? mod._sl_get_threads(handle) : 1;
+      },
       get disposed() {
         return handle === 0;
       },
@@ -488,5 +541,5 @@
     return getModule(wasmBaseOrOpts, versionArg);
   }
 
-  root.SakhiyaGGUF = { createSession, getModule, preload, createLayaSession, getLayaModule, preloadLaya, hasRelaxedSimd };
+  root.SakhiyaGGUF = { createSession, getModule, preload, createLayaSession, getLayaModule, preloadLaya, hasRelaxedSimd, hasWasmThreads };
 })(typeof self !== "undefined" ? self : globalThis);
