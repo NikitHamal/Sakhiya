@@ -250,6 +250,12 @@ def behaviour():
         check("inline path symbols (%s)" % label, ok_path, path_str)
     check("Nepali compound slash stays clean", said("नेपाल/भारत") == said("नेपाल भारत"), said("नेपाल/भारत"))
     check("5 km/h in Nepali voice", said("5 km/h", english_voice=False) == said("५ किलोमिटर प्रति घण्टा", english_voice=False), said("5 km/h", english_voice=False))
+    check("NVDA nepali_text keeps v2.0.1 intact", T.nepali_text("v2.0.1") == "v दुई डट शून्य डट एक", T.nepali_text("v2.0.1"))
+    check("NVDA english.normalize reads v2.0.1 cleanly", english.normalize("v2.0.1") == "v two point zero point one", english.normalize("v2.0.1"))
+    check("NVDA nepali_text omits spoken dot in Hello.world test", "डट" not in T.nepali_text("Hello.world test"), T.nepali_text("Hello.world test"))
+    check("NVDA english.normalize omits spoken dot in Hello.world test", "dot" not in english.normalize("Hello.world test"), english.normalize("Hello.world test"))
+    check("NVDA nepali_text keeps domain dot in ME@SITE.COM", "एट" in T.nepali_text("ME@SITE.COM") and "डट" in T.nepali_text("ME@SITE.COM"), T.nepali_text("ME@SITE.COM"))
+    check("NVDA english.normalize keeps domain dot in ME@SITE.COM", "at" in english.normalize("ME@SITE.COM") and "dot" in english.normalize("ME@SITE.COM"), english.normalize("ME@SITE.COM"))
 
     # bi81 short English lead-in framing and source_lang preservation
     bi_settings, = T.pieces(["Settings"], bilingual=True)[0]

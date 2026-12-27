@@ -93,7 +93,7 @@ _DIGIT_RULES = [
     (re.compile(r"(?<![\d.,])'?([2-9]0)'?s\b"), lambda m: _many(int_words(int(m[1])))),
     (re.compile(r"(?<![\d.,])(1[1-9]\d\d|20\d\d)(?![.,]?\d)"), lambda m: year_words(int(m[1]))),
     (re.compile(r"(?<!\d)\+?(\d{9,})(?!\d)"), lambda m: digit_words(m[1])),
-    (re.compile(r"(\d+)\.(\d+)((?:\.\d+)+)"), lambda m: " point ".join(int_words(int(p)) if len(p) < 7 else digit_words(p) for p in m[0].split("."))),
+    (re.compile(r"([A-Za-z])?(\d+\.\d+(?:\.\d+)+)"), lambda m: (m[1] + " " if m[1] else "") + " point ".join(int_words(int(p)) if len(p) < 7 else digit_words(p) for p in m[2].split("."))),
     (re.compile(_NUM), lambda m: " " + number_words(m[0]) + " "),
     (re.compile(r" +(?=[,.;:?!](?:\s|$))"), lambda m: ""),
 ]
@@ -132,7 +132,20 @@ def _time(h, m, half):
 _PLAIN = str.maketrans({"\u2018": "'", "\u2019": "'", "\u02bc": "'", "\u201c": '"', "\u201d": '"', "\u2013": "–", "&": " and ", "@": " at ", "_": " ", "+": " plus ", "=": " equals "})
 _CAMEL = re.compile(r"(?<=[a-z]{2})(?=[A-Z][a-z])")
 _CAMEL_WORD = re.compile(r"[A-Za-z]*[a-z]{2}[A-Z][a-z][A-Za-z]*")
-_INNER_DOT = re.compile(r"(?<=[A-Za-z0-9])\.(?=[A-Za-z])|(?<=[A-Za-z])\.(?=\d)")
+_DOMAIN_OR_EXT = (
+    r"com|org|net|edu|gov|io|ai|co|app|dev|info|biz|tv|gg|xyz|np|uk|ca|au|de|fr|jp|cn|ru|ch|nl|se|eu|int|mil"
+    r"|tech|site|online|store|cloud|news|media|wiki"
+    r"|html?|txt|pdf|docx?|xlsx?|pptx?|csv|tsv|json|xml|ya?ml|toml|ini|cfg|conf|log|md|rtf|epub"
+    r"|jsx?|tsx?|mjs|cjs|py|cpp|hpp|cc|cs|java|kt|rs|go|rb|php|swift|sh|bat|ps1|sql|css|scss|less|vue|svelte|lua|pl"
+    r"|png|jpe?g|gif|svg|webp|ico|bmp|tiff?|mp3|mp4|wav|flac|ogg|webm|mkv|mov|avi|m4a"
+    r"|zip|gz|tar|tgz|rar|7z|iso|dmg|deb|rpm|msi|exe|dll|so|apk|ipa|wasm|onnx|gguf|bin|bak|tmp|env"
+)
+_INNER_DOT = re.compile(
+    r"(?<=[A-Za-z0-9])\.(?=(?:[A-Za-z0-9-]+\.)*(?:" + _DOMAIN_OR_EXT + r")(?![A-Za-z0-9]))"
+    r"|(?<=\bwww)\.(?=[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)"
+    r"|(?<=[A-Za-z])\.(?=\d)",
+    re.IGNORECASE,
+)
 
 
 def normalize(text):

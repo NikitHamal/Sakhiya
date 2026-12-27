@@ -68,6 +68,7 @@ _ABBREVIATIONS = tuple((re.compile(r"(?<![\u0900-\u097F])" + a), b) for a, b in 
 ))
 
 _DOTTED = re.compile(r"(?<![\u0900-\u097F.])(?:[\u0900-\u0963]{1,5}\.){2,}[\u0900-\u0963]{0,5}(?![\u0900-\u097F])")  # एस.एल.सी., ने.क.पा.
+_VERSION = re.compile(r"(?<![A-Za-z0-9.])(?:([vV])(\d+(?:\.\d+)+)|(\d+(?:\.\d+){2,}))(?![A-Za-z0-9.])")
 
 _said = {}
 
@@ -99,6 +100,8 @@ def _stressed(phones):
 def nepali_text(text):
     """Digits, signs and abbreviations written out."""
     t = text.replace("\u200d", "").replace("\u200c", "").replace("\u2212", "-")
+    if "." in t:
+        t = _VERSION.sub(lambda m: (m.group(1) + " " if m.group(1) else "") + " डट ".join((m.group(2) or m.group(3)).split(".")), t)
     t = expand_numbers(t)
     if "." in t:
         for rx, by in _ABBREVIATIONS:
