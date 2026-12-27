@@ -16,7 +16,7 @@ BLOCK = 2400  # samples; making the first takes about 1 ms, and less than this c
 LETTER = {"ne": 1.0, "en": 0.8}  # English and Nepali letters on their own are said this much slower than words
 # so many vowels at the start of a longer piece are not hurried. Lite slurs the first word otherwise; the bilingual voice does not, and is better left alone
 OPENING = {"lite": 2}
-ENGLISH = "bilingual"  # says the English pieces for a voice that knows only Nepali
+ENGLISH = "english"  # says standalone English pieces and English for a voice that knows only Nepali
 COMMA = ((",", 0),)
 SHORT = 1.1  # one or two English words on their own are said this much slower
 SHORT_NE = 1.15  # so is one Nepali word by a bilingual voice, which hurries it otherwise
@@ -119,7 +119,7 @@ class Speaker(object):
             try:
                 if what == "warm":
                     bilingual = self._voice(items).bilingual
-                    if not bilingual and os.path.isfile(voice_path(ENGLISH)):
+                    if os.path.isfile(voice_path(ENGLISH)):
                         self._voice(ENGLISH)
                     text.pieces(["नमस्ते hello"], bilingual=bilingual)
                 elif turn == self._turn:
@@ -158,7 +158,12 @@ class Speaker(object):
                 continue
             kind, parts, how = item
             bilingual = self._voice(how.voice).bilingual
-            english_voice = how.english_voice and (bilingual or os.path.isfile(voice_path(ENGLISH)))
+            has_english = os.path.isfile(voice_path(ENGLISH))
+            english_voice = how.english_voice and (bilingual or has_english)
+            use_english = has_english and english_voice
+            has_nepali = any(isinstance(p, str) and (text._DEVA.search(p) or text._DEVA_DIGIT.search(p)) for p in parts)
+            use_bilingual = bilingual and (has_nepali or not use_english)
+            en_lang = "en" if use_english else "bi81"
             waiting = []
             if kind == "characters":
                 out = []
@@ -169,10 +174,10 @@ class Speaker(object):
                         else:
                             waiting.append(p)
                     else:
-                        out += text.characters(p, english_voice, how.fallback, bilingual=bilingual, english_lang="bi81")
+                        out += text.characters(p, english_voice, how.fallback, bilingual=bilingual and not use_english, english_lang=en_lang)
                 pieces, left = out, []
             else:
-                pieces, left = text.pieces(parts, english_voice, how.fallback, bilingual=bilingual, english_lang="bi81")
+                pieces, left = text.pieces(parts, english_voice, how.fallback, bilingual=use_bilingual, english_lang=en_lang)
             for index in waiting:
                 if not self._feed(turn, silence(1), index):
                     return
@@ -193,7 +198,7 @@ class Speaker(object):
                 self._on_done()
 
     def _say(self, turn, piece, how):
-        name = how.voice if piece.lang == "ne" or self._voice(how.voice).bilingual else ENGLISH
+        name = ENGLISH if piece.lang == "en" else how.voice if piece.lang == "ne" or self._voice(how.voice).bilingual else ENGLISH
         key = None
         if len(piece.phones) <= 14 or piece.letter:
             key = (name, tuple(piece.phones), tuple(piece.stress), piece.before, piece.after, how.speed, how.pitch, how.expression, how.gain)
@@ -210,7 +215,7 @@ class Speaker(object):
             opening, short = OPENING.get(name, 0), piece.phones.count("<sp>") + piece.phones.count("|") < 2
             short_en = short and piece.source_lang == "en"
             short_ne = piece.lang == "bi81" and piece.source_lang == "ne" and "|" not in piece.phones
-            speed = how.speed / (SHORT if short_en else SHORT_NE if short_ne else 1.0)
+            speed = how.speed / SHORT if short_en else min(how.speed, max(1.0, how.speed / SHORT_NE)) if short_ne else how.speed
             if short_en:
                 opening = 0
             before = piece.before or (COMMA if opening and not short else ())

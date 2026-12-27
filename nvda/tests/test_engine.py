@@ -16,7 +16,7 @@ import convert_voice  # noqa: E402
 from engine import ROOT, Params, Voice, library  # noqa: E402
 
 MODELS = ROOT.parent / "docs/models"
-VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "sakhiya-2-lite-bi"}
+VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "micro-am2", "english": "sakhiya-laya-en"}
 PHRASES = {
     "ne": ["n ʌ m ʌ s t̪ e | , | m e r o | n a m | s ʌ kʰ i j a | h o | .", "a m a", "k", "n e p a l | s u n d̪ ʌ r | d̪ e s | h o | ; | ts ʌ l ʌ n u | dz a u | ?"],
     "en": ["h ə l oʊ , <sp> w ɜː l d .", "s t ɑːɹ t <sp> m ɛ n j uː", "b"],
@@ -287,7 +287,7 @@ def main():
     same = np.array_equal(v.say(ids, st, block=100000), v.say(ids, st, block=77))
     print("block size does not matter:", same)
     # a word that ends in a hiss must not end in scraps of what was said before it
-    for name in VOICES:
+    for name in ("bilingual", "lite"):
         c = json.loads((MODELS / VOICES[name] / "config.json").read_text())
         sym = c["symbols"].index
         line = lambda text: ([sym(t) for t in ["<s>"] + text.split() + ["</s>"]], [int(t in "aeiouʌ") for t in ["<s>"] + text.split() + ["</s>"]])  # noqa: E731
