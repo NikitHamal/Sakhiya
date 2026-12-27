@@ -200,6 +200,19 @@
       syncHistoryPlayStates();
     }
   };
+  const stopPreviewPlayback = () => {
+    if (window.SakhiyaVoicePreview && typeof window.SakhiyaVoicePreview.stop === 'function') {
+      window.SakhiyaVoicePreview.stop();
+    } else if (typeof stopVoicePreview === 'function') {
+      stopVoicePreview();
+    }
+  };
+  if (window.SakhiyaVoicePreview && typeof window.SakhiyaVoicePreview.registerStopOtherAudio === 'function') {
+    window.SakhiyaVoicePreview.registerStopOtherAudio(() => {
+      stopStudioPlayback();
+      stopHistoryPlayback();
+    });
+  }
   const syncHistoryPlayStates = () => {
     if (!historyList) return;
     historyList.querySelectorAll('.history-item').forEach(card => {
@@ -577,11 +590,13 @@
         historyAudio.pause();
         syncHistoryPlayStates();
       } else {
+        stopPreviewPlayback();
         stopStudioPlayback();
         historyAudio.play().then(syncHistoryPlayStates).catch(() => {});
       }
       return;
     }
+    stopPreviewPlayback();
     stopStudioPlayback();
     stopHistoryPlayback();
     const u = getTakeUrl(take);
@@ -765,6 +780,7 @@
   }
 
   window.addEventListener('pagehide', () => {
+    stopPreviewPlayback();
     stopHistoryPlayback();
     revokeAllTakeUrls();
     clearExportUrls();
@@ -825,6 +841,7 @@
     if (!activePb) return;
     if (activePb.playing) activePb.pause();
     else {
+      stopPreviewPlayback();
       stopHistoryPlayback();
       if (activePb.paused) activePb.resume();
       else activePb.replay();
@@ -832,6 +849,7 @@
   };
   replayBtn.onclick = () => {
     if (activePb) {
+      stopPreviewPlayback();
       stopHistoryPlayback();
       activePb.replay();
     }
@@ -912,7 +930,10 @@
   const ta = $('#text');
   if (ta) ta.addEventListener('input', cancelBackgroundSynth);
   const tiersEl = $('#tiers');
-  if (tiersEl) tiersEl.addEventListener('click', cancelBackgroundSynth);
+  if (tiersEl) tiersEl.addEventListener('click', e => {
+    if (e && e.target && typeof e.target.closest === 'function' && e.target.closest('[data-preview]')) return;
+    cancelBackgroundSynth();
+  });
   const clearBtn = $('#clearText');
   if (clearBtn) clearBtn.addEventListener('click', cancelBackgroundSynth);
   const presetsEl = $('#presets');
@@ -970,6 +991,7 @@
   }
 
   go.onclick = async () => {
+    stopPreviewPlayback();
     stopHistoryPlayback();
     // Stop silences playback immediately while letting background synthesis finish.
     if (playback && playback.playing) { stopPlayback(); return; }
