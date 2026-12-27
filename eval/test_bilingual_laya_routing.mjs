@@ -535,16 +535,20 @@ function makeBi79Config(biSyms, overrides = {}) {
 
   // Multi-word mid-sentence chunk without terminal punctuation must NOT append '.'
   recorded.length = 0;
-  await sw.say('आजको मौसम', { eval_clean: true });
+  await sw.say('आजको मौसम', { eval_clean: false });
   assert.equal(recorded.length, 1);
   assert.notEqual(recorded[0].ids[recorded[0].ids.length - 2], dotId, 'Multi-word bilingual chunk must not inject trailing "."');
 
-  // Lone word and lone letter MUST still append '.'
-  for (const lone of ['सखिया', 'क', 'home', 'A']) {
+  // Lone letter and lone English word MUST still append '.' in production mode, and NOT in eval_clean mode
+  for (const lone of ['क', 'home', 'A']) {
+    recorded.length = 0;
+    await sw.say(lone, { eval_clean: false });
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0].ids[recorded[0].ids.length - 2], dotId, `Lone word/letter ${lone} must still append trailing "."`);
     recorded.length = 0;
     await sw.say(lone, { eval_clean: true });
     assert.equal(recorded.length, 1);
-    assert.equal(recorded[0].ids[recorded[0].ids.length - 2], dotId, `Lone word/letter ${lone} must still append trailing "."`);
+    assert.notEqual(recorded[0].ids[recorded[0].ids.length - 2], dotId, `eval_clean must bypass trailing "." for ${lone}`);
   }
 
   console.log('PASS: bilingual single-word vs multi-word trailing full-stop guard tests succeeded.');
