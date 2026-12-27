@@ -103,7 +103,6 @@ let previewManifest = null, previewManifestFailed = false, previewManifestPromis
 let previewAudio = null, previewTierId = null, previewState = "idle", previewGen = 0;
 const previewFailedTiers = new Set();
 const previewStopHooks = new Set();
->>>>>>> pr-94
 const PRESETS = [
 ["Greeting", "नमस्ते! म सखिया हुँ। आज तपाईंको दिन कस्तो बित्यो? आफ्नो मनपर्ने कथा यहाँ लेख्नुहोस् र मेरो आवाजमा सुन्नुहोस्।", "ne"],
 ["Romanized Nepali", "namaste, tapai lai kasto chha? ma aaja ghar jadai chhu.", "ne"],

@@ -236,6 +236,23 @@ def behaviour():
             got_sym == exp_sym and got_st == exp_st and no_double_r and set(got_sym) <= bi_syms,
             "got=%s exp=%s" % (" ".join(got_sym), " ".join(exp_sym)),
         )
+    # All 23 ɜː ɹ words in en_lexicon.v2.bin.gz emit no doubled ɹ ɹ after ɜ
+    en76_syms = json.loads((DOCS / "models/sakhiya-laya-en/config.json").read_text(encoding="utf-8"))["symbols"]
+    slx_rows = gzip.decompress((DOCS / "data/en_lexicon.v2.bin.gz").read_bytes())[5:].splitlines()
+    er_r_bad = []
+    er_r_count = 0
+    for row in slx_rows:
+        if b"\t" not in row:
+            continue
+        wb, cb = row.split(b"\t", 1)
+        seq = [(en76_syms[17 + ((b - 32) % 60)], (b - 32) // 60) for b in cb]
+        phs = [p for p, _ in seq]
+        if any(phs[i:i + 2] == ["ɜː", "ɹ"] for i in range(len(phs) - 1)):
+            er_r_count += 1
+            bp = [p for p, _ in english.bi81_phones(seq)]
+            if any(bp[i:i + 3] == ["ɜ", "ɹ", "ɹ"] for i in range(len(bp) - 2)):
+                er_r_bad.append((wb.decode("ascii"), " ".join(bp)))
+    check("bi81 all ɜː ɹ SLX1 words deduped", er_r_count == 23 and not er_r_bad, f"{er_r_count} words, bad={er_r_bad[:5]}")
     # "and" is said in full by the bilingual voice; the English voice keeps its weak form
     for sample in ("And if you mix them?", "चिया and coffee", "Save the file, and close it.", "black and white"):
         words = " ".join(p for pc in T.pieces([sample], bilingual=True)[0] for p in pc.phones + ["|"]).replace(",", "|").split("|")
