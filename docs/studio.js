@@ -17,11 +17,13 @@
   const exportUrls = new Map();
   const tabSettings = $('#tabSettings'), tabDictionary = $('#tabDictionary'), tabHistory = $('#tabHistory');
   const settingsPanel = $('#settingsPanel'), dictionaryPanel = $('#dictionaryPanel'), historyPanel = $('#historyPanel');
-  const dictCount = $('#dictCount'), dictNotice = $('#dictNotice');
+  const dictCount = $('#dictCount'), dictNotice = $('#dictNotice'), dictStatus = $('#dictStatus');
   const dictForm = $('#dictForm'), dictFrom = $('#dictFrom'), dictTo = $('#dictTo');
   const dictLang = $('#dictLang'), dictWholeWord = $('#dictWholeWord'), dictCaseSensitive = $('#dictCaseSensitive');
   const dictSaveBtn = $('#dictSaveBtn'), dictCancelBtn = $('#dictCancelBtn');
   const dictList = $('#dictList'), dictUsage = $('#dictUsage'), clearDictBtn = $('#clearDict');
+  const clearDictConfirm = $('#clearDictConfirm'), clearDictPrompt = $('#clearDictPrompt');
+  const confirmClearDictBtn = $('#confirmClearDict'), cancelClearDictBtn = $('#cancelClearDict');
   const historyCount = $('#historyCount'), historyNotice = $('#historyNotice'), historyStatus = $('#historyStatus');
   const historyList = $('#historyList'), historyUsage = $('#historyUsage'), clearHistoryBtn = $('#clearHistory');
   const clearHistoryConfirm = $('#clearHistoryConfirm'), clearHistoryPrompt = $('#clearHistoryPrompt');
@@ -35,6 +37,7 @@
   let encodingFmt = null;
   let editingRuleId = null;
   let dictRules = [];
+  let confirmingClearDict = false;
   let historyItems = [];
   let historyAudio = null;
   let playingTakeId = null;
@@ -294,6 +297,7 @@
     if (!sidebarTabs.length) return;
     const active = sidebarTabs.find(t => t.name === tabName) || sidebarTabs[0];
     if (active.name !== 'history' && confirmingClear) cancelClearConfirm(false);
+    if (active.name !== 'dictionary' && confirmingClearDict) cancelClearDictConfirm(false);
     for (const t of sidebarTabs) {
       const selected = t.name === active.name;
       t.btn.classList.toggle('on', selected);
@@ -331,6 +335,53 @@
   }
 
   const DICT_SCOPE_LABELS = { all: 'All', ne: 'Nepali', en: 'English', 'ne-en': 'Bilingual' };
+  const announceDictStatus = message => {
+    if (!dictStatus || !message) return;
+    dictStatus.textContent = message;
+  };
+  const openClearDictConfirm = () => {
+    if (!clearDictConfirm || !dictRules.length) return;
+    confirmingClearDict = true;
+    const count = dictRules.length;
+    if (clearDictPrompt) {
+      clearDictPrompt.textContent = `Clear ${count} ${count === 1 ? 'rule' : 'rules'}?`;
+    }
+    if (dictUsage) dictUsage.hidden = true;
+    if (clearDictBtn) clearDictBtn.hidden = true;
+    clearDictConfirm.hidden = false;
+    if (cancelClearDictBtn) cancelClearDictBtn.focus();
+  };
+  const cancelClearDictConfirm = (restoreFocus = false) => {
+    const wasOpen = confirmingClearDict;
+    confirmingClearDict = false;
+    if (clearDictConfirm) clearDictConfirm.hidden = true;
+    if (dictUsage) dictUsage.hidden = false;
+    if (clearDictBtn) clearDictBtn.hidden = dictRules.length === 0;
+    if (restoreFocus && wasOpen && clearDictBtn && !clearDictBtn.hidden) {
+      clearDictBtn.focus();
+    }
+  };
+  const focusDictToggle = ruleId => {
+    if (!dictList || !ruleId) return;
+    const card = [...dictList.querySelectorAll('.dict-item')].find(c => c.dataset.id === ruleId);
+    const btn = card && card.querySelector('.dict-toggle');
+    if (btn) btn.focus();
+  };
+  const focusAfterDictDelete = deletedIndex => {
+    if (dictList) {
+      const cards = [...dictList.querySelectorAll('.dict-item')];
+      if (cards.length > 0) {
+        const targetIdx = Math.min(Math.max(0, deletedIndex), cards.length - 1);
+        const nextDel = cards[targetIdx].querySelector('[data-action="delete"]');
+        if (nextDel) {
+          nextDel.focus();
+          return;
+        }
+      }
+    }
+    if (dictFrom) dictFrom.focus();
+    else if (tabDictionary) tabDictionary.focus();
+  };
   const syncVoicePronunciations = () => {
     if (typeof voice !== 'undefined' && voice && !voice._disposed && typeof voice.setPronunciations === 'function' && D) {
       voice.setPronunciations(D.getActiveRules());
@@ -391,7 +442,13 @@
         ? `${activeCount} ${activeCount === 1 ? 'active rule' : 'active rules'}`
         : `${activeCount} of ${totalCount} active`;
     }
-    if (clearDictBtn) {
+    if (totalCount === 0 && confirmingClearDict) {
+      cancelClearDictConfirm(false);
+    } else if (confirmingClearDict) {
+      if (clearDictPrompt) clearDictPrompt.textContent = `Clear ${totalCount} ${totalCount === 1 ? 'rule' : 'rules'}?`;
+      if (clearDictBtn) clearDictBtn.hidden = true;
+      if (dictUsage) dictUsage.hidden = true;
+    } else if (clearDictBtn) {
       clearDictBtn.hidden = totalCount === 0;
     }
     updateDictNotice(modeInfo, errorMsg);
@@ -433,6 +490,10 @@
         cancelBackgroundSynth();
         syncVoicePronunciations();
         renderDictionary(res.rules, res);
+        focusDictToggle(rule.id);
+        if (res.ok && res.rule) {
+          announceDictStatus(`${res.rule.enabled ? 'Enabled' : 'Disabled'} alias ${res.rule.from}.`);
+        }
       };
       head.append(pair, toggleBtn);
 
@@ -467,11 +528,20 @@
       delBtn.innerHTML = '<span class="ms i-delete" aria-hidden="true"></span>';
       delBtn.onclick = () => {
         if (!D) return;
+        const deletedIndex = dictRules.findIndex(x => x.id === rule.id);
+        cancelClearDictConfirm(false);
         if (editingRuleId === rule.id) resetDictForm();
         const res = D.remove(rule.id);
         cancelBackgroundSynth();
         syncVoicePronunciations();
         renderDictionary(res.rules, res);
+        focusAfterDictDelete(deletedIndex);
+        const rem = dictRules.length;
+        announceDictStatus(
+          rem === 0
+            ? `Deleted alias ${rule.from}. Dictionary is now empty.`
+            : `Deleted alias ${rule.from}. ${rem} ${rem === 1 ? 'rule' : 'rules'} remaining.`
+        );
       };
 
       actions.append(meta, editBtn, delBtn);
@@ -483,6 +553,7 @@
   if (dictForm && D) {
     dictForm.onsubmit = e => {
       e.preventDefault();
+      const wasEditing = !!editingRuleId;
       const existing = editingRuleId ? dictRules.find(r => r.id === editingRuleId) : null;
       const res = D.save({
         id: editingRuleId || undefined,
@@ -501,22 +572,45 @@
       cancelBackgroundSynth();
       syncVoicePronunciations();
       renderDictionary(res.rules, res);
+      if (res.rule) {
+        announceDictStatus(wasEditing ? `Updated alias ${res.rule.from}.` : `Added alias ${res.rule.from}.`);
+      }
     };
   }
   if (dictCancelBtn) {
     dictCancelBtn.onclick = () => {
       resetDictForm();
       renderDictionary(dictRules);
+      if (dictFrom) dictFrom.focus();
     };
   }
   if (clearDictBtn && D) {
-    clearDictBtn.onclick = () => {
+    clearDictBtn.onclick = () => openClearDictConfirm();
+  }
+  if (cancelClearDictBtn) {
+    cancelClearDictBtn.onclick = () => cancelClearDictConfirm(true);
+  }
+  if (confirmClearDictBtn && D) {
+    confirmClearDictBtn.onclick = () => {
+      const clearedCount = dictRules.length;
+      cancelClearDictConfirm(false);
       resetDictForm();
       const res = D.clear();
       cancelBackgroundSynth();
       syncVoicePronunciations();
       renderDictionary(res.rules, res);
+      if (dictFrom) dictFrom.focus();
+      else if (tabDictionary) tabDictionary.focus();
+      announceDictStatus(`Cleared ${clearedCount} ${clearedCount === 1 ? 'rule' : 'rules'} from dictionary.`);
     };
+  }
+  if (dictionaryPanel) {
+    dictionaryPanel.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && confirmingClearDict) {
+        e.preventDefault();
+        cancelClearDictConfirm(true);
+      }
+    });
   }
   if (D) {
     renderDictionary(D.list(), D.getMode());

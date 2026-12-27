@@ -153,10 +153,15 @@
           </div>
         </form>
         <p class="small muted" id="dictNotice" role="status" aria-live="polite" hidden></p>
-        <div id="dictList" class="joined" aria-live="polite"></div>
+        <div id="dictList" class="joined"></div>
         <div class="title-row" id="dictFooter">
           <span class="small muted grow" id="dictUsage">0 active rules</span>
           <button type="button" class="btn xs" id="clearDict" hidden>Clear all</button>
+          <div class="dict-confirm" id="clearDictConfirm" role="group" aria-label="Confirm clearing dictionary" hidden>
+            <span class="small muted" id="clearDictPrompt">Clear all rules?</span>
+            <button type="button" class="btn xs filled" id="confirmClearDict">Confirm</button>
+            <button type="button" class="btn xs quiet" id="cancelClearDict">Cancel</button>
+          </div>
         </div>
       </div>
       <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
@@ -172,6 +177,7 @@
           </div>
         </div>
       </div>
+      <div id="dictStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
       <div id="historyStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     </aside>
   </div>
