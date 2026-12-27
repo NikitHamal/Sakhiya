@@ -16,8 +16,9 @@ main>section.on { animation:fade var(--slow-effects); }
 .break-control .break-caret:hover { border-start-start-radius:10px; border-end-start-radius:10px; }
 #breakPresets { min-width:184px; }
 #breakPresets .opt { padding-inline:14px; }
-#text { display:block; width:100%; min-height:132px; padding:12px 14px; border:0; border-radius:var(--lg); background:var(--surface); font-size:17px; line-height:1.75; resize:vertical; outline:2px solid transparent; outline-offset:-2px; caret-color:var(--primary); field-sizing:content; max-height:52dvh; transition:outline-color var(--fast-effects); }
+#text { display:block; width:100%; min-height:132px; padding:12px 14px; border:0; border-radius:var(--lg); background:var(--surface); font-size:17px; line-height:1.75; resize:vertical; outline:2px solid transparent; outline-offset:-2px; caret-color:var(--primary); field-sizing:content; max-height:52dvh; transition:outline-color var(--fast-effects),background-color var(--fast-effects); }
 #text:focus { outline-color:var(--primary); }
+.editor.is-dragover #text,#text.is-dragover { outline:2px dashed var(--primary); outline-offset:-2px; background:var(--tint); }
 #text::placeholder { color:var(--on-surface-variant); }
 #presets { width:250px; }
 #presets .opt { padding-inline:16px; }

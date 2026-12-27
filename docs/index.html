@@ -51,6 +51,8 @@
             </div>
           </details>
         </div>
+        <button type="button" id="importFile" class="btn xs quiet" aria-label="Import text or Markdown file" title="Import .txt or .md file"><span class="ms i-upload_file" aria-hidden="true"></span>Import</button>
+        <input type="file" id="importFileInput" class="sr-only" accept=".txt,.md,.markdown,text/plain,text/markdown" aria-label="Import local text or Markdown file" tabindex="-1">
         <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
           <div class="pop" id="presets"></div>
         </details>
@@ -66,7 +68,7 @@
         <button class="btn xs tonal" id="switchNeVoice" type="button">Switch to Nepali voice</button>
         <button class="btn xs" id="tryEnExample" type="button">Try English example</button>
       </div>
-      <p id="msg" role="status"></p>
+      <p id="msg" role="status" aria-live="polite"></p>
       <div class="transport">
         <button type="button" class="btn md filled" id="go" title="Ctrl + Enter"><span class="ms i-play_arrow" aria-hidden="true"></span><span id="golbl">Speak</span></button>
         <div class="state-line" aria-live="polite">
