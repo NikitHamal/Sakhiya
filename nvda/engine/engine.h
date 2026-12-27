@@ -106,7 +106,8 @@ typedef struct {
 
 struct sk_voice {
 	volatile int cancel;
-	int ch, symbols, stresses, conv, dur_ch, dur_norm_first, comma_id, comma_min;
+	int ch, symbols, stresses, conv, dur_ch, dur_norm_first, comma_id, comma_min, chha_id, schwa_id;
+	float final_chha;
 	float *table, *tokens, *stress, *enc_voice, *dec_voice;
 	float *attack, *glide; /* only in some voices: how much softer the first frames of a sound with pitch are, and the weights that smooth the pitch */
 	stack enc, pros, aco;

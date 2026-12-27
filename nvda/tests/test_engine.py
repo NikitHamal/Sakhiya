@@ -48,6 +48,46 @@ def read_skv_cfg(path):
     return out
 
 
+def strip_skv_tensors(src_path, dst_path, drop_names):
+    """Copy an SKV1 binary while removing named tensors (to simulate legacy .skv files)."""
+    data = Path(src_path).read_bytes()
+    assert data[:4] == b"SKV1", data[:4]
+    (count,) = struct.unpack_from("<I", data, 4)
+    pos, kept = 8, []
+    for _ in range(count):
+        start = pos
+        nlen, dtype, nd = struct.unpack_from("<HBB", data, pos)
+        pos += 4
+        name = data[pos : pos + nlen].decode("ascii")
+        pos += nlen
+        dims = struct.unpack_from(f"<{nd}I", data, pos)
+        pos += 4 * nd
+        size = int(np.prod(dims))
+        rows = dims[0]
+        cols = size // rows
+        need = size * 4 if dtype == 0 else size + rows * 8 if dtype == 1 else size * 2 if dtype == 2 else size + cols * 4
+        pos += need
+        if name not in drop_names:
+            kept.append(data[start:pos])
+    Path(dst_path).write_bytes(b"SKV1" + struct.pack("<I", len(kept)) + b"".join(kept))
+
+
+def dur_skv(lib, skv_path, ids, stress, hidden=0, hidden_end=0):
+    data = Path(skv_path).read_bytes()
+    h = lib.sk_load(data, len(data))
+    assert h, skv_path
+    try:
+        a, b = np.asarray(ids, np.int32), np.asarray(stress, np.int32)
+        ends = np.zeros(len(a), np.int32)
+        p = Params(1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0, -1, -1, hidden, hidden_end, 0, 42, 1)
+        assert lib.sk_start(h, a.ctypes.data, b.ctypes.data, len(a), C.byref(p), ends.ctypes.data) > 0
+        buf = np.zeros(len(a) + 16, np.float32)
+        n = lib.sk_debug(h, b"dur", buf.ctypes.data, len(buf))
+        return [int(x) for x in buf[:n]]
+    finally:
+        lib.sk_free(h)
+
+
 def say_skv(lib, skv_path, ids, stress, raw=0):
     data = Path(skv_path).read_bytes()
     h = lib.sk_load(data, len(data))
@@ -128,6 +168,14 @@ def reference(folder, ids, stress):
         if t == c["comma_id"] and 0 < i < len(ids) - 2:
             fr = max(fr, max(14, c["comma_min_frames"]))
         dur.append(fr)
+    if "tsʰ" in c["symbols"] and "ʌ" in c["symbols"]:
+        chh, short = c["symbols"].index("tsʰ"), c["symbols"].index("ʌ")
+        fc = c.get("final_chha")
+        by = float(fc) if isinstance(fc, (int, float)) and not isinstance(fc, bool) else 0.86
+        for i in range(len(ids) - 1):
+            if ids[i] == chh and ids[i + 1] == short and not (i + 2 < len(ids) and ids[i + 2] in phones):
+                for k in (i, i + 1):
+                    dur[k] = max(1, int(np.floor(dur[k] * by + 0.5)))
     rep = np.repeat(np.arange(len(ids)), dur)
     rel = np.concatenate([(np.arange(d) + 0.5) / d for d in dur if d])
     ff = np.stack([rel, 1 - rel, np.log1p(np.array(dur)[rep]) / 4], -1).astype(np.float32)
@@ -233,6 +281,85 @@ def test_skv_dsp_config():
             ok_v2 = v2_cfg["split_band"] == 1.0 and v2_cfg["has_voiced_f"] == 1.0 and v2_cfg["clear_speech"] == 0.0
             bad += not ok_v2
             print("ok " if ok_v2 else "BAD", f"laya-v2 metadata: split={v2_cfg['split_band']} voiced_f={v2_cfg['has_voiced_f']} clear={v2_cfg['clear_speech']}")
+
+        # 5. Verify final-chha metadata export, default/custom scaling, non-final, hidden-carrier skip, and legacy fallback
+        en_schwa = float(cfg_en["symbols"].index("ʌ")) if "ʌ" in cfg_en["symbols"] else -1.0
+        ok_en_fc = abs(leg_cfg["final_chha"] - 0.86) < 1e-6 and leg_cfg["chha_id"] == -1.0 and leg_cfg["schwa_id"] == en_schwa
+        bad += not ok_en_fc
+        print("ok " if ok_en_fc else "BAD", f"en final_chha metadata: fc={leg_cfg['final_chha']:.2f} chha={leg_cfg['chha_id']} schwa={leg_cfg['schwa_id']}")
+
+        src_bi = MODELS / "sakhiya-laya-bi"
+        cfg_bi_src = json.loads((src_bi / "config.json").read_text(encoding="utf-8"))
+        bi_sym = {s: i for i, s in enumerate(cfg_bi_src["symbols"])}
+        bi_skvs = {}
+        for label, fc_val in (("default", None), ("one", 1.0), ("custom", 0.5)):
+            m_dir = d / f"bi_{label}"
+            m_dir.mkdir()
+            for key in ("enc_file", "dec_file"):
+                (m_dir / cfg_bi_src[key]).symlink_to(src_bi / cfg_bi_src[key])
+            c_mod = dict(cfg_bi_src)
+            if fc_val is None:
+                c_mod.pop("final_chha", None)
+            else:
+                c_mod["final_chha"] = fc_val
+            (m_dir / "config.json").write_text(json.dumps(c_mod), encoding="utf-8")
+            out_skv = d / f"bi_{label}.skv"
+            convert_voice.main(m_dir, out_skv)
+            bi_skvs[label] = out_skv
+
+        bi_meta = read_skv_cfg(bi_skvs["default"])
+        bi_custom_meta = read_skv_cfg(bi_skvs["custom"])
+        ok_bi_meta = (
+            abs(bi_meta["final_chha"] - 0.86) < 1e-6
+            and bi_meta["chha_id"] == float(bi_sym["tsʰ"])
+            and bi_meta["schwa_id"] == float(bi_sym["ʌ"])
+            and abs(bi_custom_meta["final_chha"] - 0.5) < 1e-6
+        )
+        bad += not ok_bi_meta
+        print("ok " if ok_bi_meta else "BAD", f"bi final_chha metadata: default={bi_meta['final_chha']:.2f} custom={bi_custom_meta['final_chha']:.2f} chha={bi_meta['chha_id']} schwa={bi_meta['schwa_id']}")
+
+        # Word-ending छ: g ʌ r tsʰ ʌ
+        end_toks = ["<s>", "g", "ʌ", "r", "tsʰ", "ʌ", "</s>"]
+        end_ids = [bi_sym[t] for t in end_toks]
+        end_st = [1 if i in cfg_bi_src["vowel_ids"] else 0 for i in end_ids]
+        d_one = dur_skv(lib, bi_skvs["one"], end_ids, end_st)
+        d_def = dur_skv(lib, bi_skvs["default"], end_ids, end_st)
+        d_cus = dur_skv(lib, bi_skvs["custom"], end_ids, end_st)
+        exp_def = list(d_one)
+        exp_cus = list(d_one)
+        for k in (4, 5):
+            exp_def[k] = max(1, int(np.floor(d_one[k] * np.float32(0.86) + np.float32(0.5))))
+            exp_cus[k] = max(1, int(np.floor(d_one[k] * np.float32(0.5) + np.float32(0.5))))
+        ok_scale = d_def == exp_def and d_cus == exp_cus and sum(d_cus) < sum(d_def) < sum(d_one)
+        bad += not ok_scale
+        print("ok " if ok_scale else "BAD", f"final_chha scaling on word-ending छ: 1.0={d_one} 0.86={d_def} 0.5={d_cus}")
+
+        # Non-final tsʰ ʌ followed by a phone: tsʰ ʌ n
+        nf_toks = ["<s>", "tsʰ", "ʌ", "n", "</s>"]
+        nf_ids = [bi_sym[t] for t in nf_toks]
+        nf_st = [1 if i in cfg_bi_src["vowel_ids"] else 0 for i in nf_ids]
+        ok_nf = dur_skv(lib, bi_skvs["default"], nf_ids, nf_st) == dur_skv(lib, bi_skvs["one"], nf_ids, nf_st) == dur_skv(lib, bi_skvs["custom"], nf_ids, nf_st)
+        bad += not ok_nf
+        print("ok " if ok_nf else "BAD", f"non-final tsʰ ʌ unchanged: {ok_nf}")
+
+        # Hidden-carrier skip (hidden > 0 and hidden_end > 0)
+        ok_hid_start = dur_skv(lib, bi_skvs["default"], end_ids, end_st, hidden=1) == dur_skv(lib, bi_skvs["one"], end_ids, end_st, hidden=1)
+        ok_hid_end = dur_skv(lib, bi_skvs["default"], end_ids, end_st, hidden_end=1) == dur_skv(lib, bi_skvs["one"], end_ids, end_st, hidden_end=1)
+        ok_hid = ok_hid_start and ok_hid_end
+        bad += not ok_hid
+        print("ok " if ok_hid else "BAD", f"hidden-carrier skip: hidden={ok_hid_start} hidden_end={ok_hid_end}")
+
+        # Legacy .skv without cfg.final_chha / cfg.chha_id / cfg.schwa_id defaults IDs to -1 (no shortening on छ or pad token 0)
+        legacy_skv = d / "bi_legacy.skv"
+        strip_skv_tensors(bi_skvs["default"], legacy_skv, {"cfg.final_chha", "cfg.chha_id", "cfg.schwa_id"})
+        d_leg_chha = dur_skv(lib, legacy_skv, end_ids, end_st)
+        pad_ids = [bi_sym["<s>"], 0, 0, bi_sym["g"], bi_sym["ʌ"], bi_sym["</s>"]]
+        pad_st = [1 if i in cfg_bi_src["vowel_ids"] else 0 for i in pad_ids]
+        d_leg_pad = dur_skv(lib, legacy_skv, pad_ids, pad_st)
+        d_one_pad = dur_skv(lib, bi_skvs["one"], pad_ids, pad_st)
+        ok_legacy = d_leg_chha == d_one and d_leg_pad == d_one_pad
+        bad += not ok_legacy
+        print("ok " if ok_legacy else "BAD", f"legacy .skv fallback: chha={d_leg_chha == d_one} pad={d_leg_pad == d_one_pad}")
     return bad
 
 
