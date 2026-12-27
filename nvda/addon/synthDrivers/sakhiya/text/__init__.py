@@ -219,7 +219,7 @@ def _language(text, english_voice):
     return "en" if english_voice else "ne"
 
 
-def pieces(parts, english_voice=True, fallback="ne", bilingual=False, english_lang="en"):
+def pieces(parts, english_voice=True, fallback="ne", bilingual=False, english_lang="en", eval_clean=False, legacy_two_part_vowels=False):
     """parts: text and index marks (ints) in order. fallback: the language of text that is only digits.
 
     English commas stay inside a piece, since the English voice phrases them itself; the Nepali voice was made to be fed clause by clause.
@@ -296,9 +296,14 @@ def pieces(parts, english_voice=True, fallback="ne", bilingual=False, english_la
         piece.marks = [(i, 0) for i in waiting] + piece.marks
         waiting = []
         out.append(piece)
-    for i, piece in enumerate(out):
-        if piece.source_lang == "en":
-            _lead_in(piece, i == len(out) - 1 or out[i + 1].source_lang != "en")
+    if not eval_clean:
+        for i, piece in enumerate(out):
+            if piece.source_lang == "en":
+                _lead_in(
+                    piece,
+                    i == len(out) - 1 or out[i + 1].source_lang != "en",
+                    legacy_two_part_vowels=legacy_two_part_vowels,
+                )
     return out, waiting
 
 
@@ -322,12 +327,12 @@ def _quiet(lang, words, end):
     return _hidden[key]
 
 
-def _lead_in(piece, last):
+def _lead_in(piece, last, legacy_two_part_vowels=False):
     """For English pieces (en or bi81): "The word. Settings." and "The word, no next heading" """
     gap = "<sp>" if piece.lang == "en" else "|"
     if piece.lang == "bi81" and piece.phones.count(gap) < 2:
         # the bilingual voices have practised words on their own, and a hidden phrase takes the start off b, d and g
-        if gap not in piece.phones:
+        if legacy_two_part_vowels and gap not in piece.phones:
             _two_part_vowels(piece)
         if last and piece.phones[-1] not in english.PUNCTUATION:
             piece.after = ((".", 0),)
@@ -361,10 +366,12 @@ def _phones(text, lang, bilingual=False):
     return _nepali_phones(text, lang == "roman", bilingual=bilingual)
 
 
-def _letter(piece, seq, latin):
+def _letter(piece, seq, latin, eval_clean=False):
     """In English "The letter. B."; in Nepali the letter is said again after the one that is heard."""
     seq, again = tuple(seq), (("|", 0),) + tuple(seq)
     piece.phones, piece.stress, piece.letter = [p for p, _ in seq], [s for _, s in seq], True
+    if eval_clean and piece.lang == "bi81":
+        return
     if piece.lang == "en":
         piece.before, piece.after = _quiet("en", "the letter", "."), ((".", 0),)
     elif piece.lang == "bi81":
@@ -375,7 +382,7 @@ def _letter(piece, seq, latin):
         piece.after = again + again
 
 
-def characters(text, english_voice=True, fallback="ne", bilingual=False, english_lang="en"):
+def characters(text, english_voice=True, fallback="ne", bilingual=False, english_lang="en", eval_clean=False, legacy_two_part_vowels=False):
     """A character on its own, by name. Anything longer is spelled."""
     out = []
     ne_lang = "bi81" if bilingual else "ne"
@@ -400,11 +407,11 @@ def characters(text, english_voice=True, fallback="ne", bilingual=False, english
                 seq = english.bi81_phones(english.LETTERS[c.lower()]) if en_lang == "bi81" else english.LETTERS[c.lower()]
             else:
                 seq = english.nepali_word(c)
-            _letter(piece, seq, True)
+            _letter(piece, seq, True, eval_clean=eval_clean)
             out.append(piece)
             continue
         elif c in _SYMBOLS_EN and english_voice and fallback == "en":
-            out += pieces([_SYMBOLS_EN[c]], english_voice=english_voice, fallback="en", bilingual=bilingual, english_lang=english_lang)[0]
+            out += pieces([_SYMBOLS_EN[c]], english_voice=english_voice, fallback="en", bilingual=bilingual, english_lang=english_lang, eval_clean=eval_clean, legacy_two_part_vowels=legacy_two_part_vowels)[0]
             continue
         elif c in _SYMBOLS_NE:
             body = _nepali_phones(_SYMBOLS_NE[c])
@@ -413,7 +420,7 @@ def characters(text, english_voice=True, fallback="ne", bilingual=False, english
         if body:
             piece = Piece(ne_lang, NONE)
             if alone:
-                _letter(piece, body if bilingual else body + [(body[-1][0], 0)], False)  # with the vowel held
+                _letter(piece, body if bilingual else body + [(body[-1][0], 0)], False, eval_clean=eval_clean)  # with the vowel held
             else:
                 piece.phones, piece.stress = [p for p, _ in body], [s for _, s in body]
             out.append(piece)

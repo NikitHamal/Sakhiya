@@ -1289,7 +1289,73 @@
     return { said, before: w.sym.slice(1, -1).map((p, i) => [p, w.stress[i + 1]]).concat([["|", 0]]), after: again, least: 30, slower: 0.85, letter: true };
   }
   const isLetter = text => /^[A-Za-z]$/.test(bareText(text)) || ONE_LETTER.test(bareText(text));
+  const BI_PAUSE = new Set(["_", "|", "<s>", "</s>", ",", ".", "?", "!", ";"]);
+  function classifyBilingualChunk(text = "", sourceLang = null, isLetterFlag = null) {
+    const raw = String(text || "").normalize("NFC");
+    const bare = bareText(raw);
+    const effLetter = isLetterFlag !== null && isLetterFlag !== undefined
+      ? !!isLetterFlag
+      : (/^[A-Za-z]$/.test(bare) || ONE_LETTER.test(bare));
+    let effLang = sourceLang;
+    if (!effLang || effLang === "auto") {
+      if (raw) {
+        const hasDeva = /[\u0900-\u097F]/.test(raw);
+        const latinMatches = raw.match(/[A-Za-z][A-Za-z'\-]*/g) || [];
+        const hasLatin = latinMatches.length > 0;
+        if (hasDeva && hasLatin) effLang = "mixed";
+        else if (hasDeva) effLang = "ne";
+        else if (hasLatin) {
+          const hasRomanNe = latinMatches.some(lw => ROMAN_NE_HINTS.has(lw.replace(/[^A-Za-z']/g, "").toLowerCase()));
+          effLang = hasRomanNe ? "ne" : "en";
+        } else effLang = "ne";
+      } else {
+        effLang = "auto";
+      }
+    }
+    return { sourceLang: effLang, isLetter: effLetter };
+  }
+  function postprocessBilingualSymbols(symbols, stress = null, opts = {}) {
+    const outSym = Array.isArray(symbols) ? symbols.slice() : [];
+    const outSt = Array.isArray(stress) ? stress.slice() : null;
+    if (!outSym.length || opts.evalClean || opts.eval_clean) return { sym: outSym, stress: outSt };
+    const hasEdges = outSym.length >= 2 && outSym[0] === "<s>" && outSym[outSym.length - 1] === "</s>";
+    let innerSym = hasEdges ? outSym.slice(1, -1) : outSym.slice();
+    let innerSt = outSt ? (hasEdges ? outSt.slice(1, -1) : outSt.slice()) : null;
+    if (!innerSym.length) return { sym: outSym, stress: outSt };
+    const known = opts.knownSymbols || opts.known_symbols || null;
+    const hasSym = known
+      ? (typeof known.has === "function" ? s => known.has(s) : s => known.includes(s))
+      : s => BI_SYM_SET.has(s);
+    const info = classifyBilingualChunk(
+      opts.text || "",
+      opts.sourceLang !== undefined ? opts.sourceLang : opts.source_lang,
+      opts.isLetter !== undefined ? opts.isLetter : opts.is_letter,
+    );
+    const wordGaps = innerSym.reduce((n, p) => n + (p === "|" ? 1 : 0), 0);
+    const legacyVowels = !!(opts.legacyTwoPartVowels || opts.legacy_two_part_vowels);
+    if (legacyVowels && info.sourceLang === "en" && !info.isLetter && wordGaps === 0) {
+      const parts = (p, next) => p === "oʊ" && (next === "m" || next === "n") ? ["ʌ", "u"] : p === "eɪ" && next === "l" ? ["eɪ", "i"] : [p];
+      const said = innerSym.flatMap((p, i) => parts(p, innerSym[i + 1]).map((q, k) => [q, k ? 0 : (innerSt ? innerSt[i] : 0)]));
+      if (said.every(x => hasSym(x[0]))) {
+        innerSym = said.map(x => x[0]);
+        if (innerSt) innerSt = said.map(x => x[1]);
+      }
+    }
+    const addPeriod = opts.trailingPeriod !== undefined
+      ? !!opts.trailingPeriod
+      : (opts.trailing_period !== undefined ? !!opts.trailing_period : true);
+    if (addPeriod && hasSym(".") && !BI_PAUSE.has(innerSym[innerSym.length - 1])) {
+      if (info.isLetter || (info.sourceLang === "en" && wordGaps < 2)) {
+        innerSym.push(".");
+        if (innerSt) innerSt.push(0);
+      }
+    }
+    const finalSym = hasEdges ? [outSym[0], ...innerSym, outSym[outSym.length - 1]] : innerSym;
+    const finalSt = innerSt ? (hasEdges ? [outSt[0], ...innerSt, outSt[outSt.length - 1]] : innerSt) : null;
+    return { sym: finalSym, stress: finalSt };
+  }
   SK.hiddenFor = hiddenFor; SK.isLetter = isLetter;
+  SK.classifyBilingualChunk = classifyBilingualChunk; SK.postprocessBilingualSymbols = postprocessBilingualSymbols;
   SK.v4Word = sayWord; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.spellSigns = spellSigns; SK.BILINGUAL_SYMBOLS = BI_SYMS;
   SK.setBiEnLexicon = setBiEnLexicon; SK.loadBiEnLexicon = loadBiEnLexicon; SK.hasBiEnLexicon = () => _enLexLoaded || _biEnLexLoaded;
   SK.normalizeEn = normalizeEn; SK.en76Word = en76Word; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;
