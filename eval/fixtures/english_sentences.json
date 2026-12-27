@@ -1,0 +1,133 @@
+{
+  "about": "Fixed held-out English sentence set covering everyday speech, news, technology, numbers, questions, and screen-reader phrasing. Written for closed-loop shipped-voice evaluation.",
+  "sentences": [
+    {
+      "id": "e01",
+      "text": "The morning train arrived at the central station right on schedule."
+    },
+    {
+      "id": "e02",
+      "text": "Please save your document before closing the browser window."
+    },
+    {
+      "id": "e03",
+      "text": "Fresh mountain air and clean drinking water are essential for good health."
+    },
+    {
+      "id": "e04",
+      "text": "Could you tell me where the nearest library is located?"
+    },
+    {
+      "id": "e05",
+      "text": "The weather forecast calls for light rain in the afternoon and clear skies tonight."
+    },
+    {
+      "id": "e06",
+      "text": "Open the settings menu and select a voice from the list."
+    },
+    {
+      "id": "e07",
+      "text": "Her flight was delayed by two hours because of heavy fog at the airport."
+    },
+    {
+      "id": "e08",
+      "text": "We finished the project report yesterday and sent it to the whole team."
+    },
+    {
+      "id": "e09",
+      "text": "Press the space bar to pause playback or continue reading from the current line."
+    },
+    {
+      "id": "e10",
+      "text": "A small green bird landed quietly on the wooden fence outside the kitchen."
+    },
+    {
+      "id": "e11",
+      "text": "The meeting starts at half past nine in the second conference room."
+    },
+    {
+      "id": "e12",
+      "text": "Unable to open the file because the folder could not be found."
+    },
+    {
+      "id": "e13",
+      "text": "Students gathered in the courtyard to watch the solar eclipse through protective glasses."
+    },
+    {
+      "id": "e14",
+      "text": "Turn off the screen curtain and report spelling errors while typing."
+    },
+    {
+      "id": "e15",
+      "text": "The local bakery sells warm bread, honey cakes, and roasted coffee every morning."
+    },
+    {
+      "id": "e16",
+      "text": "Would you prefer tea or coffee after dinner this evening?"
+    },
+    {
+      "id": "e17",
+      "text": "Copy the link address to the clipboard and paste it into your message."
+    },
+    {
+      "id": "e18",
+      "text": "The bridge across the river was rebuilt with steel cables and stone pillars."
+    },
+    {
+      "id": "e19",
+      "text": "Automatic language switching lets one voice read both Nepali and English smoothly."
+    },
+    {
+      "id": "e20",
+      "text": "Seven hikers reached the summit before sunrise and enjoyed the quiet view."
+    },
+    {
+      "id": "e21",
+      "text": "Notify me when software updates are ready to install on this computer."
+    },
+    {
+      "id": "e22",
+      "text": "The doctor recommended walking thirty minutes every morning and eating less salt."
+    },
+    {
+      "id": "e23",
+      "text": "Remove this item from the download list and refresh the current page."
+    },
+    {
+      "id": "e24",
+      "text": "During winter, snow covers the high ridges while the valley remains mild."
+    },
+    {
+      "id": "e25",
+      "text": "Reset the configuration to factory defaults if the audio device stops responding."
+    },
+    {
+      "id": "e26",
+      "text": "The museum exhibition features ancient bronze statues and handwoven textiles."
+    },
+    {
+      "id": "e27",
+      "text": "Browse mode is on, and there are twelve items in the main folder view."
+    },
+    {
+      "id": "e28",
+      "text": "Remember to bring your umbrella, a warm jacket, and a spare phone charger."
+    },
+    {
+      "id": "e29",
+      "text": "Every citizen has the right to speak, read, and learn in their own language."
+    },
+    {
+      "id": "e30",
+      "text": "Close all other windows and restart the computer when the backup finishes."
+    },
+    {
+      "id": "e31",
+      "text": "The musician tuned her guitar carefully before stepping onto the bright stage."
+    },
+    {
+      "id": "e32",
+      "text": "No suggestions were found for the highlighted word in the third paragraph."
+    }
+  ]
+}

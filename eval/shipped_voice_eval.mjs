@@ -3,12 +3,14 @@
  * How well a speech recognizer understands each voice, using the worker and GGUF files that websites run.
  *
  *   node eval/shipped_voice_eval.mjs --asr-dir ../asr [--set short|long|english] [--lang ne|en|all]
- *       [--voice sakhiya-laya] [--parakeet-dir /path/to/parakeet] [--en-asr-cmd "python3 en_asr.py"] [--out report.json]
+ *       [--voice sakhiya-laya] [--parakeet-dir /path/to/parakeet] [--en-asr-cmd "python3 en_asr.py"]
+ *       [--en-asr-dir /path/to/en-asr] [--out report.json]
  *
  * `short` is the 32-prompt set of closed_loop_eval.mjs. `long` is eval/fixtures/long_mixed.json: paragraphs with names,
  * numbers and English words. Bilingual voices also read `mixed`, where the English words are in Latin letters.
- * `english` (or `--lang en` / `--lang all` with `--parakeet-dir` or `--en-asr-cmd`) scores English prompts on
- * `lang === "en"` and `lang === "ne-en"` voices and writes `english_wer` in the JSON report.
+ * `english` (or `--lang en` / `--lang all` with `--parakeet-dir`, `--en-asr-cmd`, or `--en-asr-dir`) scores English prompts
+ * on `lang === "en"` and `lang === "ne-en"` voices and writes `english_wer` in the JSON report.
+ * The recognizer makes mistakes of its own, so compare voices with each other, not with zero.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -18,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { prepareForAsr } from "./audio_bridge.mjs";
 import { FIXED_PROMPTS, createShrotaAsr, lenientKey, loadOrt, scoreSet } from "./closed_loop_eval.mjs";
+import { createEnglishCtcAsr, loadEnglishOrt, scoreEnglishSet as scoreEnglishCtcSet } from "./english_asr.mjs";
 import { hostWorker } from "./worker_host.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -215,6 +218,40 @@ function found(paragraphs, heard, kind, form) {
   return { hits, total, percent: Number((100 * hits / total).toFixed(1)) };
 }
 
+export async function runEnglishEval({ docsDir = DOCS, voices, enAsr, sentences }) {
+  const results = [];
+  for (const voice of voices) {
+    const engine = await hostWorker(docsDir, path.basename(voice.dir));
+    const heard = [];
+    let audio = 0, ms = 0;
+    for (const prompt of sentences) {
+      const speech = await engine.speak(prompt.text);
+      audio += speech.wav.length / speech.sr;
+      ms += speech.ms;
+      const { wav } = prepareForAsr(speech.wav, {
+        srcRate: speech.sr,
+        targetFrontend: "conformer-ctc",
+        sourceContract: speech.audio_contract,
+      });
+      heard.push((await enAsr.transcribe(wav)).text);
+    }
+    const refs = sentences.map((p) => p.ref ?? p.text);
+    const scores = scoreEnglishCtcSet(refs, heard);
+    const result = {
+      voice: voice.id,
+      lang: voice.lang || "en",
+      set: "english",
+      written: "text",
+      ...scores,
+      audio_sec: Number(audio.toFixed(1)),
+      rtf: Number((ms / 1000 / Math.max(1e-6, audio)).toFixed(4)),
+    };
+    results.push({ ...result, heard });
+    console.log(JSON.stringify(result));
+  }
+  return results;
+}
+
 async function runCli() {
   const option = (name, normal) => {
     const at = process.argv.indexOf(`--${name}`);
@@ -227,6 +264,7 @@ async function runCli() {
   const asrDir = path.resolve(option("asr-dir", path.resolve(HERE, "..", "..", "asr")));
   const parakeetDir = option("parakeet-dir", null);
   const enAsrCmd = option("en-asr-cmd", null);
+  const enAsrDirOpt = option("en-asr-dir", null);
   const outPath = option("out", null);
 
   const allTiers = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8")).tiers;
@@ -234,10 +272,10 @@ async function runCli() {
 
   const runNepali = langMode === "ne" || (langMode === "all" && set !== "english");
   const enAsr = createEnglishAsr({ parakeetDir, enAsrCmd });
-  const runEnglish = langMode === "en" || set === "english" || (langMode === "all" && enAsr !== null);
+  const runEnglish = langMode === "en" || set === "english" || (langMode === "all" && (enAsr !== null || Boolean(enAsrDirOpt)));
 
-  if (runEnglish && !enAsr) {
-    console.error("English evaluation requires --parakeet-dir <dir> or --en-asr-cmd <command>.");
+  if (runEnglish && !enAsr && !enAsrDirOpt) {
+    console.error("English evaluation requires --parakeet-dir <dir>, --en-asr-cmd <command>, or --en-asr-dir <dir>.");
     process.exit(1);
   }
 
@@ -275,12 +313,22 @@ async function runCli() {
         console.log(JSON.stringify(result));
       }
     }
-    if (enVoices.some((v) => v.id === voice.id)) {
+    if (enAsr && enVoices.some((v) => v.id === voice.id)) {
       const enFull = await evaluateEnglishVoice(voice, engine, enAsr);
       report.push(enFull);
       const { heard: _heard, ...summary } = enFull;
       console.log(JSON.stringify(summary));
     }
+  }
+
+  if (enAsrDirOpt && !enAsr && enVoices.length) {
+    const enAsrDir = path.resolve(enAsrDirOpt);
+    const fixturePath = path.resolve(option("en-fixture", path.join(HERE, "fixtures", "english_sentences.json")));
+    const sentences = JSON.parse(fs.readFileSync(fixturePath, "utf-8")).sentences;
+    const enOrt = await loadEnglishOrt(enAsrDir, fs.existsSync(asrDir) ? asrDir : null);
+    const enCtcAsr = await createEnglishCtcAsr(enOrt, enAsrDir);
+    const enResults = await runEnglishEval({ docsDir: DOCS, voices: enVoices, enAsr: enCtcAsr, sentences });
+    report.push(...enResults);
   }
 
   if (outPath) fs.writeFileSync(outPath, JSON.stringify(report, null, 1) + "\n");
