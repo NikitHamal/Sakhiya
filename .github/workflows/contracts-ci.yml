@@ -114,6 +114,10 @@ jobs:
         env:
           SAKHIYA_LIB: nvda/build/libsakhiya.so
         run: python3 nvda/tests/test_driver.py
+      - name: Run NVDA short-word and interrupt release gate tests
+        env:
+          SAKHIYA_LIB: nvda/build/libsakhiya.so
+        run: python3 nvda/tests/test_short_word_interrupt_gate.py
       - name: Build the add-on
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 gcc-mingw-w64-i686

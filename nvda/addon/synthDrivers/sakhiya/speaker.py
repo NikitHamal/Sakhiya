@@ -71,8 +71,13 @@ def _letter(read, gain):
 class Speaker(object):
     """player: an nvwave.WavePlayer. on_index(index) and on_done() are called as the sound is heard."""
 
-    def __init__(self, player, on_index, on_done, on_error, voice):
+    _keep_bytes = None
+    _raw_model = False
+
+    def __init__(self, player, on_index, on_done, on_error, voice, keep_bytes=None, raw_model=False):
         self._player, self._on_index, self._on_done, self._on_error = player, on_index, on_done, on_error
+        self._keep_bytes = None if keep_bytes is None else max(0, int(keep_bytes))
+        self._raw_model = bool(raw_model)
         self._lib = load_library()
         self._voices = {voice: Voice(self._lib, voice)}
         self._kept, self._kept_bytes = collections.OrderedDict(), 0
@@ -158,7 +163,7 @@ class Speaker(object):
                 continue
             kind, parts, how = item
             bilingual = self._voice(how.voice).bilingual
-            has_english = os.path.isfile(voice_path(ENGLISH))
+            has_english = (not self._raw_model) and os.path.isfile(voice_path(ENGLISH))
             english_voice = how.english_voice and (bilingual or has_english)
             use_english = has_english and english_voice
             has_nepali = any(isinstance(p, str) and (text._DEVA.search(p) or text._DEVA_DIGIT.search(p)) for p in parts)
@@ -174,10 +179,10 @@ class Speaker(object):
                         else:
                             waiting.append(p)
                     else:
-                        out += text.characters(p, english_voice, how.fallback, bilingual=bilingual and not use_english, english_lang=en_lang)
+                        out += text.characters(p, english_voice, how.fallback, bilingual=bilingual and not use_english, english_lang=en_lang, eval_clean=self._raw_model)
                 pieces, left = out, []
             else:
-                pieces, left = text.pieces(parts, english_voice, how.fallback, bilingual=use_bilingual, english_lang=en_lang)
+                pieces, left = text.pieces(parts, english_voice, how.fallback, bilingual=use_bilingual, english_lang=en_lang, eval_clean=self._raw_model)
             for index in waiting:
                 if not self._feed(turn, silence(1), index):
                     return
@@ -198,16 +203,19 @@ class Speaker(object):
                 self._on_done()
 
     def _say(self, turn, piece, how):
-        name = ENGLISH if piece.lang == "en" else how.voice if piece.lang == "ne" or self._voice(how.voice).bilingual else ENGLISH
+        name = how.voice if self._raw_model else (ENGLISH if piece.lang == "en" else how.voice if piece.lang == "ne" or self._voice(how.voice).bilingual else ENGLISH)
+        keep_limit = KEEP_BYTES if self._keep_bytes is None else self._keep_bytes
         key = None
-        if len(piece.phones) <= 14 or piece.letter:
+        if keep_limit > 0 and (len(piece.phones) <= 14 or piece.letter):
             key = (name, tuple(piece.phones), tuple(piece.stress), piece.before, piece.after, how.speed, how.pitch, how.expression, how.gain)
             hit = self._kept.pop(key, None)
             if hit:
                 self._kept[key] = hit
                 return self._play(turn, piece, hit[0], iter([hit[1]]))
         voice = self._voice(name)
-        if piece.letter:
+        if self._raw_model:
+            ends = voice.start(piece.phones, piece.stress, how.speed, 0.0, how.pitch, how.expression, how.gain, 0, (), (), 0, 1)
+        elif piece.letter:
             pace = how.speed if how.speed < NORMAL else (NORMAL * how.speed) ** 0.5  # at a fast rate letters hurry less than sentences
             speed = pace * LETTER["en" if piece.source_lang == "en" else "ne"]
             ends = voice.start(piece.phones, piece.stress, speed, SQUEEZE_FROM, how.pitch, how.expression, how.gain, 0, piece.before, piece.after, int(LETTER_LEAST / max(pace, 0.8)), 0, 2)
@@ -227,7 +235,7 @@ class Speaker(object):
         whole = []
 
         def blocks():
-            if piece.letter:
+            if piece.letter and not self._raw_model:
                 data = _letter(voice.read, how.gain)
                 if data:
                     whole.append(data)
@@ -238,8 +246,10 @@ class Speaker(object):
                 data = voice.read(BLOCK)
                 if not data:
                     return
-                if first:
+                if first and not self._raw_model:
                     data, first = _from_sound(data, how.gain), False
+                else:
+                    first = False
                 if key:
                     whole.append(data)
                 yield data
@@ -250,7 +260,7 @@ class Speaker(object):
             data = b"".join(whole)
             self._kept[key] = (ends, data)
             self._kept_bytes += len(data)
-            while self._kept_bytes > KEEP_BYTES:
+            while self._kept_bytes > keep_limit:
                 self._kept_bytes -= len(self._kept.popitem(last=False)[1][1])
         return True
 
