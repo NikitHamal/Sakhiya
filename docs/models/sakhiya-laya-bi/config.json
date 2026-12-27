@@ -328,5 +328,6 @@
   "min_phase_folded": false,
   "clear_speech": false,
   "lifter_slope_k": 8.0,
+  "legacy_two_part_vowels": true,
   "gguf_file": "model.q8_0.gguf"
 }

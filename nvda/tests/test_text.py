@@ -283,14 +283,27 @@ def behaviour():
         bi_ne.source_lang == "ne" and not bi_ne.before and not bi_ne.after and bi_en.source_lang == "en" and not bi_en.before and bi_en.after == ((".", 0),),
         repr((bi_ne.before, bi_en.before, bi_en.after)),
     )
-    vowels = {w: "".join(T.pieces([w], bilingual=True)[0][0].phones) for w in ("home", "phone", "scale", "roll", "Home button")}
+    vowels_default = {w: "".join(T.pieces([w], bilingual=True)[0][0].phones) for w in ("home", "phone", "scale", "roll", "Home button")}
     check(
-        "a long vowel before m, n or l is spelled in two parts, in a word on its own only",
-        "ʌum" in vowels["home"] and "ʌun" in vowels["phone"] and "eɪil" in vowels["scale"] and "oʊl" in vowels["roll"] and "oʊm" in vowels["Home button"],
-        vowels,
+        "by default (retrained checkpoints), diphthongs are preserved without two-part vowel rewriting",
+        "oʊm" in vowels_default["home"] and "oʊn" in vowels_default["phone"] and "eɪl" in vowels_default["scale"] and "oʊl" in vowels_default["roll"] and "oʊm" in vowels_default["Home button"],
+        vowels_default,
     )
-    marked, = T.pieces(["home"], bilingual=True)[0]
+    vowels_legacy = {w: "".join(T.pieces([w], bilingual=True, legacy_two_part_vowels=True)[0][0].phones) for w in ("home", "phone", "scale", "roll", "Home button")}
+    check(
+        "with legacy_two_part_vowels=True, a long vowel before m, n or l is spelled in two parts, in a word on its own only",
+        "ʌum" in vowels_legacy["home"] and "ʌun" in vowels_legacy["phone"] and "eɪil" in vowels_legacy["scale"] and "oʊl" in vowels_legacy["roll"] and "oʊm" in vowels_legacy["Home button"],
+        vowels_legacy,
+    )
+    marked, = T.pieces(["home"], bilingual=True, legacy_two_part_vowels=True)[0]
     check("and its stress stays on the first part", len(marked.phones) == len(marked.stress) and marked.stress[marked.phones.index("ʌ")] == 1, marked)
+    clean_word, = T.pieces(["home"], bilingual=True, eval_clean=True, legacy_two_part_vowels=True)[0]
+    clean_letter, = T.characters("A", True, "en", bilingual=True, eval_clean=True)
+    check(
+        "eval_clean=True bypasses lead-in, trailing period, and legacy vowel splitting",
+        not clean_word.before and not clean_word.after and "oʊm" in "".join(clean_word.phones) and not clean_letter.before and not clean_letter.after,
+        repr((clean_word, clean_letter)),
+    )
     bi_ne_en, = T.pieces(["Settings"], english_voice=False, bilingual=True)[0]
     check(
         "bi81 honors english_voice=False for Nepali-accented reading",
