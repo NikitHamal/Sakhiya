@@ -715,7 +715,7 @@
     const toks = neUnits(orig, lang).split(/\s+/).filter(Boolean);
     const kind = toks.map(tok => {
       const latin = tok.match(/[A-Za-z][A-Za-z'-]*/g) || [];
-      const deva = /[\u0900-\u0965\u0970-\u097F]/.test(tok);
+      const deva = /[\u0900-\u097F]/.test(tok);
       const ne = deva || latin.some(w => { const lw = w.toLowerCase().replace(/[^a-z']/g, ""); return ROMAN_NE_HINTS.has(lw) || sureNepali(lw) || looksNepali(lw) || (!!(SK.F && SK.F.direct) && lw in SK.F.direct && !hasBiEnWord(lw)); });
       const en = latin.some(w => { const lw = w.toLowerCase().replace(/[^a-z'-]/g, ""); return !ROMAN_NE_HINTS.has(lw) && (hasBiEnWord(lw) || isEnglishKeep(lw) || /^[A-Z]{2,5}(?:'s|s)?$/.test(w) || /(?:tion|sion|ght|ough|qu|kn|wr|oo|ee|ck|dge|tch)/.test(lw)); });
       if (en && !ne) return "en";
@@ -729,7 +729,7 @@
       for (let j = 0; j < kind.length; j++) {
         if (!kind[j]) continue;
         const d = Math.abs(j - i);
-        if (d < bestD) { bestD = d; best = kind[j]; }
+        if (d < bestD || (d === bestD && kind[j] === "ne" && lang !== "en")) { bestD = d; best = kind[j]; }
       }
       return best || (lang === "en" ? "en" : "ne");
     });

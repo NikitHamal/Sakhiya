@@ -1210,7 +1210,7 @@ class SakhiyaWeb {
         }
       }
       // the bilingual voices learned lone letters and words with their full stop, and say them more clearly with it
-      if (isBi && symMap.has(".") && phoneSet.has(symMap.get(sym[sym.length - 2]))) {
+      if (isBi && !sym.includes("|") && symMap.has(".") && phoneSet.has(symMap.get(sym[sym.length - 2]))) {
         sym = [...sym.slice(0, -1), ".", sym[sym.length - 1]];
         if (stress) stress = [...stress.slice(0, -1), 0, stress[stress.length - 1]];
       }

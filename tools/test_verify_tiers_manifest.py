@@ -114,6 +114,33 @@ def main() -> int:
     finally:
         shutil.rmtree(tmp)
 
+    # 8. Ready bilingual (ne-en) tier omitting or nulling english_wer must fail in both manifest and legacy tiers
+    def _omit_bi_manifest_en_wer(d: dict) -> None:
+        _, mod = _find_model(d, "sakhiya-laya-bi")
+        mod["metrics"].pop("english_wer", None)
+
+    tmp = _make_temp_docs(_omit_bi_manifest_en_wer)
+    try:
+        errs = verify(tmp / "docs")
+        assert any("sakhiya-laya-bi" in e and "english_wer" in e for e in errs), (
+            f"Expected missing manifest english_wer on sakhiya-laya-bi to fail, got: {errs}"
+        )
+    finally:
+        shutil.rmtree(tmp)
+
+    def _omit_bi_legacy_en_wer(d: dict) -> None:
+        leg, _ = _find_model(d, "sakhiya-laya-bi")
+        leg.pop("english_wer", None)
+
+    tmp = _make_temp_docs(_omit_bi_legacy_en_wer)
+    try:
+        errs = verify(tmp / "docs")
+        assert any("sakhiya-laya-bi" in e and "english_wer" in e for e in errs), (
+            f"Expected missing legacy tiers.english_wer on sakhiya-laya-bi to fail, got: {errs}"
+        )
+    finally:
+        shutil.rmtree(tmp)
+
     # 7. GGUF DSP KV mismatch against config.json must fail
     tmp = Path(tempfile.mkdtemp(prefix="sakhiya_manifest_dsp_test_"))
     try:

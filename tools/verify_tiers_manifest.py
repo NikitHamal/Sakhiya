@@ -177,9 +177,11 @@ def verify(docs_dir: Path) -> list[str]:
                 errors.append(f"{mid}: manifest latency.rtf_ggml_mt must be a positive number")
 
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
+            is_bi = (leg and leg.get("lang") == "ne-en") or any(v.get("language") == "ne-en" for v in (m.get("voices") or []))
             is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
             req_metrics = (
                 ("english_wer", "ggml_min_cosine_exact") if (is_en and is_ready)
+                else ("closed_loop_wer", "closed_loop_cer", "english_wer", "ggml_min_cosine_exact") if (is_bi and is_ready)
                 else ("ggml_min_cosine_exact",) if not is_ready
                 else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
             )
@@ -189,6 +191,12 @@ def verify(docs_dir: Path) -> list[str]:
                 v = met.get(k)
                 if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
                     errors.append(f"{mid}: manifest metrics.{k} must be a non-null number")
+            if is_bi and is_ready and leg:
+                leg_en_wer = leg.get("english_wer")
+                if leg_en_wer is None or isinstance(leg_en_wer, bool) or not isinstance(leg_en_wer, (int, float)):
+                    errors.append(f"{mid}: legacy tiers.english_wer must be a non-null number for lang='ne-en'")
+                elif met.get("english_wer") is not None and leg_en_wer != met.get("english_wer"):
+                    errors.append(f"{mid}: legacy tiers.english_wer ({leg_en_wer}) != manifest metrics.english_wer ({met.get('english_wer')})")
 
             kv, q8_count = read_gguf(gguf_path)
             if kv.get("laya.model_rev") and cfg.get("model_rev") and kv["laya.model_rev"] != cfg["model_rev"]:
@@ -245,6 +253,16 @@ def verify(docs_dir: Path) -> list[str]:
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
             is_bi = (leg and leg.get("lang") == "ne-en") or any(v.get("language") == "ne-en" for v in (m.get("voices") or []))
             is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
+            if is_ready and is_bi:
+                v = met.get("english_wer")
+                if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
+                    errors.append(f"{mid}: manifest metrics.english_wer must be a non-null number")
+                if leg:
+                    leg_en_wer = leg.get("english_wer")
+                    if leg_en_wer is None or isinstance(leg_en_wer, bool) or not isinstance(leg_en_wer, (int, float)):
+                        errors.append(f"{mid}: legacy tiers.english_wer must be a non-null number for lang='ne-en'")
+                    elif v is not None and leg_en_wer != v:
+                        errors.append(f"{mid}: legacy tiers.english_wer ({leg_en_wer}) != manifest metrics.english_wer ({v})")
             if is_ready and not is_en and not is_bi:
                 for k in ("closed_loop_wer", "closed_loop_cer"):
                     v = met.get(k)
