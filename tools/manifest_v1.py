@@ -26,6 +26,18 @@ ALLOWED_MODEL_KEYS = {
     "id", "label", "modality", "dir", "precision", "ready", "desc",
     "supported_controls",
     "size", "latency", "metrics", "voices", "artifacts", "audio_contract",
+    "release_gates",
+}
+VALID_GATE_STATUSES = ("PASS", "FAIL", "SKIP")
+REQUIRED_GATE_NAMES = (
+    "gate1_isolated_en_500_and_watchlist",
+    "gate2_en_letters_26",
+    "gate3_ne_letters_digits_symbols",
+    "gate4_full_sentence_ab_and_listen",
+    "gate5_onnx_gguf_nvda_parity",
+)
+ALLOWED_RELEASE_GATES_KEYS = {
+    "checkpoint", "model_rev", "evaluated_at", "passed", "report_path", "gates",
 }
 ALLOWED_SIZE_KEYS = {
     "bytes", "int8_bytes", "fp16_bytes", "mb", "onnx_mb", "gguf_exact_mb", "gguf_f16_mb",
@@ -255,6 +267,8 @@ def upgrade_tts_manifest(legacy: dict[str, Any]) -> dict[str, Any]:
         }
         if isinstance(t.get("supported_controls"), list):
             entry["supported_controls"] = list(t["supported_controls"])
+        if isinstance(t.get("release_gates"), dict):
+            entry["release_gates"] = copy.deepcopy(t["release_gates"])
         canonical_models.append(entry)
 
     manifest_v1 = {
@@ -407,6 +421,45 @@ def validate_manifest(doc: Any) -> list[str]:
                 ar = ac.get("amplitude_range")
                 if not (isinstance(ar, list) and len(ar) == 2 and all(_is_num(x) for x in ar)):
                     errors.append(f"{pfx}.audio_contract.amplitude_range must be [min, max]")
+
+        if "release_gates" in entry:
+            rg = entry["release_gates"]
+            if not isinstance(rg, dict):
+                errors.append(f"{pfx}.release_gates must be an object")
+            else:
+                extra_rg = set(rg.keys()) - ALLOWED_RELEASE_GATES_KEYS
+                if extra_rg:
+                    errors.append(f"{pfx}.release_gates has unexpected keys: {sorted(extra_rg)}")
+                ckpt = rg.get("checkpoint")
+                if not isinstance(ckpt, str) or not ckpt.strip():
+                    errors.append(f"{pfx}.release_gates.checkpoint must be a non-empty string")
+                ev_at = rg.get("evaluated_at")
+                if not isinstance(ev_at, str) or not ev_at.strip():
+                    errors.append(f"{pfx}.release_gates.evaluated_at must be a non-empty string")
+                if "model_rev" in rg and rg["model_rev"] is not None and not isinstance(rg["model_rev"], str):
+                    errors.append(f"{pfx}.release_gates.model_rev must be string or null")
+                if "report_path" in rg and rg["report_path"] is not None and not isinstance(rg["report_path"], str):
+                    errors.append(f"{pfx}.release_gates.report_path must be string or null")
+                passed = rg.get("passed")
+                if not isinstance(passed, bool):
+                    errors.append(f"{pfx}.release_gates.passed must be a boolean")
+                gates = rg.get("gates")
+                if not isinstance(gates, dict):
+                    errors.append(f"{pfx}.release_gates.gates must be an object")
+                else:
+                    extra_g = set(gates.keys()) - set(REQUIRED_GATE_NAMES)
+                    if extra_g:
+                        errors.append(f"{pfx}.release_gates.gates has unexpected keys: {sorted(extra_g)}")
+                    missing_g = [g for g in REQUIRED_GATE_NAMES if g not in gates]
+                    if missing_g:
+                        errors.append(f"{pfx}.release_gates.gates missing required keys: {missing_g}")
+                    for gname in REQUIRED_GATE_NAMES:
+                        if gname in gates and gates[gname] not in VALID_GATE_STATUSES:
+                            errors.append(
+                                f"{pfx}.release_gates.gates.{gname} must be one of {VALID_GATE_STATUSES}, got {gates[gname]!r}"
+                            )
+                    if passed is True and any(gates.get(g) != "PASS" for g in REQUIRED_GATE_NAMES):
+                        errors.append(f"{pfx}.release_gates.passed is true but not all five gates are PASS")
 
     return errors
 
