@@ -214,6 +214,28 @@ def behaviour():
         wp = [p for p, _ in english.bi81_phones(english.word(w))]
         has_er = any(wp[i:i + 2] == ["ɜ", "ɹ"] for i in range(len(wp) - 1))
         check("bi81 ER word: " + w, has_er and set(wp) <= bi_syms, " ".join(wp))
+    # All 23 double-r lexicon words plus putting, kinda, mic, tissue, and ma must match canonical bi81 output
+    snap_regs = json.loads((HERE.parent.parent / "eval/fixtures/g2p_parity_snapshot.json").read_text(encoding="utf-8"))["bilingual_en_regressions"]
+    double_r_words = (
+        "deterrent", "fleuri", "jerris", "mcelmurry", "obeirne",
+        "perra", "perras", "perren", "perret", "perrett",
+        "perri", "perritt", "perro", "perrodin", "perrot",
+        "perrow", "perryman", "perryn", "sirs", "urick",
+        "worrall", "worrel", "worrell",
+    )
+    override_words = ("putting", "kinda", "mic", "tissue", "ma")
+    for w in double_r_words + override_words:
+        got_bi = english.bi81_phones(english.word(w))
+        got_sym = [p for p, _ in got_bi]
+        got_st = [s for _, s in got_bi]
+        exp_sym = snap_regs[w]["sym"][1:-1]
+        exp_st = snap_regs[w]["stress"][1:-1]
+        no_double_r = not any(got_sym[i:i + 3] == ["ɜ", "ɹ", "ɹ"] for i in range(len(got_sym) - 2))
+        check(
+            "bi81 regression: " + w,
+            got_sym == exp_sym and got_st == exp_st and no_double_r and set(got_sym) <= bi_syms,
+            "got=%s exp=%s" % (" ".join(got_sym), " ".join(exp_sym)),
+        )
     # "and" is said in full by the bilingual voice; the English voice keeps its weak form
     for sample in ("And if you mix them?", "चिया and coffee", "Save the file, and close it.", "black and white"):
         words = " ".join(p for pc in T.pieces([sample], bilingual=True)[0] for p in pc.phones + ["|"]).replace(",", "|").split("|")

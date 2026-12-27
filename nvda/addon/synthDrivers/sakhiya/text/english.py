@@ -169,6 +169,7 @@ EXTRA = {k: _spec(v) for k, v in {
     "ctrl": "k ə n t ɹ ˈoʊ l", "esc": "ɪ s k ˈeɪ p", "btn": "b ˈʌ t ə n", "msg": "m ˈɛ s ɪ dʒ", "pgup": "p eɪ dʒ ˈʌ p", "pgdn": "p eɪ dʒ d ˈaʊ n",
     "read": "ɹ ˈiː d", "read2": "ɹ ˈɛ d", "use": "j ˈuː z", "use2": "j ˈuː s", "live": "l ˈaɪ v", "live2": "l ˈɪ v", "lead": "l ˈiː d", "wind": "w ˈɪ n d", "wind2": "w ˈaɪ n d",
     "http": "ˌeɪ tʃ t iː t iː p ˈiː", "gui": "dʒ iː j uː ˈaɪ", "exe": "ˌiː ɛ k s ˈiː", "docx": "d ˈɑː k ɛ k s", "xlsx": "ˌɛ k s ɛ l ɛ s ˈɛ k s",
+    "putting": "p ˈʊ t ɪ ŋ", "kinda": "k ˈaɪ n d ə", "mic": "m ˈaɪ k", "tissue": "t ˈɪ ʃ uː", "ma": "m ˈɑː",
 }.items()}
 # said as words even in capitals
 _CAPITAL_WORDS = frozenset("RAM ROM GIF JPEG NASA NATO WIFI UNESCO UNICEF COVID SIM PIN LAN WAN SAARC PABSON".split())
@@ -430,7 +431,7 @@ def phonemize(text):
 
 _TO_BI81 = {k: v.split() for k, v in {
     "<sp>": "|", "t": "t̪", "d": "d̪", "ɡ": "g", "ɾ": "r", "ʔ": "t̪",
-    "ɐ": "ʌ", "ɚ": "ə ɹ", "ᵻ": "ɪ", "iː": "i", "ɑː": "ɑ", "ɔː": "ɔ", "uː": "u", "ɜː": "ɜ ɹ",
+    "ɐ": "ʌ", "ɚ": "ə ɹ", "ᵻ": "ɪ", "iː": "i", "ɑː": "ɑ", "ɔː": "ɔ", "uː": "u", "ɜː": "ɜ ɹ", "ɜ": "ɜ ɹ",
     "iə": "ɪ ə", "oː": "o", "ɑːɹ": "ɑ ɹ", "ɔːɹ": "ɔ ɹ", "oːɹ": "o ɹ",
     "ɪɹ": "ɪ ɹ", "ɛɹ": "ɛ ɹ", "ʊɹ": "ʊ ɹ", "aɪɚ": "aɪ ə ɹ", "aɪə": "aɪ ə",
     "əl": "ə l", "n̩": "ə n", ":": ",", "—": ",", "…": ".",
@@ -446,6 +447,8 @@ def bi81_phones(seq):
         if phones[i + 1:i + 4] == ["ə", "n", "d"] and all(q == "<sp>" or q in PUNCTUATION for q in (phones[i], phones[i + 4])):
             p, s = "æ", 1
         mapped = _TO_BI81.get(p, [p])
+        if mapped[0] == "ɹ" and len(out) > 1 and out[-1][0] == "ɹ" and out[-2][0] == "ɜ":
+            continue  # deterrent: one r
         for k, q in enumerate(mapped):
             out.append((q, s if k == 0 else 0))
     return out

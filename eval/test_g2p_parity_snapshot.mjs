@@ -79,6 +79,22 @@ for (const [text, exp] of Object.entries(snapshot.hyphenated_english)) {
   hyCount++;
 }
 
+// 6. Verify all 23 double-r words plus 5 lexicon overrides in explicit en mode
+assert.ok(snapshot.bilingual_en_regressions && Object.keys(snapshot.bilingual_en_regressions).length >= 28,
+  'Snapshot missing bilingual_en_regressions (23 double-r + 5 overrides)');
+let biEnCount = 0;
+for (const [word, exp] of Object.entries(snapshot.bilingual_en_regressions)) {
+  const got = SK.vocaSymbolsBi(word, 'en', SK.BILINGUAL_SYMBOLS);
+  const syms = Array.from(got.sym);
+  assert.deepEqual(syms, exp.sym, `Bilingual EN regression sym mismatch for ${word}`);
+  assert.deepEqual(Array.from(got.stress), exp.stress, `Bilingual EN regression stress mismatch for ${word}`);
+  for (let i = 0; i < syms.length - 2; i++) {
+    assert.ok(!(syms[i] === 'ɜ' && syms[i + 1] === 'ɹ' && syms[i + 2] === 'ɹ'),
+      `Double-r regression detected for ${word}: ${syms.join(' ')}`);
+  }
+  biEnCount++;
+}
+
 console.log(JSON.stringify({
   status: 'PASS',
   voca_sha256: vocaHash.slice(0, 12),
@@ -87,4 +103,5 @@ console.log(JSON.stringify({
   nepali_compounds: `${neCount}/${neCount}`,
   bilingual_numbers: `${biCount}/${biCount}`,
   hyphenated_english: `${hyCount}/${hyCount}`,
+  bilingual_en_regressions: `${biEnCount}/${biEnCount}`,
 }));
