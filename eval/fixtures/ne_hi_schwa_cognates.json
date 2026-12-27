@@ -1,0 +1,229 @@
+{
+  "schema_version": "ne-hi-schwa-cognates.v1",
+  "source": "Sakhiya Nepali G2P (nvda/addon/synthDrivers/sakhiya/text/nepali.py:L103,L463) & NepTTS-Bench (arXiv:2611.03718)",
+  "note": "20 Devanagari cognates with divergent Nepali vs. Hindi schwa behavior used to detect Hindi phonological drift on ne/en/hi TTS candidates.",
+  "cognate_count": 20,
+  "max_mis_deletion_pct": 10.0,
+  "cognates": [
+    {
+      "id": "cog01_sulochana",
+      "word": "सुलोचना",
+      "carrier_sentence": "सुलोचना आज विद्यालय गइन्।",
+      "schwa_rule": "retain_medial",
+      "nepali_phones": ["s", "u", "l", "o", "ts", "ʌ", "n", "a"],
+      "hindi_drift_phones": ["s", "u", "l", "o", "ts", "n", "a"],
+      "hindi_drift_devanagari": ["सुलोच्ना"],
+      "target_schwa_index": 5,
+      "notes": "Nepali retains medial inherent schwa after च (sulocʌna); Hindi deletes it (sulocna)."
+    },
+    {
+      "id": "cog02_anta",
+      "word": "अन्त",
+      "carrier_sentence": "कथाको अन्त निकै रोचक छ।",
+      "schwa_rule": "retain_final_conjunct",
+      "nepali_phones": ["ʌ", "n", "t̪", "ʌ"],
+      "hindi_drift_phones": ["ʌ", "n", "t̪"],
+      "hindi_drift_devanagari": ["अन्त्"],
+      "target_schwa_index": 3,
+      "notes": "Nepali retains word-final schwa after conjunct न्त (ʌnt̪ʌ); Hindi deletes it (ʌnt̪)."
+    },
+    {
+      "id": "cog03_sambandha",
+      "word": "सम्बन्ध",
+      "carrier_sentence": "हाम्रो सम्बन्ध धेरै पुरानो हो।",
+      "schwa_rule": "retain_final_conjunct",
+      "nepali_phones": ["s", "ʌ", "m", "b", "ʌ", "n", "d̪ʱ", "ʌ"],
+      "hindi_drift_phones": ["s", "ʌ", "m", "b", "ʌ", "n", "d̪ʱ"],
+      "hindi_drift_devanagari": ["सम्बन्ध्"],
+      "target_schwa_index": 7,
+      "notes": "Nepali retains word-final schwa after conjunct न्ध (sʌmbʌnd̪ʱʌ); Hindi deletes it (sʌmbʌnd̪ʱ)."
+    },
+    {
+      "id": "cog04_ramle",
+      "word": "रामले",
+      "carrier_sentence": "रामले किताब ध्यानपूर्वक पढे।",
+      "schwa_rule": "delete_before_suffix",
+      "nepali_phones": ["r", "a", "m", "l", "e"],
+      "hindi_drift_phones": ["r", "a", "m", "ʌ", "l", "e"],
+      "hindi_drift_devanagari": ["रामअले", "राम ले"],
+      "target_schwa_index": null,
+      "notes": "Nepali deletes stem-final schwa before ergative suffix -ले (ramle); over-retention or morpheme split yields ramʌle."
+    },
+    {
+      "id": "cog05_janata",
+      "word": "जनता",
+      "carrier_sentence": "देशका जनता विकास चाहन्छन्।",
+      "schwa_rule": "retain_medial",
+      "nepali_phones": ["dz", "ʌ", "n", "ʌ", "t̪", "a"],
+      "hindi_drift_phones": ["dz", "ʌ", "n", "t̪", "a"],
+      "hindi_drift_devanagari": ["जन्ता"],
+      "target_schwa_index": 3,
+      "notes": "Nepali retains medial schwa after न (dzʌnʌt̪a); Hindi deletes it (janta)."
+    },
+    {
+      "id": "cog06_kamala",
+      "word": "कमला",
+      "carrier_sentence": "कमला बगैँचामा फूल टिप्दै छिन्।",
+      "schwa_rule": "retain_medial",
+      "nepali_phones": ["k", "ʌ", "m", "ʌ", "l", "a"],
+      "hindi_drift_phones": ["k", "ʌ", "m", "l", "a"],
+      "hindi_drift_devanagari": ["कम्ला"],
+      "target_schwa_index": 3,
+      "notes": "Nepali retains medial schwa after म (kʌmʌla); Hindi deletes it (kamla)."
+    },
+    {
+      "id": "cog07_rachana",
+      "word": "रचना",
+      "carrier_sentence": "उनको नयाँ रचना प्रकाशित भयो।",
+      "schwa_rule": "retain_medial",
+      "nepali_phones": ["r", "ʌ", "ts", "ʌ", "n", "a"],
+      "hindi_drift_phones": ["r", "ʌ", "ts", "n", "a"],
+      "hindi_drift_devanagari": ["रच्ना"],
+      "target_schwa_index": 3,
+      "notes": "Nepali retains medial schwa after च (rʌtsʌna); Hindi deletes it (racna)."
+    },
+    {
+      "id": "cog08_ghatana",
+      "word": "घटना",
+      "carrier_sentence": "हिजोको घटना सबैले सुने।",
+      "schwa_rule": "retain_medial",
+      "nepali_phones": ["gʱ", "ʌ", "ʈ", "ʌ", "n", "a"],
+      "hindi_drift_phones": ["gʱ", "ʌ", "ʈ", "n", "a"],
+      "hindi_drift_devanagari": ["घट्ना"],
+      "target_schwa_index": 3,
+      "notes": "Nepali retains medial schwa after ट (gʱʌʈʌna); Hindi deletes it (ghatna)."
+    },
+    {
+      "id": "cog09_yojana",
+      "word": "योजना",
+      "carrier_sentence": "हामीले राम्रो योजना बनाएका छौँ।",
+      "schwa_rule": "retain_medial",
+      "nepali_phones": ["j", "o", "dz", "ʌ", "n", "a"],
+      "hindi_drift_phones": ["j", "o", "dz", "n", "a"],
+      "hindi_drift_devanagari": ["योज्ना"],
+      "target_schwa_index": 3,
+      "notes": "Nepali retains medial schwa after ज (jodzʌna); Hindi deletes it (yojna)."
+    },
+    {
+      "id": "cog10_bhavana",
+      "word": "भावना",
+      "carrier_sentence": "मित्रताको भावना सधैँ बलियो रहोस्।",
+      "schwa_rule": "retain_medial",
+      "nepali_phones": ["bʱ", "a", "w", "ʌ", "n", "a"],
+      "hindi_drift_phones": ["bʱ", "a", "w", "n", "a"],
+      "hindi_drift_devanagari": ["भाव्ना"],
+      "target_schwa_index": 3,
+      "notes": "Nepali retains medial schwa after व (bʱawʌna); Hindi deletes it (bhavna)."
+    },
+    {
+      "id": "cog11_kalpana",
+      "word": "कल्पना",
+      "carrier_sentence": "उसको कल्पना धेरै सुन्दर छ।",
+      "schwa_rule": "retain_medial",
+      "nepali_phones": ["k", "ʌ", "l", "p", "ʌ", "n", "a"],
+      "hindi_drift_phones": ["k", "ʌ", "l", "p", "n", "a"],
+      "hindi_drift_devanagari": ["कल्प्ना"],
+      "target_schwa_index": 4,
+      "notes": "Nepali retains medial schwa after ल्प (kʌlpʌna); Hindi deletes it (kalpna)."
+    },
+    {
+      "id": "cog12_safalta",
+      "word": "सफलता",
+      "carrier_sentence": "मेहनतले नै सफलता मिल्छ।",
+      "schwa_rule": "retain_medial",
+      "nepali_phones": ["s", "ʌ", "pʰ", "ʌ", "l", "ʌ", "t̪", "a"],
+      "hindi_drift_phones": ["s", "ʌ", "pʰ", "ʌ", "l", "t̪", "a"],
+      "hindi_drift_devanagari": ["सफल्ता"],
+      "target_schwa_index": 5,
+      "notes": "Nepali retains medial schwa after ल (sʌpʰʌlʌt̪a); Hindi deletes it (safalta)."
+    },
+    {
+      "id": "cog13_dharma",
+      "word": "धर्म",
+      "carrier_sentence": "सत्य बोल्नु नै ठूलो धर्म हो।",
+      "schwa_rule": "retain_final_conjunct",
+      "nepali_phones": ["d̪ʱ", "ʌ", "r", "m", "ʌ"],
+      "hindi_drift_phones": ["d̪ʱ", "ʌ", "r", "m"],
+      "hindi_drift_devanagari": ["धर्म्"],
+      "target_schwa_index": 4,
+      "notes": "Nepali retains final schwa after conjunct र्म (d̪ʱʌrmʌ); Hindi deletes it (dharm)."
+    },
+    {
+      "id": "cog14_karma",
+      "word": "कर्म",
+      "carrier_sentence": "असल कर्म सधैँ फलदायी हुन्छ।",
+      "schwa_rule": "retain_final_conjunct",
+      "nepali_phones": ["k", "ʌ", "r", "m", "ʌ"],
+      "hindi_drift_phones": ["k", "ʌ", "r", "m"],
+      "hindi_drift_devanagari": ["कर्म्"],
+      "target_schwa_index": 4,
+      "notes": "Nepali retains final schwa after conjunct र्म (kʌrmʌ); Hindi deletes it (karm)."
+    },
+    {
+      "id": "cog15_janma",
+      "word": "जन्म",
+      "carrier_sentence": "उनको जन्म पहाडी गाउँमा भयो।",
+      "schwa_rule": "retain_final_conjunct",
+      "nepali_phones": ["dz", "ʌ", "n", "m", "ʌ"],
+      "hindi_drift_phones": ["dz", "ʌ", "n", "m"],
+      "hindi_drift_devanagari": ["जन्म्"],
+      "target_schwa_index": 4,
+      "notes": "Nepali retains final schwa after conjunct न्म (dzʌnmʌ); Hindi deletes it (janm)."
+    },
+    {
+      "id": "cog16_ananda",
+      "word": "आनन्द",
+      "carrier_sentence": "संगीत सुन्दा मनमा आनन्द मिल्छ।",
+      "schwa_rule": "retain_final_conjunct",
+      "nepali_phones": ["a", "n", "ʌ", "n", "d̪", "ʌ"],
+      "hindi_drift_phones": ["a", "n", "ʌ", "n", "d̪"],
+      "hindi_drift_devanagari": ["आनन्द्"],
+      "target_schwa_index": 5,
+      "notes": "Nepali retains final schwa after conjunct न्द (anʌnd̪ʌ); Hindi deletes it (anand)."
+    },
+    {
+      "id": "cog17_aaja",
+      "word": "आज",
+      "carrier_sentence": "आज मौसम निकै सफा छ।",
+      "schwa_rule": "retain_final_lexical",
+      "nepali_phones": ["a", "dz", "ʌ"],
+      "hindi_drift_phones": ["a", "dz"],
+      "hindi_drift_devanagari": ["आज्"],
+      "target_schwa_index": 2,
+      "notes": "Nepali adverb आज retains word-final schwa (adzʌ, KEEP_FINAL_SCHWA); Hindi deletes it (aaj)."
+    },
+    {
+      "id": "cog18_samaya",
+      "word": "समय",
+      "carrier_sentence": "समय कहिल्यै कसैको लागि पर्खँदैन।",
+      "schwa_rule": "retain_final_lexical",
+      "nepali_phones": ["s", "ʌ", "m", "ʌ", "j", "ʌ"],
+      "hindi_drift_phones": ["s", "ʌ", "m", "ʌ", "j"],
+      "hindi_drift_devanagari": ["समय्"],
+      "target_schwa_index": 5,
+      "notes": "Nepali retains final schwa in समय (sʌmʌjʌ, KEEP_FINAL_SCHWA); Hindi deletes it (samay)."
+    },
+    {
+      "id": "cog19_vishaya",
+      "word": "विषय",
+      "carrier_sentence": "यो विषय कक्षामा विस्तृत चर्चा भयो।",
+      "schwa_rule": "retain_final_lexical",
+      "nepali_phones": ["w", "i", "ʃ", "ʌ", "j", "ʌ"],
+      "hindi_drift_phones": ["w", "i", "ʃ", "ʌ", "j"],
+      "hindi_drift_devanagari": ["विषय्"],
+      "target_schwa_index": 5,
+      "notes": "Nepali retains final schwa in विषय (wiʃʌjʌ, KEEP_FINAL_SCHWA); Hindi deletes it (vishay)."
+    },
+    {
+      "id": "cog20_hridaya",
+      "word": "हृदय",
+      "carrier_sentence": "उनको हृदय निकै दयालु छ।",
+      "schwa_rule": "retain_final_lexical",
+      "nepali_phones": ["h", "r", "i", "d̪", "ʌ", "j", "ʌ"],
+      "hindi_drift_phones": ["h", "r", "i", "d̪", "ʌ", "j"],
+      "hindi_drift_devanagari": ["हृदय्"],
+      "target_schwa_index": 6,
+      "notes": "Nepali retains final schwa in हृदय (hrid̪ʌjʌ, KEEP_FINAL_SCHWA); Hindi deletes it (hriday)."
+    }
+  ]
+}

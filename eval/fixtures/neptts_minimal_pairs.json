@@ -1,0 +1,2159 @@
+{
+  "schema_version": "neptts-minimal-pairs.v1",
+  "source": "ampixa/neptts-bench",
+  "paper": "arXiv:2611.03718",
+  "note": "77 NepTTS-Bench phonological minimal pairs (149 sentences) covering aspiration, dental/retroflex stops, nasalization, gemination, and schwa retention.",
+  "pair_count": 77,
+  "sentence_count": 149,
+  "domain_counts": {
+    "aspiration": 34,
+    "nasalization": 19,
+    "dental_retroflex": 7,
+    "gemination": 7,
+    "schwa_retention": 10
+  },
+  "pairs": [
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_velar/0",
+      "domain": "aspiration",
+      "subcategory": "aspiration_velar",
+      "items": [
+        {
+          "sent_id": "sent_001",
+          "text_devanagari": "उसको काम राम्रो छ।",
+          "text_romanized": "usako kāma rāmro cha.",
+          "contrast_word": "काम",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_002",
+          "text_devanagari": "उसले खाम पठायो।",
+          "text_romanized": "usale khāma paṭhāyo.",
+          "contrast_word": "खाम",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_velar/1",
+      "domain": "aspiration",
+      "subcategory": "aspiration_velar",
+      "items": [
+        {
+          "sent_id": "sent_003",
+          "text_devanagari": "कल बन्द गर।",
+          "text_romanized": "kala banda gara.",
+          "contrast_word": "कल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_004",
+          "text_devanagari": "खलमा मसला पिस।",
+          "text_romanized": "khalamā masalā pisa.",
+          "contrast_word": "खल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_velar/2",
+      "domain": "aspiration",
+      "subcategory": "aspiration_velar",
+      "items": [
+        {
+          "sent_id": "sent_005",
+          "text_devanagari": "मेरो गाउँ टाढा छ।",
+          "text_romanized": "mero gāũ ṭāḍhā cha.",
+          "contrast_word": "गाउँ",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_006",
+          "text_devanagari": "उसको हातमा घाउ लाग्यो।",
+          "text_romanized": "usako hātamā ghāu lāgyo.",
+          "contrast_word": "घाउ",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_velar/3",
+      "domain": "aspiration",
+      "subcategory": "aspiration_velar",
+      "items": [
+        {
+          "sent_id": "sent_007",
+          "text_devanagari": "खेतको गडा बनाउ।",
+          "text_romanized": "khetako gaḍā banāu.",
+          "contrast_word": "गडा",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_008",
+          "text_devanagari": "घडामा पानी भर।",
+          "text_romanized": "ghaḍāmā pānī bhara.",
+          "contrast_word": "घडा",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_velar/4",
+      "domain": "aspiration",
+      "subcategory": "aspiration_velar",
+      "items": [
+        {
+          "sent_id": "sent_009",
+          "text_devanagari": "त्यो काल कठिन थियो।",
+          "text_romanized": "tyo kāla kaṭhina thiyo.",
+          "contrast_word": "काल",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_010",
+          "text_devanagari": "बच्चाको गाल रातो छ।",
+          "text_romanized": "baccāko gāla rāto cha.",
+          "contrast_word": "गाल",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_palatal/0",
+      "domain": "aspiration",
+      "subcategory": "aspiration_palatal",
+      "items": [
+        {
+          "sent_id": "sent_011",
+          "text_devanagari": "चार जना मान्छे आए।",
+          "text_romanized": "cāra janā mānche āe.",
+          "contrast_word": "चार",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_012",
+          "text_devanagari": "आगोको छार बटुल।",
+          "text_romanized": "āgoko chāra baṭula.",
+          "contrast_word": "छार",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_palatal/1",
+      "domain": "aspiration",
+      "subcategory": "aspiration_palatal",
+      "items": [
+        {
+          "sent_id": "sent_013",
+          "text_devanagari": "रगतको चाप बढ्यो।",
+          "text_romanized": "ragatako cāpa baḍhyo.",
+          "contrast_word": "चाप",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_014",
+          "text_devanagari": "कागजमा छाप लगाउ।",
+          "text_romanized": "kāgajamā chāpa lagāu.",
+          "contrast_word": "छाप",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_palatal/2",
+      "domain": "aspiration",
+      "subcategory": "aspiration_palatal",
+      "items": [
+        {
+          "sent_id": "sent_015",
+          "text_devanagari": "माछा मार्न जाल फेर।",
+          "text_romanized": "māchā mārna jāla phera.",
+          "contrast_word": "जाल",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_016",
+          "text_devanagari": "यो खानामा झाल धेरै छ।",
+          "text_romanized": "yo khānāmā jhāla dherai cha.",
+          "contrast_word": "झाल",
+          "word_count": 5,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_palatal/3",
+      "domain": "aspiration",
+      "subcategory": "aspiration_palatal",
+      "items": [
+        {
+          "sent_id": "sent_017",
+          "text_devanagari": "भोलि जाँच छ।",
+          "text_romanized": "bholi jā̃ca cha.",
+          "contrast_word": "जाँच",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_018",
+          "text_devanagari": "ढोकाबाट झाँक।",
+          "text_romanized": "ḍhokābāṭa jhā̃ka.",
+          "contrast_word": "झाँक",
+          "word_count": 2,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_palatal/4",
+      "domain": "aspiration",
+      "subcategory": "aspiration_palatal",
+      "items": [
+        {
+          "sent_id": "sent_019",
+          "text_devanagari": "चोर भागिहाल्यो।",
+          "text_romanized": "cora bhāgihālyo.",
+          "contrast_word": "चोर",
+          "word_count": 2,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_020",
+          "text_devanagari": "खेतको छोरमा रूख छ।",
+          "text_romanized": "khetako choramā rūkha cha.",
+          "contrast_word": "छोर",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_palatal",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/0",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_021",
+          "text_devanagari": "रोटीको टुक्रा दे।",
+          "text_romanized": "roṭīko ṭukrā de.",
+          "contrast_word": "टुक्रा",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_022",
+          "text_devanagari": "उसले प्रस्ताव ठुक्रायो।",
+          "text_romanized": "usale prastāva ṭhukrāyo.",
+          "contrast_word": "ठुक्रा",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/1",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_023",
+          "text_devanagari": "मेरो टाउको दुख्यो।",
+          "text_romanized": "mero ṭāuko dukhyo.",
+          "contrast_word": "टाउको",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_024",
+          "text_devanagari": "यो राम्रो ठाउँ हो।",
+          "text_romanized": "yo rāmro ṭhāũ ho.",
+          "contrast_word": "ठाउँ",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/2",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_025",
+          "text_devanagari": "डाक आयो।",
+          "text_romanized": "ḍāka āyo.",
+          "contrast_word": "डाक",
+          "word_count": 2,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_026",
+          "text_devanagari": "मुख ढाक।",
+          "text_romanized": "mukha ḍhāka.",
+          "contrast_word": "ढाक",
+          "word_count": 2,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/3",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_027",
+          "text_devanagari": "डोलमा पानी भर।",
+          "text_romanized": "ḍolamā pānī bhara.",
+          "contrast_word": "डोल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_028",
+          "text_devanagari": "ढोल बजाउ।",
+          "text_romanized": "ḍhola bajāu.",
+          "contrast_word": "ढोल",
+          "word_count": 2,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/4",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_029",
+          "text_devanagari": "उसले टोपी लगायो।",
+          "text_romanized": "usale ṭopī lagāyo.",
+          "contrast_word": "टोपी",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_030",
+          "text_devanagari": "ढिकीमा धान कुट।",
+          "text_romanized": "ḍhikīmā dhāna kuṭa.",
+          "contrast_word": "ढिकी",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_dental/0",
+      "domain": "aspiration",
+      "subcategory": "aspiration_dental",
+      "items": [
+        {
+          "sent_id": "sent_031",
+          "text_devanagari": "फेवा ताल सुन्दर छ।",
+          "text_romanized": "phevā tāla sundara cha.",
+          "contrast_word": "ताल",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_032",
+          "text_devanagari": "थालमा भात राख।",
+          "text_romanized": "thālamā bhāta rākha.",
+          "contrast_word": "थाल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_dental/1",
+      "domain": "aspiration",
+      "subcategory": "aspiration_dental",
+      "items": [
+        {
+          "sent_id": "sent_033",
+          "text_devanagari": "तार टुटेको छ।",
+          "text_romanized": "tāra ṭuṭeko cha.",
+          "contrast_word": "तार",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_034",
+          "text_devanagari": "तिम्रो थार के हो?",
+          "text_romanized": "timro thāra ke ho?",
+          "contrast_word": "थार",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_dental/2",
+      "domain": "aspiration",
+      "subcategory": "aspiration_dental",
+      "items": [
+        {
+          "sent_id": "sent_035",
+          "text_devanagari": "उसले दान दियो।",
+          "text_romanized": "usale dāna diyo.",
+          "contrast_word": "दान",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_036",
+          "text_devanagari": "खेतमा धान रोप।",
+          "text_romanized": "khetamā dhāna ropa.",
+          "contrast_word": "धान",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_dental/3",
+      "domain": "aspiration",
+      "subcategory": "aspiration_dental",
+      "items": [
+        {
+          "sent_id": "sent_037",
+          "text_devanagari": "यसको दाम कति हो?",
+          "text_romanized": "yasako dāma kati ho?",
+          "contrast_word": "दाम",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_038",
+          "text_devanagari": "गाउँमा धाम लाग्यो।",
+          "text_romanized": "gāũmā dhāma lāgyo.",
+          "contrast_word": "धाम",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_dental/4",
+      "domain": "aspiration",
+      "subcategory": "aspiration_dental",
+      "items": [
+        {
+          "sent_id": "sent_039",
+          "text_devanagari": "दुन उपत्यकामा खेती हुन्छ।",
+          "text_romanized": "duna upatyakāmā khetī huncha.",
+          "contrast_word": "दुन",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_040",
+          "text_devanagari": "यो गीतको धुन मिठो छ।",
+          "text_romanized": "yo gītako dhuna miṭho cha.",
+          "contrast_word": "धुन",
+          "word_count": 5,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_labial/0",
+      "domain": "aspiration",
+      "subcategory": "aspiration_labial",
+      "items": [
+        {
+          "sent_id": "sent_041",
+          "text_devanagari": "अब तिम्रो पाल हो।",
+          "text_romanized": "aba timro pāla ho.",
+          "contrast_word": "पाल",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_042",
+          "text_devanagari": "बिरालोले फाल मार्यो।",
+          "text_romanized": "birālole phāla māryo.",
+          "contrast_word": "फाल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_labial/1",
+      "domain": "aspiration",
+      "subcategory": "aspiration_labial",
+      "items": [
+        {
+          "sent_id": "sent_043",
+          "text_devanagari": "एक पल रोक।",
+          "text_romanized": "eka pala roka.",
+          "contrast_word": "पल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_044",
+          "text_devanagari": "रूखमा फल लाग्यो।",
+          "text_romanized": "rūkhamā phala lāgyo.",
+          "contrast_word": "फल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_labial/2",
+      "domain": "aspiration",
+      "subcategory": "aspiration_labial",
+      "items": [
+        {
+          "sent_id": "sent_045",
+          "text_devanagari": "बारीमा बार लगाउ।",
+          "text_romanized": "bārīmā bāra lagāu.",
+          "contrast_word": "बार",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_046",
+          "text_devanagari": "यो भार गह्रौँ छ।",
+          "text_romanized": "yo bhāra gahraũ cha.",
+          "contrast_word": "भार",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_labial/3",
+      "domain": "aspiration",
+      "subcategory": "aspiration_labial",
+      "items": [
+        {
+          "sent_id": "sent_047",
+          "text_devanagari": "नानीको बाला हरायो।",
+          "text_romanized": "nānīko bālā harāyo.",
+          "contrast_word": "बाला",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_048",
+          "text_devanagari": "सिपाहीले भाला बोकेको थियो।",
+          "text_romanized": "sipāhīle bhālā bokeko thiyo.",
+          "contrast_word": "भाला",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_labial/4",
+      "domain": "aspiration",
+      "subcategory": "aspiration_labial",
+      "items": [
+        {
+          "sent_id": "sent_049",
+          "text_devanagari": "यो बाख्राको पाटो हो।",
+          "text_romanized": "yo bākhrāko pāṭo ho.",
+          "contrast_word": "पाटो",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_050",
+          "text_devanagari": "बाटो हिँड्न सजिलो छ।",
+          "text_romanized": "bāṭo hĩḍna sajilo cha.",
+          "contrast_word": "बाटो",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/oral_vs_nasal_vowel/0",
+      "domain": "nasalization",
+      "subcategory": "oral_vs_nasal_vowel",
+      "items": [
+        {
+          "sent_id": "sent_051",
+          "text_devanagari": "उसको हास रोकिएन।",
+          "text_romanized": "usako hāsa rokiena.",
+          "contrast_word": "हास",
+          "word_count": 3,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_052",
+          "text_devanagari": "पोखरीमा हाँस पौडिरहेको छ।",
+          "text_romanized": "pokharīmā hā̃sa pauḍiraheko cha.",
+          "contrast_word": "हाँस",
+          "word_count": 4,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/oral_vs_nasal_vowel/1",
+      "domain": "nasalization",
+      "subcategory": "oral_vs_nasal_vowel",
+      "items": [
+        {
+          "sent_id": "sent_053",
+          "text_devanagari": "एउटा गीत गाउ।",
+          "text_romanized": "euṭā gīta gāu.",
+          "contrast_word": "गाउ",
+          "word_count": 3,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_054",
+          "text_devanagari": "मेरो गाउँ रामेछाप हो।",
+          "text_romanized": "mero gāũ rāmechāpa ho.",
+          "contrast_word": "गाउँ",
+          "word_count": 4,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/oral_vs_nasal_vowel/2",
+      "domain": "nasalization",
+      "subcategory": "oral_vs_nasal_vowel",
+      "items": [
+        {
+          "sent_id": "sent_055",
+          "text_devanagari": "दशैँ ठूलो चाड हो।",
+          "text_romanized": "daśaĩ ṭhūlo cāḍa ho.",
+          "contrast_word": "चाड",
+          "word_count": 4,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_056",
+          "text_devanagari": "आज चाँद राम्रो देखिन्छ।",
+          "text_romanized": "āja cā̃da rāmro dekhincha.",
+          "contrast_word": "चाँद",
+          "word_count": 4,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/oral_vs_nasal_vowel/3",
+      "domain": "nasalization",
+      "subcategory": "oral_vs_nasal_vowel",
+      "items": [
+        {
+          "sent_id": "sent_057",
+          "text_devanagari": "धानको काटा सकियो।",
+          "text_romanized": "dhānako kāṭā sakiyo.",
+          "contrast_word": "काटा",
+          "word_count": 3,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_058",
+          "text_devanagari": "काँटाले खुट्टा बिझ्यो।",
+          "text_romanized": "kā̃ṭāle khuṭṭā bijhyo.",
+          "contrast_word": "काँटा",
+          "word_count": 3,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/oral_vs_nasal_vowel/4",
+      "domain": "nasalization",
+      "subcategory": "oral_vs_nasal_vowel",
+      "items": [
+        {
+          "sent_id": "sent_059",
+          "text_devanagari": "सास घरमा हुनुहुन्छ।",
+          "text_romanized": "sāsa gharamā hunuhuncha.",
+          "contrast_word": "सास",
+          "word_count": 3,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_060",
+          "text_devanagari": "साँस फेर्नु गाह्रो भयो।",
+          "text_romanized": "sā̃sa phernu gāhro bhayo.",
+          "contrast_word": "साँस",
+          "word_count": 4,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/oral_vs_nasal_vowel/5",
+      "domain": "nasalization",
+      "subcategory": "oral_vs_nasal_vowel",
+      "items": [
+        {
+          "sent_id": "sent_061",
+          "text_devanagari": "रातको बास कहाँ हो?",
+          "text_romanized": "rātako bāsa kahā̃ ho?",
+          "contrast_word": "बास",
+          "word_count": 4,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_062",
+          "text_devanagari": "बाँसको डालो बनाउ।",
+          "text_romanized": "bā̃sako ḍālo banāu.",
+          "contrast_word": "बाँस",
+          "word_count": 3,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/retroflex_vs_dental/0",
+      "domain": "dental_retroflex",
+      "subcategory": "retroflex_vs_dental",
+      "items": [
+        {
+          "sent_id": "sent_063",
+          "text_devanagari": "काम नटाल।",
+          "text_romanized": "kāma naṭāla.",
+          "contrast_word": "टाल",
+          "word_count": 2,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_064",
+          "text_devanagari": "ताल राम्रो छ।",
+          "text_romanized": "tāla rāmro cha.",
+          "contrast_word": "ताल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/retroflex_vs_dental/1",
+      "domain": "dental_retroflex",
+      "subcategory": "retroflex_vs_dental",
+      "items": [
+        {
+          "sent_id": "sent_065",
+          "text_devanagari": "रूखको डाल भाँचियो।",
+          "text_romanized": "rūkhako ḍāla bhā̃ciyo.",
+          "contrast_word": "डाल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_066",
+          "text_devanagari": "दाल भात खाऊ।",
+          "text_romanized": "dāla bhāta khāū.",
+          "contrast_word": "दाल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/retroflex_vs_dental/2",
+      "domain": "dental_retroflex",
+      "subcategory": "retroflex_vs_dental",
+      "items": [
+        {
+          "sent_id": "sent_067",
+          "text_devanagari": "नयाँ कोट लगाउ।",
+          "text_romanized": "nayā̃ koṭa lagāu.",
+          "contrast_word": "कोट",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_068",
+          "text_devanagari": "कोत पर्व मनाइन्छ।",
+          "text_romanized": "kota parva manāincha.",
+          "contrast_word": "कोत",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/retroflex_vs_dental/3",
+      "domain": "dental_retroflex",
+      "subcategory": "retroflex_vs_dental",
+      "items": [
+        {
+          "sent_id": "sent_069",
+          "text_devanagari": "नदीको घाटमा जाउ।",
+          "text_romanized": "nadīko ghāṭamā jāu.",
+          "contrast_word": "घाट",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_070",
+          "text_devanagari": "शत्रुले घात गर्यो।",
+          "text_romanized": "śatrule ghāta garyo.",
+          "contrast_word": "घात",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/retroflex_vs_dental/4",
+      "domain": "dental_retroflex",
+      "subcategory": "retroflex_vs_dental",
+      "items": [
+        {
+          "sent_id": "sent_071",
+          "text_devanagari": "खेत गोड्नु पर्छ।",
+          "text_romanized": "kheta goḍnu parcha.",
+          "contrast_word": "गोड",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_072",
+          "text_devanagari": "बच्चालाई गोद लिए।",
+          "text_romanized": "baccālāī goda lie.",
+          "contrast_word": "गोद",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/gemination/0",
+      "domain": "gemination",
+      "subcategory": "gemination",
+      "items": [
+        {
+          "sent_id": "sent_073",
+          "text_devanagari": "सकल जनसंख्या बढ्यो।",
+          "text_romanized": "sakala janasaṃkhyā baḍhyo.",
+          "contrast_word": "सकल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_074",
+          "text_devanagari": "सक्कल प्रमाणपत्र ल्याउनुहोस्।",
+          "text_romanized": "sakkala pramāṇapatra lyāunuhos.",
+          "contrast_word": "सक्कल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/gemination/1",
+      "domain": "gemination",
+      "subcategory": "gemination",
+      "items": [
+        {
+          "sent_id": "sent_075",
+          "text_devanagari": "भीमसेनको गदा प्रसिद्ध छ।",
+          "text_romanized": "bhīmasenako gadā prasiddha cha.",
+          "contrast_word": "गदा",
+          "word_count": 4,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_076",
+          "text_devanagari": "नयाँ गद्दा किन्यो।",
+          "text_romanized": "nayā̃ gaddā kinyo.",
+          "contrast_word": "गद्दा",
+          "word_count": 3,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/gemination/2",
+      "domain": "gemination",
+      "subcategory": "gemination",
+      "items": [
+        {
+          "sent_id": "sent_077",
+          "text_devanagari": "यो कथा रमाइलो छ।",
+          "text_romanized": "yo kathā ramāilo cha.",
+          "contrast_word": "कथा",
+          "word_count": 4,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_078",
+          "text_devanagari": "पानमा कत्था लगाउ।",
+          "text_romanized": "pānamā katthā lagāu.",
+          "contrast_word": "कत्था",
+          "word_count": 3,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/gemination/3",
+      "domain": "gemination",
+      "subcategory": "gemination",
+      "items": [
+        {
+          "sent_id": "sent_079",
+          "text_devanagari": "हाम्रो कुल पुरानो हो।",
+          "text_romanized": "hāmro kula purāno ho.",
+          "contrast_word": "कुल",
+          "word_count": 4,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_080",
+          "text_devanagari": "कुल्लोबाट पानी आउँछ।",
+          "text_romanized": "kullobāṭa pānī āũcha.",
+          "contrast_word": "कुल्लो",
+          "word_count": 3,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/gemination/4",
+      "domain": "gemination",
+      "subcategory": "gemination",
+      "items": [
+        {
+          "sent_id": "sent_081",
+          "text_devanagari": "घरको पता दिनुहोस्।",
+          "text_romanized": "gharako patā dinuhos.",
+          "contrast_word": "पता",
+          "word_count": 3,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_082",
+          "text_devanagari": "रूखको पत्ता खस्यो।",
+          "text_romanized": "rūkhako pattā khasyo.",
+          "contrast_word": "पत्ता",
+          "word_count": 3,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/0",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_083",
+          "text_devanagari": "कमल फुलेको छ।",
+          "text_romanized": "kamala phuleko cha.",
+          "contrast_word": "कमल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_084",
+          "text_devanagari": "कमला सुन्तला मिठो छ।",
+          "text_romanized": "kamalā suntalā miṭho cha.",
+          "contrast_word": "कमला",
+          "word_count": 4,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/1",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_085",
+          "text_devanagari": "खानामा नमक थोरै छ।",
+          "text_romanized": "khānāmā namaka thorai cha.",
+          "contrast_word": "नमक",
+          "word_count": 4,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_086",
+          "text_devanagari": "ऊ नम्र मान्छे हो।",
+          "text_romanized": "ū namra mānche ho.",
+          "contrast_word": "नम्र",
+          "word_count": 4,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/2",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_087",
+          "text_devanagari": "मेरो करम नराम्रो रहेछ।",
+          "text_romanized": "mero karama narāmro rahecha.",
+          "contrast_word": "करम",
+          "word_count": 4,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_088",
+          "text_devanagari": "राम्रो कर्म गर।",
+          "text_romanized": "rāmro karma gara.",
+          "contrast_word": "कर्म",
+          "word_count": 3,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/3",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_089",
+          "text_devanagari": "धरम कमाउनु पर्छ।",
+          "text_romanized": "dharama kamāunu parcha.",
+          "contrast_word": "धरम",
+          "word_count": 3,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_090",
+          "text_devanagari": "धर्मको मार्गमा हिँड।",
+          "text_romanized": "dharmako mārgamā hĩḍa.",
+          "contrast_word": "धर्म",
+          "word_count": 3,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/4",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_091",
+          "text_devanagari": "कर तिर्नुपर्छ।",
+          "text_romanized": "kara tirnuparcha.",
+          "contrast_word": "कर",
+          "word_count": 2,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_092",
+          "text_devanagari": "नयाँ कार किन्यो।",
+          "text_romanized": "nayā̃ kāra kinyo.",
+          "contrast_word": "कार",
+          "word_count": 3,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/0",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_093",
+          "text_devanagari": "गुन बिर्सिनु हुँदैन।",
+          "text_romanized": "guna birsinu hũdaina.",
+          "contrast_word": "गुन",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_094",
+          "text_devanagari": "उनको गुण राम्रो छ।",
+          "text_romanized": "unako guṇa rāmro cha.",
+          "contrast_word": "गुण",
+          "word_count": 4,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/1",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_095",
+          "text_devanagari": "अन्नको एक एक कण बचाउ।",
+          "text_romanized": "annako eka eka kaṇa bacāu.",
+          "contrast_word": "कण",
+          "word_count": 5,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_096",
+          "text_devanagari": "कानमा दुखाइ भयो।",
+          "text_romanized": "kānamā dukhāi bhayo.",
+          "contrast_word": "कान",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/2",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_097",
+          "text_devanagari": "रामले बाण चलाए।",
+          "text_romanized": "rāmale bāṇa calāe.",
+          "contrast_word": "बाण",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_098",
+          "text_devanagari": "यो खराब बान हो।",
+          "text_romanized": "yo kharāba bāna ho.",
+          "contrast_word": "बान",
+          "word_count": 4,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/3",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_099",
+          "text_devanagari": "यो रङ राम्रो छ।",
+          "text_romanized": "yo raṅa rāmro cha.",
+          "contrast_word": "रङ",
+          "word_count": 4,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_100",
+          "text_devanagari": "उसले दुई रन बनायो।",
+          "text_romanized": "usale duī rana banāyo.",
+          "contrast_word": "रन",
+          "word_count": 4,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/4",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_101",
+          "text_devanagari": "गङ्गा पवित्र नदी हो।",
+          "text_romanized": "gaṅgā pavitra nadī ho.",
+          "contrast_word": "गङ्गा",
+          "word_count": 4,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_102",
+          "text_devanagari": "लुगा गन्दा भयो।",
+          "text_romanized": "lugā gandā bhayo.",
+          "contrast_word": "गन्दा",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/5",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_103",
+          "text_devanagari": "पञ्चले फैसला सुनाए।",
+          "text_romanized": "pañcale phaisalā sunāe.",
+          "contrast_word": "पञ्च",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_104",
+          "text_devanagari": "यो धार्मिक पन्थ पुरानो हो।",
+          "text_romanized": "yo dhārmika pantha purāno ho.",
+          "contrast_word": "पन्थ",
+          "word_count": 5,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/6",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_105",
+          "text_devanagari": "मन्दिरमा पूजा गर।",
+          "text_romanized": "mandiramā pūjā gara.",
+          "contrast_word": "मन्दिर",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_106",
+          "text_devanagari": "मण्डपमा विवाह भयो।",
+          "text_romanized": "maṇḍapamā vivāha bhayo.",
+          "contrast_word": "मण्डप",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/7",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_107",
+          "text_devanagari": "चन्दनको बोट मनपर्छ।",
+          "text_romanized": "candanako boṭa manaparcha.",
+          "contrast_word": "चन्दन",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_108",
+          "text_devanagari": "चण्डी देवीको पूजा गरे।",
+          "text_romanized": "caṇḍī devīko pūjā gare.",
+          "contrast_word": "चण्डी",
+          "word_count": 4,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/retroflex_vs_dental/4_b",
+      "domain": "dental_retroflex",
+      "subcategory": "retroflex_vs_dental",
+      "items": [
+        {
+          "sent_id": "sent_175",
+          "text_devanagari": "हात्तीको सुडले पानी तान्यो।",
+          "text_romanized": "hattiko sudle pani tanyo.",
+          "contrast_word": "सुड",
+          "word_count": 4,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_176",
+          "text_devanagari": "बैंकको सुद बढ्यो।",
+          "text_romanized": "baimkko suda badhyo.",
+          "contrast_word": "सुद",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/2_b",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_177",
+          "text_devanagari": "सडक निर्माण भइरहेको छ।",
+          "text_romanized": "sadaka nirmana bhairaheko cha.",
+          "contrast_word": "सडक",
+          "word_count": 4,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_178",
+          "text_devanagari": "सड्कमा गाडी धेरै छ।",
+          "text_romanized": "sadkama gadi dherai cha.",
+          "contrast_word": "सड्क",
+          "word_count": 4,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/3_b",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_179",
+          "text_devanagari": "समय बित्यो।",
+          "text_romanized": "samaya bityo.",
+          "contrast_word": "समय",
+          "word_count": 2,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_180",
+          "text_devanagari": "सम्य छैन अहिले।",
+          "text_romanized": "samya chain ahile.",
+          "contrast_word": "सम्य",
+          "word_count": 3,
+          "phonetic_targets": [
+            "schwa_deletion",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_velar/3_b",
+      "domain": "aspiration",
+      "subcategory": "aspiration_velar",
+      "items": [
+        {
+          "sent_id": "sent_181",
+          "text_devanagari": "ऊ गोर मान्छे हो।",
+          "text_romanized": "ū gora mānche ho.",
+          "contrast_word": "गोर",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_182",
+          "text_devanagari": "यो घोर अपराध हो।",
+          "text_romanized": "yo ghora aparādha ho.",
+          "contrast_word": "घोर",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_velar",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/0_b",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_183",
+          "text_devanagari": "उसले काम टाल्यो।",
+          "text_romanized": "usale kāma ṭālyo.",
+          "contrast_word": "टाल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_184",
+          "text_devanagari": "उसले काम ठाल्यो।",
+          "text_romanized": "usale kāma ṭhālyo.",
+          "contrast_word": "ठाल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/2_b",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_185",
+          "text_devanagari": "डाँडामा बस्ती छ।",
+          "text_romanized": "ḍā̃ḍāmā bastī cha.",
+          "contrast_word": "डाँडा",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_186",
+          "text_devanagari": "यो नयाँ ढाँडा हो।",
+          "text_romanized": "yo nayā̃ ḍhā̃ḍā ho.",
+          "contrast_word": "ढाँडा",
+          "word_count": 4,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/4_b",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_187",
+          "text_devanagari": "ढोकीमा धान कुट।",
+          "text_romanized": "ḍhokīmā dhāna kuṭa.",
+          "contrast_word": "ढोकी",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_retroflex",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_dental/4_b",
+      "domain": "aspiration",
+      "subcategory": "aspiration_dental",
+      "items": [
+        {
+          "sent_id": "sent_188",
+          "text_devanagari": "राजनीतिक दल बन्यो।",
+          "text_romanized": "rājanītika dala banyo.",
+          "contrast_word": "दल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_189",
+          "text_devanagari": "पर्खाल धल्यो।",
+          "text_romanized": "parkhāla dhalyo.",
+          "contrast_word": "धल",
+          "word_count": 2,
+          "phonetic_targets": [
+            "aspiration_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_labial/1_b",
+      "domain": "aspiration",
+      "subcategory": "aspiration_labial",
+      "items": [
+        {
+          "sent_id": "sent_190",
+          "text_devanagari": "स्विमिङ पूलमा पौडी खेल।",
+          "text_romanized": "swimiṅ pūlamā pauḍī khela.",
+          "contrast_word": "पूल",
+          "word_count": 5,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_191",
+          "text_devanagari": "फूल फुलेको छ।",
+          "text_romanized": "phūla phuleko cha.",
+          "contrast_word": "फूल",
+          "word_count": 3,
+          "phonetic_targets": [
+            "aspiration_labial",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/oral_vs_nasal_vowel/2_b",
+      "domain": "nasalization",
+      "subcategory": "oral_vs_nasal_vowel",
+      "items": [
+        {
+          "sent_id": "sent_192",
+          "text_devanagari": "दशैँ ठूलो चाद हो।",
+          "text_romanized": "daśaĩ ṭhūlo cāda ho.",
+          "contrast_word": "चाद",
+          "word_count": 4,
+          "phonetic_targets": [
+            "oral_vs_nasal_vowel",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/retroflex_vs_dental/3_b",
+      "domain": "dental_retroflex",
+      "subcategory": "retroflex_vs_dental",
+      "items": [
+        {
+          "sent_id": "sent_193",
+          "text_devanagari": "पाटो बाख्रा बिक्यो।",
+          "text_romanized": "pāṭo bākhrā bikyo.",
+          "contrast_word": "पाटो",
+          "word_count": 3,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_194",
+          "text_devanagari": "रूखको पातो खसिरहेको छ।",
+          "text_romanized": "rūkhako pāto khasiraheko cha.",
+          "contrast_word": "पातो",
+          "word_count": 4,
+          "phonetic_targets": [
+            "retroflex_vs_dental",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/gemination/1_b",
+      "domain": "gemination",
+      "subcategory": "gemination",
+      "items": [
+        {
+          "sent_id": "sent_195",
+          "text_devanagari": "भात पका।",
+          "text_romanized": "bhāta pakā.",
+          "contrast_word": "पका",
+          "word_count": 2,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_196",
+          "text_devanagari": "यो कुरा पक्का हो।",
+          "text_romanized": "yo kurā pakkā ho.",
+          "contrast_word": "पक्का",
+          "word_count": 4,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/gemination/4_b",
+      "domain": "gemination",
+      "subcategory": "gemination",
+      "items": [
+        {
+          "sent_id": "sent_197",
+          "text_devanagari": "पानी परेपछि छाता लगाउ।",
+          "text_romanized": "pānī parepachi chātā lagāu.",
+          "contrast_word": "छाता",
+          "word_count": 4,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_198",
+          "text_devanagari": "जंगलमा छात्ता उम्रिएको छ।",
+          "text_romanized": "jaṃgalamā chāttā umrieko cha.",
+          "contrast_word": "छात्ता",
+          "word_count": 4,
+          "phonetic_targets": [
+            "gemination",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/0_b",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_199",
+          "text_devanagari": "मेरो मन दुखेको छ।",
+          "text_romanized": "mero mana dukheko cha.",
+          "contrast_word": "मन",
+          "word_count": 4,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        },
+        {
+          "sent_id": "sent_200",
+          "text_devanagari": "एक मण चामल ल्याउ।",
+          "text_romanized": "eka maṇa cāmala lyāu.",
+          "contrast_word": "मण",
+          "word_count": 4,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/1_b",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_201",
+          "text_devanagari": "कनमा दुखाइ भयो।",
+          "text_romanized": "kanamā dukhāi bhayo.",
+          "contrast_word": "कन",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/2_b",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_202",
+          "text_devanagari": "यो खराब बान हो।",
+          "text_romanized": "yo kharāba bāna ho.",
+          "contrast_word": "बान",
+          "word_count": 4,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/nasal_consonants/5_b",
+      "domain": "nasalization",
+      "subcategory": "nasal_consonants",
+      "items": [
+        {
+          "sent_id": "sent_203",
+          "text_devanagari": "टायरमा पन्चर लाग्यो।",
+          "text_romanized": "ṭāyaramā pancara lāgyo.",
+          "contrast_word": "पन्च",
+          "word_count": 3,
+          "phonetic_targets": [
+            "nasal_consonants",
+            "minimal_pair"
+          ]
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_palatal/3_new",
+      "domain": "aspiration",
+      "subcategory": "aspiration_palatal",
+      "items": [
+        {
+          "sent_id": "sent_204",
+          "text_devanagari": "जार राख्नु पाप हो।",
+          "text_romanized": "jāra rākhnu pāpa ho.",
+          "contrast_word": "जार",
+          "word_count": 4,
+          "phonetic_targets": []
+        },
+        {
+          "sent_id": "sent_205",
+          "text_devanagari": "बारीको झार उखेल।",
+          "text_romanized": "bārīko jhāra ukhela.",
+          "contrast_word": "झार",
+          "word_count": 3,
+          "phonetic_targets": []
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/1_new",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_206",
+          "text_devanagari": "कुकुरले टोक्यो।",
+          "text_romanized": "kukurale ṭokyo.",
+          "contrast_word": "टोक",
+          "word_count": 2,
+          "phonetic_targets": []
+        },
+        {
+          "sent_id": "sent_207",
+          "text_devanagari": "किला ठोक।",
+          "text_romanized": "kilā ṭhoka.",
+          "contrast_word": "ठोक",
+          "word_count": 2,
+          "phonetic_targets": []
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/aspiration_retroflex/4_new",
+      "domain": "aspiration",
+      "subcategory": "aspiration_retroflex",
+      "items": [
+        {
+          "sent_id": "sent_208",
+          "text_devanagari": "नदीमा डुङ्गा चल्छ।",
+          "text_romanized": "nadīmā ḍuṅgā calcha.",
+          "contrast_word": "डुङ्गा",
+          "word_count": 3,
+          "phonetic_targets": []
+        },
+        {
+          "sent_id": "sent_209",
+          "text_devanagari": "बाटोमा ढुङ्गा छ।",
+          "text_romanized": "bāṭomā ḍhuṅgā cha.",
+          "contrast_word": "ढुङ्गा",
+          "word_count": 3,
+          "phonetic_targets": []
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/0_new",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_210",
+          "text_devanagari": "उसको जनम भर्खरै भयो।",
+          "text_romanized": "usako janama bharkharai bhayo.",
+          "contrast_word": "जनम",
+          "word_count": 4,
+          "phonetic_targets": []
+        },
+        {
+          "sent_id": "sent_211",
+          "text_devanagari": "जन्म दिनको शुभकामना।",
+          "text_romanized": "janma dinako śubhakāmanā.",
+          "contrast_word": "जन्म",
+          "word_count": 3,
+          "phonetic_targets": []
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/1_new",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_212",
+          "text_devanagari": "आज गरम छ।",
+          "text_romanized": "āja garama cha.",
+          "contrast_word": "गरम",
+          "word_count": 3,
+          "phonetic_targets": []
+        },
+        {
+          "sent_id": "sent_213",
+          "text_devanagari": "चिया गर्म छ।",
+          "text_romanized": "ciyā garma cha.",
+          "contrast_word": "गर्म",
+          "word_count": 3,
+          "phonetic_targets": []
+        }
+      ]
+    },
+    {
+      "pair_id": "phonological_minimal_pairs/schwa_deletion/3_b_new",
+      "domain": "schwa_retention",
+      "subcategory": "schwa_deletion",
+      "items": [
+        {
+          "sent_id": "sent_214",
+          "text_devanagari": "यो तकिया नरम छ।",
+          "text_romanized": "yo takiyā narama cha.",
+          "contrast_word": "नरम",
+          "word_count": 4,
+          "phonetic_targets": []
+        },
+        {
+          "sent_id": "sent_215",
+          "text_devanagari": "नर्म स्वभावले सबैलाई जित्छ।",
+          "text_romanized": "narma svabhāvale sabailāī jitcha.",
+          "contrast_word": "नर्म",
+          "word_count": 4,
+          "phonetic_targets": []
+        }
+      ]
+    }
+  ]
+}
