@@ -13,6 +13,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #ifdef _WIN32
 #define SK_API __declspec(dllexport)
 #else
@@ -60,5 +64,9 @@ SK_API void sk_threads(int most);
 /* for the tests: what the network predicted, and forcing one instruction set ("sse2") */
 SK_API int sk_debug(const sk_voice *v, const char *what, float *out, int max);
 SK_API void sk_force_cpu(const char *name);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

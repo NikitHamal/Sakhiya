@@ -4,7 +4,6 @@ nepali.py is taken from the G2P the voices were trained with (sakhiya/g2p.py and
 words the website added later. english.lex holds the website's English lexicon, one byte per phone, sorted.
 """
 import gzip
-import importlib
 import json
 import re
 import subprocess
@@ -53,33 +52,6 @@ import unicodedata
     print("nepali.py", len(body), "characters,", len(extra), "words from the website,", len(rows), "roman words")
 
 
-def joints():
-    """Copies the tables of joints.py into the website, between the two JOINTS lines."""
-    sys.path.insert(0, str(OUT))
-    from text import joints as j
-    rx = lambda r: r.pattern
-    data = {"cases": j.CASES, "after": j.AFTER, "names": j.NAMES, "nouns": j.NOUNS, "loans": j.LOANS, "break": sorted(j.BREAK), "native": sorted(j.NATIVE), "stays": sorted(j.STAYS),
-            "keeps": sorted(j.KEEPS), "bareWords": sorted(j.BARE_WORDS), "whole": rx(j.WHOLE), "open": rx(j.OPEN), "long": rx(j.LONG), "short": rx(j.SHORT), "bare": rx(j.BARE), "notBare": rx(j.NOT_BARE),
-            "full": rx(j.FULL), "notFull": rx(j.NOT_FULL), "spell": [[rx(a), b.replace("\\1", "$1")] for a, b in j.SPELL]}
-    p = DOCS / "voca_frontend.js"
-    js = p.read_text(encoding="utf-8")
-    a = js.index("  const JOINTS = ")
-    p.write_text(js[:a] + "  const JOINTS = " + json.dumps(data, ensure_ascii=False) + ";" + js[js.index("\n", a):], encoding="utf-8")
-
-
-def tidy():
-    sys.path.insert(0, str(OUT))
-    t = importlib.import_module("text.tidy")
-    p = DOCS / "g2p.js"
-    js = p.read_text(encoding="utf-8")
-    a = js.index("const TIDY = ")
-    rules = [[x, re.sub(r"\\(\d)", r"$\1", y)] for x, y in t.RULES]
-    js = js[:a] + "const TIDY = " + json.dumps(rules, ensure_ascii=False) + ";" + js[js.index("\n", a):]
-    a = js.index("const NAMES = ")
-    names = (OUT / "data/names.tsv").read_text(encoding="utf-8")
-    p.write_text(js[:a] + "const NAMES = " + json.dumps(names, ensure_ascii=False) + ";" + js[js.index("\n", a):], encoding="utf-8")
-
-
 def english():
     symbols = json.loads((DOCS / "models/sakhiya-laya-en/config.json").read_text(encoding="utf-8"))["symbols"]
     js = (DOCS / "voca_frontend.js").read_text(encoding="utf-8")
@@ -122,6 +94,4 @@ def english():
 
 if __name__ == "__main__":
     nepali(Path(sys.argv[1]))
-    joints()
-    tidy()
     english()

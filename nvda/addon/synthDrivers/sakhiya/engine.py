@@ -50,6 +50,9 @@ def load_library():
 
 
 def voice_path(name):
+    gguf = os.path.join(HERE, "voices", name + ".gguf")
+    if os.path.isfile(gguf):
+        return gguf
     return os.path.join(HERE, "voices", name + ".skv")
 
 

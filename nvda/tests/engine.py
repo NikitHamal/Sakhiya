@@ -29,7 +29,10 @@ def library():
 class Voice:
     def __init__(self, name, lib=None):
         self.lib = lib or library()
-        data = (VOICES / f"{name}.skv").read_bytes()
+        path = VOICES / f"{name}.gguf"
+        if not path.is_file():
+            path = VOICES / f"{name}.skv"
+        data = path.read_bytes()
         self.h = self.lib.sk_load(data, len(data))
         assert self.h, name
 

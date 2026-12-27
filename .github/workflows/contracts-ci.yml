@@ -58,18 +58,18 @@ jobs:
         with:
           node-version: "22"
       - name: Install Python dependencies for NVDA tests
-        run: python3 -m pip install --quiet numpy onnx onnxruntime
+        run: python3 -m pip install --quiet numpy
       - name: Build native NVDA Linux shared engine
         run: sh nvda/engine/build.sh linux
       - name: Build NVDA English lexicon
         run: python3 -c "import sys; sys.path.insert(0, 'nvda/tools'); import build_text; build_text.english()"
-      - name: Convert SKV voice models
+      - name: Copy GGUF voice models
         run: |
-          python3 nvda/tools/convert_voice.py docs/models/sakhiya-2-lite-bi nvda/addon/synthDrivers/sakhiya/voices/lite.skv
-          python3 nvda/tools/convert_voice.py docs/models/sakhiya-laya-bi nvda/addon/synthDrivers/sakhiya/voices/bilingual.skv
+          cp docs/models/sakhiya-2-lite-bi/model.q8_0.gguf nvda/addon/synthDrivers/sakhiya/voices/lite.gguf
+          cp docs/models/sakhiya-laya-bi/model.q8_0.gguf nvda/addon/synthDrivers/sakhiya/voices/bilingual.gguf
       - name: Run NVDA text front-end tests
         run: python3 nvda/tests/test_text.py
-      - name: Run NVDA C engine parity tests
+      - name: Run NVDA C++ engine parity tests
         run: python3 nvda/tests/test_engine.py
       - name: Run NVDA SynthDriver end-to-end tests
         env:
@@ -77,7 +77,7 @@ jobs:
         run: python3 nvda/tests/test_driver.py
       - name: Build the add-on
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 gcc-mingw-w64-i686
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix g++-mingw-w64-i686-posix
           python3 nvda/build.py
       - uses: actions/upload-artifact@v4
         with:

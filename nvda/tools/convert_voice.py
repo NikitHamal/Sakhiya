@@ -1,6 +1,7 @@
-"""Turn a Laya-style ONNX pair (laya_enc / laya_dec) into one .skv file for the native engine.
+"""DEPRECATED: Turn a Laya-style ONNX pair (laya_enc / laya_dec) into a legacy .skv file for SAKHIYA_ENGINE=c.
 
-The int8 weights are copied as they are (with their row scales), so a .skv is about as small as the ONNX pair and gives the same numbers.
+The default C++17 engine (SAKHIYA_ENGINE=cpp) loads docs/models/<voice>/model.q8_0.gguf directly via nvda/build.py.
+This converter is retained only for the legacy SAKHIYA_ENGINE=c rollback path.
 
     python tools/convert_voice.py ../docs/models/sakhiya-laya-bi addon/synthDrivers/sakhiya/voices/bilingual.skv
 """

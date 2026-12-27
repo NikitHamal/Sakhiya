@@ -96,9 +96,13 @@ def _stressed(phones):
     return out
 
 
+spell_signs = english.spell_signs
+
+
 def nepali_text(text):
     """Digits, signs and abbreviations written out."""
     t = text.replace("\u200d", "").replace("\u200c", "").replace("\u2212", "-")
+    t = spell_signs(t, nepali=True)
     t = expand_numbers(t)
     if "." in t:
         for rx, by in _ABBREVIATIONS:
@@ -108,9 +112,6 @@ def nepali_text(text):
     t = _JOIN.sub(" ", t)
     return (
         t.replace("%", " प्रतिशत ")
-        .replace("&", " र ")
-        .replace("+", " प्लस ")
-        .replace("=", " बराबर ")
         .replace("@", " एट ")
         .replace("#", " ह्यास ")
         .replace("\\", " ब्याकस्ल्याश ")

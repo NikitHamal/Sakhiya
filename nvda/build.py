@@ -1,8 +1,10 @@
 """Builds the NVDA add-on: python3 build.py  ->  build/sakhiya-VERSION.nvda-addon
 
-Needs mingw-w64 (both the 64 and 32 bit compilers), node, and Python with onnx and numpy. Parts already built are kept; --clean makes them again.
-Each voice in VOICES is converted from its exported ONNX folder under docs/models/ (containing config.json and ONNX weights).
+Needs mingw-w64 (both the 64 and 32 bit compilers), node, and Python. Parts already built are kept; --clean makes them again.
+Each voice in VOICES is bundled directly from docs/models/<folder>/model.q8_0.gguf (default SAKHIYA_ENGINE=cpp), or converted to
+legacy .skv via nvda/tools/convert_voice.py when SAKHIYA_ENGINE=c.
 """
+import os
 import re
 import shutil
 import struct
@@ -15,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 ADDON, DRIVER, DOCS = HERE / "addon", HERE / "addon/synthDrivers/sakhiya", HERE.parent / "docs"
 # to replace a voice, name its new folder here. The add-on sees from the file itself whether a voice knows English as well as Nepali
 VOICES = {"bilingual": "sakhiya-laya-bi", "lite": "sakhiya-2-lite-bi"}
-KEEP = {".py", ".dll", ".skv", ".json", ".lex", ".txt", ".tsv", ".html", ".mo", ".ini", ".md", ""}
+KEEP = {".py", ".dll", ".gguf", ".skv", ".json", ".lex", ".txt", ".tsv", ".html", ".mo", ".ini", ".md", ""}
 sys.path.insert(0, str(HERE / "tools"))
 
 
@@ -33,21 +35,36 @@ def compile_po(po, mo):
 
 
 def main():
-    made = [DRIVER / "sakhiya64.dll", DRIVER / "sakhiya32.dll", DRIVER / "data/english.lex"] + [DRIVER / f"voices/{v}.skv" for v in VOICES]
+    engine = os.environ.get("SAKHIYA_ENGINE", "cpp")
+    if engine not in ("cpp", "c"):
+        sys.exit(f"SAKHIYA_ENGINE must be 'cpp' or 'c' (got {engine!r})")
+    voice_ext = ".gguf" if engine == "cpp" else ".skv"
+    other_ext = ".skv" if engine == "cpp" else ".gguf"
+    made = [DRIVER / "sakhiya64.dll", DRIVER / "sakhiya32.dll", DRIVER / "data/english.lex"] + [DRIVER / f"voices/{v}{voice_ext}" for v in VOICES]
     if "--clean" in sys.argv:
         for f in made:
             f.unlink(missing_ok=True)
+        for v in VOICES:
+            (DRIVER / f"voices/{v}{other_ext}").unlink(missing_ok=True)
     for bits in ("64", "32"):
         if not (DRIVER / f"sakhiya{bits}.dll").exists():
             subprocess.run(["sh", str(HERE / "engine/build.sh"), "win" + bits], check=True)
     for voice, folder in VOICES.items():
-        if not (DRIVER / f"voices/{voice}.skv").exists():
+        dst = DRIVER / f"voices/{voice}{voice_ext}"
+        if not dst.exists():
             src = DOCS / "models" / folder
-            if not (src / "config.json").is_file():
-                sys.exit(f"missing model folder for voice '{voice}': {src} (expected exported ONNX model with config.json)")
-            from convert_voice import main as convert
+            if engine == "cpp":
+                gguf = src / "model.q8_0.gguf"
+                if not gguf.is_file():
+                    sys.exit(f"missing GGUF model for voice '{voice}': {gguf}")
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(gguf, dst)
+            else:
+                if not (src / "config.json").is_file():
+                    sys.exit(f"missing model folder for voice '{voice}': {src} (expected exported ONNX model with config.json)")
+                from convert_voice import main as convert
 
-            convert(src, DRIVER / f"voices/{voice}.skv")
+                convert(src, dst)
     if not (DRIVER / "data/english.lex").exists():
         from build_text import english
 
@@ -64,7 +81,9 @@ def main():
     out.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for f in sorted(ADDON.rglob("*")):
-            if f.suffix == ".skv" and f.stem not in VOICES:
+            if f.suffix == other_ext:
+                continue  # omit legacy/inactive format from archive
+            if f.suffix == voice_ext and f.stem not in VOICES:
                 continue  # left over from an earlier version
             if f.is_file() and "__pycache__" not in f.parts and f.suffix in KEEP:
                 z.write(f, f.relative_to(ADDON).as_posix())

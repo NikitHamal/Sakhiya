@@ -251,6 +251,34 @@ def behaviour():
     check("Nepali compound slash stays clean", said("नेपाल/भारत") == said("नेपाल भारत"), said("नेपाल/भारत"))
     check("5 km/h in Nepali voice", said("5 km/h", english_voice=False) == said("५ किलोमिटर प्रति घण्टा", english_voice=False), said("5 km/h", english_voice=False))
 
+    # Shared spellSigns parity with docs/voca_frontend.js & eval/test_signs.mjs
+    tidy_sign = lambda s, nepali=False: " ".join(T.spell_signs(s, nepali).split())  # noqa: E731
+    for raw_s, both_s, ne_s in (
+        ("Salt & pepper", "Salt and pepper", "Salt एन्ड pepper"),
+        ("Q&A", "Q and A", "Q एन्ड A"),
+        ("&", "and", "र"),
+        ("राम & सीता", "राम र सीता", "राम र सीता"),
+        ("राम&सीता", "राम र सीता", "राम र सीता"),
+        ("Tom &amp; Jerry", "Tom and Jerry", "Tom एन्ड Jerry"),
+        ("Tom &#38; Jerry", "Tom and Jerry", "Tom एन्ड Jerry"),
+        ("a+b=c", "a plus b equals c", "a प्लस b बराबर c"),
+        ("५ + ३", "५ प्लस ३", "५ प्लस ३"),
+        ("3 × 4", "3 times 4", "3 गुणा 4"),
+        ("५ × ३", "५ गुणा ३", "५ गुणा ३"),
+        ("me@site.com", "me at site dot com", "me एट site डट com"),
+        ("e.g. this. That.", "e.g. this. That.", "e.g. this. That."),
+        ("+977", "+977", "+977"),
+        ("== heading ==", "== heading ==", "== heading =="),
+    ):
+        check("spellSigns (bi): " + raw_s, tidy_sign(raw_s) == both_s, tidy_sign(raw_s))
+        check("spellSigns (ne): " + raw_s, tidy_sign(raw_s, True) == ne_s, tidy_sign(raw_s, True))
+    check("English × reads as times", "times" in english.normalize("3 × 4").split(), english.normalize("3 × 4"))
+    check("English &amp; reads as and", "and" in english.normalize("Tom &amp; Jerry").split(), english.normalize("Tom &amp; Jerry"))
+    check("English +977 does not read plus", "plus" not in english.normalize("+977").split(), english.normalize("+977"))
+    check("English == heading == does not read equals", "equals" not in english.normalize("== heading ==").split(), english.normalize("== heading =="))
+    check("Nepali +977 does not read प्लस", "प्लस" not in T.nepali_text("+977").split(), T.nepali_text("+977"))
+    check("Nepali == heading == does not read बराबर", "बराबर" not in T.nepali_text("== heading ==").split(), T.nepali_text("== heading =="))
+
     # bi81 short English lead-in framing and source_lang preservation
     bi_settings, = T.pieces(["Settings"], bilingual=True)[0]
     bi_before_syms = {p for p, _ in bi_settings.before}

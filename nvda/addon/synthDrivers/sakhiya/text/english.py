@@ -129,14 +129,50 @@ def _time(h, m, half):
     return int_words(h) + (" oh " if m < 10 else " ") + int_words(m)
 
 
-_PLAIN = str.maketrans({"\u2018": "'", "\u2019": "'", "\u02bc": "'", "\u201c": '"', "\u201d": '"', "\u2013": "–", "&": " and ", "@": " at ", "_": " ", "+": " plus ", "=": " equals "})
+_PLAIN = str.maketrans({"\u2018": "'", "\u2019": "'", "\u02bc": "'", "\u201c": '"', "\u201d": '"', "\u2013": "–", "_": " "})
 _CAMEL = re.compile(r"(?<=[a-z]{2})(?=[A-Z][a-z])")
 _CAMEL_WORD = re.compile(r"[A-Za-z]*[a-z]{2}[A-Z][a-z][A-Za-z]*")
 _INNER_DOT = re.compile(r"(?<=[A-Za-z0-9])\.(?=[A-Za-z])|(?<=[A-Za-z])\.(?=\d)")
 
+_SIGN_WORDS = {
+    "&": ("and", "र", "एन्ड"),
+    "@": ("at", "एट", "एट"),
+    "+": ("plus", "प्लस", "प्लस"),
+    "=": ("equals", "बराबर", "बराबर"),
+    "×": ("times", "गुणा", "गुणा"),
+}
+_AMP_ENTITY = re.compile(r"&(?:amp|#38);", re.I)
+_SIGN_DOT = re.compile(r"(?<=[a-z0-9])\.(?=[a-z]{2,})")
+_SIGN_CHAR = re.compile(r"[&@+=×]")
+_SIGN_BEFORE = re.compile(r"[A-Za-z0-9\u0900-\u0963\u0966-\u097F)%]\s*$")
+_SIGN_AFTER = re.compile(r"^\s*[A-Za-z0-9\u0900-\u0963\u0966-\u097F(]")
+_SIGN_NEAR_BEFORE = re.compile(r"[A-Za-z\u0900-\u097F](?=[^A-Za-z\u0900-\u097F]*$)")
+_SIGN_NEAR_AFTER = re.compile(r"[A-Za-z\u0900-\u097F]")
+
+
+def spell_signs(text, nepali=False):
+    """Expand &, @, +, =, × and domain dots matching docs/voca_frontend.js spellSigns()."""
+    t = _AMP_ENTITY.sub("&", str(text or ""))
+    t = _SIGN_DOT.sub(" डट " if nepali else " dot ", t)
+
+    def _sub(m):
+        c = m.group(0)
+        at = m.start()
+        before, after = t[:at], t[at + 1:]
+        if c != "&" and not (_SIGN_BEFORE.search(before) and _SIGN_AFTER.search(after)):
+            return c
+        near_m = _SIGN_NEAR_BEFORE.search(before) or _SIGN_NEAR_AFTER.search(after)
+        near = near_m.group(0) if near_m else ""
+        latin = bool(re.match(r"[A-Za-z]", near)) if near else (not nepali)
+        idx = (2 if nepali else 0) if latin else 1
+        return " " + _SIGN_WORDS[c][idx] + " "
+
+    return _SIGN_CHAR.sub(_sub, t)
+
 
 def normalize(text):
     text = re.sub(r"\bA\.I\.(?!\w)", "AI", text)
+    text = spell_signs(text, nepali=False)
     t = text.translate(_PLAIN).replace("--", "—").replace("...", "…")
     for rx, by in _RULES:
         t = rx.sub(by, t)
