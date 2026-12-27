@@ -1,0 +1,39 @@
+Sakhiya
+Copyright (c) 2026 Nikit Hamal
+
+Third-party attribution
+
+The Sakhiya preview models were trained from scratch on synthetic speech
+generated with OmniVoice used as a teacher model. No OmniVoice model
+weights are included in this repository.
+
+OmniVoice is a project of the k2-fsa team:
+  https://github.com/k2-fsa/OmniVoice
+  https://huggingface.co/k2-fsa/OmniVoice
+
+Upstream licensing, as stated by the OmniVoice project:
+  - OmniVoice code: Apache License 2.0
+  - OmniVoice pre-trained model weights: CC-BY-NC, due to constraints
+    from its training data (for example, Emilia)
+
+This notice is attribution for that upstream work. It does not grant any
+rights in OmniVoice itself, and it does not replace the upstream terms.
+Anyone using Sakhiya should also review the
+upstream OmniVoice terms for the teacher-generated training data.
+
+The newer Laya voices (sakhiya-laya-en, sakhiya-laya-v2 and
+sakhiya-laya-bi) are an exception to "from scratch". Training of the
+English voice started from the weights of tiny-voca, and the other two
+continue from it. All three were then changed by further training on
+Sakhiya's own teacher-generated speech.
+
+tiny-voca is a project of Muhammed Nazeem (n4ze3m):
+  https://github.com/n4ze3m/tiny-voca
+  https://huggingface.co/n4ze3m/tiny-voca
+
+tiny-voca's code and weights are licensed under the Apache License 2.0.
+A copy is in LICENSE-TINY-VOCA.
+
+Sakhiya source code is licensed under the MIT License (see LICENSE).
+Sakhiya model weights, and the audio they make, are licensed for
+noncommercial use only, under LICENSE-MODELS.md.
