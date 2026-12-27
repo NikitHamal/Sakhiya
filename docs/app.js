@@ -6,6 +6,9 @@ const DEVA_RE = /[\u0900-\u097F]/;
 const EN_TOKEN_RE = /[A-Za-z0-9]/;
 const DRAFT_STORAGE_KEY = "sakhiya-studio-draft-v1";
 const DRAFT_SAVE_DEBOUNCE_MS = 200;
+const MAX_IMPORT_BYTES = 1024 * 1024;
+const ALLOWED_IMPORT_EXT_RE = /\.(txt|md|markdown)$/i;
+const IMPORT_UNSUPPORTED_MSG = "Only UTF-8 .txt and .md files up to 1 MB are supported.";
 const BREAK_TAG_RE = /<break\s+time\s*=\s*(?:"\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*"|'\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*')\s*\/>/gi;
 const stripBreakTags = s => String(s || "").replace(BREAK_TAG_RE, "");
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
@@ -468,6 +471,81 @@ async function download() {   // full-length WAV, rendered in the worker
   lab.textContent = old; delete a.dataset.busy;
 }
 
+function normalizeImportedText(raw) {
+  return String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
+function validateImportFile(file) {
+  if (!file || typeof file !== "object") {
+    return { ok: false, error: IMPORT_UNSUPPORTED_MSG };
+  }
+  const name = typeof file.name === "string" ? file.name.trim() : "";
+  if (!ALLOWED_IMPORT_EXT_RE.test(name)) {
+    return { ok: false, error: IMPORT_UNSUPPORTED_MSG };
+  }
+  if (typeof file.size === "number") {
+    if (file.size === 0) {
+      return { ok: false, error: "The selected file is empty." };
+    }
+    if (file.size > MAX_IMPORT_BYTES) {
+      return { ok: false, error: "File is too large. " + IMPORT_UNSUPPORTED_MSG };
+    }
+  }
+  return { ok: true, name };
+}
+async function readImportFileText(file) {
+  const check = validateImportFile(file);
+  if (!check.ok) return check;
+  let raw = "";
+  try {
+    if (typeof file.arrayBuffer === "function" && typeof TextDecoder === "function") {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      if (bytes.byteLength === 0) {
+        return { ok: false, error: "The selected file is empty." };
+      }
+      if (bytes.byteLength > MAX_IMPORT_BYTES) {
+        return { ok: false, error: "File is too large. " + IMPORT_UNSUPPORTED_MSG };
+      }
+      if (bytes.includes(0)) {
+        return { ok: false, error: IMPORT_UNSUPPORTED_MSG };
+      }
+      raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } else if (typeof file.text === "function") {
+      raw = await file.text();
+    } else if (typeof FileReader === "function") {
+      raw = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(reader.error || new Error("Could not read file."));
+        reader.readAsText(file, "utf-8");
+      });
+    } else {
+      return { ok: false, error: "Could not read the selected file." };
+    }
+  } catch (_) {
+    return { ok: false, error: IMPORT_UNSUPPORTED_MSG };
+  }
+  if (raw.includes("\0")) {
+    return { ok: false, error: IMPORT_UNSUPPORTED_MSG };
+  }
+  if (typeof TextEncoder === "function" && new TextEncoder().encode(raw).byteLength > MAX_IMPORT_BYTES) {
+    return { ok: false, error: "File is too large. " + IMPORT_UNSUPPORTED_MSG };
+  }
+  const text = normalizeImportedText(raw);
+  if (!text.trim()) {
+    return { ok: false, error: "The selected file is empty." };
+  }
+  return { ok: true, name: check.name, text };
+}
+function hasDraggedFiles(dt) {
+  if (!dt) return false;
+  if (dt.types) {
+    const types = Array.isArray(dt.types) ? dt.types : Array.from(dt.types);
+    if (types.includes("Files")) return true;
+  }
+  return !!(dt.files && dt.files.length > 0);
+}
+
 function init() {
   initialDraft = readDraft();
   const hasSavedText = !!(initialDraft && typeof initialDraft.text === "string");
@@ -475,9 +553,14 @@ function init() {
   ta.value = hasSavedText ? initialDraft.text : PRESETS[0][1]; count(); ta.oninput = count;
   const examples = $('.examples');
   const clearNotice = $('#clearNotice');
+  const clearNoticeText = $('#clearNoticeText');
   const undoClearBtn = $('#undoClear');
   let undoSnapshot = null;
-  const showClearBanner = () => { if (clearNotice) clearNotice.hidden = false; };
+  const showClearBanner = (message = 'Text cleared.', canUndo = true) => {
+    if (clearNoticeText) clearNoticeText.textContent = message;
+    if (undoClearBtn) undoClearBtn.hidden = !canUndo;
+    if (clearNotice) clearNotice.hidden = false;
+  };
   const hideClearBanner = () => { if (clearNotice) clearNotice.hidden = true; };
   const replaceText = text => {
     stopPlayback();
@@ -560,7 +643,7 @@ function init() {
     undoSnapshot = prev;
     replaceText('');
     flushDraftSave();
-    showClearBanner();
+    showClearBanner('Text cleared.', true);
   };
   if (undoClearBtn) {
     undoClearBtn.onclick = () => {
@@ -571,6 +654,70 @@ function init() {
       replaceText(restored);
       flushDraftSave();
     };
+  }
+  const importBtn = $('#importFile');
+  const importInput = $('#importFileInput');
+  const editorPane = typeof ta.closest === 'function' ? (ta.closest('.editor') || $('.editor')) : $('.editor');
+  const importLocalFile = async file => {
+    const res = await readImportFileText(file);
+    if (!res.ok) {
+      const msg = $('#msg');
+      if (msg) msg.textContent = res.error;
+      return false;
+    }
+    const prev = ta.value;
+    const hasPrev = prev.length > 0;
+    undoSnapshot = hasPrev ? prev : null;
+    replaceText(res.text);
+    flushDraftSave();
+    showClearBanner(`Imported ${res.name}.`, hasPrev);
+    return true;
+  };
+  if (importBtn && importInput) {
+    importBtn.onclick = () => importInput.click();
+    importInput.addEventListener('change', async () => {
+      const file = importInput.files && importInput.files[0];
+      importInput.value = '';
+      if (!file) return;
+      await importLocalFile(file);
+    });
+  }
+  const dropZone = editorPane || ta;
+  if (dropZone && typeof dropZone.addEventListener === 'function') {
+    let dragDepth = 0;
+    const setDragState = on => {
+      if (editorPane && editorPane.classList) editorPane.classList.toggle('is-dragover', on);
+      if (ta && ta.classList) ta.classList.toggle('is-dragover', on);
+    };
+    dropZone.addEventListener('dragenter', e => {
+      if (!hasDraggedFiles(e.dataTransfer)) return;
+      e.preventDefault();
+      dragDepth++;
+      setDragState(true);
+    });
+    dropZone.addEventListener('dragover', e => {
+      if (!hasDraggedFiles(e.dataTransfer)) return;
+      e.preventDefault();
+      if (e.dataTransfer) {
+        try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
+      }
+      setDragState(true);
+    });
+    dropZone.addEventListener('dragleave', e => {
+      if (dragDepth > 0) dragDepth--;
+      if (dragDepth === 0) setDragState(false);
+    });
+    dropZone.addEventListener('drop', async e => {
+      const files = e.dataTransfer && e.dataTransfer.files;
+      const isFileDrop = hasDraggedFiles(e.dataTransfer) || !!(files && files.length > 0);
+      dragDepth = 0;
+      setDragState(false);
+      if (!isFileDrop) return;
+      e.preventDefault();
+      const file = files && files[0];
+      if (!file) return;
+      await importLocalFile(file);
+    });
   }
   SLIDERS.forEach(([k, n, lo, hi, step, def, u]) => { const w = el("div", "slider-row", `<label for="r_${k}">${n}</label><span class="m3-slider"><input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${step}" value="${def}"></span><b id="v_${k}">${def}${u}</b>`); $("#primarySliders").appendChild(w); w.querySelector("input").oninput = e => { $("#v_" + k).textContent = (+e.target.value).toFixed(2) + u; flushDraftSave(); }; });
   $("#reset").onclick = () => { resetSliders(); flushDraftSave(); };
