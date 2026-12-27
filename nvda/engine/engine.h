@@ -56,7 +56,8 @@ typedef struct {
 	int clear;
 	float *stray, *stray_most; /* how far the phase strays, now and in the sub-frames around it, and by how much at each frequency */
 	int stray_at;
-	float soft_low[5], soft[2][5], soft_mem[3][2], soft_env, soft_cut; /* softer hisses */
+	float soft_low[5], soft[2][5], soft_mem[3][2], soft_env, soft_cut, soft_target; /* softer hisses */
+	int soft_n;
 	sk_fft fh, fn;
 	float *lift, *anti, *nlift, *rumble, *scratch;
 } sk_vocoder;
