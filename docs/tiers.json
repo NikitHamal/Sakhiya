@@ -27,7 +27,44 @@
       "gguf_bytes": 4715712,
       "gguf_exact_mb": 4.716,
       "rtf_ggml_mt": 0.0089,
-      "ggml_min_cosine_exact": 1
+      "ggml_min_cosine_exact": 1,
+      "model_weights_bytes": 4715712,
+      "synth_runtime_bytes": {
+        "web_wasm_bytes": 328028,
+        "web_wasm_gz_bytes": 116700,
+        "nvda_native_so_bytes": 141728,
+        "vocoder_os_text_bytes": 15642,
+        "vocoder_os_rodata_bytes": 496,
+        "vocoder_os_bss_bytes": 65604
+      },
+      "frontend_bytes": {
+        "required_languages": [
+          "ne"
+        ],
+        "web_raw": {
+          "ne": 119212,
+          "en": 788058,
+          "hi": null
+        },
+        "web_gz": {
+          "ne": 37588,
+          "en": 788058,
+          "hi": null
+        },
+        "nvda_raw": {
+          "ne": 156703,
+          "en": 33534,
+          "hi": null
+        },
+        "nvda_gz": {
+          "ne": 50137,
+          "en": 11514,
+          "hi": null
+        },
+        "web_total_gz_bytes": 37588,
+        "nvda_total_gz_bytes": 50137
+      },
+      "cold_start_web_gz_bytes": 4870000
     },
     {
       "id": "sakhiya-laya-v2",
@@ -56,7 +93,44 @@
       "gguf_bytes": 4840416,
       "gguf_exact_mb": 4.84,
       "rtf_ggml_mt": 0.0099,
-      "ggml_min_cosine_exact": 1
+      "ggml_min_cosine_exact": 1,
+      "model_weights_bytes": 4840416,
+      "synth_runtime_bytes": {
+        "web_wasm_bytes": 328028,
+        "web_wasm_gz_bytes": 116700,
+        "nvda_native_so_bytes": 141728,
+        "vocoder_os_text_bytes": 15642,
+        "vocoder_os_rodata_bytes": 496,
+        "vocoder_os_bss_bytes": 65604
+      },
+      "frontend_bytes": {
+        "required_languages": [
+          "ne"
+        ],
+        "web_raw": {
+          "ne": 119212,
+          "en": 788058,
+          "hi": null
+        },
+        "web_gz": {
+          "ne": 37588,
+          "en": 788058,
+          "hi": null
+        },
+        "nvda_raw": {
+          "ne": 156703,
+          "en": 33534,
+          "hi": null
+        },
+        "nvda_gz": {
+          "ne": 50137,
+          "en": 11514,
+          "hi": null
+        },
+        "web_total_gz_bytes": 37588,
+        "nvda_total_gz_bytes": 50137
+      },
+      "cold_start_web_gz_bytes": 4994704
     },
     {
       "id": "sakhiya-laya-en",
@@ -85,7 +159,44 @@
       "gguf_bytes": 4843520,
       "gguf_exact_mb": 4.844,
       "rtf_ggml_mt": 0.0097,
-      "ggml_min_cosine_exact": 1
+      "ggml_min_cosine_exact": 1,
+      "model_weights_bytes": 4843520,
+      "synth_runtime_bytes": {
+        "web_wasm_bytes": 328028,
+        "web_wasm_gz_bytes": 116700,
+        "nvda_native_so_bytes": 141728,
+        "vocoder_os_text_bytes": 15642,
+        "vocoder_os_rodata_bytes": 496,
+        "vocoder_os_bss_bytes": 65604
+      },
+      "frontend_bytes": {
+        "required_languages": [
+          "en"
+        ],
+        "web_raw": {
+          "ne": 119212,
+          "en": 788058,
+          "hi": null
+        },
+        "web_gz": {
+          "ne": 37588,
+          "en": 788058,
+          "hi": null
+        },
+        "nvda_raw": {
+          "ne": 156703,
+          "en": 33534,
+          "hi": null
+        },
+        "nvda_gz": {
+          "ne": 50137,
+          "en": 11514,
+          "hi": null
+        },
+        "web_total_gz_bytes": 788058,
+        "nvda_total_gz_bytes": 11514
+      },
+      "cold_start_web_gz_bytes": 5748278
     },
     {
       "id": "sakhiya-laya-bi",
@@ -116,7 +227,45 @@
       "gguf_bytes": 4847552,
       "gguf_exact_mb": 4.848,
       "rtf_ggml_mt": 0.0117,
-      "ggml_min_cosine_exact": 1
+      "ggml_min_cosine_exact": 1,
+      "model_weights_bytes": 4847552,
+      "synth_runtime_bytes": {
+        "web_wasm_bytes": 328028,
+        "web_wasm_gz_bytes": 116700,
+        "nvda_native_so_bytes": 141728,
+        "vocoder_os_text_bytes": 15642,
+        "vocoder_os_rodata_bytes": 496,
+        "vocoder_os_bss_bytes": 65604
+      },
+      "frontend_bytes": {
+        "required_languages": [
+          "ne",
+          "en"
+        ],
+        "web_raw": {
+          "ne": 119212,
+          "en": 788058,
+          "hi": null
+        },
+        "web_gz": {
+          "ne": 37588,
+          "en": 788058,
+          "hi": null
+        },
+        "nvda_raw": {
+          "ne": 156703,
+          "en": 33534,
+          "hi": null
+        },
+        "nvda_gz": {
+          "ne": 50137,
+          "en": 11514,
+          "hi": null
+        },
+        "web_total_gz_bytes": 825646,
+        "nvda_total_gz_bytes": 61651
+      },
+      "cold_start_web_gz_bytes": 5789898
     },
     {
       "id": "sakhiya-2-lite",
@@ -145,7 +294,44 @@
       "gguf_bytes": 1063360,
       "gguf_exact_mb": 1.063,
       "rtf_ggml_mt": 0.0045,
-      "ggml_min_cosine_exact": 1
+      "ggml_min_cosine_exact": 1,
+      "model_weights_bytes": 1063360,
+      "synth_runtime_bytes": {
+        "web_wasm_bytes": 328028,
+        "web_wasm_gz_bytes": 116700,
+        "nvda_native_so_bytes": 141728,
+        "vocoder_os_text_bytes": 15642,
+        "vocoder_os_rodata_bytes": 496,
+        "vocoder_os_bss_bytes": 65604
+      },
+      "frontend_bytes": {
+        "required_languages": [
+          "ne"
+        ],
+        "web_raw": {
+          "ne": 119212,
+          "en": 788058,
+          "hi": null
+        },
+        "web_gz": {
+          "ne": 37588,
+          "en": 788058,
+          "hi": null
+        },
+        "nvda_raw": {
+          "ne": 156703,
+          "en": 33534,
+          "hi": null
+        },
+        "nvda_gz": {
+          "ne": 50137,
+          "en": 11514,
+          "hi": null
+        },
+        "web_total_gz_bytes": 37588,
+        "nvda_total_gz_bytes": 50137
+      },
+      "cold_start_web_gz_bytes": 1217648
     },
     {
       "id": "sakhiya-2-lite-bi",
@@ -176,7 +362,45 @@
       "gguf_bytes": 1138112,
       "gguf_exact_mb": 1.138,
       "rtf_ggml_mt": 0.0021,
-      "ggml_min_cosine_exact": 1
+      "ggml_min_cosine_exact": 1,
+      "model_weights_bytes": 1138112,
+      "synth_runtime_bytes": {
+        "web_wasm_bytes": 328028,
+        "web_wasm_gz_bytes": 116700,
+        "nvda_native_so_bytes": 141728,
+        "vocoder_os_text_bytes": 15642,
+        "vocoder_os_rodata_bytes": 496,
+        "vocoder_os_bss_bytes": 65604
+      },
+      "frontend_bytes": {
+        "required_languages": [
+          "ne",
+          "en"
+        ],
+        "web_raw": {
+          "ne": 119212,
+          "en": 788058,
+          "hi": null
+        },
+        "web_gz": {
+          "ne": 37588,
+          "en": 788058,
+          "hi": null
+        },
+        "nvda_raw": {
+          "ne": 156703,
+          "en": 33534,
+          "hi": null
+        },
+        "nvda_gz": {
+          "ne": 50137,
+          "en": 11514,
+          "hi": null
+        },
+        "web_total_gz_bytes": 825646,
+        "nvda_total_gz_bytes": 61651
+      },
+      "cold_start_web_gz_bytes": 2080458
     },
     {
       "id": "sakhiya-2",
@@ -206,7 +430,44 @@
         "expression",
         "pitch",
         "energy"
-      ]
+      ],
+      "model_weights_bytes": 10517568,
+      "synth_runtime_bytes": {
+        "web_wasm_bytes": 238611,
+        "web_wasm_gz_bytes": 80999,
+        "nvda_native_so_bytes": null,
+        "vocoder_os_text_bytes": null,
+        "vocoder_os_rodata_bytes": null,
+        "vocoder_os_bss_bytes": null
+      },
+      "frontend_bytes": {
+        "required_languages": [
+          "ne"
+        ],
+        "web_raw": {
+          "ne": 119212,
+          "en": 788058,
+          "hi": null
+        },
+        "web_gz": {
+          "ne": 37588,
+          "en": 788058,
+          "hi": null
+        },
+        "nvda_raw": {
+          "ne": 156703,
+          "en": 33534,
+          "hi": null
+        },
+        "nvda_gz": {
+          "ne": 50137,
+          "en": 11514,
+          "hi": null
+        },
+        "web_total_gz_bytes": 37588,
+        "nvda_total_gz_bytes": 50137
+      },
+      "cold_start_web_gz_bytes": 10636155
     },
     {
       "id": "sakhiya-2-nano",
@@ -235,7 +496,44 @@
       "gguf_bytes": 210624,
       "gguf_exact_mb": 0.211,
       "rtf_ggml_mt": 0.0036,
-      "ggml_min_cosine_exact": 1
+      "ggml_min_cosine_exact": 1,
+      "model_weights_bytes": 210624,
+      "synth_runtime_bytes": {
+        "web_wasm_bytes": 328028,
+        "web_wasm_gz_bytes": 116700,
+        "nvda_native_so_bytes": 141728,
+        "vocoder_os_text_bytes": 15642,
+        "vocoder_os_rodata_bytes": 496,
+        "vocoder_os_bss_bytes": 65604
+      },
+      "frontend_bytes": {
+        "required_languages": [
+          "ne"
+        ],
+        "web_raw": {
+          "ne": 119212,
+          "en": 788058,
+          "hi": null
+        },
+        "web_gz": {
+          "ne": 37588,
+          "en": 788058,
+          "hi": null
+        },
+        "nvda_raw": {
+          "ne": 156703,
+          "en": 33534,
+          "hi": null
+        },
+        "nvda_gz": {
+          "ne": 50137,
+          "en": 11514,
+          "hi": null
+        },
+        "web_total_gz_bytes": 37588,
+        "nvda_total_gz_bytes": 50137
+      },
+      "cold_start_web_gz_bytes": 364912
     },
     {
       "id": "sakhiya-2-femto",
@@ -264,7 +562,44 @@
       "gguf_bytes": 55200,
       "gguf_exact_mb": 0.055,
       "rtf_ggml_mt": 0.0037,
-      "ggml_min_cosine_exact": 1
+      "ggml_min_cosine_exact": 1,
+      "model_weights_bytes": 55200,
+      "synth_runtime_bytes": {
+        "web_wasm_bytes": 328028,
+        "web_wasm_gz_bytes": 116700,
+        "nvda_native_so_bytes": 141728,
+        "vocoder_os_text_bytes": 15642,
+        "vocoder_os_rodata_bytes": 496,
+        "vocoder_os_bss_bytes": 65604
+      },
+      "frontend_bytes": {
+        "required_languages": [
+          "ne"
+        ],
+        "web_raw": {
+          "ne": 119212,
+          "en": 788058,
+          "hi": null
+        },
+        "web_gz": {
+          "ne": 37588,
+          "en": 788058,
+          "hi": null
+        },
+        "nvda_raw": {
+          "ne": 156703,
+          "en": 33534,
+          "hi": null
+        },
+        "nvda_gz": {
+          "ne": 50137,
+          "en": 11514,
+          "hi": null
+        },
+        "web_total_gz_bytes": 37588,
+        "nvda_total_gz_bytes": 50137
+      },
+      "cold_start_web_gz_bytes": 209488
     }
   ],
   "schema_version": "model-manifest.v1",
@@ -289,7 +624,45 @@
           "fp16_bytes": 5096502,
           "mb": 4.716,
           "onnx_mb": 5.097,
-          "gguf_exact_mb": 4.716
+          "gguf_exact_mb": 4.716,
+          "model_weights_bytes": 4715712,
+          "synth_runtime_bytes": {
+            "web_wasm_bytes": 328028,
+            "web_wasm_gz_bytes": 116700,
+            "nvda_native_so_bytes": 141728,
+            "vocoder_os_text_bytes": 15642,
+            "vocoder_os_rodata_bytes": 496,
+            "vocoder_os_bss_bytes": 65604
+          },
+          "frontend_bytes": {
+            "required_languages": [
+              "ne"
+            ],
+            "web_raw": {
+              "ne": 119212,
+              "en": 788058,
+              "hi": null
+            },
+            "web_gz": {
+              "ne": 37588,
+              "en": 788058,
+              "hi": null
+            },
+            "nvda_raw": {
+              "ne": 156703,
+              "en": 33534,
+              "hi": null
+            },
+            "nvda_gz": {
+              "ne": 50137,
+              "en": 11514,
+              "hi": null
+            },
+            "web_total_gz_bytes": 37588,
+            "nvda_total_gz_bytes": 50137
+          },
+          "cold_start_web_gz_bytes": 4870000,
+          "claimed_incl_frontend_bytes": null
         },
         "latency": {
           "rtf": 0.0487,
@@ -350,7 +723,45 @@
           "fp16_bytes": 5188276,
           "mb": 4.84,
           "onnx_mb": 5.188,
-          "gguf_exact_mb": 4.84
+          "gguf_exact_mb": 4.84,
+          "model_weights_bytes": 4840416,
+          "synth_runtime_bytes": {
+            "web_wasm_bytes": 328028,
+            "web_wasm_gz_bytes": 116700,
+            "nvda_native_so_bytes": 141728,
+            "vocoder_os_text_bytes": 15642,
+            "vocoder_os_rodata_bytes": 496,
+            "vocoder_os_bss_bytes": 65604
+          },
+          "frontend_bytes": {
+            "required_languages": [
+              "ne"
+            ],
+            "web_raw": {
+              "ne": 119212,
+              "en": 788058,
+              "hi": null
+            },
+            "web_gz": {
+              "ne": 37588,
+              "en": 788058,
+              "hi": null
+            },
+            "nvda_raw": {
+              "ne": 156703,
+              "en": 33534,
+              "hi": null
+            },
+            "nvda_gz": {
+              "ne": 50137,
+              "en": 11514,
+              "hi": null
+            },
+            "web_total_gz_bytes": 37588,
+            "nvda_total_gz_bytes": 50137
+          },
+          "cold_start_web_gz_bytes": 4994704,
+          "claimed_incl_frontend_bytes": null
         },
         "latency": {
           "rtf": 0.0496,
@@ -411,7 +822,45 @@
           "fp16_bytes": 5183685,
           "mb": 4.844,
           "onnx_mb": 5.184,
-          "gguf_exact_mb": 4.844
+          "gguf_exact_mb": 4.844,
+          "model_weights_bytes": 4843520,
+          "synth_runtime_bytes": {
+            "web_wasm_bytes": 328028,
+            "web_wasm_gz_bytes": 116700,
+            "nvda_native_so_bytes": 141728,
+            "vocoder_os_text_bytes": 15642,
+            "vocoder_os_rodata_bytes": 496,
+            "vocoder_os_bss_bytes": 65604
+          },
+          "frontend_bytes": {
+            "required_languages": [
+              "en"
+            ],
+            "web_raw": {
+              "ne": 119212,
+              "en": 788058,
+              "hi": null
+            },
+            "web_gz": {
+              "ne": 37588,
+              "en": 788058,
+              "hi": null
+            },
+            "nvda_raw": {
+              "ne": 156703,
+              "en": 33534,
+              "hi": null
+            },
+            "nvda_gz": {
+              "ne": 50137,
+              "en": 11514,
+              "hi": null
+            },
+            "web_total_gz_bytes": 788058,
+            "nvda_total_gz_bytes": 11514
+          },
+          "cold_start_web_gz_bytes": 5748278,
+          "claimed_incl_frontend_bytes": null
         },
         "latency": {
           "rtf": 0.0672,
@@ -473,7 +922,46 @@
           "fp16_bytes": 5195069,
           "mb": 4.848,
           "onnx_mb": 5.195,
-          "gguf_exact_mb": 4.848
+          "gguf_exact_mb": 4.848,
+          "model_weights_bytes": 4847552,
+          "synth_runtime_bytes": {
+            "web_wasm_bytes": 328028,
+            "web_wasm_gz_bytes": 116700,
+            "nvda_native_so_bytes": 141728,
+            "vocoder_os_text_bytes": 15642,
+            "vocoder_os_rodata_bytes": 496,
+            "vocoder_os_bss_bytes": 65604
+          },
+          "frontend_bytes": {
+            "required_languages": [
+              "ne",
+              "en"
+            ],
+            "web_raw": {
+              "ne": 119212,
+              "en": 788058,
+              "hi": null
+            },
+            "web_gz": {
+              "ne": 37588,
+              "en": 788058,
+              "hi": null
+            },
+            "nvda_raw": {
+              "ne": 156703,
+              "en": 33534,
+              "hi": null
+            },
+            "nvda_gz": {
+              "ne": 50137,
+              "en": 11514,
+              "hi": null
+            },
+            "web_total_gz_bytes": 825646,
+            "nvda_total_gz_bytes": 61651
+          },
+          "cold_start_web_gz_bytes": 5789898,
+          "claimed_incl_frontend_bytes": null
         },
         "latency": {
           "rtf": 0.052,
@@ -549,7 +1037,45 @@
           "fp16_bytes": 1100076,
           "mb": 1.063,
           "onnx_mb": 1.1,
-          "gguf_exact_mb": 1.063
+          "gguf_exact_mb": 1.063,
+          "model_weights_bytes": 1063360,
+          "synth_runtime_bytes": {
+            "web_wasm_bytes": 328028,
+            "web_wasm_gz_bytes": 116700,
+            "nvda_native_so_bytes": 141728,
+            "vocoder_os_text_bytes": 15642,
+            "vocoder_os_rodata_bytes": 496,
+            "vocoder_os_bss_bytes": 65604
+          },
+          "frontend_bytes": {
+            "required_languages": [
+              "ne"
+            ],
+            "web_raw": {
+              "ne": 119212,
+              "en": 788058,
+              "hi": null
+            },
+            "web_gz": {
+              "ne": 37588,
+              "en": 788058,
+              "hi": null
+            },
+            "nvda_raw": {
+              "ne": 156703,
+              "en": 33534,
+              "hi": null
+            },
+            "nvda_gz": {
+              "ne": 50137,
+              "en": 11514,
+              "hi": null
+            },
+            "web_total_gz_bytes": 37588,
+            "nvda_total_gz_bytes": 50137
+          },
+          "cold_start_web_gz_bytes": 1217648,
+          "claimed_incl_frontend_bytes": null
         },
         "latency": {
           "rtf": 0.0141,
@@ -610,7 +1136,46 @@
           "fp16_bytes": 1196946,
           "mb": 1.138,
           "onnx_mb": 1.197,
-          "gguf_exact_mb": 1.138
+          "gguf_exact_mb": 1.138,
+          "model_weights_bytes": 1138112,
+          "synth_runtime_bytes": {
+            "web_wasm_bytes": 328028,
+            "web_wasm_gz_bytes": 116700,
+            "nvda_native_so_bytes": 141728,
+            "vocoder_os_text_bytes": 15642,
+            "vocoder_os_rodata_bytes": 496,
+            "vocoder_os_bss_bytes": 65604
+          },
+          "frontend_bytes": {
+            "required_languages": [
+              "ne",
+              "en"
+            ],
+            "web_raw": {
+              "ne": 119212,
+              "en": 788058,
+              "hi": null
+            },
+            "web_gz": {
+              "ne": 37588,
+              "en": 788058,
+              "hi": null
+            },
+            "nvda_raw": {
+              "ne": 156703,
+              "en": 33534,
+              "hi": null
+            },
+            "nvda_gz": {
+              "ne": 50137,
+              "en": 11514,
+              "hi": null
+            },
+            "web_total_gz_bytes": 825646,
+            "nvda_total_gz_bytes": 61651
+          },
+          "cold_start_web_gz_bytes": 2080458,
+          "claimed_incl_frontend_bytes": null
         },
         "latency": {
           "rtf": 0.015,
@@ -687,7 +1252,45 @@
           "mb": 10.518,
           "onnx_mb": 10.109,
           "gguf_exact_mb": 10.518,
-          "gguf_f16_mb": 19.527
+          "gguf_f16_mb": 19.527,
+          "model_weights_bytes": 10517568,
+          "synth_runtime_bytes": {
+            "web_wasm_bytes": 238611,
+            "web_wasm_gz_bytes": 80999,
+            "nvda_native_so_bytes": null,
+            "vocoder_os_text_bytes": null,
+            "vocoder_os_rodata_bytes": null,
+            "vocoder_os_bss_bytes": null
+          },
+          "frontend_bytes": {
+            "required_languages": [
+              "ne"
+            ],
+            "web_raw": {
+              "ne": 119212,
+              "en": 788058,
+              "hi": null
+            },
+            "web_gz": {
+              "ne": 37588,
+              "en": 788058,
+              "hi": null
+            },
+            "nvda_raw": {
+              "ne": 156703,
+              "en": 33534,
+              "hi": null
+            },
+            "nvda_gz": {
+              "ne": 50137,
+              "en": 11514,
+              "hi": null
+            },
+            "web_total_gz_bytes": 37588,
+            "nvda_total_gz_bytes": 50137
+          },
+          "cold_start_web_gz_bytes": 10636155,
+          "claimed_incl_frontend_bytes": null
         },
         "latency": {
           "rtf": 0.1113,
@@ -752,7 +1355,45 @@
           "fp16_bytes": 236856,
           "mb": 0.211,
           "onnx_mb": 0.237,
-          "gguf_exact_mb": 0.211
+          "gguf_exact_mb": 0.211,
+          "model_weights_bytes": 210624,
+          "synth_runtime_bytes": {
+            "web_wasm_bytes": 328028,
+            "web_wasm_gz_bytes": 116700,
+            "nvda_native_so_bytes": 141728,
+            "vocoder_os_text_bytes": 15642,
+            "vocoder_os_rodata_bytes": 496,
+            "vocoder_os_bss_bytes": 65604
+          },
+          "frontend_bytes": {
+            "required_languages": [
+              "ne"
+            ],
+            "web_raw": {
+              "ne": 119212,
+              "en": 788058,
+              "hi": null
+            },
+            "web_gz": {
+              "ne": 37588,
+              "en": 788058,
+              "hi": null
+            },
+            "nvda_raw": {
+              "ne": 156703,
+              "en": 33534,
+              "hi": null
+            },
+            "nvda_gz": {
+              "ne": 50137,
+              "en": 11514,
+              "hi": null
+            },
+            "web_total_gz_bytes": 37588,
+            "nvda_total_gz_bytes": 50137
+          },
+          "cold_start_web_gz_bytes": 364912,
+          "claimed_incl_frontend_bytes": null
         },
         "latency": {
           "rtf": 0.0099,
@@ -813,7 +1454,45 @@
           "fp16_bytes": 56647,
           "mb": 0.055,
           "onnx_mb": 0.057,
-          "gguf_exact_mb": 0.055
+          "gguf_exact_mb": 0.055,
+          "model_weights_bytes": 55200,
+          "synth_runtime_bytes": {
+            "web_wasm_bytes": 328028,
+            "web_wasm_gz_bytes": 116700,
+            "nvda_native_so_bytes": 141728,
+            "vocoder_os_text_bytes": 15642,
+            "vocoder_os_rodata_bytes": 496,
+            "vocoder_os_bss_bytes": 65604
+          },
+          "frontend_bytes": {
+            "required_languages": [
+              "ne"
+            ],
+            "web_raw": {
+              "ne": 119212,
+              "en": 788058,
+              "hi": null
+            },
+            "web_gz": {
+              "ne": 37588,
+              "en": 788058,
+              "hi": null
+            },
+            "nvda_raw": {
+              "ne": 156703,
+              "en": 33534,
+              "hi": null
+            },
+            "nvda_gz": {
+              "ne": 50137,
+              "en": 11514,
+              "hi": null
+            },
+            "web_total_gz_bytes": 37588,
+            "nvda_total_gz_bytes": 50137
+          },
+          "cold_start_web_gz_bytes": 209488,
+          "claimed_incl_frontend_bytes": null
         },
         "latency": {
           "rtf": 0.0086,

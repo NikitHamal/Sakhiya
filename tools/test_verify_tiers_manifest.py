@@ -457,7 +457,64 @@ def main() -> int:
         f"Expected bilingual model diff without committed passing report to fail closed, got: {errs}"
     )
 
-    print("PASS: verify_tiers_manifest.py fail-closed accuracy, bilingual WER, and GGUF DSP gate tests succeeded.")
+    # 18. Split packaging: claiming 58.7 KB 'incl frontend' on sakhiya-2-femto must fail (> 1% over budget)
+    def _femto_fake_incl_frontend_field(d: dict) -> None:
+        _, mod = _find_model(d, "sakhiya-2-femto")
+        mod["size"]["claimed_incl_frontend_bytes"] = 58700
+
+    tmp = _make_temp_docs(_femto_fake_incl_frontend_field)
+    try:
+        errs = verify(tmp / "docs")
+        assert any("sakhiya-2-femto" in e and "> 1.0% CI limit" in e for e in errs), (
+            f"Expected 58.7 KB claimed_incl_frontend_bytes to fail 1% CI gate, got: {errs}"
+        )
+    finally:
+        shutil.rmtree(tmp)
+
+    def _femto_fake_incl_frontend_desc(d: dict) -> None:
+        leg, mod = _find_model(d, "sakhiya-2-femto")
+        new_desc = "The smallest Nepali voice we ship (58.7 KB incl frontend)."
+        leg["desc"] = new_desc
+        mod["desc"] = new_desc
+
+    tmp = _make_temp_docs(_femto_fake_incl_frontend_desc)
+    try:
+        errs = verify(tmp / "docs")
+        assert any("sakhiya-2-femto" in e and "desc 'incl frontend' claim" in e and "> 1.0% CI limit" in e for e in errs), (
+            f"Expected desc '58.7 KB incl frontend' claim to fail 1% CI gate, got: {errs}"
+        )
+    finally:
+        shutil.rmtree(tmp)
+
+    # 19. Split packaging: honest claimed_incl_frontend_bytes within 1% passes
+    def _femto_honest_budget(d: dict) -> None:
+        _, mod = _find_model(d, "sakhiya-2-femto")
+        actual = mod["size"]["cold_start_web_gz_bytes"]
+        mod["size"]["claimed_incl_frontend_bytes"] = actual
+
+    tmp = _make_temp_docs(_femto_honest_budget)
+    try:
+        errs = verify(tmp / "docs")
+        assert not errs, f"Expected honest claimed_incl_frontend_bytes == actual to pass, got: {errs}"
+    finally:
+        shutil.rmtree(tmp)
+
+    # 20. Split packaging: corrupted cold_start_web_gz_bytes or missing frontend_bytes must fail
+    def _corrupt_cold_start(d: dict) -> None:
+        leg, mod = _find_model(d, "sakhiya-2-femto")
+        mod["size"]["cold_start_web_gz_bytes"] = 58700
+        leg["cold_start_web_gz_bytes"] = 58700
+
+    tmp = _make_temp_docs(_corrupt_cold_start)
+    try:
+        errs = verify(tmp / "docs")
+        assert any("sakhiya-2-femto" in e and "cold_start_web_gz_bytes" in e for e in errs), (
+            f"Expected mismatched cold_start_web_gz_bytes to fail, got: {errs}"
+        )
+    finally:
+        shutil.rmtree(tmp)
+
+    print("PASS: verify_tiers_manifest.py fail-closed accuracy, bilingual WER, split packaging, and GGUF DSP gate tests succeeded.")
     return 0
 
 

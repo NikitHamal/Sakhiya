@@ -46,6 +46,47 @@
     "nullableNumber": {
       "type": ["number", "null"]
     },
+    "nullableInt": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "langByteMap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ne": { "$ref": "#/$defs/nullableInt" },
+        "en": { "$ref": "#/$defs/nullableInt" },
+        "hi": { "$ref": "#/$defs/nullableInt" }
+      }
+    },
+    "synthRuntimeBytes": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "web_wasm_bytes": { "$ref": "#/$defs/nullableInt" },
+        "web_wasm_gz_bytes": { "$ref": "#/$defs/nullableInt" },
+        "nvda_native_so_bytes": { "$ref": "#/$defs/nullableInt" },
+        "vocoder_os_text_bytes": { "$ref": "#/$defs/nullableInt" },
+        "vocoder_os_rodata_bytes": { "$ref": "#/$defs/nullableInt" },
+        "vocoder_os_bss_bytes": { "$ref": "#/$defs/nullableInt" }
+      }
+    },
+    "frontendBytes": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "required_languages": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["ne", "en", "hi"] }
+        },
+        "web_raw": { "$ref": "#/$defs/langByteMap" },
+        "web_gz": { "$ref": "#/$defs/langByteMap" },
+        "nvda_raw": { "$ref": "#/$defs/langByteMap" },
+        "nvda_gz": { "$ref": "#/$defs/langByteMap" },
+        "web_total_gz_bytes": { "$ref": "#/$defs/nullableInt" },
+        "nvda_total_gz_bytes": { "$ref": "#/$defs/nullableInt" }
+      }
+    },
     "gateStatus": {
       "type": "string",
       "enum": ["PASS", "FAIL", "SKIP"]
@@ -139,7 +180,12 @@
             "mb": { "type": "number", "minimum": 0 },
             "onnx_mb": { "type": ["number", "null"], "minimum": 0 },
             "gguf_exact_mb": { "type": ["number", "null"], "minimum": 0 },
-            "gguf_f16_mb": { "type": ["number", "null"], "minimum": 0 }
+            "gguf_f16_mb": { "type": ["number", "null"], "minimum": 0 },
+            "model_weights_bytes": { "type": ["integer", "null"], "minimum": 0 },
+            "synth_runtime_bytes": { "$ref": "#/$defs/synthRuntimeBytes" },
+            "frontend_bytes": { "$ref": "#/$defs/frontendBytes" },
+            "cold_start_web_gz_bytes": { "type": ["integer", "null"], "minimum": 0 },
+            "claimed_incl_frontend_bytes": { "type": ["integer", "null"], "minimum": 0 }
           }
         },
         "latency": {

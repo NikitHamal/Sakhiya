@@ -7,6 +7,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import re
 import struct
@@ -15,6 +16,185 @@ from pathlib import Path
 
 from manifest_v1 import REQUIRED_GATE_NAMES, validate_manifest
 from verify_bilingual_gate_report import verify_gate_report_file
+
+INCL_FRONTEND_TOLERANCE = 0.01  # 1% max overrun on any 'incl frontend' size claim
+INCL_FRONTEND_DESC_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(KB|KiB|MB|MiB|B)\s*(?:incl\.?|including)\s+frontend",
+    re.IGNORECASE,
+)
+LAYA_WEB_RUNTIME_FILES = (
+    "wasm/sakhiya_laya_wasm.wasm",
+    "wasm/sakhiya_laya_wasm.js",
+    "laya_sf.js",
+    "gguf_session.js",
+)
+VOCA_WEB_RUNTIME_FILES = (
+    "wasm/sakhiya_voca_wasm.wasm",
+    "wasm/sakhiya_voca_wasm.js",
+    "gguf_session.js",
+)
+WEB_FRONTEND_FILES: dict[str, tuple[str, ...]] = {
+    "ne": ("voca_frontend.js", "data/linguistic-rules.v1.json"),
+    "en": ("data/en_lexicon.v2.bin.gz",),
+}
+NVDA_FRONTEND_FILES: dict[str, tuple[str, ...]] = {
+    "ne": (
+        "text/__init__.py", "text/nepali.py", "text/numbers.py", "text/joints.py",
+        "text/names.py", "text/roman.py", "text/tidy.py", "data/names.tsv", "data/roman.tsv",
+    ),
+    "en": ("text/english.py", "data/neg_en_stems.txt"),
+}
+
+
+def _gz_size(path: Path) -> int:
+    raw = path.read_bytes()
+    if path.name.endswith(".gz"):
+        return len(raw)
+    return len(gzip.compress(raw, compresslevel=9, mtime=0))
+
+
+def _parse_desc_incl_frontend_bytes(desc: str) -> int | None:
+    m = INCL_FRONTEND_DESC_RE.search(desc or "")
+    if not m:
+        return None
+    val = float(m.group(1))
+    unit = m.group(2).lower()
+    mult = {
+        "b": 1,
+        "kb": 1000,
+        "kib": 1024,
+        "mb": 1_000_000,
+        "mib": 1024 * 1024,
+    }[unit]
+    return int(round(val * mult))
+
+
+def _verify_split_packaging(
+    mid: str,
+    m: dict,
+    leg: dict | None,
+    canonical_bytes: int,
+    docs_dir: Path,
+    errors: list[str],
+) -> None:
+    """Verify explicit model-weight, synth-runtime, and per-language frontend byte budgets."""
+    sz = m.get("size") or {}
+    art = m.get("artifacts") or {}
+    is_laya = isinstance(art.get("parts"), list) and bool(art.get("parts"))
+    desc = m.get("desc") or ""
+
+    weights_b = sz.get("model_weights_bytes")
+    if weights_b != canonical_bytes:
+        errors.append(f"{mid}: manifest size.model_weights_bytes ({weights_b}) != canonical model bytes ({canonical_bytes})")
+
+    sr = sz.get("synth_runtime_bytes")
+    fb = sz.get("frontend_bytes")
+    cold_start_b = sz.get("cold_start_web_gz_bytes")
+
+    if not isinstance(sr, dict):
+        errors.append(f"{mid}: manifest size.synth_runtime_bytes must be an object")
+        return
+    if not isinstance(fb, dict):
+        errors.append(f"{mid}: manifest size.frontend_bytes must be an object")
+        return
+
+    web_wasm_b = sr.get("web_wasm_bytes")
+    web_wasm_gz_b = sr.get("web_wasm_gz_bytes")
+    if web_wasm_b is None or web_wasm_b <= 0:
+        errors.append(f"{mid}: manifest size.synth_runtime_bytes.web_wasm_bytes must be > 0")
+    if web_wasm_gz_b is None or web_wasm_gz_b <= 0:
+        errors.append(f"{mid}: manifest size.synth_runtime_bytes.web_wasm_gz_bytes must be > 0")
+    if is_laya:
+        bss = sr.get("vocoder_os_bss_bytes")
+        if bss is None or bss < 65536:
+            errors.append(f"{mid}: manifest size.synth_runtime_bytes.vocoder_os_bss_bytes ({bss}) must be >= 65536")
+
+    # Verify against on-disk web runtime files when present in docs_dir
+    rt_files = LAYA_WEB_RUNTIME_FILES if is_laya else VOCA_WEB_RUNTIME_FILES
+    if all((docs_dir / rel).is_file() for rel in rt_files):
+        actual_rt_raw = sum((docs_dir / rel).stat().st_size for rel in rt_files)
+        actual_rt_gz = sum(_gz_size(docs_dir / rel) for rel in rt_files)
+        if web_wasm_b != actual_rt_raw:
+            errors.append(f"{mid}: synth_runtime_bytes.web_wasm_bytes ({web_wasm_b}) != on-disk ({actual_rt_raw})")
+        if web_wasm_gz_b != actual_rt_gz:
+            errors.append(f"{mid}: synth_runtime_bytes.web_wasm_gz_bytes ({web_wasm_gz_b}) != on-disk ({actual_rt_gz})")
+
+    req_langs = fb.get("required_languages") or []
+    web_raw = fb.get("web_raw") or {}
+    web_gz = fb.get("web_gz") or {}
+    nvda_raw = fb.get("nvda_raw") or {}
+    nvda_gz = fb.get("nvda_gz") or {}
+    web_total_gz = fb.get("web_total_gz_bytes")
+    nvda_total_gz = fb.get("nvda_total_gz_bytes")
+
+    if not req_langs:
+        errors.append(f"{mid}: frontend_bytes.required_languages must be non-empty")
+    else:
+        missing_lang_gz = [l for l in req_langs if web_gz.get(l) is None]
+        if missing_lang_gz:
+            errors.append(f"{mid}: frontend_bytes.web_gz missing non-null byte budget for required languages {missing_lang_gz}")
+        else:
+            expected_web_fe_gz = sum(int(web_gz[l]) for l in req_langs)
+            if web_total_gz != expected_web_fe_gz:
+                errors.append(f"{mid}: frontend_bytes.web_total_gz_bytes ({web_total_gz}) != sum(web_gz[req]) ({expected_web_fe_gz})")
+        missing_nvda_gz = [l for l in req_langs if nvda_gz.get(l) is None]
+        if missing_nvda_gz:
+            errors.append(f"{mid}: frontend_bytes.nvda_gz missing non-null byte budget for required languages {missing_nvda_gz}")
+        else:
+            expected_nvda_fe_gz = sum(int(nvda_gz[l]) for l in req_langs)
+            if nvda_total_gz != expected_nvda_fe_gz:
+                errors.append(f"{mid}: frontend_bytes.nvda_total_gz_bytes ({nvda_total_gz}) != sum(nvda_gz[req]) ({expected_nvda_fe_gz})")
+
+    # Verify against on-disk web frontend files when present
+    for lang, rels in WEB_FRONTEND_FILES.items():
+        if all((docs_dir / rel).is_file() for rel in rels):
+            exp_raw = sum((docs_dir / rel).stat().st_size for rel in rels)
+            exp_gz = sum(_gz_size(docs_dir / rel) for rel in rels)
+            if web_raw.get(lang) != exp_raw:
+                errors.append(f"{mid}: frontend_bytes.web_raw.{lang} ({web_raw.get(lang)}) != on-disk ({exp_raw})")
+            if web_gz.get(lang) != exp_gz:
+                errors.append(f"{mid}: frontend_bytes.web_gz.{lang} ({web_gz.get(lang)}) != on-disk ({exp_gz})")
+
+    # Verify against on-disk NVDA frontend files when present
+    nvda_root = docs_dir.parent / "nvda" / "addon" / "synthDrivers" / "sakhiya"
+    for lang, rels in NVDA_FRONTEND_FILES.items():
+        if all((nvda_root / rel).is_file() for rel in rels):
+            exp_raw = sum((nvda_root / rel).stat().st_size for rel in rels)
+            exp_gz = sum(_gz_size(nvda_root / rel) for rel in rels)
+            if nvda_raw.get(lang) != exp_raw:
+                errors.append(f"{mid}: frontend_bytes.nvda_raw.{lang} ({nvda_raw.get(lang)}) != on-disk ({exp_raw})")
+            if nvda_gz.get(lang) != exp_gz:
+                errors.append(f"{mid}: frontend_bytes.nvda_gz.{lang} ({nvda_gz.get(lang)}) != on-disk ({exp_gz})")
+
+    if weights_b is not None and web_wasm_gz_b is not None and web_total_gz is not None:
+        expected_cold_start = int(weights_b) + int(web_wasm_gz_b) + int(web_total_gz)
+        if cold_start_b != expected_cold_start:
+            errors.append(
+                f"{mid}: size.cold_start_web_gz_bytes ({cold_start_b}) != "
+                f"weights + synth_runtime + frontend ({expected_cold_start})"
+            )
+
+    if leg is not None:
+        if leg.get("model_weights_bytes") != weights_b:
+            errors.append(f"{mid}: legacy tiers[].model_weights_bytes ({leg.get('model_weights_bytes')}) != {weights_b}")
+        if leg.get("cold_start_web_gz_bytes") != cold_start_b:
+            errors.append(f"{mid}: legacy tiers[].cold_start_web_gz_bytes ({leg.get('cold_start_web_gz_bytes')}) != {cold_start_b}")
+
+    # Enforce 1% budget gate on any 'incl frontend' size claim
+    claimed_field = sz.get("claimed_incl_frontend_bytes")
+    claimed_desc = _parse_desc_incl_frontend_bytes(desc)
+    for source_label, claimed in (
+        ("size.claimed_incl_frontend_bytes", claimed_field),
+        ("desc 'incl frontend' claim", claimed_desc),
+    ):
+        if claimed is not None and cold_start_b is not None:
+            max_allowed = claimed * (1.0 + INCL_FRONTEND_TOLERANCE)
+            if cold_start_b > max_allowed:
+                over_pct = ((cold_start_b - claimed) / max(claimed, 1)) * 100.0
+                errors.append(
+                    f"{mid}: {source_label} declares {claimed} B, but actual cold-start bytes "
+                    f"({cold_start_b} B) exceed budget by {over_pct:.1f}% (> 1.0% CI limit)"
+                )
 
 GGUF_MAGIC = 0x46554747
 GGML_TYPE_Q8_0 = 8
@@ -440,6 +620,7 @@ def verify(docs_dir: Path) -> list[str]:
             continue
 
         canonical_sizes.append(canonical_bytes)
+        _verify_split_packaging(mid, m, leg, canonical_bytes, docs_dir, errors)
 
         # Verify manifest_v1 desc agrees with size.mb and legacy tiers[].desc
         desc = m.get("desc") or ""

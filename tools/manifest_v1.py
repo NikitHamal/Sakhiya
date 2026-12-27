@@ -41,7 +41,18 @@ ALLOWED_RELEASE_GATES_KEYS = {
 }
 ALLOWED_SIZE_KEYS = {
     "bytes", "int8_bytes", "fp16_bytes", "mb", "onnx_mb", "gguf_exact_mb", "gguf_f16_mb",
+    "model_weights_bytes", "synth_runtime_bytes", "frontend_bytes",
+    "cold_start_web_gz_bytes", "claimed_incl_frontend_bytes",
 }
+ALLOWED_SYNTH_RUNTIME_KEYS = {
+    "web_wasm_bytes", "web_wasm_gz_bytes", "nvda_native_so_bytes",
+    "vocoder_os_text_bytes", "vocoder_os_rodata_bytes", "vocoder_os_bss_bytes",
+}
+ALLOWED_FRONTEND_BYTES_KEYS = {
+    "required_languages", "web_raw", "web_gz", "nvda_raw", "nvda_gz",
+    "web_total_gz_bytes", "nvda_total_gz_bytes",
+}
+VALID_FRONTEND_LANGS = ("ne", "en", "hi")
 ALLOWED_LATENCY_KEYS = {"rtf", "rtf_onnx", "rtf_ggml_mt"}
 ALLOWED_METRICS_KEYS = {
     "wer", "wer_all", "cer", "utmos", "ne_pcer", "sa_pcer",
@@ -360,12 +371,50 @@ def validate_manifest(doc: Any) -> list[str]:
                 errors.append(f"{pfx}.size has unexpected keys: {sorted(extra_sz)}")
             if not _is_num(sz.get("mb")) or sz["mb"] < 0:
                 errors.append(f"{pfx}.size.mb must be a non-negative number")
-            for k in ("bytes", "int8_bytes", "fp16_bytes"):
+            for k in ("bytes", "int8_bytes", "fp16_bytes", "model_weights_bytes", "cold_start_web_gz_bytes", "claimed_incl_frontend_bytes"):
                 if k in sz and sz[k] is not None and (not _is_int(sz[k]) or sz[k] < 0):
                     errors.append(f"{pfx}.size.{k} must be a non-negative integer or null")
             for k in ("onnx_mb", "gguf_exact_mb", "gguf_f16_mb"):
                 if k in sz and sz[k] is not None and (not _is_num(sz[k]) or sz[k] < 0):
                     errors.append(f"{pfx}.size.{k} must be a non-negative number or null")
+            if "synth_runtime_bytes" in sz and sz["synth_runtime_bytes"] is not None:
+                sr = sz["synth_runtime_bytes"]
+                if not isinstance(sr, dict):
+                    errors.append(f"{pfx}.size.synth_runtime_bytes must be an object or null")
+                else:
+                    extra_sr = set(sr.keys()) - ALLOWED_SYNTH_RUNTIME_KEYS
+                    if extra_sr:
+                        errors.append(f"{pfx}.size.synth_runtime_bytes has unexpected keys: {sorted(extra_sr)}")
+                    for k, v in sr.items():
+                        if v is not None and (not _is_int(v) or v < 0):
+                            errors.append(f"{pfx}.size.synth_runtime_bytes.{k} must be a non-negative integer or null")
+            if "frontend_bytes" in sz and sz["frontend_bytes"] is not None:
+                fb = sz["frontend_bytes"]
+                if not isinstance(fb, dict):
+                    errors.append(f"{pfx}.size.frontend_bytes must be an object or null")
+                else:
+                    extra_fb = set(fb.keys()) - ALLOWED_FRONTEND_BYTES_KEYS
+                    if extra_fb:
+                        errors.append(f"{pfx}.size.frontend_bytes has unexpected keys: {sorted(extra_fb)}")
+                    if "required_languages" in fb:
+                        rl = fb["required_languages"]
+                        if not isinstance(rl, list) or not all(isinstance(lang, str) and lang in VALID_FRONTEND_LANGS for lang in rl):
+                            errors.append(f"{pfx}.size.frontend_bytes.required_languages must be a list of {VALID_FRONTEND_LANGS}")
+                    for map_key in ("web_raw", "web_gz", "nvda_raw", "nvda_gz"):
+                        if map_key in fb:
+                            lm = fb[map_key]
+                            if not isinstance(lm, dict):
+                                errors.append(f"{pfx}.size.frontend_bytes.{map_key} must be an object")
+                            else:
+                                extra_lang = set(lm.keys()) - set(VALID_FRONTEND_LANGS)
+                                if extra_lang:
+                                    errors.append(f"{pfx}.size.frontend_bytes.{map_key} has unexpected keys: {sorted(extra_lang)}")
+                                for lk, lv in lm.items():
+                                    if lv is not None and (not _is_int(lv) or lv < 0):
+                                        errors.append(f"{pfx}.size.frontend_bytes.{map_key}.{lk} must be a non-negative integer or null")
+                    for tot_key in ("web_total_gz_bytes", "nvda_total_gz_bytes"):
+                        if tot_key in fb and fb[tot_key] is not None and (not _is_int(fb[tot_key]) or fb[tot_key] < 0):
+                            errors.append(f"{pfx}.size.frontend_bytes.{tot_key} must be a non-negative integer or null")
 
         if "latency" in entry:
             lat = entry["latency"]

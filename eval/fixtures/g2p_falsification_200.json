@@ -1,0 +1,1012 @@
+{
+  "schema_version": "g2p-falsification.v1",
+  "description": "200-word G2P falsification test: 100 irregular English words (<=15% error) and 100 Nepali/Hindi schwa-contrast words (>=95% schwa-deletion accuracy).",
+  "thresholds": {
+    "english_max_error_rate": 0.15,
+    "schwa_min_accuracy": 0.95
+  },
+  "english_irregular": [
+    {
+      "word": "colonel",
+      "expected_ipa": "k ɜː n əl"
+    },
+    {
+      "word": "queue",
+      "expected_ipa": "k j uː"
+    },
+    {
+      "word": "rough",
+      "expected_ipa": "ɹ ʌ f"
+    },
+    {
+      "word": "through",
+      "expected_ipa": "θ ɹ uː"
+    },
+    {
+      "word": "though",
+      "expected_ipa": "ð oʊ"
+    },
+    {
+      "word": "button",
+      "expected_ipa": "b ʌ t ə n"
+    },
+    {
+      "word": "menu",
+      "expected_ipa": "m ɛ n j uː"
+    },
+    {
+      "word": "choir",
+      "expected_ipa": "k w aɪɚ"
+    },
+    {
+      "word": "island",
+      "expected_ipa": "aɪ l ə n d"
+    },
+    {
+      "word": "subtle",
+      "expected_ipa": "s ʌ t əl"
+    },
+    {
+      "word": "debt",
+      "expected_ipa": "d ɛ t"
+    },
+    {
+      "word": "receipt",
+      "expected_ipa": "ɹ ɪ s iː t"
+    },
+    {
+      "word": "yacht",
+      "expected_ipa": "j ɑː t"
+    },
+    {
+      "word": "gauge",
+      "expected_ipa": "ɡ eɪ dʒ"
+    },
+    {
+      "word": "chaos",
+      "expected_ipa": "k eɪ ɑː s"
+    },
+    {
+      "word": "ache",
+      "expected_ipa": "eɪ k"
+    },
+    {
+      "word": "epitome",
+      "expected_ipa": "ɪ p ɪ t ə m i"
+    },
+    {
+      "word": "hyperbole",
+      "expected_ipa": "h aɪ p ɜː b ə l iː"
+    },
+    {
+      "word": "draught",
+      "expected_ipa": "d ɹ æ f t"
+    },
+    {
+      "word": "bologna",
+      "expected_ipa": "b ə l oʊ n i"
+    },
+    {
+      "word": "pharaoh",
+      "expected_ipa": "f ɛɹ oʊ"
+    },
+    {
+      "word": "rendezvous",
+      "expected_ipa": "ɹ ɑː n d ɪ v uː"
+    },
+    {
+      "word": "entrepreneur",
+      "expected_ipa": "ɑː n t ɹ ə p ɹ ə n ɜː"
+    },
+    {
+      "word": "bourgeois",
+      "expected_ipa": "b ʊɹ ʒ w ɑː"
+    },
+    {
+      "word": "lieutenant",
+      "expected_ipa": "l uː t ɛ n ə n t"
+    },
+    {
+      "word": "wednesday",
+      "expected_ipa": "w ɛ n z d i"
+    },
+    {
+      "word": "february",
+      "expected_ipa": "f ɛ b j ə w ɛɹ i"
+    },
+    {
+      "word": "salmon",
+      "expected_ipa": "s æ m ə n"
+    },
+    {
+      "word": "almond",
+      "expected_ipa": "ɑː m ə n d"
+    },
+    {
+      "word": "plumber",
+      "expected_ipa": "p l ʌ m ɚ"
+    },
+    {
+      "word": "comb",
+      "expected_ipa": "k oʊ m"
+    },
+    {
+      "word": "lamb",
+      "expected_ipa": "l æ m"
+    },
+    {
+      "word": "knife",
+      "expected_ipa": "n aɪ f"
+    },
+    {
+      "word": "knight",
+      "expected_ipa": "n aɪ t"
+    },
+    {
+      "word": "gnome",
+      "expected_ipa": "n oʊ m"
+    },
+    {
+      "word": "pneumonia",
+      "expected_ipa": "n uː m oʊ n j ə"
+    },
+    {
+      "word": "psychology",
+      "expected_ipa": "s aɪ k ɑː l ə dʒ i"
+    },
+    {
+      "word": "tsunami",
+      "expected_ipa": "t s uː n ɑː m i"
+    },
+    {
+      "word": "answer",
+      "expected_ipa": "æ n s ɚ"
+    },
+    {
+      "word": "sword",
+      "expected_ipa": "s ɔːɹ d"
+    },
+    {
+      "word": "iron",
+      "expected_ipa": "aɪɚ n"
+    },
+    {
+      "word": "women",
+      "expected_ipa": "w ɪ m ə n"
+    },
+    {
+      "word": "busy",
+      "expected_ipa": "b ɪ z i"
+    },
+    {
+      "word": "bury",
+      "expected_ipa": "b ɛɹ i"
+    },
+    {
+      "word": "said",
+      "expected_ipa": "s ɛ d"
+    },
+    {
+      "word": "says",
+      "expected_ipa": "s ɛ z"
+    },
+    {
+      "word": "one",
+      "expected_ipa": "w ʌ n"
+    },
+    {
+      "word": "once",
+      "expected_ipa": "w ʌ n s"
+    },
+    {
+      "word": "two",
+      "expected_ipa": "t uː"
+    },
+    {
+      "word": "eight",
+      "expected_ipa": "eɪ t"
+    },
+    {
+      "word": "height",
+      "expected_ipa": "h aɪ t"
+    },
+    {
+      "word": "weight",
+      "expected_ipa": "w eɪ t"
+    },
+    {
+      "word": "heart",
+      "expected_ipa": "h ɑːɹ t"
+    },
+    {
+      "word": "heard",
+      "expected_ipa": "h ɜː d"
+    },
+    {
+      "word": "blood",
+      "expected_ipa": "b l ʌ d"
+    },
+    {
+      "word": "flood",
+      "expected_ipa": "f l ʌ d"
+    },
+    {
+      "word": "door",
+      "expected_ipa": "d ɔːɹ"
+    },
+    {
+      "word": "floor",
+      "expected_ipa": "f l ɔːɹ"
+    },
+    {
+      "word": "sew",
+      "expected_ipa": "s oʊ"
+    },
+    {
+      "word": "move",
+      "expected_ipa": "m uː v"
+    },
+    {
+      "word": "prove",
+      "expected_ipa": "p ɹ uː v"
+    },
+    {
+      "word": "love",
+      "expected_ipa": "l ʌ v"
+    },
+    {
+      "word": "glove",
+      "expected_ipa": "ɡ l ʌ v"
+    },
+    {
+      "word": "shoe",
+      "expected_ipa": "ʃ uː"
+    },
+    {
+      "word": "canoe",
+      "expected_ipa": "k ə n uː"
+    },
+    {
+      "word": "ocean",
+      "expected_ipa": "oʊ ʃ ə n"
+    },
+    {
+      "word": "sugar",
+      "expected_ipa": "ʃ ʊ ɡ ɚ"
+    },
+    {
+      "word": "sure",
+      "expected_ipa": "ʃ ʊɹ"
+    },
+    {
+      "word": "machine",
+      "expected_ipa": "m ə ʃ iː n"
+    },
+    {
+      "word": "chef",
+      "expected_ipa": "ʃ ɛ f"
+    },
+    {
+      "word": "chalet",
+      "expected_ipa": "ʃ æ l eɪ"
+    },
+    {
+      "word": "ballet",
+      "expected_ipa": "b æ l eɪ"
+    },
+    {
+      "word": "buffet",
+      "expected_ipa": "b ʌ f ə t"
+    },
+    {
+      "word": "crochet",
+      "expected_ipa": "k ɹ oʊ ʃ eɪ"
+    },
+    {
+      "word": "debris",
+      "expected_ipa": "d ə b ɹ iː"
+    },
+    {
+      "word": "corps",
+      "expected_ipa": "k ɔːɹ"
+    },
+    {
+      "word": "depot",
+      "expected_ipa": "d iː p oʊ"
+    },
+    {
+      "word": "faux",
+      "expected_ipa": "f oʊ"
+    },
+    {
+      "word": "genre",
+      "expected_ipa": "ʒ ɑː n ɹ ə"
+    },
+    {
+      "word": "memoir",
+      "expected_ipa": "m ɛ m w ɑːɹ"
+    },
+    {
+      "word": "mirage",
+      "expected_ipa": "m ɚ ɑː ʒ"
+    },
+    {
+      "word": "niche",
+      "expected_ipa": "n ɪ tʃ"
+    },
+    {
+      "word": "naive",
+      "expected_ipa": "n aɪ iː v"
+    },
+    {
+      "word": "quiche",
+      "expected_ipa": "k iː ʃ"
+    },
+    {
+      "word": "regime",
+      "expected_ipa": "ɹ ə ʒ iː m"
+    },
+    {
+      "word": "sabotage",
+      "expected_ipa": "s æ b ə t ɑː ʒ"
+    },
+    {
+      "word": "silhouette",
+      "expected_ipa": "s ɪ l ə w ɛ t"
+    },
+    {
+      "word": "souvenir",
+      "expected_ipa": "s uː v ə n ɪɹ"
+    },
+    {
+      "word": "suite",
+      "expected_ipa": "s w iː t"
+    },
+    {
+      "word": "tongue",
+      "expected_ipa": "t ʌ ŋ"
+    },
+    {
+      "word": "plague",
+      "expected_ipa": "p l eɪ ɡ"
+    },
+    {
+      "word": "vague",
+      "expected_ipa": "v eɪ ɡ"
+    },
+    {
+      "word": "league",
+      "expected_ipa": "l iː ɡ"
+    },
+    {
+      "word": "fatigue",
+      "expected_ipa": "f ə t iː ɡ"
+    },
+    {
+      "word": "antique",
+      "expected_ipa": "æ n t iː k"
+    },
+    {
+      "word": "unique",
+      "expected_ipa": "j uː n iː k"
+    },
+    {
+      "word": "technique",
+      "expected_ipa": "t ɛ k n iː k"
+    },
+    {
+      "word": "biscuit",
+      "expected_ipa": "b ɪ s k ə t"
+    },
+    {
+      "word": "circuit",
+      "expected_ipa": "s ɜː k ə t"
+    },
+    {
+      "word": "enough",
+      "expected_ipa": "ɪ n ʌ f"
+    }
+  ],
+  "schwa_contrast": [
+    {
+      "word": "आज",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "बाट",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "सँग",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "तल",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "तर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "तिर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "जब",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "तब",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "अब",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "अझ",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "समुदाय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "पर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "सुख",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "दुख",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "बाहिर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "भित्र",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "हेर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "गर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "भन",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "सुन",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "पढ",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "लेख",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "राख",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "छैन",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "होइन",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "सय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "समय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "निर्णय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "उपाय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "बिहान",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "महोदय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "परिचय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "हृदय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "न्याय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "अध्याय",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "गर्छ",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "आउँछ",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "खान",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "जान",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "गरेर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": true
+    },
+    {
+      "word": "घर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "नेपाल",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "कमल",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "किताब",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "बाजार",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "नमक",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "सडक",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "सहर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "खबर",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "मकान",
+      "lang": "ne",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "आज",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "जब",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "तब",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "अब",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "तर",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "तल",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "पर",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "सुख",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "दुख",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "बाहिर",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "भित्र",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "समय",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "सय",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "उपाय",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "परिचय",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "हृदय",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "न्याय",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "अध्याय",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "समुदाय",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "महोदय",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "गर",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "भन",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "सुन",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "पढ",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "लेख",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "कमल",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "नमक",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "सड़क",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "किताब",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "बाजार",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "मकान",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "दुकान",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "सवाल",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "जवाब",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "समाज",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "विचार",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "अधिक",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "नजर",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "शहर",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "खबर",
+      "lang": "hi",
+      "check": "final_schwa",
+      "expect_final_schwa": false
+    },
+    {
+      "word": "लड़का",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    },
+    {
+      "word": "कपड़ा",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    },
+    {
+      "word": "मछली",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    },
+    {
+      "word": "आदमी",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    },
+    {
+      "word": "असली",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    },
+    {
+      "word": "नकली",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    },
+    {
+      "word": "बिजली",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    },
+    {
+      "word": "नौकरी",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    },
+    {
+      "word": "गमला",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    },
+    {
+      "word": "तबला",
+      "lang": "hi",
+      "check": "medial_schwa_deleted",
+      "expect_medial_schwa": false
+    }
+  ]
+}

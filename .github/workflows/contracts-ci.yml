@@ -28,6 +28,10 @@ jobs:
         run: python3 tools/verify_tiers_manifest.py
       - name: Run manifest accuracy gate regression tests
         run: python3 tools/test_verify_tiers_manifest.py
+      - name: Run offline cold-start byte audit, G2P falsification, and C99 audio forensics
+        run: python3 tools/cold_start_byte_audit.py --mode ci
+      - name: Run cold-start byte audit regression tests
+        run: python3 tools/test_cold_start_byte_audit.py
       - name: Enforce passing five-gate report on bilingual checkpoint updates
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
