@@ -10,6 +10,7 @@
 <meta property="og:description" content="Nine small Nepali and English voices, 55 KB to 10.5 MB. Runs on the device, nothing is uploaded.">
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<script src="coi-serviceworker.js"></script>
 <script src="styles/theme.js?v=130"></script>
 <link rel="icon" href="styles/mark.svg">
 <link rel="stylesheet" href="m3e.css?v=130">
@@ -51,6 +52,8 @@
             </div>
           </details>
         </div>
+        <button type="button" id="importFile" class="btn xs quiet" aria-label="Import text or Markdown file" title="Import .txt or .md file"><span class="ms i-upload_file" aria-hidden="true"></span>Import</button>
+        <input type="file" id="importFileInput" class="sr-only" accept=".txt,.md,.markdown,text/plain,text/markdown" aria-label="Import local text or Markdown file" tabindex="-1">
         <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
           <div class="pop" id="presets"></div>
         </details>
@@ -66,7 +69,7 @@
         <button class="btn xs tonal" id="switchNeVoice" type="button">Switch to Nepali voice</button>
         <button class="btn xs" id="tryEnExample" type="button">Try English example</button>
       </div>
-      <p id="msg" role="status"></p>
+      <p id="msg" role="status" aria-live="polite"></p>
       <div class="transport">
         <button type="button" class="btn md filled" id="go" title="Ctrl + Enter"><span class="ms i-play_arrow" aria-hidden="true"></span><span id="golbl">Speak</span></button>
         <div class="state-line" aria-live="polite">
@@ -81,7 +84,7 @@
           <button class="icon-btn tonal" id="playerReplay" type="button" aria-label="Replay" title="Replay"><span class="ms i-restart_alt" aria-hidden="true"></span></button>
           <div class="seek">
             <m3-wave id="playerWave" seek></m3-wave>
-            <input id="playerScrub" type="range" min="0" max="1000" value="0" step="1" aria-label="Audio progress">
+            <input id="playerScrub" type="range" min="0" max="1000" value="0" step="50" aria-label="Audio progress" aria-valuetext="0:00 of 0:00">
           </div>
           <span class="time" id="playerTime">0:00 / 0:00</span>
         </div>
@@ -153,10 +156,15 @@
           </div>
         </form>
         <p class="small muted" id="dictNotice" role="status" aria-live="polite" hidden></p>
-        <div id="dictList" class="joined" aria-live="polite"></div>
+        <div id="dictList" class="joined"></div>
         <div class="title-row" id="dictFooter">
           <span class="small muted grow" id="dictUsage">0 active rules</span>
           <button type="button" class="btn xs" id="clearDict" hidden>Clear all</button>
+          <div class="dict-confirm" id="clearDictConfirm" role="group" aria-label="Confirm clearing dictionary" hidden>
+            <span class="small muted" id="clearDictPrompt">Clear all rules?</span>
+            <button type="button" class="btn xs filled" id="confirmClearDict">Confirm</button>
+            <button type="button" class="btn xs quiet" id="cancelClearDict">Cancel</button>
+          </div>
         </div>
       </div>
       <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
@@ -172,6 +180,7 @@
           </div>
         </div>
       </div>
+      <div id="dictStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
       <div id="historyStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     </aside>
   </div>

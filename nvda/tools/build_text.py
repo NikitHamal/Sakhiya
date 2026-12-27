@@ -52,12 +52,45 @@ import unicodedata
     print("nepali.py", len(body), "characters,", len(extra), "words from the website,", len(rows), "roman words")
 
 
+_BI81_TO_EN76 = {
+    "t̪": "t", "d̪": "d", "g": "ɡ", "r": "ɾ",
+    "ɑ": "ɑː", "u": "uː", "o": "oː", "ɜ": "ɜː",
+}
+_RAW_EN_LEX_OVERRIDES = ("putting", "kinda", "mic", "tissue", "ma")
+
+
+def _extract_js_object(js, const_name):
+    marker = f"const {const_name} = "
+    raw = js[js.index(marker) + len(marker):]
+    raw = raw[: raw.index("};") + 1]
+    return json.loads(subprocess.check_output(["node", "-e", f"console.log(JSON.stringify({raw}))"]))
+
+
+def _bi81_spec_to_en76(spec):
+    toks = spec.split()
+    out = []
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        st = t[0] if t[:1] in ("ˈ", "ˌ") else ""
+        ph = t.lstrip("ˈˌ")
+        if ph == "ɜ" and i + 1 < len(toks) and toks[i + 1].lstrip("ˈˌ") == "ɹ":
+            out.append(st + "ɜː")
+            i += 2
+            continue
+        out.append(st + _BI81_TO_EN76.get(ph, ph))
+        i += 1
+    return " ".join(out)
+
+
 def english():
     symbols = json.loads((DOCS / "models/sakhiya-laya-en/config.json").read_text(encoding="utf-8"))["symbols"]
     js = (DOCS / "voca_frontend.js").read_text(encoding="utf-8")
-    raw = js[js.index("const RAW_EN76_LEX = ") + len("const RAW_EN76_LEX = "):]
-    raw = raw[: raw.index("};") + 1]
-    lex = json.loads(subprocess.check_output(["node", "-e", f"console.log(JSON.stringify({raw}))"]))
+    lex = _extract_js_object(js, "RAW_EN76_LEX")
+    raw_en_lex = _extract_js_object(js, "RAW_EN_LEX")
+    for w in _RAW_EN_LEX_OVERRIDES:
+        if w in raw_en_lex and w not in lex:
+            lex[w] = _bi81_spec_to_en76(raw_en_lex[w])
     raw_bin = gzip.decompress((DOCS / "data/en_lexicon.v2.bin.gz").read_bytes())
     assert raw_bin.startswith(b"SLX1\n"), "en_lexicon.v2.bin.gz must be SLX1 format"
     for row in raw_bin[5:].splitlines():

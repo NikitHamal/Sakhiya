@@ -93,7 +93,7 @@ _DIGIT_RULES = [
     (re.compile(r"(?<![\d.,])'?([2-9]0)'?s\b"), lambda m: _many(int_words(int(m[1])))),
     (re.compile(r"(?<![\d.,])(1[1-9]\d\d|20\d\d)(?![.,]?\d)"), lambda m: year_words(int(m[1]))),
     (re.compile(r"(?<!\d)\+?(\d{9,})(?!\d)"), lambda m: digit_words(m[1])),
-    (re.compile(r"(\d+)\.(\d+)((?:\.\d+)+)"), lambda m: " point ".join(int_words(int(p)) if len(p) < 7 else digit_words(p) for p in m[0].split("."))),
+    (re.compile(r"([A-Za-z])?(\d+\.\d+(?:\.\d+)+)"), lambda m: (m[1] + " " if m[1] else "") + " point ".join(int_words(int(p)) if len(p) < 7 else digit_words(p) for p in m[2].split("."))),
     (re.compile(_NUM), lambda m: " " + number_words(m[0]) + " "),
     (re.compile(r" +(?=[,.;:?!](?:\s|$))"), lambda m: ""),
 ]
@@ -132,7 +132,20 @@ def _time(h, m, half):
 _PLAIN = str.maketrans({"\u2018": "'", "\u2019": "'", "\u02bc": "'", "\u201c": '"', "\u201d": '"', "\u2013": "–", "_": " "})
 _CAMEL = re.compile(r"(?<=[a-z]{2})(?=[A-Z][a-z])")
 _CAMEL_WORD = re.compile(r"[A-Za-z]*[a-z]{2}[A-Z][a-z][A-Za-z]*")
-_INNER_DOT = re.compile(r"(?<=[A-Za-z0-9])\.(?=[A-Za-z])|(?<=[A-Za-z])\.(?=\d)")
+_DOMAIN_OR_EXT = (
+    r"com|org|net|edu|gov|io|ai|co|app|dev|info|biz|tv|gg|xyz|np|uk|ca|au|de|fr|jp|cn|ru|ch|nl|se|eu|int|mil"
+    r"|tech|site|online|store|cloud|news|media|wiki"
+    r"|html?|txt|pdf|docx?|xlsx?|pptx?|csv|tsv|json|xml|ya?ml|toml|ini|cfg|conf|log|md|rtf|epub"
+    r"|jsx?|tsx?|mjs|cjs|py|cpp|hpp|cc|cs|java|kt|rs|go|rb|php|swift|sh|bat|ps1|sql|css|scss|less|vue|svelte|lua|pl"
+    r"|png|jpe?g|gif|svg|webp|ico|bmp|tiff?|mp3|mp4|wav|flac|ogg|webm|mkv|mov|avi|m4a"
+    r"|zip|gz|tar|tgz|rar|7z|iso|dmg|deb|rpm|msi|exe|dll|so|apk|ipa|wasm|onnx|gguf|bin|bak|tmp|env"
+)
+_INNER_DOT = re.compile(
+    r"(?<=[A-Za-z0-9])\.(?=(?:[A-Za-z0-9-]+\.)*(?:" + _DOMAIN_OR_EXT + r")(?![A-Za-z0-9]))"
+    r"|(?<=\bwww)\.(?=[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)"
+    r"|(?<=[A-Za-z])\.(?=\d)",
+    re.IGNORECASE,
+)
 
 _SIGN_WORDS = {
     "&": ("and", "र", "एन्ड"),
@@ -142,7 +155,6 @@ _SIGN_WORDS = {
     "×": ("times", "गुणा", "गुणा"),
 }
 _AMP_ENTITY = re.compile(r"&(?:amp|#38);", re.I)
-_SIGN_DOT = re.compile(r"(?<=[a-z0-9])\.(?=[a-z]{2,})")
 _SIGN_CHAR = re.compile(r"[&@+=×]")
 _SIGN_BEFORE = re.compile(r"[A-Za-z0-9\u0900-\u0963\u0966-\u097F)%]\s*$")
 _SIGN_AFTER = re.compile(r"^\s*[A-Za-z0-9\u0900-\u0963\u0966-\u097F(]")
@@ -153,7 +165,7 @@ _SIGN_NEAR_AFTER = re.compile(r"[A-Za-z\u0900-\u097F]")
 def spell_signs(text, nepali=False):
     """Expand &, @, +, =, × and domain dots matching docs/voca_frontend.js spellSigns()."""
     t = _AMP_ENTITY.sub("&", str(text or ""))
-    t = _SIGN_DOT.sub(" डट " if nepali else " dot ", t)
+    t = _INNER_DOT.sub(" डट " if nepali else " dot ", t)
 
     def _sub(m):
         c = m.group(0)
@@ -205,6 +217,7 @@ EXTRA = {k: _spec(v) for k, v in {
     "ctrl": "k ə n t ɹ ˈoʊ l", "esc": "ɪ s k ˈeɪ p", "btn": "b ˈʌ t ə n", "msg": "m ˈɛ s ɪ dʒ", "pgup": "p eɪ dʒ ˈʌ p", "pgdn": "p eɪ dʒ d ˈaʊ n",
     "read": "ɹ ˈiː d", "read2": "ɹ ˈɛ d", "use": "j ˈuː z", "use2": "j ˈuː s", "live": "l ˈaɪ v", "live2": "l ˈɪ v", "lead": "l ˈiː d", "wind": "w ˈɪ n d", "wind2": "w ˈaɪ n d",
     "http": "ˌeɪ tʃ t iː t iː p ˈiː", "gui": "dʒ iː j uː ˈaɪ", "exe": "ˌiː ɛ k s ˈiː", "docx": "d ˈɑː k ɛ k s", "xlsx": "ˌɛ k s ɛ l ɛ s ˈɛ k s",
+    "putting": "p ˈʊ t ɪ ŋ", "kinda": "k ˈaɪ n d ə", "mic": "m ˈaɪ k", "tissue": "t ˈɪ ʃ uː", "ma": "m ˈɑː",
 }.items()}
 # said as words even in capitals
 _CAPITAL_WORDS = frozenset("RAM ROM GIF JPEG NASA NATO WIFI UNESCO UNICEF COVID SIM PIN LAN WAN SAARC PABSON".split())
@@ -466,7 +479,7 @@ def phonemize(text):
 
 _TO_BI81 = {k: v.split() for k, v in {
     "<sp>": "|", "t": "t̪", "d": "d̪", "ɡ": "g", "ɾ": "r", "ʔ": "t̪",
-    "ɐ": "ʌ", "ɚ": "ə ɹ", "ᵻ": "ɪ", "iː": "i", "ɑː": "ɑ", "ɔː": "ɔ", "uː": "u", "ɜː": "ɜ ɹ",
+    "ɐ": "ʌ", "ɚ": "ə ɹ", "ᵻ": "ɪ", "iː": "i", "ɑː": "ɑ", "ɔː": "ɔ", "uː": "u", "ɜː": "ɜ ɹ", "ɜ": "ɜ ɹ",
     "iə": "ɪ ə", "oː": "o", "ɑːɹ": "ɑ ɹ", "ɔːɹ": "ɔ ɹ", "oːɹ": "o ɹ",
     "ɪɹ": "ɪ ɹ", "ɛɹ": "ɛ ɹ", "ʊɹ": "ʊ ɹ", "aɪɚ": "aɪ ə ɹ", "aɪə": "aɪ ə",
     "əl": "ə l", "n̩": "ə n", ":": ",", "—": ",", "…": ".",
@@ -482,6 +495,8 @@ def bi81_phones(seq):
         if phones[i + 1:i + 4] == ["ə", "n", "d"] and all(q == "<sp>" or q in PUNCTUATION for q in (phones[i], phones[i + 4])):
             p, s = "æ", 1
         mapped = _TO_BI81.get(p, [p])
+        if mapped and mapped[0] == "ɹ" and len(out) > 1 and out[-1][0] == "ɹ" and out[-2][0] == "ɜ":
+            continue  # deterrent: one r
         for k, q in enumerate(mapped):
             out.append((q, s if k == 0 else 0))
     return out

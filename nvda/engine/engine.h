@@ -56,7 +56,8 @@ typedef struct {
 	int clear;
 	float *stray, *stray_most; /* how far the phase strays, now and in the sub-frames around it, and by how much at each frequency */
 	int stray_at;
-	float soft_low[5], soft[2][5], soft_mem[3][2], soft_env, soft_cut; /* softer hisses */
+	float soft_low[5], soft[2][5], soft_mem[3][2], soft_env, soft_cut, soft_target; /* softer hisses */
+	int soft_n;
 	sk_fft fh, fn;
 	float *lift, *anti, *nlift, *rumble, *scratch;
 } sk_vocoder;
@@ -106,7 +107,8 @@ typedef struct {
 
 struct sk_voice {
 	volatile int cancel;
-	int ch, symbols, stresses, conv, dur_ch, dur_norm_first, comma_id, comma_min;
+	int ch, symbols, stresses, conv, dur_ch, dur_norm_first, comma_id, comma_min, chha_id, schwa_id;
+	float final_chha;
 	float *table, *tokens, *stress, *enc_voice, *dec_voice;
 	float *attack, *glide; /* only in some voices: how much softer the first frames of a sound with pitch are, and the weights that smooth the pitch */
 	stack enc, pros, aco;

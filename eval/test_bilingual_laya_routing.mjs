@@ -483,3 +483,74 @@ function makeBi79Config(biSyms, overrides = {}) {
 
   console.log('PASS: quotes, brackets, curly apostrophes and colons around English words succeeded.');
 }
+
+// 10. Devanagari digits and equidistant Latin/Devanagari tie-breaking in expandBiNumbers
+{
+  const { env } = await createEnv();
+  const biSyms = env.SK.BILINGUAL_SYMBOLS;
+  env.SK.setEnLexicon(new Uint8Array(zlib.gunzipSync(BI_LEX_GZ)));
+
+  // Devanagari digits after Latin words must expand in Nepali, never "one hundred"
+  const expDeva = env.SK.expandBiNumbers('delivery charge १०० रुपैयाँ', 'auto');
+  assert.ok(!/one hundred/i.test(expDeva), `Devanagari १०० must not expand in English: ${expDeva}`);
+  assert.ok(expDeva.includes('एक सय'), `Expected Nepali expansion for १००, got: ${expDeva}`);
+
+  // Equidistant ASCII digits between Latin and Devanagari currency/unit words must expand in Nepali
+  const expAscii = env.SK.expandBiNumbers('delivery charge 100 रुपैयाँ', 'auto');
+  assert.ok(!/one hundred/i.test(expAscii), `Equidistant 100 before रुपैयाँ must not expand in English: ${expAscii}`);
+  assert.ok(expAscii.includes('एक सय'), `Expected Nepali expansion for 100 रुपैयाँ, got: ${expAscii}`);
+
+  const expUnit = env.SK.expandBiNumbers('speed 60 किलोमिटर', 'auto');
+  assert.ok(!/sixty/i.test(expUnit), `Equidistant 60 before किलोमिटर must not expand in English: ${expUnit}`);
+
+  // English-only numeric contexts must remain English
+  assert.ok(/five hundred dollars/i.test(env.SK.expandBiNumbers('500 dollars', 'auto')));
+  assert.ok(/one hundred dollars/i.test(env.SK.expandBiNumbers('delivery charge 100 dollars', 'auto')));
+
+  // End-to-end bi79 phoneme check: "delivery charge १०० रुपैयाँ" has Nepali "एक सय", not English "hundred"
+  const syms = Array.from(env.SK.vocaSymbolsBi('delivery charge १०० रुपैयाँ', 'auto', biSyms).sym).join(' ');
+  assert.ok(syms.includes('e k | s ʌ j'), `Expected Nepali एक सय phonemes in ${syms}`);
+  assert.ok(!syms.includes('h ʌ n d̪ ɹ'), `Unexpected English hundred phonemes in ${syms}`);
+
+  console.log('PASS: Devanagari digit routing and equidistant bilingual number tie-breaker tests succeeded.');
+}
+
+// 11. Bilingual trailing "." injection applies only to lone words/letters, not multi-word chunks
+{
+  let activeCfg = null;
+  const { env, recorded } = await createEnv({
+    fetchHandler: async (url) => {
+      if (url.endsWith('config.json')) return { ok: true, json: async () => activeCfg };
+      if (url.endsWith('en_lexicon.v2.bin.gz')) {
+        return { ok: true, arrayBuffer: async () => BI_LEX_GZ.buffer.slice(BI_LEX_GZ.byteOffset, BI_LEX_GZ.byteOffset + BI_LEX_GZ.byteLength) };
+      }
+      return { ok: true, arrayBuffer: async () => new Uint8Array(8).buffer };
+    },
+  });
+  const biSyms = env.SK.BILINGUAL_SYMBOLS;
+  const dotId = biSyms.indexOf('.');
+  activeCfg = makeBi79Config(biSyms);
+  const sw = new env.SakhiyaWeb();
+  await sw.init('tiny', 'models/sakhiya-laya-bi/');
+
+  // Multi-word mid-sentence chunk without terminal punctuation must NOT append '.'
+  recorded.length = 0;
+  await sw.say('आजको मौसम', { eval_clean: false });
+  assert.equal(recorded.length, 1);
+  assert.notEqual(recorded[0].ids[recorded[0].ids.length - 2], dotId, 'Multi-word bilingual chunk must not inject trailing "."');
+
+  // Lone letter and lone English word MUST still append '.' in production mode, and NOT in eval_clean mode
+  for (const lone of ['क', 'home', 'A']) {
+    recorded.length = 0;
+    await sw.say(lone, { eval_clean: false });
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0].ids[recorded[0].ids.length - 2], dotId, `Lone word/letter ${lone} must still append trailing "."`);
+    recorded.length = 0;
+    await sw.say(lone, { eval_clean: true });
+    assert.equal(recorded.length, 1);
+    assert.notEqual(recorded[0].ids[recorded[0].ids.length - 2], dotId, `eval_clean must bypass trailing "." for ${lone}`);
+  }
+
+  console.log('PASS: bilingual single-word vs multi-word trailing full-stop guard tests succeeded.');
+}
+

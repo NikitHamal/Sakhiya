@@ -315,6 +315,10 @@ sk_voice *sk_load(const void *data, size_t size) {
 	v->comma_id = (int)cfg(&b, "comma_id");
 	v->comma_min = (int)cfg(&b, "comma_min_frames");
 	if (v->comma_min < 14) v->comma_min = 14;
+	v->chha_id = find(&b, "cfg.", "chha_id") ? (int)cfg(&b, "chha_id") : -1;
+	v->schwa_id = find(&b, "cfg.", "schwa_id") ? (int)cfg(&b, "schwa_id") : -1;
+	v->final_chha = find(&b, "cfg.", "final_chha") ? cfg(&b, "final_chha") : 0.86f;
+	if (!(v->final_chha > 0.0f)) v->final_chha = 0.86f;
 	v->dur_norm_first = cfg(&b, "dur_norm_first") > 0.5f;
 	sk_vocoder_cfg *c = &v->voc.c;
 	c->sr = (int)cfg(&b, "sample_rate");
@@ -752,6 +756,19 @@ int sk_start(sk_voice *v, const int32_t *ids, const int32_t *stress, int n, cons
 		}
 		dur[i] = fr;
 		T += fr;
+	}
+	if (p->hidden <= 0 && p->hidden_end <= 0 && v->chha_id >= 0 && v->chha_id < v->symbols && v->schwa_id >= 0 && v->schwa_id < v->symbols) {
+		/* a word-ending छ was recorded about 14% longer than other word endings, and it is in most Nepali sentences */
+		for (int i = 0; i + 1 < n; i++) {
+			if (ids[i] != v->chha_id || ids[i + 1] != v->schwa_id) continue;
+			if (i + 2 < n && ids[i + 2] >= 0 && ids[i + 2] < v->symbols && v->table[ids[i + 2] * 4] > 0.5f) continue;
+			for (int k = i; k <= i + 1; k++) {
+				int d = (int)floorf(dur[k] * v->final_chha + 0.5f);
+				if (d < 1) d = 1;
+				T += d - dur[k];
+				dur[k] = d;
+			}
+		}
 	}
 	if (T < 1 || T > 60000) return T < 1 ? 0 : -3;
 

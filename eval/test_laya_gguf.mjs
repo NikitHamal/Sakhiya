@@ -645,6 +645,65 @@ async function testWasmMasteringRoutingAndWorker() {
   assert.equal(jsClearCalls, 1, "Worker must fall back to JS clearSpeech when clear_speech_applied is false");
 }
 
+async function testMtWasmFallbackAndOrtWorkerThreads() {
+  // 1. MT WASM selected inside an isolated Web Worker; falls back to ST when MT load fails
+  const loadedMt = [];
+  const sbMt = makeSandbox({
+    crossOriginIsolated: true,
+    SharedArrayBuffer,
+    Atomics,
+    navigator: { hardwareConcurrency: 8 },
+    importScripts(u) {
+      loadedMt.push(String(u));
+      if (String(u).includes("sakhiya_laya_wasm_mt.js")) {
+        throw new Error("Simulated MT 404");
+      }
+      sbMt.SakhiyaLayaWasm = () => createWasmFactory()({ wasmBinary: WASM_BIN });
+    },
+  });
+  const sessFallback = await sbMt.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"], "https://example.org/wasm/");
+  assert.ok(loadedMt.some((u) => u.includes("sakhiya_laya_wasm_mt.js")), "Isolated worker must attempt MT WASM first");
+  assert.ok(loadedMt.some((u) => /sakhiya_laya_wasm(_relaxed)?\.js/.test(u)), "Failed MT load must fall back to ST WASM");
+  assert.equal(sessFallback.getThreads(), 1, "ST fallback must report 1 thread");
+  sessFallback.dispose();
+
+  // 2. Non-isolated worker skips MT WASM entirely
+  const loadedSt = [];
+  const sbSt = makeSandbox({
+    crossOriginIsolated: false,
+    SharedArrayBuffer,
+    Atomics,
+    navigator: { hardwareConcurrency: 8 },
+    importScripts(u) {
+      loadedSt.push(String(u));
+      sbSt.SakhiyaLayaWasm = () => createWasmFactory()({ wasmBinary: WASM_BIN });
+    },
+  });
+  const sessSt = await sbSt.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"], "https://example.org/wasm/");
+  assert.ok(!loadedSt.some((u) => u.includes("sakhiya_laya_wasm_mt.js")), "Non-isolated worker must not request MT WASM");
+  sessSt.dispose();
+
+  // 3. Web Worker ORT numThreads uses Math.min(4, hardwareConcurrency) when isolated, 1 otherwise
+  for (const [isolated, hc, expectedThreads] of [[true, 8, 4], [true, 2, 2], [false, 8, 1]]) {
+    const mockOrt = { env: { wasm: { numThreads: 0, wasmPaths: "" } } };
+    const sbOrt = makeSandbox({
+      crossOriginIsolated: isolated,
+      SharedArrayBuffer: isolated ? SharedArrayBuffer : undefined,
+      navigator: { hardwareConcurrency: hc },
+      importScripts() {},
+      ort: mockOrt,
+    });
+    vm.runInContext(TTS_SRC, sbOrt, { filename: "tts.js" });
+    const eng = new sbOrt.SakhiyaWeb();
+    await eng._ensureOrt();
+    assert.equal(
+      mockOrt.env.wasm.numThreads,
+      expectedThreads,
+      `Worker ORT numThreads mismatch for isolated=${isolated}, hc=${hc}`
+    );
+  }
+}
+
 await testAllTiersAndIsolation();
 await testValidationOomAndVersioning();
 await testEngineSelection();
@@ -653,4 +712,5 @@ await testTtsJsGgufFirstAndOnnxFallback();
 await testMasterAudioValidationAndOom();
 await testMasterAudioParityAndRtfGate();
 await testWasmMasteringRoutingAndWorker();
-console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), routing, and 1-thread RTF gate tests succeeded.`);
+await testMtWasmFallbackAndOrtWorkerThreads();
+console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), routing, MT/ST fallback, ORT worker threads, and 1-thread RTF gate tests succeeded.`);

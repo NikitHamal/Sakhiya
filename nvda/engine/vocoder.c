@@ -339,7 +339,8 @@ void sk_vocoder_start(sk_vocoder *v, int first, int frames, int lead, int trail,
 		v->stray_at = 0;
 	}
 	memset(v->soft_mem, 0, sizeof v->soft_mem);
-	v->soft_env = v->soft_cut = 0;
+	v->soft_env = v->soft_cut = v->soft_target = 0;
+	v->soft_n = 0;
 	ola_start(&v->har, v->total / c->hhop + 2, v->total);
 	ola_start(&v->noi, v->total / c->nhop + 2, v->total);
 	if (c->split_band) ola_start(&v->mix, v->total / c->hhop + 1, v->total);
@@ -642,22 +643,52 @@ static float clearer(sk_vocoder *v, float x) {
 	return loud < 1.0f ? y * sqrtf(loud * sqrtf(loud)) : y;
 }
 
-static float pass(const float *c, float *z, float x) {
-	float y = c[0] * x + z[0];
-	z[0] = c[1] * x - c[3] * y + z[1] + 1e-20f;
-	z[1] = c[2] * x - c[4] * y;
-	return y;
-}
-
 /* docs/tts.js _deess: while s and sh are loud, what is above 5 kHz is turned down, and the very top a little always */
-static float softer(sk_vocoder *v, float x) {
-	if (!v->stray) return x;
-	float low = pass(v->soft_low, v->soft_mem[2], x), high = x - low, p = high * high;
-	v->soft_env += (p > v->soft_env ? 0.0408105f : 0.00059506f) * (p - v->soft_env); /* up in 1 ms, down in 70 */
-	float db = 10.0f * log10f(v->soft_env + 1e-12f), cut = 0.45f / (1.0f + expf(-(db + 28.0f) / 4.0f));
-	v->soft_cut += 0.0309276f * (cut - v->soft_cut); /* 120 Hz */
-	float y = low + high * (1.0f - v->soft_cut);
-	return pass(v->soft[1], v->soft_mem[1], pass(v->soft[0], v->soft_mem[0], y));
+static void softer(sk_vocoder *v, float *buf, int n) {
+	if (!v->stray) return;
+	const float *sl = v->soft_low, *s0 = v->soft[0], *s1 = v->soft[1];
+	float zl0 = v->soft_mem[2][0], zl1 = v->soft_mem[2][1];
+	float z00 = v->soft_mem[0][0], z01 = v->soft_mem[0][1];
+	float z10 = v->soft_mem[1][0], z11 = v->soft_mem[1][1];
+	float env = v->soft_env, cut = v->soft_cut, target = v->soft_target;
+	int rem = v->soft_n, i = 0;
+	while (i < n) {
+		if (rem == 0) {
+			float db = 10.0f * log10f(env + 1e-12f);
+			target = 0.45f / (1.0f + expf(-(db + 28.0f) / 4.0f));
+			rem = CELL;
+		}
+		int take = n - i < rem ? n - i : rem;
+		for (int j = 0; j < take; j++) {
+			float x = buf[i + j];
+			float low = sl[0] * x + zl0;
+			zl0 = sl[1] * x - sl[3] * low + zl1 + 1e-20f;
+			zl1 = sl[2] * x - sl[4] * low;
+			float high = x - low, p = high * high;
+			env += (p > env ? 0.0408105f : 0.00059506f) * (p - env) + 1e-20f; /* up in 1 ms, down in 70 */
+			cut += 0.0309276f * (target - cut); /* 120 Hz */
+			float y = low + high * (1.0f - cut);
+			float y0 = s0[0] * y + z00;
+			z00 = s0[1] * y - s0[3] * y0 + z01 + 1e-20f;
+			z01 = s0[2] * y - s0[4] * y0;
+			float y1 = s1[0] * y0 + z10;
+			z10 = s1[1] * y0 - s1[3] * y1 + z11 + 1e-20f;
+			z11 = s1[2] * y0 - s1[4] * y1;
+			buf[i + j] = y1;
+		}
+		rem -= take;
+		i += take;
+	}
+	v->soft_mem[2][0] = zl0;
+	v->soft_mem[2][1] = zl1;
+	v->soft_mem[0][0] = z00;
+	v->soft_mem[0][1] = z01;
+	v->soft_mem[1][0] = z10;
+	v->soft_mem[1][1] = z11;
+	v->soft_env = env;
+	v->soft_cut = cut;
+	v->soft_target = target;
+	v->soft_n = rem;
 }
 
 static float limit(float x) {
@@ -687,19 +718,30 @@ int sk_vocoder_read(sk_vocoder *v, int16_t *out, int max, volatile int *cancel) 
 		sum_up(v);
 		if (!v->raw) level(v);
 	}
-	for (int i = 0; i < want; i++) {
-		int p = v->read_pos + i;
-		float x = v->wav[p];
-		if (!v->raw) {
-			float u = (p + 0.5f) / CELL - 0.5f;
-			u = u < 0 ? 0 : u;
-			int k = (int)u, j = k + 1 < v->cells ? k + 1 : v->cells - 1;
-			if (k >= v->cells) k = v->cells - 1;
-			u -= k;
-			x = limit(v->gain * softer(v, clearer(v, x * c->pre_gain * c->post_gain * ((1 - u) * v->g_total[k] + u * v->g_total[j]))));
+	if (v->raw) {
+		for (int i = 0; i < want; i++) {
+			float x = v->wav[v->read_pos + i] * 32767.0f;
+			out[i] = (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x < 0 ? x - 0.5f : x + 0.5f);
 		}
-		x *= 32767.0f;
-		out[i] = (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x < 0 ? x - 0.5f : x + 0.5f);
+	} else {
+		float tmp[256];
+		for (int i = 0; i < want; i += 256) {
+			int chunk = want - i < 256 ? want - i : 256;
+			for (int j = 0; j < chunk; j++) {
+				int p = v->read_pos + i + j;
+				float u = (p + 0.5f) / CELL - 0.5f;
+				u = u < 0 ? 0 : u;
+				int k = (int)u, k2 = k + 1 < v->cells ? k + 1 : v->cells - 1;
+				if (k >= v->cells) k = v->cells - 1;
+				u -= k;
+				tmp[j] = clearer(v, v->wav[p] * c->pre_gain * c->post_gain * ((1 - u) * v->g_total[k] + u * v->g_total[k2]));
+			}
+			softer(v, tmp, chunk);
+			for (int j = 0; j < chunk; j++) {
+				float x = limit(v->gain * tmp[j]) * 32767.0f;
+				out[i + j] = (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x < 0 ? x - 0.5f : x + 0.5f);
+			}
+		}
 	}
 	v->read_pos += want;
 	return want;

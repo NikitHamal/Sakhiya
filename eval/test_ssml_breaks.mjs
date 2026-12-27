@@ -241,4 +241,28 @@ const voice = await Sakhiya.load();
 }
 
 voice.dispose();
-console.log('PASS: inline SSML <break> parsing, clamping, play/speak/stream parity, and edge cases.');
+
+// 5. Bilingual chunk-prosody check: multi-word chunks before <break> do not append "."
+//    and mid-sentence prefix duration differs from period-terminated duration (durC1 < durC1Dot)
+{
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { hostWorker } = await import('./worker_host.mjs');
+  const docsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
+  const engine = await hostWorker(docsDir, 'sakhiya-laya-bi');
+
+  const chunks = Sakhiya.chunkText('आजको मौसम <break time="300ms" /> एकदमै रमाइलो छ।');
+  assert.equal(chunks.length, 2);
+  assert.equal(chunks[0].text, 'आजको मौसम');
+  assert.equal(chunks[0].breakAfter, 0.3);
+
+  const c1 = await engine.speak(chunks[0].text);
+  const c1Dot = await engine.speak(chunks[0].text + '।');
+  const durC1 = c1.wav.length / c1.sr;
+  const durC1Dot = c1Dot.wav.length / c1Dot.sr;
+  assert.ok(durC1 < durC1Dot, `Expected mid-sentence prefix durC1 (${durC1.toFixed(3)}s) < durC1Dot (${durC1Dot.toFixed(3)}s)`);
+}
+
+console.log('PASS: inline SSML <break> parsing, clamping, play/speak/stream parity, chunk prosody, and edge cases.');
+process.exit(0);
+

@@ -46,6 +46,40 @@
     "nullableNumber": {
       "type": ["number", "null"]
     },
+    "gateStatus": {
+      "type": "string",
+      "enum": ["PASS", "FAIL", "SKIP"]
+    },
+    "releaseGates": {
+      "type": "object",
+      "required": ["checkpoint", "evaluated_at", "passed", "gates"],
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint": { "type": "string", "minLength": 1 },
+        "model_rev": { "type": ["string", "null"] },
+        "evaluated_at": { "type": "string", "minLength": 1 },
+        "passed": { "type": "boolean" },
+        "report_path": { "type": ["string", "null"] },
+        "gates": {
+          "type": "object",
+          "required": [
+            "gate1_isolated_en_500_and_watchlist",
+            "gate2_en_letters_26",
+            "gate3_ne_letters_digits_symbols",
+            "gate4_full_sentence_ab_and_listen",
+            "gate5_onnx_gguf_nvda_parity"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "gate1_isolated_en_500_and_watchlist": { "$ref": "#/$defs/gateStatus" },
+            "gate2_en_letters_26": { "$ref": "#/$defs/gateStatus" },
+            "gate3_ne_letters_digits_symbols": { "$ref": "#/$defs/gateStatus" },
+            "gate4_full_sentence_ab_and_listen": { "$ref": "#/$defs/gateStatus" },
+            "gate5_onnx_gguf_nvda_parity": { "$ref": "#/$defs/gateStatus" }
+          }
+        }
+      }
+    },
     "voiceEntry": {
       "type": "object",
       "required": ["id"],
@@ -152,6 +186,9 @@
         },
         "audio_contract": {
           "$ref": "#/$defs/audioContract"
+        },
+        "release_gates": {
+          "$ref": "#/$defs/releaseGates"
         }
       }
     }

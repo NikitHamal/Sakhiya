@@ -214,6 +214,45 @@ def behaviour():
         wp = [p for p, _ in english.bi81_phones(english.word(w))]
         has_er = any(wp[i:i + 2] == ["ɜ", "ɹ"] for i in range(len(wp) - 1))
         check("bi81 ER word: " + w, has_er and set(wp) <= bi_syms, " ".join(wp))
+    # All 23 double-r lexicon words plus putting, kinda, mic, tissue, and ma must match canonical bi81 output
+    snap_regs = json.loads((HERE.parent.parent / "eval/fixtures/g2p_parity_snapshot.json").read_text(encoding="utf-8"))["bilingual_en_regressions"]
+    double_r_words = (
+        "deterrent", "fleuri", "jerris", "mcelmurry", "obeirne",
+        "perra", "perras", "perren", "perret", "perrett",
+        "perri", "perritt", "perro", "perrodin", "perrot",
+        "perrow", "perryman", "perryn", "sirs", "urick",
+        "worrall", "worrel", "worrell",
+    )
+    override_words = ("putting", "kinda", "mic", "tissue", "ma")
+    for w in double_r_words + override_words:
+        got_bi = english.bi81_phones(english.word(w))
+        got_sym = [p for p, _ in got_bi]
+        got_st = [s for _, s in got_bi]
+        exp_sym = snap_regs[w]["sym"][1:-1]
+        exp_st = snap_regs[w]["stress"][1:-1]
+        no_double_r = not any(got_sym[i:i + 3] == ["ɜ", "ɹ", "ɹ"] for i in range(len(got_sym) - 2))
+        check(
+            "bi81 regression: " + w,
+            got_sym == exp_sym and got_st == exp_st and no_double_r and set(got_sym) <= bi_syms,
+            "got=%s exp=%s" % (" ".join(got_sym), " ".join(exp_sym)),
+        )
+    # All 23 ɜː ɹ words in en_lexicon.v2.bin.gz emit no doubled ɹ ɹ after ɜ
+    en76_syms = json.loads((DOCS / "models/sakhiya-laya-en/config.json").read_text(encoding="utf-8"))["symbols"]
+    slx_rows = gzip.decompress((DOCS / "data/en_lexicon.v2.bin.gz").read_bytes())[5:].splitlines()
+    er_r_bad = []
+    er_r_count = 0
+    for row in slx_rows:
+        if b"\t" not in row:
+            continue
+        wb, cb = row.split(b"\t", 1)
+        seq = [(en76_syms[17 + ((b - 32) % 60)], (b - 32) // 60) for b in cb]
+        phs = [p for p, _ in seq]
+        if any(phs[i:i + 2] == ["ɜː", "ɹ"] for i in range(len(phs) - 1)):
+            er_r_count += 1
+            bp = [p for p, _ in english.bi81_phones(seq)]
+            if any(bp[i:i + 3] == ["ɜ", "ɹ", "ɹ"] for i in range(len(bp) - 2)):
+                er_r_bad.append((wb.decode("ascii"), " ".join(bp)))
+    check("bi81 all ɜː ɹ SLX1 words deduped", er_r_count == 23 and not er_r_bad, f"{er_r_count} words, bad={er_r_bad[:5]}")
     # "and" is said in full by the bilingual voice; the English voice keeps its weak form
     for sample in ("And if you mix them?", "चिया and coffee", "Save the file, and close it.", "black and white"):
         words = " ".join(p for pc in T.pieces([sample], bilingual=True)[0] for p in pc.phones + ["|"]).replace(",", "|").split("|")
@@ -250,6 +289,12 @@ def behaviour():
         check("inline path symbols (%s)" % label, ok_path, path_str)
     check("Nepali compound slash stays clean", said("नेपाल/भारत") == said("नेपाल भारत"), said("नेपाल/भारत"))
     check("5 km/h in Nepali voice", said("5 km/h", english_voice=False) == said("५ किलोमिटर प्रति घण्टा", english_voice=False), said("5 km/h", english_voice=False))
+    check("NVDA nepali_text keeps v2.0.1 intact", T.nepali_text("v2.0.1") == "v दुई डट शून्य डट एक", T.nepali_text("v2.0.1"))
+    check("NVDA english.normalize reads v2.0.1 cleanly", english.normalize("v2.0.1") == "v two point zero point one", english.normalize("v2.0.1"))
+    check("NVDA nepali_text omits spoken dot in Hello.world test", "डट" not in T.nepali_text("Hello.world test"), T.nepali_text("Hello.world test"))
+    check("NVDA english.normalize omits spoken dot in Hello.world test", "dot" not in english.normalize("Hello.world test"), english.normalize("Hello.world test"))
+    check("NVDA nepali_text keeps domain dot in ME@SITE.COM", "एट" in T.nepali_text("ME@SITE.COM") and "डट" in T.nepali_text("ME@SITE.COM"), T.nepali_text("ME@SITE.COM"))
+    check("NVDA english.normalize keeps domain dot in ME@SITE.COM", "at" in english.normalize("ME@SITE.COM") and "dot" in english.normalize("ME@SITE.COM"), english.normalize("ME@SITE.COM"))
 
     # Shared spellSigns parity with docs/voca_frontend.js & eval/test_signs.mjs
     tidy_sign = lambda s, nepali=False: " ".join(T.spell_signs(s, nepali).split())  # noqa: E731
@@ -311,14 +356,27 @@ def behaviour():
         bi_ne.source_lang == "ne" and not bi_ne.before and not bi_ne.after and bi_en.source_lang == "en" and not bi_en.before and bi_en.after == ((".", 0),),
         repr((bi_ne.before, bi_en.before, bi_en.after)),
     )
-    vowels = {w: "".join(T.pieces([w], bilingual=True)[0][0].phones) for w in ("home", "phone", "scale", "roll", "Home button")}
+    vowels_default = {w: "".join(T.pieces([w], bilingual=True)[0][0].phones) for w in ("home", "phone", "scale", "roll", "Home button")}
     check(
-        "a long vowel before m, n or l is spelled in two parts, in a word on its own only",
-        "ʌum" in vowels["home"] and "ʌun" in vowels["phone"] and "eɪil" in vowels["scale"] and "oʊl" in vowels["roll"] and "oʊm" in vowels["Home button"],
-        vowels,
+        "by default (retrained checkpoints), diphthongs are preserved without two-part vowel rewriting",
+        "oʊm" in vowels_default["home"] and "oʊn" in vowels_default["phone"] and "eɪl" in vowels_default["scale"] and "oʊl" in vowels_default["roll"] and "oʊm" in vowels_default["Home button"],
+        vowels_default,
     )
-    marked, = T.pieces(["home"], bilingual=True)[0]
+    vowels_legacy = {w: "".join(T.pieces([w], bilingual=True, legacy_two_part_vowels=True)[0][0].phones) for w in ("home", "phone", "scale", "roll", "Home button")}
+    check(
+        "with legacy_two_part_vowels=True, a long vowel before m, n or l is spelled in two parts, in a word on its own only",
+        "ʌum" in vowels_legacy["home"] and "ʌun" in vowels_legacy["phone"] and "eɪil" in vowels_legacy["scale"] and "oʊl" in vowels_legacy["roll"] and "oʊm" in vowels_legacy["Home button"],
+        vowels_legacy,
+    )
+    marked, = T.pieces(["home"], bilingual=True, legacy_two_part_vowels=True)[0]
     check("and its stress stays on the first part", len(marked.phones) == len(marked.stress) and marked.stress[marked.phones.index("ʌ")] == 1, marked)
+    clean_word, = T.pieces(["home"], bilingual=True, eval_clean=True, legacy_two_part_vowels=True)[0]
+    clean_letter, = T.characters("A", True, "en", bilingual=True, eval_clean=True)
+    check(
+        "eval_clean=True bypasses lead-in, trailing period, and legacy vowel splitting",
+        not clean_word.before and not clean_word.after and "oʊm" in "".join(clean_word.phones) and not clean_letter.before and not clean_letter.after,
+        repr((clean_word, clean_letter)),
+    )
     bi_ne_en, = T.pieces(["Settings"], english_voice=False, bilingual=True)[0]
     check(
         "bi81 honors english_voice=False for Nepali-accented reading",
@@ -360,7 +418,7 @@ def numbers():
         ("Dr. Sharma", "डाक्टर Sharma"),
         ("St. Xavier", "सेन्ट Xavier"),
         ("Main St.", "Main St."),
-        ("A.St. Xavier", "A डट St. Xavier"),
+        ("A.St. Xavier", "A.St. Xavier"),
     ]
     wrong_ne = [(x, " ".join(T.nepali_text(T.tidy(x)).split()), w) for x, w in ne_cases if " ".join(T.nepali_text(T.tidy(x)).split()) != w]
     check("dates, plural acronyms, ordinals, and Latin abbreviations", not wrong_ne, "%d cases, wrong: %s" % (len(ne_cases), wrong_ne))

@@ -26,7 +26,7 @@
   const VOWELS = new Set(BASEV.concat(BASEV.map(v => v + T)).concat(EN_VOW));
   const BI_SYMS = ["_","|","<s>","</s>",",",".","?","!",";","k","kʰ","g","gʱ","ŋ","ts","tsʰ","dz","dzʱ","ɲ","ʈ","ʈʰ","ɖ","ɖʱ","ɳ","t̪","t̪ʰ","d̪","d̪ʱ","n","p","pʰ","b","bʱ","m","j","r","l","w","ʃ","s","h","ɽ","ɽʱ","z","f","ʌ","a","i","u","e","o","ɛ","ɔ","ʌ̃","ã","ĩ","ũ","ẽ","õ","ɛ̃","ɔ̃","θ","ð","v","ʒ","tʃ","dʒ","ɹ","ɪ","ʊ","æ","ɑ","ɜ","ə","eɪ","aɪ","ɔɪ","aʊ","oʊ"];
   const BI_SYM_SET = new Set(BI_SYMS);
-  const RAW_EN_LEX = {"a":"ə","an":"ˈæ n","the":"ð ə","and":"ˈæ n d̪","or":"ˈɔ ɹ","but":"b ˈʌ t̪","in":"ˈɪ n","on":"ˈɑ n","at":"ˈæ t̪","to":"t̪ ˈu","for":"f ˈɔ ɹ","of":"ˈʌ v","with":"w ˈɪ ð","without":"w ɪ ð ˈaʊ t̪","from":"f ɹ ˈʌ m","by":"b ˈaɪ","as":"ˈæ z","into":"ˈɪ n t̪ u","through":"θ ɹ ˈu","before":"b ɪ f ˈɔ ɹ","after":"ˈæ f t̪ ə ɹ","about":"ə b ˈaʊ t̪","is":"ˈɪ z","are":"ˈɑ ɹ","am":"ˈæ m","was":"w ˈɑ z","were":"w ˈɜ ɹ","be":"b ˈi","been":"b ˈɪ n","being":"b ˈi ɪ ŋ","have":"h ˈæ v","has":"h ˈæ z","had":"h ˈæ d̪","do":"d̪ ˈu","does":"d̪ ˈʌ z","did":"d̪ ˈɪ d̪","will":"w ˈɪ l","would":"w ˈʊ d̪","can":"k ˈæ n","could":"k ˈʊ d̪","should":"ʃ ˈʊ d̪","may":"m ˈeɪ","might":"m ˈaɪ t̪","i":"ˈaɪ","you":"j ˈu","he":"h ˈi","she":"ʃ ˈi","it":"ˈɪ t̪","we":"w ˈi","they":"ð ˈeɪ","me":"m ˈi","him":"h ˈɪ m","her":"h ˈɜ ɹ","us":"ˈʌ s","them":"ð ˈɛ m","my":"m ˈaɪ","your":"j ˈɔ ɹ","our":"ˈaʊ ə ɹ","their":"ð ˈɛ ɹ","this":"ð ˈɪ s","that":"ð ˈæ t̪","these":"ð ˈi z","those":"ð ˈoʊ z","what":"w ˈʌ t̪","which":"w ˈɪ tʃ","who":"h ˈu","where":"w ˈɛ ɹ","when":"w ˈɛ n","why":"w ˈaɪ","how":"h ˈaʊ","not":"n ˈɑ t̪","no":"n ˈoʊ","yes":"j ˈɛ s","ok":"oʊ k ˈeɪ","okay":"ˌoʊ k ˈeɪ","so":"s ˈoʊ","if":"ˈɪ f","then":"ð ˈɛ n","here":"h ˈɪ ɹ","there":"ð ˈɛ ɹ","all":"ˈɔ l","every":"ˈɛ v ɹ i","everyone":"ˈɛ v ɹ i w ˌʌ n","one":"w ˈʌ n","two":"t̪ ˈu","three":"θ ɹ ˈi","four":"f ˈɔ ɹ","five":"f ˈaɪ v","six":"s ˈɪ k s","seven":"s ˈɛ v ə n","eight":"ˈeɪ t̪","nine":"n ˈaɪ n","ten":"t̪ ˈɛ n","thirty":"θ ˈɜ ɹ t̪ i","zero":"z ˈɪ ɹ oʊ","first":"f ˈɜ ɹ s t̪","second":"s ˈɛ k ə n d̪","third":"θ ˈɜ ɹ d̪","hello":"h ə l ˈoʊ","hi":"h ˈaɪ","hey":"h ˈeɪ","welcome":"w ˈɛ l k ə m","morning":"m ˈɔ ɹ n ɪ ŋ","evening":"ˈi v n ɪ ŋ","night":"n ˈaɪ t̪","day":"d̪ ˈeɪ","days":"d̪ ˈeɪ z","week":"w ˈi k","weekend":"w ˈi k ˌɛ n d̪","month":"m ˈʌ n θ","year":"j ˈɪ ɹ","today":"t̪ ə d̪ ˈeɪ","today's":"t̪ ə d̪ ˈeɪ z","tomorrow":"t̪ ə m ˈɑ ɹ oʊ","yesterday":"j ˈɛ s t̪ ə ɹ d̪ eɪ","world":"w ˈɜ ɹ l d̪","nepal":"n ə p ˈɑ l","nepali":"n ə p ˈɑ l i","kathmandu":"k ɑ t̪ m ˈæ n d̪ u","sakhiya":"s ˈʌ kʰ i j a","english":"ˈɪ ŋ g l ɪ ʃ","language":"l ˈæ ŋ g w ɪ dʒ","voice":"v ˈɔɪ s","voices":"v ˈɔɪ s ɪ z","speech":"s p ˈi tʃ","audio":"ˈɔ d̪ i oʊ","sound":"s ˈaʊ n d̪","clean":"k l ˈi n","clear":"k l ˈɪ ɹ","clearly":"k l ˈɪ ɹ l i","fast":"f ˈæ s t̪","slow":"s l ˈoʊ","slowly":"s l ˈoʊ l i","careful":"k ˈɛ ɹ f ə l","carefully":"k ˈɛ ɹ f ə l i","speed":"s p ˈi d̪","quality":"k w ˈɑ l ɪ t̪ i","accurate":"ˈæ k j ə ɹ ə t̪","natural":"n ˈæ tʃ ə ɹ ə l","model":"m ˈɑ d̪ ə l","models":"m ˈɑ d̪ ə l z","ai":"ˌeɪ ˈaɪ","ai's":"ˌeɪ ˈaɪ z","ais":"ˌeɪ ˈaɪ z","openai":"ˈoʊ p ə n ˌeɪ ˈaɪ","genai":"dʒ ˈɛ n ˌeɪ ˈaɪ","xai":"ˈɛ k s ˌeɪ ˈaɪ","open":"ˈoʊ p ə n","opened":"ˈoʊ p ə n d̪","close":"k l ˈoʊ z","closing":"k l ˈoʊ z ɪ ŋ","window":"w ˈɪ n d̪ oʊ","google":"g ˈu g ə l","gemini":"dʒ ˈɛ m ɪ n aɪ","claude":"k l ˈɔ d̪","gpt":"dʒ i p i t̪ ˈi","tts":"t̪ i t̪ i ˈɛ s","qr":"k j ˈu ˈɑ ɹ","neon":"n ˈi ɑ n","point":"p ˈɔɪ n t̪","pro":"p ɹ ˈoʊ","ultra":"ˈʌ l t̪ ɹ ə","please":"p l ˈi z","send":"s ˈɛ n d̪","report":"ɹ ɪ p ˈɔ ɹ t̪","email":"ˈi m eɪ l","phone":"f ˈoʊ n","smartphone":"s m ˈɑ ɹ t̪ f oʊ n","mobile":"m ˈoʊ b ə l","android":"ˈæ n d̪ ɹ ɔɪ d̪","app":"ˈæ p","application":"ˌæ p l ɪ k ˈeɪ ʃ ə n","software":"s ˈɔ f t̪ w ɛ ɹ","hardware":"h ˈɑ ɹ d̪ w ɛ ɹ","web":"w ˈɛ b","website":"w ˈɛ b s aɪ t̪","browser":"b ɹ ˈaʊ z ə ɹ","offline":"ˈɔ f l aɪ n","online":"ˈɑ n l aɪ n","internet":"ˈɪ n t̪ ə ɹ n ɛ t̪","laptop":"l ˈæ p t̪ ɑ p","computer":"k ə m p j ˈu t̪ ə ɹ","computing":"k ə m p j ˈu t̪ ɪ ŋ","cloud":"k l ˈaʊ d̪","artificial":"ˌɑ ɹ t̪ ɪ f ˈɪ ʃ ə l","intelligence":"ɪ n t̪ ˈɛ l ɪ dʒ ə n s","technology":"t̪ ɛ k n ˈɑ l ə dʒ i","tech":"t̪ ˈɛ k","digital":"d̪ ˈɪ dʒ ɪ t̪ ə l","settings":"s ˈɛ t̪ ɪ ŋ z","setting":"s ˈɛ t̪ ɪ ŋ","turn":"t̪ ˈɜ ɹ n","assistance":"ə s ˈɪ s t̪ ə n s","assistant":"ə s ˈɪ s t̪ ə n t̪","weather":"w ˈɛ ð ə ɹ","stay":"s t̪ ˈeɪ","change":"tʃ ˈeɪ n dʒ","changing":"tʃ ˈeɪ n dʒ ɪ ŋ","learn":"l ˈɜ ɹ n","learning":"l ˈɜ ɹ n ɪ ŋ","bridge":"b ɹ ˈɪ dʒ","traffic":"t̪ ɹ ˈæ f ɪ k","team":"t̪ ˈi m","ship":"ʃ ˈɪ p","shipped":"ʃ ˈɪ p t̪","customer":"k ˈʌ s t̪ ə m ə ɹ","customers":"k ˈʌ s t̪ ə m ə ɹ z","meeting":"m ˈi t̪ ɪ ŋ","start":"s t̪ ˈɑ ɹ t̪","starts":"s t̪ ˈɑ ɹ t̪ s","water":"w ˈɔ t̪ ə ɹ","school":"s k ˈu l","schools":"s k ˈu l z","education":"ˌɛ dʒ ə k ˈeɪ ʃ ə n","foundation":"f aʊ n d̪ ˈeɪ ʃ ə n","healthy":"h ˈɛ l θ i","community":"k ə m j ˈu n ɪ t̪ i","battery":"b ˈæ t̪ ə ɹ i","last":"l ˈæ s t̪","lasts":"l ˈæ s t̪ s","single":"s ˈɪ ŋ g ə l","charge":"tʃ ˈɑ ɹ dʒ","scan":"s k ˈæ n","download":"d̪ ˈaʊ n l oʊ d̪","read":"ɹ ˈi d̪","read2":"ɹ ˈɛ d̪","use":"j ˈu z","use2":"j ˈu s","live2":"l ˈɪ v","lead":"l ˈi d̪","wind":"w ˈɪ n d̪","wind2":"w ˈaɪ n d̪","reading":"ɹ ˈi d̪ ɪ ŋ","chapter":"tʃ ˈæ p t̪ ə ɹ","simple":"s ˈɪ m p ə l","available":"ə v ˈeɪ l ə b ə l","market":"m ˈɑ ɹ k ɪ t̪","high":"h ˈaɪ","higher":"h ˈaɪ ə ɹ","announcement":"ə n ˈaʊ n s m ə n t̪","announced":"ə n ˈaʊ n s t̪","call":"k ˈɔ l","calling":"k ˈɔ l ɪ ŋ","help":"h ˈɛ l p","release":"ɹ ɪ l ˈi s","source":"s ˈɔ ɹ s","leave":"l ˈi v","leaves":"l ˈi v z","platform":"p l ˈæ t̪ f ɔ ɹ m","patience":"p ˈeɪ ʃ ə n s","practice":"p ɹ ˈæ k t̪ ɪ s","run":"ɹ ˈʌ n","runs":"ɹ ˈʌ n z","running":"ɹ ˈʌ n ɪ ŋ","entirely":"ɪ n t̪ ˈaɪ ə ɹ l i","festival":"f ˈɛ s t̪ ɪ v ə l","begin":"b ɪ g ˈɪ n","begins":"b ɪ g ˈɪ n z","whole":"h ˈoʊ l","city":"s ˈɪ t̪ i","ready":"ɹ ˈɛ d̪ i","remember":"ɹ ɪ m ˈɛ m b ə ɹ","save":"s ˈeɪ v","still":"s t̪ ˈɪ l","doctor":"d̪ ˈɑ k t̪ ə ɹ","doctors":"d̪ ˈɑ k t̪ ə ɹ z","recommend":"ˌɹ ɛ k ə m ˈɛ n d̪","walk":"w ˈɔ k","walking":"w ˈɔ k ɪ ŋ","minute":"m ˈɪ n ɪ t̪","minutes":"m ˈɪ n ɪ t̪ s","company":"k ˈʌ m p ə n i","record":"ɹ ˈɛ k ə ɹ d̪","growth":"g ɹ ˈoʊ θ","quarter":"k w ˈɔ ɹ t̪ ə ɹ","speak":"s p ˈi k","speaking":"s p ˈi k ɪ ŋ","beep":"b ˈi p","password":"p ˈæ s w ɜ ɹ d̪","class":"k l ˈæ s","launch":"l ˈɔ n tʃ","design":"d̪ ɪ z ˈaɪ n","facebook":"f ˈeɪ s b ʊ k","photo":"f ˈoʊ t̪ oʊ","post":"p ˈoʊ s t̪","top":"t̪ ˈɑ p","headline":"h ˈɛ d̪ l aɪ n","headlines":"h ˈɛ d̪ l aɪ n z","budget":"b ˈʌ dʒ ɪ t̪","bank":"b ˈæ ŋ k","banking":"b ˈæ ŋ k ɪ ŋ","service":"s ˈɜ ɹ v ɪ s","free":"f ɹ ˈi","trial":"t̪ ɹ ˈaɪ ə l","project":"p ɹ ˈɑ dʒ ɛ k t̪","install":"ɪ n s t̪ ˈɔ l","restart":"ɹ i s t̪ ˈɑ ɹ t̪","interview":"ˈɪ n t̪ ə ɹ v j u","broadcast":"b ɹ ˈɔ d̪ k æ s t̪","synthesis":"s ˈɪ n θ ə s ɪ s","instant":"ˈɪ n s t̪ ə n t̪","going":"g ˈoʊ ɪ ŋ","go":"g ˈoʊ","come":"k ˈʌ m","make":"m ˈeɪ k","made":"m ˈeɪ d̪","good":"g ˈʊ d̪","great":"g ɹ ˈeɪ t̪","best":"b ˈɛ s t̪","better":"b ˈɛ t̪ ə ɹ","new":"n ˈu","next":"n ˈɛ k s t̪","time":"t̪ ˈaɪ m","text":"t̪ ˈɛ k s t̪","pm":"p i ˈɛ m","news":"n ˈu z","update":"ˈʌ p d̪ eɪ t̪","system":"s ˈɪ s t̪ ə m","test":"t̪ ˈɛ s t̪","testing":"t̪ ˈɛ s t̪ ɪ ŋ","check":"tʃ ˈɛ k","data":"d̪ ˈeɪ t̪ ə","train":"t̪ ɹ ˈeɪ n","training":"t̪ ɹ ˈeɪ n ɪ ŋ","server":"s ˈɜ ɹ v ə ɹ","code":"k ˈoʊ d̪","switch":"s w ˈɪ tʃ","switching":"s w ˈɪ tʃ ɪ ŋ","sentence":"s ˈɛ n t̪ ə n s","perfect":"p ˈɜ ɹ f ɪ k t̪","perfectly":"p ˈɜ ɹ f ɪ k t̪ l i","work":"w ˈɜ ɹ k","working":"w ˈɜ ɹ k ɪ ŋ","user":"j ˈu z ə ɹ","users":"j ˈu z ə ɹ z","people":"p ˈi p ə l","very":"v ˈɛ ɹ i","much":"m ˈʌ tʃ","more":"m ˈɔ ɹ","only":"ˈoʊ n l i","like":"l ˈaɪ k","want":"w ˈɑ n t̪","need":"n ˈi d̪","know":"n ˈoʊ","think":"θ ˈɪ ŋ k","thank":"θ ˈæ ŋ k","thanks":"θ ˈæ ŋ k s","sorry":"s ˈɑ ɹ i","live":"l ˈaɪ v","tiny":"t̪ ˈaɪ n i","small":"s m ˈɔ l","history":"h ˈɪ s t̪ ə ɹ i","device":"d̪ ɪ v ˈaɪ s","devices":"d̪ ɪ v ˈaɪ s ɪ z","memory":"m ˈɛ m ə ɹ i","pixel":"p ˈɪ k s ə l","exact":"ɪ g z ˈæ k t̪","real":"ɹ ˈi ə l","stream":"s t̪ ɹ ˈi m","streaming":"s t̪ ɹ ˈi m ɪ ŋ","video":"v ˈɪ d̪ i oʊ","youtube":"j ˈu t̪ u b","github":"g ˈɪ t̪ h ʌ b","cpu":"s i p i j ˈu","gpu":"dʒ i p i j ˈu","ram":"ɹ ˈæ m","kb":"k eɪ b ˈi","mb":"ɛ m b ˈi","gb":"dʒ i b ˈi","tb":"t̪ i b ˈi","wifi":"w ˈaɪ f aɪ","office":"ˈɔ f ɪ s","upload":"ʌ p l ˈoʊ d̪","bluetooth":"b l ˈu t̪ u θ","address":"ə d̪ ɹ ˈɛ s","rupees":"ɹ u p ˈi z","percent":"p ə ɹ s ˈɛ n t̪","plus":"p l ˈʌ s","equals":"ˈi k w ə l z","slash":"s l ˈæ ʃ","backslash":"b ˈæ k s l ˌæ ʃ","hash":"h ˈæ ʃ","star":"s t̪ ˈɑ ɹ","hyphen":"h ˈaɪ f ə n","underscore":"ˈʌ n d̪ ə ɹ s k ˌɔ ɹ","tilde":"t̪ ˈɪ l d̪ ə","caret":"k ˈæ ɹ ə t̪","dollar":"d̪ ˈɑ l ə ɹ","euro":"j ˈʊ ɹ oʊ","pound":"p ˈaʊ n d̪","rupee":"ɹ u p ˈi"};
+  const RAW_EN_LEX = {"a":"ə","an":"ˈæ n","the":"ð ə","and":"ˈæ n d̪","or":"ˈɔ ɹ","but":"b ˈʌ t̪","in":"ˈɪ n","on":"ˈɑ n","at":"ˈæ t̪","to":"t̪ ˈu","for":"f ˈɔ ɹ","of":"ˈʌ v","with":"w ˈɪ ð","without":"w ɪ ð ˈaʊ t̪","from":"f ɹ ˈʌ m","by":"b ˈaɪ","as":"ˈæ z","into":"ˈɪ n t̪ u","through":"θ ɹ ˈu","before":"b ɪ f ˈɔ ɹ","after":"ˈæ f t̪ ə ɹ","about":"ə b ˈaʊ t̪","is":"ˈɪ z","are":"ˈɑ ɹ","am":"ˈæ m","was":"w ˈɑ z","were":"w ˈɜ ɹ","be":"b ˈi","been":"b ˈɪ n","being":"b ˈi ɪ ŋ","have":"h ˈæ v","has":"h ˈæ z","had":"h ˈæ d̪","do":"d̪ ˈu","does":"d̪ ˈʌ z","did":"d̪ ˈɪ d̪","will":"w ˈɪ l","would":"w ˈʊ d̪","can":"k ˈæ n","could":"k ˈʊ d̪","should":"ʃ ˈʊ d̪","may":"m ˈeɪ","might":"m ˈaɪ t̪","i":"ˈaɪ","you":"j ˈu","he":"h ˈi","she":"ʃ ˈi","it":"ˈɪ t̪","we":"w ˈi","they":"ð ˈeɪ","me":"m ˈi","him":"h ˈɪ m","her":"h ˈɜ ɹ","us":"ˈʌ s","them":"ð ˈɛ m","my":"m ˈaɪ","your":"j ˈɔ ɹ","our":"ˈaʊ ə ɹ","their":"ð ˈɛ ɹ","this":"ð ˈɪ s","that":"ð ˈæ t̪","these":"ð ˈi z","those":"ð ˈoʊ z","what":"w ˈʌ t̪","which":"w ˈɪ tʃ","who":"h ˈu","where":"w ˈɛ ɹ","when":"w ˈɛ n","why":"w ˈaɪ","how":"h ˈaʊ","not":"n ˈɑ t̪","no":"n ˈoʊ","yes":"j ˈɛ s","ok":"oʊ k ˈeɪ","okay":"ˌoʊ k ˈeɪ","so":"s ˈoʊ","if":"ˈɪ f","then":"ð ˈɛ n","here":"h ˈɪ ɹ","there":"ð ˈɛ ɹ","all":"ˈɔ l","every":"ˈɛ v ɹ i","everyone":"ˈɛ v ɹ i w ˌʌ n","one":"w ˈʌ n","two":"t̪ ˈu","three":"θ ɹ ˈi","four":"f ˈɔ ɹ","five":"f ˈaɪ v","six":"s ˈɪ k s","seven":"s ˈɛ v ə n","eight":"ˈeɪ t̪","nine":"n ˈaɪ n","ten":"t̪ ˈɛ n","thirty":"θ ˈɜ ɹ t̪ i","zero":"z ˈɪ ɹ oʊ","first":"f ˈɜ ɹ s t̪","second":"s ˈɛ k ə n d̪","third":"θ ˈɜ ɹ d̪","hello":"h ə l ˈoʊ","hi":"h ˈaɪ","hey":"h ˈeɪ","welcome":"w ˈɛ l k ə m","morning":"m ˈɔ ɹ n ɪ ŋ","evening":"ˈi v n ɪ ŋ","night":"n ˈaɪ t̪","day":"d̪ ˈeɪ","days":"d̪ ˈeɪ z","week":"w ˈi k","weekend":"w ˈi k ˌɛ n d̪","month":"m ˈʌ n θ","year":"j ˈɪ ɹ","today":"t̪ ə d̪ ˈeɪ","today's":"t̪ ə d̪ ˈeɪ z","tomorrow":"t̪ ə m ˈɑ ɹ oʊ","yesterday":"j ˈɛ s t̪ ə ɹ d̪ eɪ","world":"w ˈɜ ɹ l d̪","nepal":"n ə p ˈɑ l","nepali":"n ə p ˈɑ l i","kathmandu":"k ɑ t̪ m ˈæ n d̪ u","sakhiya":"s ˈʌ kʰ i j a","english":"ˈɪ ŋ g l ɪ ʃ","language":"l ˈæ ŋ g w ɪ dʒ","voice":"v ˈɔɪ s","voices":"v ˈɔɪ s ɪ z","speech":"s p ˈi tʃ","audio":"ˈɔ d̪ i oʊ","sound":"s ˈaʊ n d̪","clean":"k l ˈi n","clear":"k l ˈɪ ɹ","clearly":"k l ˈɪ ɹ l i","fast":"f ˈæ s t̪","slow":"s l ˈoʊ","slowly":"s l ˈoʊ l i","careful":"k ˈɛ ɹ f ə l","carefully":"k ˈɛ ɹ f ə l i","speed":"s p ˈi d̪","quality":"k w ˈɑ l ɪ t̪ i","accurate":"ˈæ k j ə ɹ ə t̪","natural":"n ˈæ tʃ ə ɹ ə l","model":"m ˈɑ d̪ ə l","models":"m ˈɑ d̪ ə l z","ai":"ˌeɪ ˈaɪ","ai's":"ˌeɪ ˈaɪ z","ais":"ˌeɪ ˈaɪ z","openai":"ˈoʊ p ə n ˌeɪ ˈaɪ","genai":"dʒ ˈɛ n ˌeɪ ˈaɪ","xai":"ˈɛ k s ˌeɪ ˈaɪ","open":"ˈoʊ p ə n","opened":"ˈoʊ p ə n d̪","close":"k l ˈoʊ z","closing":"k l ˈoʊ z ɪ ŋ","window":"w ˈɪ n d̪ oʊ","google":"g ˈu g ə l","gemini":"dʒ ˈɛ m ɪ n aɪ","claude":"k l ˈɔ d̪","gpt":"dʒ i p i t̪ ˈi","tts":"t̪ i t̪ i ˈɛ s","qr":"k j ˈu ˈɑ ɹ","neon":"n ˈi ɑ n","point":"p ˈɔɪ n t̪","pro":"p ɹ ˈoʊ","ultra":"ˈʌ l t̪ ɹ ə","please":"p l ˈi z","send":"s ˈɛ n d̪","report":"ɹ ɪ p ˈɔ ɹ t̪","email":"ˈi m eɪ l","phone":"f ˈoʊ n","smartphone":"s m ˈɑ ɹ t̪ f oʊ n","mobile":"m ˈoʊ b ə l","android":"ˈæ n d̪ ɹ ɔɪ d̪","app":"ˈæ p","application":"ˌæ p l ɪ k ˈeɪ ʃ ə n","software":"s ˈɔ f t̪ w ɛ ɹ","hardware":"h ˈɑ ɹ d̪ w ɛ ɹ","web":"w ˈɛ b","website":"w ˈɛ b s aɪ t̪","browser":"b ɹ ˈaʊ z ə ɹ","offline":"ˈɔ f l aɪ n","online":"ˈɑ n l aɪ n","internet":"ˈɪ n t̪ ə ɹ n ɛ t̪","laptop":"l ˈæ p t̪ ɑ p","computer":"k ə m p j ˈu t̪ ə ɹ","computing":"k ə m p j ˈu t̪ ɪ ŋ","cloud":"k l ˈaʊ d̪","artificial":"ˌɑ ɹ t̪ ɪ f ˈɪ ʃ ə l","intelligence":"ɪ n t̪ ˈɛ l ɪ dʒ ə n s","technology":"t̪ ɛ k n ˈɑ l ə dʒ i","tech":"t̪ ˈɛ k","digital":"d̪ ˈɪ dʒ ɪ t̪ ə l","settings":"s ˈɛ t̪ ɪ ŋ z","setting":"s ˈɛ t̪ ɪ ŋ","turn":"t̪ ˈɜ ɹ n","assistance":"ə s ˈɪ s t̪ ə n s","assistant":"ə s ˈɪ s t̪ ə n t̪","weather":"w ˈɛ ð ə ɹ","stay":"s t̪ ˈeɪ","change":"tʃ ˈeɪ n dʒ","changing":"tʃ ˈeɪ n dʒ ɪ ŋ","learn":"l ˈɜ ɹ n","learning":"l ˈɜ ɹ n ɪ ŋ","bridge":"b ɹ ˈɪ dʒ","traffic":"t̪ ɹ ˈæ f ɪ k","team":"t̪ ˈi m","ship":"ʃ ˈɪ p","shipped":"ʃ ˈɪ p t̪","customer":"k ˈʌ s t̪ ə m ə ɹ","customers":"k ˈʌ s t̪ ə m ə ɹ z","meeting":"m ˈi t̪ ɪ ŋ","start":"s t̪ ˈɑ ɹ t̪","starts":"s t̪ ˈɑ ɹ t̪ s","water":"w ˈɔ t̪ ə ɹ","school":"s k ˈu l","schools":"s k ˈu l z","education":"ˌɛ dʒ ə k ˈeɪ ʃ ə n","foundation":"f aʊ n d̪ ˈeɪ ʃ ə n","healthy":"h ˈɛ l θ i","community":"k ə m j ˈu n ɪ t̪ i","battery":"b ˈæ t̪ ə ɹ i","last":"l ˈæ s t̪","lasts":"l ˈæ s t̪ s","single":"s ˈɪ ŋ g ə l","charge":"tʃ ˈɑ ɹ dʒ","scan":"s k ˈæ n","download":"d̪ ˈaʊ n l oʊ d̪","read":"ɹ ˈi d̪","read2":"ɹ ˈɛ d̪","use":"j ˈu z","use2":"j ˈu s","live2":"l ˈɪ v","lead":"l ˈi d̪","wind":"w ˈɪ n d̪","wind2":"w ˈaɪ n d̪","reading":"ɹ ˈi d̪ ɪ ŋ","putting":"p ˈʊ t̪ ɪ ŋ","kinda":"k ˈaɪ n d̪ ə","mic":"m ˈaɪ k","tissue":"t̪ ˈɪ ʃ u","ma":"m ˈɑ","chapter":"tʃ ˈæ p t̪ ə ɹ","simple":"s ˈɪ m p ə l","available":"ə v ˈeɪ l ə b ə l","market":"m ˈɑ ɹ k ɪ t̪","high":"h ˈaɪ","higher":"h ˈaɪ ə ɹ","announcement":"ə n ˈaʊ n s m ə n t̪","announced":"ə n ˈaʊ n s t̪","call":"k ˈɔ l","calling":"k ˈɔ l ɪ ŋ","help":"h ˈɛ l p","release":"ɹ ɪ l ˈi s","source":"s ˈɔ ɹ s","leave":"l ˈi v","leaves":"l ˈi v z","platform":"p l ˈæ t̪ f ɔ ɹ m","patience":"p ˈeɪ ʃ ə n s","practice":"p ɹ ˈæ k t̪ ɪ s","run":"ɹ ˈʌ n","runs":"ɹ ˈʌ n z","running":"ɹ ˈʌ n ɪ ŋ","entirely":"ɪ n t̪ ˈaɪ ə ɹ l i","festival":"f ˈɛ s t̪ ɪ v ə l","begin":"b ɪ g ˈɪ n","begins":"b ɪ g ˈɪ n z","whole":"h ˈoʊ l","city":"s ˈɪ t̪ i","ready":"ɹ ˈɛ d̪ i","remember":"ɹ ɪ m ˈɛ m b ə ɹ","save":"s ˈeɪ v","still":"s t̪ ˈɪ l","doctor":"d̪ ˈɑ k t̪ ə ɹ","doctors":"d̪ ˈɑ k t̪ ə ɹ z","recommend":"ˌɹ ɛ k ə m ˈɛ n d̪","walk":"w ˈɔ k","walking":"w ˈɔ k ɪ ŋ","minute":"m ˈɪ n ɪ t̪","minutes":"m ˈɪ n ɪ t̪ s","company":"k ˈʌ m p ə n i","record":"ɹ ˈɛ k ə ɹ d̪","growth":"g ɹ ˈoʊ θ","quarter":"k w ˈɔ ɹ t̪ ə ɹ","speak":"s p ˈi k","speaking":"s p ˈi k ɪ ŋ","beep":"b ˈi p","password":"p ˈæ s w ɜ ɹ d̪","class":"k l ˈæ s","launch":"l ˈɔ n tʃ","design":"d̪ ɪ z ˈaɪ n","facebook":"f ˈeɪ s b ʊ k","photo":"f ˈoʊ t̪ oʊ","post":"p ˈoʊ s t̪","top":"t̪ ˈɑ p","headline":"h ˈɛ d̪ l aɪ n","headlines":"h ˈɛ d̪ l aɪ n z","budget":"b ˈʌ dʒ ɪ t̪","bank":"b ˈæ ŋ k","banking":"b ˈæ ŋ k ɪ ŋ","service":"s ˈɜ ɹ v ɪ s","free":"f ɹ ˈi","trial":"t̪ ɹ ˈaɪ ə l","project":"p ɹ ˈɑ dʒ ɛ k t̪","install":"ɪ n s t̪ ˈɔ l","restart":"ɹ i s t̪ ˈɑ ɹ t̪","interview":"ˈɪ n t̪ ə ɹ v j u","broadcast":"b ɹ ˈɔ d̪ k æ s t̪","synthesis":"s ˈɪ n θ ə s ɪ s","instant":"ˈɪ n s t̪ ə n t̪","going":"g ˈoʊ ɪ ŋ","go":"g ˈoʊ","come":"k ˈʌ m","make":"m ˈeɪ k","made":"m ˈeɪ d̪","good":"g ˈʊ d̪","great":"g ɹ ˈeɪ t̪","best":"b ˈɛ s t̪","better":"b ˈɛ t̪ ə ɹ","new":"n ˈu","next":"n ˈɛ k s t̪","time":"t̪ ˈaɪ m","text":"t̪ ˈɛ k s t̪","pm":"p i ˈɛ m","news":"n ˈu z","update":"ˈʌ p d̪ eɪ t̪","system":"s ˈɪ s t̪ ə m","test":"t̪ ˈɛ s t̪","testing":"t̪ ˈɛ s t̪ ɪ ŋ","check":"tʃ ˈɛ k","data":"d̪ ˈeɪ t̪ ə","train":"t̪ ɹ ˈeɪ n","training":"t̪ ɹ ˈeɪ n ɪ ŋ","server":"s ˈɜ ɹ v ə ɹ","code":"k ˈoʊ d̪","switch":"s w ˈɪ tʃ","switching":"s w ˈɪ tʃ ɪ ŋ","sentence":"s ˈɛ n t̪ ə n s","perfect":"p ˈɜ ɹ f ɪ k t̪","perfectly":"p ˈɜ ɹ f ɪ k t̪ l i","work":"w ˈɜ ɹ k","working":"w ˈɜ ɹ k ɪ ŋ","user":"j ˈu z ə ɹ","users":"j ˈu z ə ɹ z","people":"p ˈi p ə l","very":"v ˈɛ ɹ i","much":"m ˈʌ tʃ","more":"m ˈɔ ɹ","only":"ˈoʊ n l i","like":"l ˈaɪ k","want":"w ˈɑ n t̪","need":"n ˈi d̪","know":"n ˈoʊ","think":"θ ˈɪ ŋ k","thank":"θ ˈæ ŋ k","thanks":"θ ˈæ ŋ k s","sorry":"s ˈɑ ɹ i","live":"l ˈaɪ v","tiny":"t̪ ˈaɪ n i","small":"s m ˈɔ l","history":"h ˈɪ s t̪ ə ɹ i","device":"d̪ ɪ v ˈaɪ s","devices":"d̪ ɪ v ˈaɪ s ɪ z","memory":"m ˈɛ m ə ɹ i","pixel":"p ˈɪ k s ə l","exact":"ɪ g z ˈæ k t̪","real":"ɹ ˈi ə l","stream":"s t̪ ɹ ˈi m","streaming":"s t̪ ɹ ˈi m ɪ ŋ","video":"v ˈɪ d̪ i oʊ","youtube":"j ˈu t̪ u b","github":"g ˈɪ t̪ h ʌ b","cpu":"s i p i j ˈu","gpu":"dʒ i p i j ˈu","ram":"ɹ ˈæ m","kb":"k eɪ b ˈi","mb":"ɛ m b ˈi","gb":"dʒ i b ˈi","tb":"t̪ i b ˈi","wifi":"w ˈaɪ f aɪ","office":"ˈɔ f ɪ s","upload":"ʌ p l ˈoʊ d̪","bluetooth":"b l ˈu t̪ u θ","address":"ə d̪ ɹ ˈɛ s","rupees":"ɹ u p ˈi z","percent":"p ə ɹ s ˈɛ n t̪","plus":"p l ˈʌ s","equals":"ˈi k w ə l z","slash":"s l ˈæ ʃ","backslash":"b ˈæ k s l ˌæ ʃ","hash":"h ˈæ ʃ","star":"s t̪ ˈɑ ɹ","hyphen":"h ˈaɪ f ə n","underscore":"ˈʌ n d̪ ə ɹ s k ˌɔ ɹ","tilde":"t̪ ˈɪ l d̪ ə","caret":"k ˈæ ɹ ə t̪","dollar":"d̪ ˈɑ l ə ɹ","euro":"j ˈʊ ɹ oʊ","pound":"p ˈaʊ n d̪","rupee":"ɹ u p ˈi"};
   const EN_LETTERS = {"a":[["eɪ",1]],"b":[["b",0],["i",1]],"c":[["s",0],["i",1]],"d":[["d̪",0],["i",1]],"e":[["i",1]],"f":[["ɛ",1],["f",0]],"g":[["dʒ",0],["i",1]],"h":[["eɪ",1],["tʃ",0]],"i":[["aɪ",1]],"j":[["dʒ",0],["eɪ",1]],"k":[["k",0],["eɪ",1]],"l":[["ɛ",1],["l",0]],"m":[["ɛ",1],["m",0]],"n":[["ɛ",1],["n",0]],"o":[["oʊ",1]],"p":[["p",0],["i",1]],"q":[["k",0],["j",0],["u",1]],"r":[["ɑ",1],["ɹ",0]],"s":[["ɛ",1],["s",0]],"t":[["t̪",0],["i",1]],"u":[["j",0],["u",1]],"v":[["v",0],["i",1]],"w":[["d̪",0],["ʌ",1],["b",0],["ə",0],["l",0],["j",0],["u",0]],"x":[["ɛ",1],["k",0],["s",0]],"y":[["w",0],["aɪ",1]],"z":[["z",0],["ɛ",1],["d̪",0]]};
   const EN_SYMBOL_WORDS = {"@":"at","%":"percent","&":"and","+":"plus","=":"equals","/":"slash","\\":"backslash","#":"hash","*":"star","-":"hyphen","_":"underscore","~":"tilde","^":"caret","$":"dollar","€":"euro","£":"pound","₹":"rupee"};
   const ROMAN_NE_HINTS = new Set(["aaja","ani","bata","bholi","bihana","cha","chaina","chan","chha","chhaina","chhan","chhu","chu","desh","dhanyabad","dherai","ekdam","garchhu","garchu","gareko","garne","garnu","garyo","gau","gaun","ghar","hain","haina","hajur","hamro","hijo","ho","hoina","hudaina","huncha","hunchha","hunxa","kaam","kahile","kasari","kasto","kata","kathmandu","kati","ke","kina","ko","kura","lai","le","ma","mero","mitho","namaste","naya","nepal","nepalma","pani","purano","ra","ramro","sakhiya","sanga","sanjh","sano","sathi","tapai","tapain","tar","tara","thau","thaun","thulo","timi","timro"]);
@@ -433,12 +433,43 @@
   function splitLatinMarks(text) {
     return text.replace(/([A-Za-z])[\u2018\u2019\u02BC](?=[A-Za-z])/g, "$1'")
       .replace(/([A-Za-z]["'\u2019\u201D)\]]*)[:\u2026](?=\s|$)/g, "$1 , ")
-      .replace(/([A-Za-z])[\/:\u2026](?=[A-Za-z])/g, "$1 ");
+      .replace(/([A-Za-z])[\/:\u2026](?=[A-Za-z])/g, "$1 ")
+      .replace(/([A-Za-z]{2,})\.(?=[A-Za-z]{2,})/g, "$1 . ");
   }
   // Signs that are read out: English words beside Latin letters, Nepali ones beside Nepali. nepali: the voice knows no English.
   const SIGNS = {"&": ["and", "र", "एन्ड"], "@": ["at", "एट", "एट"], "+": ["plus", "प्लस", "प्लस"], "=": ["equals", "बराबर", "बराबर"], "×": ["times", "गुणा", "गुणा"]};
+  const DOMAIN_TLDS = "com|org|net|edu|gov|io|ai|co|app|dev|info|biz|tv|gg|xyz|np|uk|ca|au|de|fr|jp|cn|ru|ch|nl|se|eu|int|mil|tech|site|online|store|cloud|news|media|wiki";
+  const FILE_EXTS = "html?|txt|pdf|docx?|xlsx?|pptx?|csv|tsv|json|xml|ya?ml|toml|ini|cfg|conf|log|md|rtf|epub|jsx?|tsx?|mjs|cjs|py|cpp|hpp|cc|cs|java|kt|rs|go|rb|php|swift|sh|bat|ps1|sql|css|scss|less|vue|svelte|lua|pl|png|jpe?g|gif|svg|webp|ico|bmp|tiff?|mp3|mp4|wav|flac|ogg|webm|mkv|mov|avi|m4a|zip|gz|tar|tgz|rar|7z|iso|dmg|deb|rpm|msi|exe|dll|so|apk|ipa|wasm|onnx|gguf|bin|bak|tmp|env";
+  const URL_RE = /\b(https?|ftp):\/\/([^\s<>"')\]}]+)/gi;
+  const WWW_RE = /\b(www)\.([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:\/[^\s<>"')\]}]*)?)/gi;
+  const EMAIL_RE = /(?<![A-Za-z0-9._%+-])([A-Za-z0-9][A-Za-z0-9._%+-]*)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?![A-Za-z0-9-])/g;
+  const VER_V_RE = /(?<![A-Za-z0-9.])([vV])(\d+(?:\.\d+)+)(?![A-Za-z0-9.])/g;
+  const VER_BARE_RE = /(?<![A-Za-z0-9.])(\d+(?:\.\d+){2,})(?![A-Za-z0-9.])/g;
+  const CPP_RE = /(?<![A-Za-z0-9])([Cc])\+\+(?![A-Za-z0-9+])/g;
+  const CSHARP_RE = /(?<![A-Za-z0-9])([CcFf])#(?![A-Za-z0-9#])/g;
+  const GRADE_RE = /(?<![A-Za-z0-9])([A-DF])([+-])(?![A-Za-z0-9+-])/g;
+  const DOMAIN_RE = new RegExp("(?<![A-Za-z0-9._-])([A-Za-z0-9][A-Za-z0-9-]{1,}(?:\\.[A-Za-z0-9-]+)*\\.(?:" + DOMAIN_TLDS + "))(?![A-Za-z0-9])", "gi");
+  const FILE_RE = new RegExp("(?<![A-Za-z0-9._-])([A-Za-z0-9][A-Za-z0-9_-]*\\.(?:" + FILE_EXTS + "))(?![A-Za-z0-9])", "gi");
   function spellSigns(text, nepali = false) {
-    const t = String(text || "").replace(/&(?:amp|#38);/gi, "&").replace(/(?<=[a-z0-9])\.(?=[a-z]{2,})/g, nepali ? " डट " : " dot ");
+    let t = String(text || "").replace(/&(?:amp|#38);/gi, "&");
+    const dot = nepali ? " डट " : " dot ", slash = nepali ? " स्ल्याश " : " slash ", colon = nepali ? " कोलन " : " colon ";
+    const atW = nepali ? " एट " : " at ", plusW = nepali ? " प्लस " : " plus ", minusW = nepali ? " माइनस " : " minus ", sharpW = nepali ? " शार्प " : " sharp ";
+    const expandUrlBody = body => {
+      const mTrail = body.match(/([.,?!;:]+)$/);
+      const trail = mTrail ? mTrail[1] : "";
+      const core = trail ? body.slice(0, -trail.length) : body;
+      return core.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot).replace(/\//g, slash) + trail;
+    };
+    t = t.replace(URL_RE, (_, scheme, body) => scheme.toUpperCase() + colon + slash.trim() + slash + expandUrlBody(body));
+    t = t.replace(WWW_RE, (_, _w, body) => "WWW" + dot + expandUrlBody(body));
+    t = t.replace(EMAIL_RE, (_, local, dom) => local.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot) + atW + dom.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot));
+    t = t.replace(VER_V_RE, (_, v, ver) => v + " " + ver.split(".").join(dot));
+    if (nepali) t = t.replace(VER_BARE_RE, (_, ver) => ver.split(".").join(dot));
+    t = t.replace(CPP_RE, (_, c) => c + plusW + plusW.trim());
+    t = t.replace(CSHARP_RE, (_, c) => c + sharpW);
+    t = t.replace(GRADE_RE, (_, g, s) => g + (s === "+" ? plusW : minusW));
+    t = t.replace(DOMAIN_RE, (_, d) => d.replace(/\./g, dot));
+    t = t.replace(FILE_RE, (_, f) => f.replace(/\./g, dot));
     return t.replace(/[&@+=×]/g, (c, at) => {
       const before = t.slice(0, at), after = t.slice(at + 1);
       if (c !== "&" && !(/[A-Za-z0-9\u0900-\u0963\u0966-\u097F)%]\s*$/.test(before) && /^\s*[A-Za-z0-9\u0900-\u0963\u0966-\u097F(]/.test(after))) return c;
@@ -492,7 +523,8 @@
           const prevPunct = !prevTok || /^[.,?!;]+$/.test(prevTok);
           const nextWord = !!nextTok && !/^[.,?!;]+$/.test(nextTok);
           const adjCapLet = corePiece === "A" && (/^[A-Z]$/.test(prevTok) || /^[A-Z]$/.test(nextTok));
-          const isArticle = !adjCapLet && nextWord && (corePiece === "a" || prevPunct);
+          const gradeSign = corePiece === "A" && /^(?:plus|minus|प्लस|माइनस)$/i.test(nextTok);
+          const isArticle = !adjCapLet && !gradeSign && nextWord && (corePiece === "a" || prevPunct);
           const biSeq = isArticle ? [["ə", 0]] : [["eɪ", 1]];
           const enSeq = (targetVocab === "ne63" || targetVocab === "ne61")
             ? biSeq.flatMap(([p, vst]) => (p in EN_TO_NE63 ? EN_TO_NE63[p].map((mp, j) => [mp, j === 0 ? vst : 0]) : [[p, vst]])).filter(([p]) => known.has(p))
@@ -547,7 +579,7 @@
   const EN76_PUNCT = new Set([",",".","?","!",";",":","\"","'","(",")","—","…"]);
   const EN_ABBREV_MAP = {"mr.":"mister","mrs.":"missus","ms.":"miz","dr.":"doctor","prof.":"professor","st.":"saint","vs.":"versus","etc.":"et cetera","e.g.":"for example","i.e.":"that is","jr.":"junior","sr.":"senior","inc.":"incorporated","ltd.":"limited","corp.":"corporation","dept.":"department","approx.":"approximately","min.":"minute","max.":"maximum","avg.":"average","no.":"number","jan.":"january","feb.":"february","mar.":"march","apr.":"april","aug.":"august","sep.":"september","sept.":"september","oct.":"october","nov.":"november","dec.":"december","u.s.":"U S","u.s.a.":"U S A","u.k.":"U K","p.m.":"P M","a.m.":"A M","a.i.":"A I"};
   const EN_ACRONYM_SPELL = new Set(["AI","AIs","API","APIs","ASR","BBC","BF16","CEO","CFO","CIA","CLI","CNN","COO","CPU","CPUs","CSS","CSV","CTO","EU","FBI","FP16","FP32","GB","GDP","GHZ","GPU","GPUs","HDMI","HR","HTML","HTTP","HTTPS","INT8","JPG","JSON","KB","LCD","LED","LLM","LLMs","MB","MHZ","ML","MP3","NASA","NBA","NFL","ONNX","PDF","PDFs","PNG","PR","QA","RAM","SDK","SQL","SSD","TB","TTS","UI","UK","UN","URL","URLs","US","USA","USB","UX","VP","VRAM","WASM","WAV"]);
-  const CMU_TO_BI81 = {"p":["p"],"b":["b"],"t":["t̪"],"d":["d̪"],"k":["k"],"ɡ":["g"],"g":["g"],"f":["f"],"v":["v"],"θ":["θ"],"ð":["ð"],"s":["s"],"z":["z"],"ʃ":["ʃ"],"ʒ":["ʒ"],"h":["h"],"m":["m"],"n":["n"],"ŋ":["ŋ"],"l":["l"],"ɹ":["ɹ"],"j":["j"],"w":["w"],"tʃ":["tʃ"],"dʒ":["dʒ"],"ɾ":["r"],"ʔ":["t̪"],"ə":["ə"],"ɐ":["ʌ"],"ɚ":["ə","ɹ"],"ᵻ":["ɪ"],"ɪ":["ɪ"],"i":["i"],"iː":["i"],"ɛ":["ɛ"],"æ":["æ"],"ʌ":["ʌ"],"ɑː":["ɑ"],"ɑ":["ɑ"],"ɔ":["ɔ"],"ɔː":["ɔ"],"ʊ":["ʊ"],"uː":["u"],"u":["u"],"ɜː":["ɜ","ɹ"],"ɜ":["ɜ"],"eɪ":["eɪ"],"aɪ":["aɪ"],"ɔɪ":["ɔɪ"],"oʊ":["oʊ"],"aʊ":["aʊ"],"iə":["ɪ","ə"],"oː":["o"],"ɑːɹ":["ɑ","ɹ"],"ɔːɹ":["ɔ","ɹ"],"oːɹ":["o","ɹ"],"ɪɹ":["ɪ","ɹ"],"ɛɹ":["ɛ","ɹ"],"ʊɹ":["ʊ","ɹ"],"aɪɚ":["aɪ","ə","ɹ"],"aɪə":["aɪ","ə"],"əl":["ə","l"],"n̩":["ə","n"]};
+  const CMU_TO_BI81 = {"p":["p"],"b":["b"],"t":["t̪"],"d":["d̪"],"k":["k"],"ɡ":["g"],"g":["g"],"f":["f"],"v":["v"],"θ":["θ"],"ð":["ð"],"s":["s"],"z":["z"],"ʃ":["ʃ"],"ʒ":["ʒ"],"h":["h"],"m":["m"],"n":["n"],"ŋ":["ŋ"],"l":["l"],"ɹ":["ɹ"],"j":["j"],"w":["w"],"tʃ":["tʃ"],"dʒ":["dʒ"],"ɾ":["r"],"ʔ":["t̪"],"ə":["ə"],"ɐ":["ʌ"],"ɚ":["ə","ɹ"],"ᵻ":["ɪ"],"ɪ":["ɪ"],"i":["i"],"iː":["i"],"ɛ":["ɛ"],"æ":["æ"],"ʌ":["ʌ"],"ɑː":["ɑ"],"ɑ":["ɑ"],"ɔ":["ɔ"],"ɔː":["ɔ"],"ʊ":["ʊ"],"uː":["u"],"u":["u"],"ɜː":["ɜ","ɹ"],"ɜ":["ɜ","ɹ"],"eɪ":["eɪ"],"aɪ":["aɪ"],"ɔɪ":["ɔɪ"],"oʊ":["oʊ"],"aʊ":["aʊ"],"iə":["ɪ","ə"],"oː":["o"],"ɑːɹ":["ɑ","ɹ"],"ɔːɹ":["ɔ","ɹ"],"oːɹ":["o","ɹ"],"ɪɹ":["ɪ","ɹ"],"ɛɹ":["ɛ","ɹ"],"ʊɹ":["ʊ","ɹ"],"aɪɚ":["aɪ","ə","ɹ"],"aɪə":["aɪ","ə"],"əl":["ə","l"],"n̩":["ə","n"]};
   const EN_ONES = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"];
   const EN_TENS = ["","","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"];
   const EN_ORD_SPEC = {1:"first",2:"second",3:"third",4:"fourth",5:"fifth",6:"sixth",7:"seventh",8:"eighth",9:"ninth",10:"tenth",11:"eleventh",12:"twelfth",13:"thirteenth",14:"fourteenth",15:"fifteenth",16:"sixteenth",17:"seventeenth",18:"eighteenth",19:"nineteenth",20:"twentieth",30:"thirtieth",40:"fortieth",50:"fiftieth",60:"sixtieth",70:"seventieth",80:"eightieth",90:"ninetieth"};
@@ -664,6 +696,7 @@
   // Numbers in an English stretch of bilingual text, said in English.
   function enExpandNumbers(text) {
     let t = String(text || "").replace(/[०-९]/g, c => "०१२३४५६७८९".indexOf(c));
+    // versions and addresses: 2.0.1, 192.168.1.1
     t = t.replace(/\d+(?:\.\d+){2,}/g, v => v.split(".").map(enDecimalWords).join(" point "));
     t = t.replace(/(^|[\s(=:])[-\u2212](?=[$€£₹]?\d)/g, "$1minus ");
     const units = {khz:"kilohertz",mhz:"megahertz",ghz:"gigahertz",hz:"hertz",kb:"kilobytes",mb:"megabytes",gb:"gigabytes",tb:"terabytes",ms:"milliseconds","km/h":"kilometers per hour",km:"kilometers",cm:"centimeters",mm:"millimeters",kg:"kilograms",mg:"milligrams",ml:"milliliters"};
@@ -715,7 +748,7 @@
     const toks = neUnits(orig, lang).split(/\s+/).filter(Boolean);
     const kind = toks.map(tok => {
       const latin = tok.match(/[A-Za-z][A-Za-z'-]*/g) || [];
-      const deva = /[\u0900-\u0965\u0970-\u097F]/.test(tok);
+      const deva = /[\u0900-\u097F]/.test(tok);
       const ne = deva || latin.some(w => { const lw = w.toLowerCase().replace(/[^a-z']/g, ""); return ROMAN_NE_HINTS.has(lw) || sureNepali(lw) || looksNepali(lw) || (!!(SK.F && SK.F.direct) && lw in SK.F.direct && !hasBiEnWord(lw)); });
       const en = latin.some(w => { const lw = w.toLowerCase().replace(/[^a-z'-]/g, ""); return !ROMAN_NE_HINTS.has(lw) && (hasBiEnWord(lw) || isEnglishKeep(lw) || /^[A-Z]{2,5}(?:'s|s)?$/.test(w) || /(?:tion|sion|ght|ough|qu|kn|wr|oo|ee|ck|dge|tch)/.test(lw)); });
       if (en && !ne) return "en";
@@ -729,7 +762,7 @@
       for (let j = 0; j < kind.length; j++) {
         if (!kind[j]) continue;
         const d = Math.abs(j - i);
-        if (d < bestD) { bestD = d; best = kind[j]; }
+        if (d < bestD || (d === bestD && kind[j] === "ne" && lang !== "en")) { bestD = d; best = kind[j]; }
       }
       return best || (lang === "en" ? "en" : "ne");
     });
@@ -826,6 +859,7 @@
       const [ph, st] = seq[i];
       const mapped = CMU_TO_BI81[ph];
       if (!mapped) continue;
+      if (mapped[0] === "ɹ" && out.length > 1 && out[out.length - 1][0] === "ɹ" && out[out.length - 2][0] === "ɜ") continue; // deterrent: one r
       for (let k = 0; k < mapped.length; k++) {
         const m = mapped[k];
         if (BI_SYM_SET.has(m)) out.push([m, k === 0 ? st : 0]);
@@ -1255,7 +1289,73 @@
     return { said, before: w.sym.slice(1, -1).map((p, i) => [p, w.stress[i + 1]]).concat([["|", 0]]), after: again, least: 30, slower: 0.85, letter: true };
   }
   const isLetter = text => /^[A-Za-z]$/.test(bareText(text)) || ONE_LETTER.test(bareText(text));
+  const BI_PAUSE = new Set(["_", "|", "<s>", "</s>", ",", ".", "?", "!", ";"]);
+  function classifyBilingualChunk(text = "", sourceLang = null, isLetterFlag = null) {
+    const raw = String(text || "").normalize("NFC");
+    const bare = bareText(raw);
+    const effLetter = isLetterFlag !== null && isLetterFlag !== undefined
+      ? !!isLetterFlag
+      : (/^[A-Za-z]$/.test(bare) || ONE_LETTER.test(bare));
+    let effLang = sourceLang;
+    if (!effLang || effLang === "auto") {
+      if (raw) {
+        const hasDeva = /[\u0900-\u097F]/.test(raw);
+        const latinMatches = raw.match(/[A-Za-z][A-Za-z'\-]*/g) || [];
+        const hasLatin = latinMatches.length > 0;
+        if (hasDeva && hasLatin) effLang = "mixed";
+        else if (hasDeva) effLang = "ne";
+        else if (hasLatin) {
+          const hasRomanNe = latinMatches.some(lw => ROMAN_NE_HINTS.has(lw.replace(/[^A-Za-z']/g, "").toLowerCase()));
+          effLang = hasRomanNe ? "ne" : "en";
+        } else effLang = "ne";
+      } else {
+        effLang = "auto";
+      }
+    }
+    return { sourceLang: effLang, isLetter: effLetter };
+  }
+  function postprocessBilingualSymbols(symbols, stress = null, opts = {}) {
+    const outSym = Array.isArray(symbols) ? symbols.slice() : [];
+    const outSt = Array.isArray(stress) ? stress.slice() : null;
+    if (!outSym.length || opts.evalClean || opts.eval_clean) return { sym: outSym, stress: outSt };
+    const hasEdges = outSym.length >= 2 && outSym[0] === "<s>" && outSym[outSym.length - 1] === "</s>";
+    let innerSym = hasEdges ? outSym.slice(1, -1) : outSym.slice();
+    let innerSt = outSt ? (hasEdges ? outSt.slice(1, -1) : outSt.slice()) : null;
+    if (!innerSym.length) return { sym: outSym, stress: outSt };
+    const known = opts.knownSymbols || opts.known_symbols || null;
+    const hasSym = known
+      ? (typeof known.has === "function" ? s => known.has(s) : s => known.includes(s))
+      : s => BI_SYM_SET.has(s);
+    const info = classifyBilingualChunk(
+      opts.text || "",
+      opts.sourceLang !== undefined ? opts.sourceLang : opts.source_lang,
+      opts.isLetter !== undefined ? opts.isLetter : opts.is_letter,
+    );
+    const wordGaps = innerSym.reduce((n, p) => n + (p === "|" ? 1 : 0), 0);
+    const legacyVowels = !!(opts.legacyTwoPartVowels || opts.legacy_two_part_vowels);
+    if (legacyVowels && info.sourceLang === "en" && !info.isLetter && wordGaps === 0) {
+      const parts = (p, next) => p === "oʊ" && (next === "m" || next === "n") ? ["ʌ", "u"] : p === "eɪ" && next === "l" ? ["eɪ", "i"] : [p];
+      const said = innerSym.flatMap((p, i) => parts(p, innerSym[i + 1]).map((q, k) => [q, k ? 0 : (innerSt ? innerSt[i] : 0)]));
+      if (said.every(x => hasSym(x[0]))) {
+        innerSym = said.map(x => x[0]);
+        if (innerSt) innerSt = said.map(x => x[1]);
+      }
+    }
+    const addPeriod = opts.trailingPeriod !== undefined
+      ? !!opts.trailingPeriod
+      : (opts.trailing_period !== undefined ? !!opts.trailing_period : true);
+    if (addPeriod && hasSym(".") && !BI_PAUSE.has(innerSym[innerSym.length - 1])) {
+      if (info.isLetter || (info.sourceLang === "en" && wordGaps < 2)) {
+        innerSym.push(".");
+        if (innerSt) innerSt.push(0);
+      }
+    }
+    const finalSym = hasEdges ? [outSym[0], ...innerSym, outSym[outSym.length - 1]] : innerSym;
+    const finalSt = innerSt ? (hasEdges ? [outSt[0], ...innerSt, outSt[outSt.length - 1]] : innerSt) : null;
+    return { sym: finalSym, stress: finalSt };
+  }
   SK.hiddenFor = hiddenFor; SK.isLetter = isLetter;
+  SK.classifyBilingualChunk = classifyBilingualChunk; SK.postprocessBilingualSymbols = postprocessBilingualSymbols;
   SK.v4Word = sayWord; SK.vocaSymbols = vocaSymbols; SK.vocaSymbolsBi = vocaSymbolsBi; SK.spellSigns = spellSigns; SK.BILINGUAL_SYMBOLS = BI_SYMS;
   SK.setBiEnLexicon = setBiEnLexicon; SK.loadBiEnLexicon = loadBiEnLexicon; SK.hasBiEnLexicon = () => _enLexLoaded || _biEnLexLoaded;
   SK.normalizeEn = normalizeEn; SK.en76Word = en76Word; SK.vocaSymbolsEn = vocaSymbolsEn; SK.EN76_SYMBOLS = EN76_SYMS;

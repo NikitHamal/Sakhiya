@@ -148,10 +148,18 @@ def main(src, dst):
             table[i, 3] = 5
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
     gelu = gelu_blocks(src / cfg["enc_file"])
+    syms = cfg["symbols"]
+    chha_id = float(syms.index("tsʰ")) if "tsʰ" in syms else -1.0
+    schwa_id = float(syms.index("ʌ")) if "ʌ" in syms else -1.0
+    fc = cfg.get("final_chha")
+    final_chha = float(fc) if isinstance(fc, (int, float)) and not isinstance(fc, bool) else 0.86
     with open(dst, "wb") as f:
-        f.write(MAGIC + struct.pack("<I", len(tensors) + len(CFG) + 7 + gelu + len(shapes) + len(dil)))
+        f.write(MAGIC + struct.pack("<I", len(tensors) + len(CFG) + 10 + gelu + len(shapes) + len(dil)))
         for k in CFG:
             write_tensor(f, "cfg." + k, F32, (1,), np.float32([cfg.get(k, 0.0)]))
+        write_tensor(f, "cfg.final_chha", F32, (1,), np.float32([final_chha]))
+        write_tensor(f, "cfg.chha_id", F32, (1,), np.float32([chha_id]))
+        write_tensor(f, "cfg.schwa_id", F32, (1,), np.float32([schwa_id]))
         write_tensor(f, "cfg.lifter_slope_k", F32, (1,), np.float32([float(cfg.get("lifter_slope_k") or 4.0)]))
         write_tensor(f, "cfg.clear_speech", F32, (1,), np.float32([0.0 if cfg.get("clear_speech") is False else 1.0]))
         write_tensor(f, "cfg.split_band", F32, (1,), np.float32([1.0 if kinds else 0.0]))

@@ -17,11 +17,13 @@
   const exportUrls = new Map();
   const tabSettings = $('#tabSettings'), tabDictionary = $('#tabDictionary'), tabHistory = $('#tabHistory');
   const settingsPanel = $('#settingsPanel'), dictionaryPanel = $('#dictionaryPanel'), historyPanel = $('#historyPanel');
-  const dictCount = $('#dictCount'), dictNotice = $('#dictNotice');
+  const dictCount = $('#dictCount'), dictNotice = $('#dictNotice'), dictStatus = $('#dictStatus');
   const dictForm = $('#dictForm'), dictFrom = $('#dictFrom'), dictTo = $('#dictTo');
   const dictLang = $('#dictLang'), dictWholeWord = $('#dictWholeWord'), dictCaseSensitive = $('#dictCaseSensitive');
   const dictSaveBtn = $('#dictSaveBtn'), dictCancelBtn = $('#dictCancelBtn');
   const dictList = $('#dictList'), dictUsage = $('#dictUsage'), clearDictBtn = $('#clearDict');
+  const clearDictConfirm = $('#clearDictConfirm'), clearDictPrompt = $('#clearDictPrompt');
+  const confirmClearDictBtn = $('#confirmClearDict'), cancelClearDictBtn = $('#cancelClearDict');
   const historyCount = $('#historyCount'), historyNotice = $('#historyNotice'), historyStatus = $('#historyStatus');
   const historyList = $('#historyList'), historyUsage = $('#historyUsage'), clearHistoryBtn = $('#clearHistory');
   const clearHistoryConfirm = $('#clearHistoryConfirm'), clearHistoryPrompt = $('#clearHistoryPrompt');
@@ -35,6 +37,7 @@
   let encodingFmt = null;
   let editingRuleId = null;
   let dictRules = [];
+  let confirmingClearDict = false;
   let historyItems = [];
   let historyAudio = null;
   let playingTakeId = null;
@@ -92,7 +95,8 @@
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
   };
   const syncGoButton = playing => {
-    setBusy(false, playing ? 'Stop' : 'Speak');
+    const idleLabel = typeof idleSpeakLabel === 'function' ? idleSpeakLabel() : 'Speak';
+    setBusy(false, playing ? 'Stop' : idleLabel);
     const goIcon = $('#go .ms');
     if (goIcon) goIcon.className = playing ? 'ms i-stop' : 'ms i-play_arrow';
   };
@@ -151,7 +155,9 @@
     dl.disabled = false;
     if (dlLbl) dlLbl.textContent = `Save ${label}`;
     const fname = buildFilename(activeTakeMeta ? activeTakeMeta.modelId : st.tier, activeTakeMeta ? activeTakeMeta.createdAt : Date.now(), fmt);
-    dl.title = `Download full audio as ${label} (${fname})`;
+    dl.title = activeTakeMeta && activeTakeMeta.isSelection
+      ? `Download selection audio as ${label} (${fname})`
+      : `Download full audio as ${label} (${fname})`;
   };
   const triggerDownload = (href, filename) => {
     const a = document.createElement('a');
@@ -200,6 +206,19 @@
       syncHistoryPlayStates();
     }
   };
+  const stopPreviewPlayback = () => {
+    if (window.SakhiyaVoicePreview && typeof window.SakhiyaVoicePreview.stop === 'function') {
+      window.SakhiyaVoicePreview.stop();
+    } else if (typeof stopVoicePreview === 'function') {
+      stopVoicePreview();
+    }
+  };
+  if (window.SakhiyaVoicePreview && typeof window.SakhiyaVoicePreview.registerStopOtherAudio === 'function') {
+    window.SakhiyaVoicePreview.registerStopOtherAudio(() => {
+      stopStudioPlayback();
+      stopHistoryPlayback();
+    });
+  }
   const syncHistoryPlayStates = () => {
     if (!historyList) return;
     historyList.querySelectorAll('.history-item').forEach(card => {
@@ -294,6 +313,7 @@
     if (!sidebarTabs.length) return;
     const active = sidebarTabs.find(t => t.name === tabName) || sidebarTabs[0];
     if (active.name !== 'history' && confirmingClear) cancelClearConfirm(false);
+    if (active.name !== 'dictionary' && confirmingClearDict) cancelClearDictConfirm(false);
     for (const t of sidebarTabs) {
       const selected = t.name === active.name;
       t.btn.classList.toggle('on', selected);
@@ -331,6 +351,53 @@
   }
 
   const DICT_SCOPE_LABELS = { all: 'All', ne: 'Nepali', en: 'English', 'ne-en': 'Bilingual' };
+  const announceDictStatus = message => {
+    if (!dictStatus || !message) return;
+    dictStatus.textContent = message;
+  };
+  const openClearDictConfirm = () => {
+    if (!clearDictConfirm || !dictRules.length) return;
+    confirmingClearDict = true;
+    const count = dictRules.length;
+    if (clearDictPrompt) {
+      clearDictPrompt.textContent = `Clear ${count} ${count === 1 ? 'rule' : 'rules'}?`;
+    }
+    if (dictUsage) dictUsage.hidden = true;
+    if (clearDictBtn) clearDictBtn.hidden = true;
+    clearDictConfirm.hidden = false;
+    if (cancelClearDictBtn) cancelClearDictBtn.focus();
+  };
+  const cancelClearDictConfirm = (restoreFocus = false) => {
+    const wasOpen = confirmingClearDict;
+    confirmingClearDict = false;
+    if (clearDictConfirm) clearDictConfirm.hidden = true;
+    if (dictUsage) dictUsage.hidden = false;
+    if (clearDictBtn) clearDictBtn.hidden = dictRules.length === 0;
+    if (restoreFocus && wasOpen && clearDictBtn && !clearDictBtn.hidden) {
+      clearDictBtn.focus();
+    }
+  };
+  const focusDictToggle = ruleId => {
+    if (!dictList || !ruleId) return;
+    const card = [...dictList.querySelectorAll('.dict-item')].find(c => c.dataset.id === ruleId);
+    const btn = card && card.querySelector('.dict-toggle');
+    if (btn) btn.focus();
+  };
+  const focusAfterDictDelete = deletedIndex => {
+    if (dictList) {
+      const cards = [...dictList.querySelectorAll('.dict-item')];
+      if (cards.length > 0) {
+        const targetIdx = Math.min(Math.max(0, deletedIndex), cards.length - 1);
+        const nextDel = cards[targetIdx].querySelector('[data-action="delete"]');
+        if (nextDel) {
+          nextDel.focus();
+          return;
+        }
+      }
+    }
+    if (dictFrom) dictFrom.focus();
+    else if (tabDictionary) tabDictionary.focus();
+  };
   const syncVoicePronunciations = () => {
     if (typeof voice !== 'undefined' && voice && !voice._disposed && typeof voice.setPronunciations === 'function' && D) {
       voice.setPronunciations(D.getActiveRules());
@@ -391,7 +458,13 @@
         ? `${activeCount} ${activeCount === 1 ? 'active rule' : 'active rules'}`
         : `${activeCount} of ${totalCount} active`;
     }
-    if (clearDictBtn) {
+    if (totalCount === 0 && confirmingClearDict) {
+      cancelClearDictConfirm(false);
+    } else if (confirmingClearDict) {
+      if (clearDictPrompt) clearDictPrompt.textContent = `Clear ${totalCount} ${totalCount === 1 ? 'rule' : 'rules'}?`;
+      if (clearDictBtn) clearDictBtn.hidden = true;
+      if (dictUsage) dictUsage.hidden = true;
+    } else if (clearDictBtn) {
       clearDictBtn.hidden = totalCount === 0;
     }
     updateDictNotice(modeInfo, errorMsg);
@@ -433,6 +506,10 @@
         cancelBackgroundSynth();
         syncVoicePronunciations();
         renderDictionary(res.rules, res);
+        focusDictToggle(rule.id);
+        if (res.ok && res.rule) {
+          announceDictStatus(`${res.rule.enabled ? 'Enabled' : 'Disabled'} alias ${res.rule.from}.`);
+        }
       };
       head.append(pair, toggleBtn);
 
@@ -467,11 +544,20 @@
       delBtn.innerHTML = '<span class="ms i-delete" aria-hidden="true"></span>';
       delBtn.onclick = () => {
         if (!D) return;
+        const deletedIndex = dictRules.findIndex(x => x.id === rule.id);
+        cancelClearDictConfirm(false);
         if (editingRuleId === rule.id) resetDictForm();
         const res = D.remove(rule.id);
         cancelBackgroundSynth();
         syncVoicePronunciations();
         renderDictionary(res.rules, res);
+        focusAfterDictDelete(deletedIndex);
+        const rem = dictRules.length;
+        announceDictStatus(
+          rem === 0
+            ? `Deleted alias ${rule.from}. Dictionary is now empty.`
+            : `Deleted alias ${rule.from}. ${rem} ${rem === 1 ? 'rule' : 'rules'} remaining.`
+        );
       };
 
       actions.append(meta, editBtn, delBtn);
@@ -483,6 +569,7 @@
   if (dictForm && D) {
     dictForm.onsubmit = e => {
       e.preventDefault();
+      const wasEditing = !!editingRuleId;
       const existing = editingRuleId ? dictRules.find(r => r.id === editingRuleId) : null;
       const res = D.save({
         id: editingRuleId || undefined,
@@ -501,22 +588,45 @@
       cancelBackgroundSynth();
       syncVoicePronunciations();
       renderDictionary(res.rules, res);
+      if (res.rule) {
+        announceDictStatus(wasEditing ? `Updated alias ${res.rule.from}.` : `Added alias ${res.rule.from}.`);
+      }
     };
   }
   if (dictCancelBtn) {
     dictCancelBtn.onclick = () => {
       resetDictForm();
       renderDictionary(dictRules);
+      if (dictFrom) dictFrom.focus();
     };
   }
   if (clearDictBtn && D) {
-    clearDictBtn.onclick = () => {
+    clearDictBtn.onclick = () => openClearDictConfirm();
+  }
+  if (cancelClearDictBtn) {
+    cancelClearDictBtn.onclick = () => cancelClearDictConfirm(true);
+  }
+  if (confirmClearDictBtn && D) {
+    confirmClearDictBtn.onclick = () => {
+      const clearedCount = dictRules.length;
+      cancelClearDictConfirm(false);
       resetDictForm();
       const res = D.clear();
       cancelBackgroundSynth();
       syncVoicePronunciations();
       renderDictionary(res.rules, res);
+      if (dictFrom) dictFrom.focus();
+      else if (tabDictionary) tabDictionary.focus();
+      announceDictStatus(`Cleared ${clearedCount} ${clearedCount === 1 ? 'rule' : 'rules'} from dictionary.`);
     };
+  }
+  if (dictionaryPanel) {
+    dictionaryPanel.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && confirmingClearDict) {
+        e.preventDefault();
+        cancelClearDictConfirm(true);
+      }
+    });
   }
   if (D) {
     renderDictionary(D.list(), D.getMode());
@@ -577,11 +687,13 @@
         historyAudio.pause();
         syncHistoryPlayStates();
       } else {
+        stopPreviewPlayback();
         stopStudioPlayback();
         historyAudio.play().then(syncHistoryPlayStates).catch(() => {});
       }
       return;
     }
+    stopPreviewPlayback();
     stopStudioPlayback();
     stopHistoryPlayback();
     const u = getTakeUrl(take);
@@ -765,6 +877,7 @@
   }
 
   window.addEventListener('pagehide', () => {
+    stopPreviewPlayback();
     stopHistoryPlayback();
     revokeAllTakeUrls();
     clearExportUrls();
@@ -778,6 +891,8 @@
     renderHistory([]);
   }
 
+  const computeScrubStep = (dur) => (isFinite(dur) && dur > 0 ? Math.min(1000, Math.max(50, Math.ceil(1000 / dur))) : 50);
+
   const renderPlayer = () => {
     if (!activePb) return;
     const playing = activePb.playing;
@@ -788,9 +903,12 @@
     const cur = scrubbing ? (Number(scrub.value) / 1000) * estDur : activePb.currentTime;
     const playPct = estDur > 0 ? (cur / estDur) * 100 : 0;
     const bufPct = estDur > 0 ? (bufDur / estDur) * 100 : 0;
+    scrub.step = String(computeScrubStep(estDur));
     if (!scrubbing) scrub.value = estDur > 0 ? String(Math.round((cur / estDur) * 1000)) : '0';
     setScrubTracks(playPct, bufPct);
+    const totalDur = bufDur || estDur;
     timeEl.textContent = `${fmtClock(cur)} / ${fmtClock(bufDur)}`;
+    scrub.setAttribute('aria-valuetext', `${fmtClock(cur)} of ${fmtClock(totalDur)}`);
     toggleBtn.querySelector('.ms').className = playing ? 'ms i-pause' : 'ms i-play_arrow';
     toggleBtn.setAttribute('aria-label', playing ? 'Pause' : (activePb.paused ? 'Resume' : 'Play'));
     const total = activePb.totalChunks || 1;
@@ -799,7 +917,8 @@
     if (activePb.bufferingComplete || exportState === 'ready') suffix = 'Ready to save';
     else if (activePb.synthesizing) suffix = `Buffering (${activePb.bufferedChunks}/${total})…`;
     else suffix = `Buffered (${activePb.bufferedChunks}/${total})`;
-    metaEl.textContent = total > 1 ? `Sentence ${sent} of ${total}. ${suffix}` : suffix;
+    const baseMeta = total > 1 ? `Sentence ${sent} of ${total}. ${suffix}` : suffix;
+    metaEl.textContent = activeTakeMeta && activeTakeMeta.isSelection ? `Selection: ${baseMeta}` : baseMeta;
     syncExportControl();
   };
   const startTick = () => {
@@ -825,6 +944,7 @@
     if (!activePb) return;
     if (activePb.playing) activePb.pause();
     else {
+      stopPreviewPlayback();
       stopHistoryPlayback();
       if (activePb.paused) activePb.resume();
       else activePb.replay();
@@ -832,6 +952,7 @@
   };
   replayBtn.onclick = () => {
     if (activePb) {
+      stopPreviewPlayback();
       stopHistoryPlayback();
       activePb.replay();
     }
@@ -912,7 +1033,10 @@
   const ta = $('#text');
   if (ta) ta.addEventListener('input', cancelBackgroundSynth);
   const tiersEl = $('#tiers');
-  if (tiersEl) tiersEl.addEventListener('click', cancelBackgroundSynth);
+  if (tiersEl) tiersEl.addEventListener('click', e => {
+    if (e && e.target && typeof e.target.closest === 'function' && e.target.closest('[data-preview]')) return;
+    cancelBackgroundSynth();
+  });
   const clearBtn = $('#clearText');
   if (clearBtn) clearBtn.addEventListener('click', cancelBackgroundSynth);
   const presetsEl = $('#presets');
@@ -970,10 +1094,23 @@
   }
 
   go.onclick = async () => {
+    const forceFull = typeof consumeForceFull === 'function' ? consumeForceFull() : false;
+    stopPreviewPlayback();
     stopHistoryPlayback();
     // Stop silences playback immediately while letting background synthesis finish.
-    if (playback && playback.playing) { stopPlayback(); return; }
-    if (go.classList.contains('busy')) return;
+    if (playback && playback.playing) {
+      if (typeof clearGoSelectionSnapshot === 'function') clearGoSelectionSnapshot();
+      stopPlayback();
+      return;
+    }
+    if (go.classList.contains('busy')) {
+      if (typeof clearGoSelectionSnapshot === 'function') clearGoSelectionSnapshot();
+      return;
+    }
+    const sel = typeof resolveActiveSelection === 'function'
+      ? resolveActiveSelection({ forceFull, consumeSnapshot: true })
+      : null;
+    const isSelection = !!sel;
     takeGen++;
     const gen = takeGen;
     if (activePb) {
@@ -991,10 +1128,11 @@
     if (player) player.hidden = true;
     const currentTier = tier();
     const activeLang = (currentTier && currentTier.lang) || 'ne';
-    const rawText = $('#text')?.value || '';
+    const rawText = isSelection ? sel.text : ($('#text')?.value || '');
     const rawInput = stripParsedBreaks(rawText).trim().replace(/\s+/g, ' ');
     const genSnap = {
       text: rawText,
+      isSelection,
       modelId: (currentTier && currentTier.id) || st.tier,
       modelLabel: (currentTier && currentTier.label) || Sakhiya.models[st.tier]?.label || st.tier,
       lang: activeLang,
@@ -1003,12 +1141,12 @@
     if (previewLabel) previewLabel.textContent = (activeLang === 'en' || activeLang === 'ne-en') ? 'Normalized text' : 'Devanagari preview';
     if (previewText) previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, rawText) : (activeLang === 'en' ? 'en' : 'ne');
     syncVoicePronunciations();
-    await speak();
+    await speak({ text: rawText, isSelection });
     if (gen !== takeGen) return;
     const pb = playback;
     if (!pb) return;
     activePb = pb;
-    activeTakeMeta = { modelId: genSnap.modelId, createdAt: Date.now() };
+    activeTakeMeta = { modelId: genSnap.modelId, createdAt: Date.now(), isSelection: genSnap.isSelection };
     exportState = pb.bufferingComplete ? 'ready' : (pb.synthesizing ? 'buffering' : 'cancelled_partial');
     syncExportControl();
     const norms = [];
@@ -1019,13 +1157,13 @@
       if (!savedToHistory) {
         savedToHistory = true;
         const createdAt = Date.now();
-        activeTakeMeta = { modelId: genSnap.modelId, createdAt };
+        activeTakeMeta = { modelId: genSnap.modelId, createdAt, isSelection: genSnap.isSelection };
         const wavBlob = typeof pb.wavBlob === 'function' ? pb.wavBlob() : null;
         if (wavBlob) {
           const filename = buildFilename(genSnap.modelId, createdAt, 'wav');
           if (!exportUrls.has('wav')) setExportUrl('wav', URL.createObjectURL(wavBlob));
           const duration = pb.bufferedDuration || pb.duration || 0;
-          if (H) {
+          if (H && !genSnap.isSelection) {
             H.add({
               blob: wavBlob,
               bytes: wavBlob.size,

@@ -8,6 +8,8 @@ on:
       - 'shared_js_manifest.json'
       - 'eval/fixtures/g2p_parity_snapshot.json'
       - 'eval/test_g2p_parity_snapshot.mjs'
+      - 'eval/test_bilingual_parity.mjs'
+      - 'nvda/addon/synthDrivers/sakhiya/text/__init__.py'
       - '.github/workflows/parity-ci.yml'
   push:
     branches: [main]
@@ -104,3 +106,7 @@ jobs:
       - name: Verify self-contained G2P parity snapshot (compounds, bilingual numbers, hyphenated EN)
         working-directory: Sakhiya
         run: node eval/test_g2p_parity_snapshot.mjs
+
+      - name: Run bilingual post-processing & eval_clean parity tests
+        working-directory: Sakhiya
+        run: node eval/test_bilingual_parity.mjs

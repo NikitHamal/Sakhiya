@@ -13,12 +13,32 @@ import struct
 import sys
 from pathlib import Path
 
-from manifest_v1 import validate_manifest
+from manifest_v1 import REQUIRED_GATE_NAMES, validate_manifest
+from verify_bilingual_gate_report import verify_gate_report_file
 
 GGUF_MAGIC = 0x46554747
 GGML_TYPE_Q8_0 = 8
 GGML_TYPE_I8 = 24
 REMAKE = "run scripts/make_laya_gguf.py from the tts repository"
+BILINGUAL_MAX_ENGLISH_WER = 0.05  # Gate 1 threshold: < 5.0%
+# December 26 shipped checkpoints that predate five-gate CI enforcement.
+# They must still satisfy english_wer/closed_loop_wer/cer ceilings and carry
+# honest release_gates metadata, but any new model_rev or checkpoint MUST pass
+# all five gates with no exemption.
+GRANDFATHERED_BILINGUAL_REVS: dict[str, dict[str, object]] = {
+    "sakhiya-laya-bi": {
+        "model_rev": "04410fc9b083fd2e",
+        "checkpoint": "laya6_bi@step8000",
+        "baseline_english_wer": 0.044,
+        "baseline_closed_loop_wer": 0.1467,
+    },
+    "sakhiya-2-lite-bi": {
+        "model_rev": "aa2f193265df41d2",
+        "checkpoint": "lite3_bi@step9000",
+        "baseline_english_wer": 0.048,
+        "baseline_closed_loop_wer": 0.1822,
+    },
+}
 LAYA_DSP_TOL = 1e-5
 LAYA_DSP_FIELDS = (
     ("phase_noise", 0.0),
@@ -30,6 +50,78 @@ LAYA_DSP_FIELDS = (
     ("breath_kappa", 0.0),
     ("noise_scale", 1.0),
 )
+
+# Explicit upper bounds for ready-tier intelligibility metrics.
+# Calibrated from current shipped baselines with headroom for recognizer variance.
+# Update a tier's entry here in a reviewed PR when an intentional size-vs-quality
+# trade-off is approved (for example, the 1 MB sakhiya-2-lite-bi or 55 KB femto tier).
+DEFAULT_METRIC_CEILINGS: dict[str, float] = {
+    "english_wer": 0.08,
+    "closed_loop_wer": 0.18,
+    "closed_loop_cer": 0.05,
+}
+TIER_METRIC_CEILINGS: dict[str, dict[str, float]] = {
+    # 4.7 MB default Nepali voice (baseline 0.1111 / 0.0281)
+    "sakhiya-laya": {"closed_loop_wer": 0.15, "closed_loop_cer": 0.04},
+    # 4.8 MB Nepali v2 voice (baseline 0.1244 / 0.0266)
+    "sakhiya-laya-v2": {"closed_loop_wer": 0.16, "closed_loop_cer": 0.04},
+    # 4.8 MB English voice (baseline 0.0365)
+    "sakhiya-laya-en": {"english_wer": 0.08},
+    # 4.8 MB bilingual voice (baseline 0.0051 / 0.1467 / 0.0399)
+    "sakhiya-laya-bi": {"english_wer": 0.08, "closed_loop_wer": 0.18, "closed_loop_cer": 0.055},
+    # 1.1 MB Nepali lite voice (baseline 0.1022 / 0.0229)
+    "sakhiya-2-lite": {"closed_loop_wer": 0.15, "closed_loop_cer": 0.04},
+    # 1.1 MB bilingual lite voice (baseline 0.0077 / 0.1822 / 0.0510; compact bilingual trade-off)
+    "sakhiya-2-lite-bi": {"english_wer": 0.10, "closed_loop_wer": 0.22, "closed_loop_cer": 0.065},
+    # 10.5 MB earlier-generation Nepali voice (baseline 0.1556 / 0.0325)
+    "sakhiya-2": {"closed_loop_wer": 0.19, "closed_loop_cer": 0.05},
+    # 211 KB nano Nepali voice (baseline 0.1156 / 0.0273)
+    "sakhiya-2-nano": {"closed_loop_wer": 0.16, "closed_loop_cer": 0.045},
+    # 55 KB femto Nepali voice (baseline 0.2133 / 0.0532; ultra-compact trade-off)
+    "sakhiya-2-femto": {"closed_loop_wer": 0.25, "closed_loop_cer": 0.07},
+}
+ACCURACY_METRIC_KEYS = ("english_wer", "closed_loop_wer", "closed_loop_cer")
+
+
+def _metric_ceiling(model_id: str, metric: str) -> float | None:
+    tier_limits = TIER_METRIC_CEILINGS.get(model_id, {})
+    if metric in tier_limits:
+        return tier_limits[metric]
+    return DEFAULT_METRIC_CEILINGS.get(metric)
+
+
+def _is_valid_number(value: object) -> bool:
+    return value is not None and not isinstance(value, bool) and isinstance(value, (int, float))
+
+
+def _check_ready_metrics(
+    mid: str,
+    met: dict,
+    leg: dict | None,
+    req_metrics: tuple[str, ...],
+    is_ready: bool,
+    errors: list[str],
+) -> None:
+    for k in req_metrics:
+        v = met.get(k)
+        if not _is_valid_number(v):
+            errors.append(f"{mid}: manifest metrics.{k} must be a non-null number")
+            continue
+        if k in ACCURACY_METRIC_KEYS:
+            if v < 0:
+                errors.append(f"{mid}: manifest metrics.{k} ({v}) must be non-negative")
+            ceiling = _metric_ceiling(mid, k)
+            if ceiling is not None and v > ceiling:
+                errors.append(f"{mid}: manifest metrics.{k} ({v}) exceeds ceiling {ceiling}")
+    if is_ready and leg is not None:
+        parity_keys = tuple(k for k in ACCURACY_METRIC_KEYS if k in req_metrics or leg.get(k) is not None or met.get(k) is not None)
+        if "ggml_min_cosine_exact" in req_metrics:
+            parity_keys = parity_keys + ("ggml_min_cosine_exact",)
+        for k in parity_keys:
+            if leg.get(k) != met.get(k):
+                errors.append(
+                    f"{mid}: legacy tiers[].{k} ({leg.get(k)}) != manifest_v1.models[].metrics.{k} ({met.get(k)})"
+                )
 
 
 def read_gguf(gguf_path: Path) -> tuple[dict, int]:
@@ -85,6 +177,83 @@ COUNT_WORDS = {
     1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
     6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
 }
+
+
+def _verify_bilingual_gates(
+    mid: str,
+    m: dict,
+    leg: dict | None,
+    cfg: dict,
+    docs_dir: Path,
+    errors: list[str],
+) -> None:
+    """Enforce bilingual WER ceilings, baseline parity, and five-gate provenance for ready ne-en tiers."""
+    met = m.get("metrics") or {}
+    en_wer = met.get("english_wer")
+    cl_wer = met.get("closed_loop_wer")
+    baseline = GRANDFATHERED_BILINGUAL_REVS.get(mid)
+
+    if isinstance(en_wer, (int, float)) and not isinstance(en_wer, bool):
+        if float(en_wer) >= BILINGUAL_MAX_ENGLISH_WER:
+            errors.append(
+                f"{mid}: manifest metrics.english_wer ({float(en_wer):.4f}) >= "
+                f"{BILINGUAL_MAX_ENGLISH_WER:.4f} (Gate 1 5.0% ceiling)"
+            )
+        if baseline is not None and float(en_wer) > float(baseline["baseline_english_wer"]):
+            errors.append(
+                f"{mid}: manifest metrics.english_wer ({float(en_wer):.4f}) regressed above "
+                f"baseline ({float(baseline['baseline_english_wer']):.4f})"
+            )
+        if leg and "english_wer" in leg and leg["english_wer"] != en_wer:
+            errors.append(
+                f"{mid}: legacy tiers.english_wer ({leg.get('english_wer')}) != "
+                f"manifest metrics.english_wer ({en_wer})"
+            )
+
+    if (
+        baseline is not None
+        and isinstance(cl_wer, (int, float))
+        and not isinstance(cl_wer, bool)
+        and float(cl_wer) > float(baseline["baseline_closed_loop_wer"])
+    ):
+        errors.append(
+            f"{mid}: manifest metrics.closed_loop_wer ({float(cl_wer):.4f}) regressed above "
+            f"baseline ({float(baseline['baseline_closed_loop_wer']):.4f})"
+        )
+
+    rg = m.get("release_gates")
+    if not isinstance(rg, dict):
+        errors.append(f"{mid}: ready bilingual tier missing release_gates provenance")
+        return
+
+    cfg_rev = cfg.get("model_rev")
+    rg_rev = rg.get("model_rev")
+    if rg_rev and cfg_rev and rg_rev != cfg_rev:
+        errors.append(f"{mid}: release_gates.model_rev ({rg_rev}) != config.json model_rev ({cfg_rev})")
+
+    is_grandfathered = (
+        baseline is not None
+        and cfg_rev == baseline["model_rev"]
+        and rg.get("checkpoint") == baseline["checkpoint"]
+        and rg_rev in (None, baseline["model_rev"])
+    )
+
+    if not is_grandfathered:
+        if rg.get("passed") is not True:
+            errors.append(
+                f"{mid}: ready bilingual tier must have release_gates.passed=true "
+                f"(checkpoint={rg.get('checkpoint')!r})"
+            )
+        gates = rg.get("gates") if isinstance(rg.get("gates"), dict) else {}
+        for gname in REQUIRED_GATE_NAMES:
+            if gates.get(gname) != "PASS":
+                errors.append(
+                    f"{mid}: ready bilingual tier gate {gname} must be 'PASS', got {gates.get(gname)!r}"
+                )
+
+    report_path = rg.get("report_path")
+    if report_path:
+        errors.extend(verify_gate_report_file(docs_dir.parent / report_path))
 
 
 def verify(docs_dir: Path) -> list[str]:
@@ -177,18 +346,21 @@ def verify(docs_dir: Path) -> list[str]:
                 errors.append(f"{mid}: manifest latency.rtf_ggml_mt must be a positive number")
 
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
+            is_bi = (leg and leg.get("lang") == "ne-en") or any(v.get("language") == "ne-en" for v in (m.get("voices") or []))
             is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
-            req_metrics = (
-                ("english_wer", "ggml_min_cosine_exact") if (is_en and is_ready)
-                else ("ggml_min_cosine_exact",) if not is_ready
-                else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
-            )
-            if not (isinstance(parts, list) and parts) and not is_en and is_ready:
+            if not is_ready:
+                req_metrics = ("ggml_min_cosine_exact",)
+            elif is_en:
+                req_metrics = ("english_wer", "ggml_min_cosine_exact")
+            elif is_bi:
+                req_metrics = ("english_wer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            elif not (isinstance(parts, list) and parts):
                 req_metrics = ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
-            for k in req_metrics:
-                v = met.get(k)
-                if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
-                    errors.append(f"{mid}: manifest metrics.{k} must be a non-null number")
+            else:
+                req_metrics = ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            _check_ready_metrics(mid, met, leg, req_metrics, is_ready, errors)
+            if is_bi and is_ready:
+                _verify_bilingual_gates(mid, m, leg, cfg, docs_dir, errors)
 
             kv, q8_count = read_gguf(gguf_path)
             if kv.get("laya.model_rev") and cfg.get("model_rev") and kv["laya.model_rev"] != cfg["model_rev"]:
@@ -245,11 +417,16 @@ def verify(docs_dir: Path) -> list[str]:
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
             is_bi = (leg and leg.get("lang") == "ne-en") or any(v.get("language") == "ne-en" for v in (m.get("voices") or []))
             is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
-            if is_ready and not is_en and not is_bi:
-                for k in ("closed_loop_wer", "closed_loop_cer"):
-                    v = met.get(k)
-                    if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
-                        errors.append(f"{mid}: manifest metrics.{k} must be a non-null number")
+            if is_ready:
+                if is_en:
+                    req_metrics = ("english_wer",)
+                elif is_bi:
+                    req_metrics = ("english_wer", "closed_loop_wer", "closed_loop_cer")
+                else:
+                    req_metrics = ("closed_loop_wer", "closed_loop_cer")
+                _check_ready_metrics(mid, met, leg, req_metrics, is_ready, errors)
+                if is_bi:
+                    _verify_bilingual_gates(mid, m, leg, cfg, docs_dir, errors)
             if mid in ("nano", "sakhiya-2-nano") and actual_total >= 250_000:
                 errors.append(f"{mid}: ONNX parts ({actual_total} B) must be under 250,000 B")
 

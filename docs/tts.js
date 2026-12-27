@@ -145,7 +145,9 @@ class SakhiyaWeb {
         }
       }
       ort.env.wasm.wasmPaths = ORT_URL;
-      ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
+      ort.env.wasm.numThreads = (self.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined")
+        ? Math.min(4, (self.navigator && self.navigator.hardwareConcurrency) || 2)
+        : 1;
     })().catch(err => {
       if (this._ortP === p) this._ortP = null;
       throw err;
@@ -1189,7 +1191,6 @@ class SakhiyaWeb {
         if (!vo.words || vo.words.length === 0) continue;
         enWordCount += vo.words.length;
       }
-      phs.push(vo.sym.join(" "));
       // words said along with this chunk but not heard, so that a letter or a word on its own is not swallowed
       const hid = !isBi && !evalClean && SK.hiddenFor && (isEn || chunks.length === 1) ? SK.hiddenFor(isEn ? chunk : text, vo, isEn) : null;
       let sym = vo.sym, stress = vo.stress, from = 0, to = 0, speed = chunkSpeed;
@@ -1200,20 +1201,22 @@ class SakhiyaWeb {
         from = 1 + hid.before.length; to = from + seq.length;
         speed *= hid.slower;
       }
-      // a word on its own: "home" came out as "whom" and "scale" as "skill", so these long vowels are spelled in two parts
-      if (isBi && !sym.includes("|")) {
-        const parts = (p, next) => p === "oʊ" && (next === "m" || next === "n") ? ["ʌ", "u"] : p === "eɪ" && next === "l" ? ["eɪ", "i"] : [p];
-        const said = sym.flatMap((p, i) => parts(p, sym[i + 1]).map((q, k) => [q, k ? 0 : (stress ? stress[i] : 0)]));
-        if (said.every(x => symMap.has(x[0]))) {
-          sym = said.map(x => x[0]);
-          if (stress) stress = said.map(x => x[1]);
-        }
+      // Shared bilingual post-processing (bypassed in evalClean; two-part vowel rewrite gated behind legacy_two_part_vowels)
+      if (isBi && !evalClean && SK.postprocessBilingualSymbols) {
+        const legacyTwoPartVowels = opt.legacy_two_part_vowels !== undefined
+          ? !!opt.legacy_two_part_vowels
+          : !!c.legacy_two_part_vowels;
+        const pp = SK.postprocessBilingualSymbols(sym, stress, {
+          text: chunk,
+          sourceLang: biLang === "auto" ? null : biLang,
+          evalClean,
+          legacyTwoPartVowels,
+          knownSymbols: symMap,
+        });
+        sym = pp.sym;
+        if (pp.stress) stress = pp.stress;
       }
-      // the bilingual voices learned lone letters and words with their full stop, and say them more clearly with it
-      if (isBi && symMap.has(".") && phoneSet.has(symMap.get(sym[sym.length - 2]))) {
-        sym = [...sym.slice(0, -1), ".", sym[sym.length - 1]];
-        if (stress) stress = [...stress.slice(0, -1), 0, stress[stress.length - 1]];
-      }
+      phs.push(sym.join(" "));
       const ids = sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = stress || new Array(ids.length).fill(0);
       let durs, T, hiss, w;
