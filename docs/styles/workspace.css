@@ -109,6 +109,17 @@ main>section.on { animation:fade var(--slow-effects); }
 .voice-menu .tx { flex:1; min-width:0; display:grid; }
 .voice-menu .tx small { font-size:12px; line-height:16px; color:var(--on-surface-variant); }
 .voice-menu>.pop { left:0; }
+#tiers .tier-row { display:flex; align-items:center; gap:4px; }
+#tiers .tier-row .opt { flex:1; min-width:0; border-radius:var(--xs); }
+#tiers .tier-row:first-child .opt { border-start-start-radius:var(--md); border-start-end-radius:var(--md); }
+#tiers .tier-row:last-child .opt { border-end-start-radius:var(--md); border-end-end-radius:var(--md); }
+#tiers .tier-row .opt[aria-checked=true] { border-radius:var(--md); }
+#tiers .tier-row .opt>span:not(.ms) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.voice-preview-btn { flex:none; }
+.voice-preview-btn.is-playing,.voice-preview-btn.is-loading { background:var(--primary); color:var(--on-primary); border-radius:var(--md); }
+.voice-preview-btn.is-loading .ms { opacity:.8; animation:preview-pulse 1s ease-in-out infinite; }
+.voice-preview-btn:disabled { opacity:.38; cursor:default; }
+@keyframes preview-pulse { 0%,100% { transform:scale(1); opacity:.85; } 50% { transform:scale(.82); opacity:.45; } }
 .slider-row { display:grid; grid-template-columns:100px minmax(0,1fr) 44px; align-items:center; gap:8px; min-height:44px; padding-left:4px; font-size:13px; }
 .slider-row b { text-align:right; font-weight:400; color:var(--on-surface-variant); }
 .slider-row.is-disabled label { color:var(--on-surface-variant); }
@@ -136,7 +147,7 @@ main>section.on { animation:fade var(--slow-effects); }
 .model-h>div { flex:1; min-width:0; }
 .count { white-space:nowrap; }
 .model .count { font-size:14px; font-weight:500; color:var(--secondary); }
-.actions { display:flex; align-items:center; gap:4px; margin-top:auto; }
+.actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:auto; }
 .params { margin-left:auto; white-space:nowrap; }
 .onnx-toggle[aria-expanded=true] .i-expand_more { transform:rotate(180deg); }
 .onnx-files { display:grid; gap:2px; }
