@@ -95,7 +95,8 @@
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
   };
   const syncGoButton = playing => {
-    setBusy(false, playing ? 'Stop' : 'Speak');
+    const idleLabel = typeof idleSpeakLabel === 'function' ? idleSpeakLabel() : 'Speak';
+    setBusy(false, playing ? 'Stop' : idleLabel);
     const goIcon = $('#go .ms');
     if (goIcon) goIcon.className = playing ? 'ms i-stop' : 'ms i-play_arrow';
   };
@@ -154,7 +155,9 @@
     dl.disabled = false;
     if (dlLbl) dlLbl.textContent = `Save ${label}`;
     const fname = buildFilename(activeTakeMeta ? activeTakeMeta.modelId : st.tier, activeTakeMeta ? activeTakeMeta.createdAt : Date.now(), fmt);
-    dl.title = `Download full audio as ${label} (${fname})`;
+    dl.title = activeTakeMeta && activeTakeMeta.isSelection
+      ? `Download selection audio as ${label} (${fname})`
+      : `Download full audio as ${label} (${fname})`;
   };
   const triggerDownload = (href, filename) => {
     const a = document.createElement('a');
@@ -893,7 +896,8 @@
     if (activePb.bufferingComplete || exportState === 'ready') suffix = 'Ready to save';
     else if (activePb.synthesizing) suffix = `Buffering (${activePb.bufferedChunks}/${total})…`;
     else suffix = `Buffered (${activePb.bufferedChunks}/${total})`;
-    metaEl.textContent = total > 1 ? `Sentence ${sent} of ${total}. ${suffix}` : suffix;
+    const baseMeta = total > 1 ? `Sentence ${sent} of ${total}. ${suffix}` : suffix;
+    metaEl.textContent = activeTakeMeta && activeTakeMeta.isSelection ? `Selection: ${baseMeta}` : baseMeta;
     syncExportControl();
   };
   const startTick = () => {
@@ -1064,10 +1068,22 @@
   }
 
   go.onclick = async () => {
+    const forceFull = typeof consumeForceFull === 'function' ? consumeForceFull() : false;
     stopHistoryPlayback();
     // Stop silences playback immediately while letting background synthesis finish.
-    if (playback && playback.playing) { stopPlayback(); return; }
-    if (go.classList.contains('busy')) return;
+    if (playback && playback.playing) {
+      if (typeof clearGoSelectionSnapshot === 'function') clearGoSelectionSnapshot();
+      stopPlayback();
+      return;
+    }
+    if (go.classList.contains('busy')) {
+      if (typeof clearGoSelectionSnapshot === 'function') clearGoSelectionSnapshot();
+      return;
+    }
+    const sel = typeof resolveActiveSelection === 'function'
+      ? resolveActiveSelection({ forceFull, consumeSnapshot: true })
+      : null;
+    const isSelection = !!sel;
     takeGen++;
     const gen = takeGen;
     if (activePb) {
@@ -1085,10 +1101,11 @@
     if (player) player.hidden = true;
     const currentTier = tier();
     const activeLang = (currentTier && currentTier.lang) || 'ne';
-    const rawText = $('#text')?.value || '';
+    const rawText = isSelection ? sel.text : ($('#text')?.value || '');
     const rawInput = stripParsedBreaks(rawText).trim().replace(/\s+/g, ' ');
     const genSnap = {
       text: rawText,
+      isSelection,
       modelId: (currentTier && currentTier.id) || st.tier,
       modelLabel: (currentTier && currentTier.label) || Sakhiya.models[st.tier]?.label || st.tier,
       lang: activeLang,
@@ -1097,12 +1114,12 @@
     if (previewLabel) previewLabel.textContent = (activeLang === 'en' || activeLang === 'ne-en') ? 'Normalized text' : 'Devanagari preview';
     if (previewText) previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, rawText) : (activeLang === 'en' ? 'en' : 'ne');
     syncVoicePronunciations();
-    await speak();
+    await speak({ text: rawText, isSelection });
     if (gen !== takeGen) return;
     const pb = playback;
     if (!pb) return;
     activePb = pb;
-    activeTakeMeta = { modelId: genSnap.modelId, createdAt: Date.now() };
+    activeTakeMeta = { modelId: genSnap.modelId, createdAt: Date.now(), isSelection: genSnap.isSelection };
     exportState = pb.bufferingComplete ? 'ready' : (pb.synthesizing ? 'buffering' : 'cancelled_partial');
     syncExportControl();
     const norms = [];
@@ -1113,13 +1130,13 @@
       if (!savedToHistory) {
         savedToHistory = true;
         const createdAt = Date.now();
-        activeTakeMeta = { modelId: genSnap.modelId, createdAt };
+        activeTakeMeta = { modelId: genSnap.modelId, createdAt, isSelection: genSnap.isSelection };
         const wavBlob = typeof pb.wavBlob === 'function' ? pb.wavBlob() : null;
         if (wavBlob) {
           const filename = buildFilename(genSnap.modelId, createdAt, 'wav');
           if (!exportUrls.has('wav')) setExportUrl('wav', URL.createObjectURL(wavBlob));
           const duration = pb.bufferedDuration || pb.duration || 0;
-          if (H) {
+          if (H && !genSnap.isSelection) {
             H.add({
               blob: wavBlob,
               bytes: wavBlob.size,

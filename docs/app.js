@@ -13,6 +13,80 @@ const BREAK_TAG_RE = /<break\s+time\s*=\s*(?:"\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms
 const stripBreakTags = s => String(s || "").replace(BREAK_TAG_RE, "");
 let TIERS = [], voice = null, voiceTier = null, loading = null, playback = null;
 let tiersLoaded = false, initialDraft = null, draftSaveTimer = null;
+let goSelectionSnapshot = null, sawGoPointerDown = false, nextSpeakForceFull = false;
+
+function getTextSelection(ta = $("#text")) {
+  if (!ta || typeof ta.selectionStart !== "number" || typeof ta.selectionEnd !== "number") return null;
+  const start = Math.min(ta.selectionStart, ta.selectionEnd);
+  const end = Math.max(ta.selectionStart, ta.selectionEnd);
+  if (end <= start) return null;
+  const raw = String(ta.value || "").slice(start, end);
+  const stripped = stripBreakTags(raw);
+  if (!stripped.trim()) return null;
+  return { start, end, text: raw, selectedChars: stripped.length };
+}
+
+function captureGoSelection() {
+  const ta = $("#text");
+  const sel = getTextSelection(ta);
+  goSelectionSnapshot = sel ? { ...sel, value: String(ta ? ta.value : "") } : null;
+}
+
+function clearGoSelectionSnapshot() {
+  goSelectionSnapshot = null;
+  sawGoPointerDown = false;
+}
+
+function consumeForceFull() {
+  const v = nextSpeakForceFull;
+  nextSpeakForceFull = false;
+  return v;
+}
+
+function resolveActiveSelection({ forceFull = false, consumeSnapshot = false } = {}) {
+  if (forceFull) {
+    if (consumeSnapshot) clearGoSelectionSnapshot();
+    return null;
+  }
+  const ta = $("#text");
+  const live = getTextSelection(ta);
+  if (live) {
+    if (consumeSnapshot) clearGoSelectionSnapshot();
+    return live;
+  }
+  const curValue = String(ta ? ta.value : "");
+  const snap = goSelectionSnapshot && goSelectionSnapshot.value === curValue ? goSelectionSnapshot : null;
+  if (consumeSnapshot) clearGoSelectionSnapshot();
+  return snap;
+}
+
+function idleSpeakLabel() {
+  return getTextSelection() ? "Speak selection" : "Speak";
+}
+
+function syncSelectionUi() {
+  const ta = $("#text");
+  const countEl = $("#count");
+  const goBtn = $("#go");
+  const goLbl = $("#golbl");
+  const sel = getTextSelection(ta);
+  if (ta && countEl) {
+    const totalChars = stripBreakTags(ta.value).length;
+    countEl.textContent = sel ? `${sel.selectedChars} / ${totalChars}` : totalChars;
+    if (countEl.parentElement) {
+      countEl.parentElement.title = sel ? "Selected / total characters" : "Characters";
+    }
+  }
+  const isBusy = !!(goBtn && goBtn.classList && goBtn.classList.contains("busy"));
+  const isPlaying = !!(playback && playback.playing);
+  if (goBtn && !isBusy && !isPlaying) {
+    const label = sel ? "Speak selection" : "Speak";
+    if (goLbl) goLbl.textContent = label;
+    goBtn.setAttribute("aria-label", label);
+    goBtn.title = sel ? "Ctrl + Enter (Ctrl + Shift + Enter for full text)" : "Ctrl + Enter";
+  }
+  updateLangNotice();
+}
 const PRESETS = [
 ["Greeting", "नमस्ते! म सखिया हुँ। आज तपाईंको दिन कस्तो बित्यो? आफ्नो मनपर्ने कथा यहाँ लेख्नुहोस् र मेरो आवाजमा सुन्नुहोस्।", "ne"],
 ["Romanized Nepali", "namaste, tapai lai kasto chha? ma aaja ghar jadai chhu.", "ne"],
@@ -221,12 +295,15 @@ function lastTierForLang(lang) {
   return firstMatch ? firstMatch.id : (TIERS[0] ? TIERS[0].id : fallbackId);
 }
 
-function updateLangNotice(forceNoEnglish = false) {
+function updateLangNotice(forceNoEnglish = false, textOverride = null) {
   const notice = $("#langNotice"), noticeTx = $("#langNoticeText"), ta = $("#text");
   if (!notice || !ta) return;
   const t = tier();
   const lang = (t && t.lang) || "ne";
-  const cur = stripBreakTags(ta.value).trim();
+  const source = typeof textOverride === "string"
+    ? textOverride
+    : ((getTextSelection(ta) || {}).text ?? ta.value);
+  const cur = stripBreakTags(source).trim();
   const hasDeva = DEVA_RE.test(cur);
   const noEnTokens = cur.length > 0 && !EN_TOKEN_RE.test(cur);
   if (lang === "en" && (hasDeva || (forceNoEnglish && noEnTokens))) {
@@ -412,41 +489,53 @@ async function getVoice() {
 }
 function setBusy(on, label) { const b = $("#go"); b.classList.toggle("busy", on); $("#golbl").textContent = label; $("#go").setAttribute("aria-label", label); }
 function stopPlayback() { if (playback) { playback.stop(); playback = null; } }
-async function speak() {
-  const text = $("#text").value.trim(); if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
-  if (playback && playback.playing) { stopPlayback(); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; return; }
+async function speak(opts = {}) {
+  const forceFull = !!opts.forceFull || consumeForceFull();
+  if (playback && playback.playing) {
+    clearGoSelectionSnapshot();
+    stopPlayback();
+    setBusy(false, idleSpeakLabel());
+    const icon = $("#go .ms");
+    if (icon) icon.className = "ms i-play_arrow";
+    return;
+  }
+  const hasExplicitText = typeof opts.text === "string";
+  const sel = hasExplicitText ? null : resolveActiveSelection({ forceFull, consumeSnapshot: true });
+  const rawTarget = hasExplicitText ? opts.text : (sel ? sel.text : ($("#text")?.value || ""));
+  const text = rawTarget.trim();
+  if (!text) { $("#msg").textContent = "Type or paste some text first."; return; }
   const activeLang = (tier() && tier().lang) || "ne";
   const spoken = stripBreakTags(text).trim();
   if (activeLang === "en" && spoken.length > 0 && !EN_TOKEN_RE.test(spoken)) {
     $("#msg").textContent = "";
-    updateLangNotice(true);
+    updateLangNotice(true, text);
     return;
   }
   $("#msg").textContent = ""; $("#dl").hidden = true; setBusy(true, "Starting…");
   try {
     const v = await getVoice();
-    const t0 = performance.now(), opts = Object.assign({ lang: activeLang }, sliderValues());
-    const pb = playback = v.play(text, opts);
+    const t0 = performance.now(), playOpts = Object.assign({ lang: activeLang }, sliderValues());
+    const pb = playback = v.play(text, playOpts);
     pb.on("start", () => { setBusy(false, "Stop"); $("#go .ms").className = "ms i-stop"; put("#rtf", "First audio in " + ((performance.now() - t0) / 1000).toFixed(1) + " s"); $("#dl").hidden = false; });
     pb.on("chunk", e => { $("#msg").textContent = e.total > 1 ? `Sentence ${e.index + 1} of ${e.total} ready` : ""; });
-    pb.on("end", () => { if (playback === pb) playback = null; setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow"; $("#msg").textContent = ""; });
+    pb.on("end", () => { if (playback === pb) playback = null; setBusy(false, idleSpeakLabel()); $("#go .ms").className = "ms i-play_arrow"; $("#msg").textContent = ""; });
     pb.on("error", e => {
       if (activeLang === "en" && e && /speaks English text/i.test(String(e.message || ""))) {
         $("#msg").textContent = "";
-        updateLangNotice(true);
+        updateLangNotice(true, text);
       } else {
         $("#msg").textContent = "Error: " + e.message;
       }
-      setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow";
+      setBusy(false, idleSpeakLabel()); $("#go .ms").className = "ms i-play_arrow";
     });
   } catch (e) {
     if (activeLang === "en" && e && /speaks English text/i.test(String(e.message || ""))) {
       $("#msg").textContent = "";
-      updateLangNotice(true);
+      updateLangNotice(true, text);
     } else {
       $("#msg").textContent = "Error: " + e.message;
     }
-    console.error(e); setBusy(false, "Speak"); $("#go .ms").className = "ms i-play_arrow";
+    console.error(e); setBusy(false, idleSpeakLabel()); $("#go .ms").className = "ms i-play_arrow";
   }
 }
 function makeWavFilename(modelId, dateInput) {
@@ -549,7 +638,7 @@ function hasDraggedFiles(dt) {
 function init() {
   initialDraft = readDraft();
   const hasSavedText = !!(initialDraft && typeof initialDraft.text === "string");
-  const ta = $("#text"), count = () => $("#count").textContent = stripBreakTags(ta.value).length;
+  const ta = $("#text"), count = () => syncSelectionUi();
   ta.value = hasSavedText ? initialDraft.text : PRESETS[0][1]; count(); ta.oninput = count;
   const examples = $('.examples');
   const clearNotice = $('#clearNotice');
@@ -626,15 +715,45 @@ function init() {
   document.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && $('#studio').classList.contains('on')) {
       e.preventDefault();
-      $('#go').click();
+      nextSpeakForceFull = !!e.shiftKey;
+      try {
+        $('#go').click();
+      } finally {
+        nextSpeakForceFull = false;
+      }
     }
   });
+  const onTextSelectionEvent = () => {
+    clearGoSelectionSnapshot();
+    syncSelectionUi();
+  };
+  if (typeof ta.addEventListener === 'function') {
+    ta.addEventListener('select', onTextSelectionEvent);
+    ta.addEventListener('keyup', onTextSelectionEvent);
+    ta.addEventListener('mouseup', onTextSelectionEvent);
+    ta.addEventListener('focus', syncSelectionUi);
+  }
+  document.addEventListener('selectionchange', () => {
+    if (document.activeElement === ta) clearGoSelectionSnapshot();
+    syncSelectionUi();
+  });
+  const goBtn = $("#go");
+  if (goBtn && typeof goBtn.addEventListener === 'function') {
+    goBtn.addEventListener('pointerdown', () => {
+      sawGoPointerDown = true;
+      captureGoSelection();
+    });
+    goBtn.addEventListener('mousedown', () => {
+      if (!sawGoPointerDown) captureGoSelection();
+    });
+  }
   ta.addEventListener('input', () => {
+    clearGoSelectionSnapshot();
     $('#msg').textContent = '';
     hideClearBanner();
     const curTier = tier();
     if (curTier) ta.lang = htmlLangFor(tierLang(curTier), ta.value);
-    updateLangNotice();
+    syncSelectionUi();
     scheduleDraftSave();
   });
   $('#clearText').onclick = () => {
@@ -726,7 +845,7 @@ function init() {
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("pagehide", flushDraftSave);
   }
-  $("#go").onclick = speak; $("#dl").onclick = e => { e.preventDefault(); download(); };
+  $("#go").onclick = () => speak(); $("#dl").onclick = e => { e.preventDefault(); download(); };
   $("#clearModels").onclick = async () => { if (window.MC) { await MC.clear(); renderStorage(); } };
   fetch("tiers.json").then(r => r.json()).then(j => {
     const canonical = j.manifest_v1 && Array.isArray(j.manifest_v1.models) ? j.manifest_v1.models : null;
