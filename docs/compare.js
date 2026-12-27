@@ -217,6 +217,7 @@
           pendingSeek = null;
           if (st.activeKey === key && isFinite(audio.duration) && audio.duration > 0) {
             audio.currentTime = seekFrac * audio.duration;
+            syncPlayUI();
           }
         };
         pendingSeek = onMeta;
@@ -230,11 +231,22 @@
     syncPlayUI();
   }
 
+  function setTrackAria(card, frac, curSec, durSec) {
+    const tr = card.querySelector(".track");
+    if (!tr || tr.getAttribute("role") !== "slider") return;
+    const f = Math.max(0, Math.min(1, isFinite(frac) ? frac : 0));
+    const dur = isFinite(durSec) && durSec > 0 ? durSec : (Number(tr.dataset.dur) || 0);
+    const cur = isFinite(curSec) && curSec >= 0 ? (dur > 0 ? Math.min(curSec, dur) : curSec) : f * dur;
+    tr.setAttribute("aria-valuenow", String(Math.round(f * 1000)));
+    tr.setAttribute("aria-valuetext", `${fmtTime(cur)} of ${fmtTime(dur)}`);
+  }
+
   function tick() {
     cancelAnimationFrame(rafId);
     if (!st.activeKey || audio.paused) return;
     const ready = isFinite(audio.duration) && audio.duration > 0;
-    const pct = ready ? Math.min(100, (audio.currentTime / audio.duration) * 100) : 0;
+    const frac = ready ? Math.max(0, Math.min(1, audio.currentTime / audio.duration)) : 0;
+    const pct = frac * 100;
     document.querySelectorAll("[data-key]").forEach(card => {
       const isMe = card.dataset.key === st.activeKey;
       const fill = card.querySelector(".track-fill");
@@ -242,11 +254,13 @@
       if (isMe && pendingSeek && !ready) return;
       if (fill) fill.style.width = isMe ? pct + "%" : "0%";
       if (cur) cur.textContent = isMe ? fmtTime(audio.currentTime) : "0:00";
+      setTrackAria(card, isMe ? frac : 0, isMe ? (ready ? audio.currentTime : 0) : 0, isMe && ready ? audio.duration : undefined);
     });
     rafId = requestAnimationFrame(tick);
   }
 
   function syncPlayUI() {
+    const ready = isFinite(audio.duration) && audio.duration > 0;
     document.querySelectorAll("[data-key]").forEach(card => {
       const isMe = card.dataset.key === st.activeKey;
       const isPlaying = isMe && !audio.paused;
@@ -262,6 +276,14 @@
         const cur = card.querySelector(".t-cur");
         if (fill) fill.style.width = "0%";
         if (cur) cur.textContent = "0:00";
+        setTrackAria(card, 0, 0);
+      } else if (ready && !pendingSeek) {
+        const frac = Math.max(0, Math.min(1, audio.currentTime / audio.duration));
+        const fill = card.querySelector(".track-fill");
+        const cur = card.querySelector(".t-cur");
+        if (fill) fill.style.width = (frac * 100) + "%";
+        if (cur) cur.textContent = fmtTime(audio.currentTime);
+        setTrackAria(card, frac, audio.currentTime, audio.duration);
       }
     });
   }
@@ -347,16 +369,26 @@
       return `M${i * 4 + 2} ${50 - amplitude}v${2 * amplitude}`;
     }).join('');
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" preserveAspectRatio="none"><path stroke="black" stroke-width="2.6" stroke-linecap="round" d="${bars}"/></svg>`;
-    track.style.mask = `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / 100% 100%`;
+    const target = track.querySelector('.track-bar') || track;
+    target.style.mask = `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / 100% 100%`;
     track.classList.add('waveform');
   }
-  function bindTrack(card, key, url, file) {
+  function bindTrack(card, key, url, file, label, dur) {
     card.querySelector(".play-btn").onclick = () => { st.seqPlaying = false; updateSeqBtn(); playKey(key, url); };
     const tr = card.querySelector(".track");
+    const clipDur = isFinite(dur) && dur > 0 ? dur : 0;
+    tr.dataset.dur = String(clipDur);
+    tr.setAttribute("role", "slider");
+    tr.setAttribute("tabindex", "0");
+    tr.setAttribute("aria-label", label ? `${label} audio position` : "Audio position");
+    tr.setAttribute("aria-valuemin", "0");
+    tr.setAttribute("aria-valuemax", "1000");
+    setTrackAria(card, 0, 0, clipDur);
     drawTrack(tr, file);
-    tr.onclick = (ev) => {
-      const r = tr.getBoundingClientRect();
-      const frac = Math.max(0, Math.min(1, ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) / r.width));
+
+    const activeDuration = () => (st.activeKey === key && isFinite(audio.duration) && audio.duration > 0 ? audio.duration : clipDur);
+    const seekTo = (rawFrac) => {
+      const frac = Math.max(0, Math.min(1, isFinite(rawFrac) ? rawFrac : 0));
       st.seqPlaying = false;
       updateSeqBtn();
       if (st.activeKey !== key) {
@@ -370,15 +402,45 @@
           pendingSeek = null;
           if (st.activeKey === key && isFinite(audio.duration) && audio.duration > 0) {
             audio.currentTime = frac * audio.duration;
+            syncPlayUI();
           }
         };
         pendingSeek = onMeta;
         audio.addEventListener("loadedmetadata", onMeta, { once: true });
       }
+      const d = activeDuration();
       const fill = card.querySelector(".track-fill");
       if (fill) fill.style.width = (frac * 100) + "%";
       const cur = card.querySelector(".t-cur");
-      if (cur && isFinite(audio.duration) && audio.duration > 0) cur.textContent = fmtTime(frac * audio.duration);
+      if (cur && d > 0) cur.textContent = fmtTime(frac * d);
+      setTrackAria(card, frac, frac * d, d);
+    };
+
+    tr.onclick = (ev) => {
+      const r = tr.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) / r.width));
+      seekTo(frac);
+    };
+
+    tr.onkeydown = (ev) => {
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const d = activeDuration();
+      const small = d > 0 ? Math.min(1, Math.max(1 / d, 0.05)) : 0.05;
+      const large = d > 0 ? Math.min(1, Math.max(5 / d, 0.2)) : 0.2;
+      const curFrac = (st.activeKey === key && isFinite(audio.duration) && audio.duration > 0 && !pendingSeek)
+        ? Math.max(0, Math.min(1, audio.currentTime / audio.duration))
+        : (Number(tr.getAttribute("aria-valuenow")) || 0) / 1000;
+      let nextFrac = null;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowUp") nextFrac = Math.min(1, curFrac + small);
+      else if (ev.key === "ArrowLeft" || ev.key === "ArrowDown") nextFrac = Math.max(0, curFrac - small);
+      else if (ev.key === "PageUp") nextFrac = Math.min(1, curFrac + large);
+      else if (ev.key === "PageDown") nextFrac = Math.max(0, curFrac - large);
+      else if (ev.key === "Home") nextFrac = 0;
+      else if (ev.key === "End") nextFrac = 1;
+      if (nextFrac === null) return;
+      if (typeof ev.preventDefault === "function") ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      seekTo(nextFrac);
     };
   }
 
@@ -401,11 +463,11 @@
         <button class="play-btn" type="button" aria-label="Play ${m.label}"><span class="ms i-play_arrow" aria-hidden="true"></span></button>
         <div class="mcard-b">
           <div class="mcard-h"><span class="tag kbd-tag">${idx + 1}</span><h2>${m.label}</h2>${m.badgeCls ? `<span class="tag">${m.badge}</span>` : ""}<span class="small muted meta">${m.size}</span></div>
-          <div class="track"><div class="track-fill"></div></div>
+          <div class="track"><div class="track-bar"><div class="track-fill"></div></div></div>
           <div class="track-time small muted"><span class="t-cur">0:00</span><span>${m.params} parameters</span><span>${c ? fmtTime(c.dur) : "No clip"}</span></div>
         </div>
       `;
-      if (c) bindTrack(card, key, url, c.file);
+      if (c) bindTrack(card, key, url, c.file, m.label, c.dur);
       grid.appendChild(card);
     });
     syncPlayUI();
@@ -462,11 +524,11 @@
         <button class="play-btn" type="button" aria-label="Play ${title}"><span class="ms i-play_arrow" aria-hidden="true"></span></button>
         <div class="mcard-b">
           <div class="mcard-h"><span class="tag">${slot}</span><h2>${title}</h2>${curVote && curVote.winner === id ? '<span class="tag best">Picked</span>' : ""}</div>
-          <div class="track"><div class="track-fill"></div></div>
+          <div class="track"><div class="track-bar"><div class="track-fill"></div></div></div>
           <div class="track-time small muted"><span class="t-cur">0:00</span><span>${c ? fmtTime(c.dur) : "No clip"}</span></div>
         </div>
       `;
-      if (c) bindTrack(card, key, url, c.file);
+      if (c) bindTrack(card, key, url, c.file, title, c.dur);
       box.appendChild(card);
     });
 
@@ -725,6 +787,7 @@
       if (active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return;
       if (e.code === "Space" && e.target.closest("button,summary")) return;
       const inTablist = Boolean(active && active.closest('[role="tablist"]'));
+      const inSlider = Boolean(active && active.closest('[role="slider"]'));
       if (e.code === "Space") {
         e.preventDefault();
         if (st.activeKey) {
@@ -734,9 +797,9 @@
           const first = activeCards()[0];
           if (first) playKey(first.dataset.key, first.dataset.url);
         }
-      } else if (e.key === "ArrowRight" && !inTablist) {
+      } else if (e.key === "ArrowRight" && !inTablist && !inSlider) {
         $("#nextSent").click();
-      } else if (e.key === "ArrowLeft" && !inTablist) {
+      } else if (e.key === "ArrowLeft" && !inTablist && !inSlider) {
         $("#prevSent").click();
       } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= modelsForLang(st.lang).length && st.mode === "all") {
         const cards = document.querySelectorAll("#grid .mcard[data-key]");

@@ -778,6 +778,8 @@
     renderHistory([]);
   }
 
+  const computeScrubStep = (dur) => (isFinite(dur) && dur > 0 ? Math.min(1000, Math.max(50, Math.ceil(1000 / dur))) : 50);
+
   const renderPlayer = () => {
     if (!activePb) return;
     const playing = activePb.playing;
@@ -788,9 +790,12 @@
     const cur = scrubbing ? (Number(scrub.value) / 1000) * estDur : activePb.currentTime;
     const playPct = estDur > 0 ? (cur / estDur) * 100 : 0;
     const bufPct = estDur > 0 ? (bufDur / estDur) * 100 : 0;
+    scrub.step = String(computeScrubStep(estDur));
     if (!scrubbing) scrub.value = estDur > 0 ? String(Math.round((cur / estDur) * 1000)) : '0';
     setScrubTracks(playPct, bufPct);
+    const totalDur = bufDur || estDur;
     timeEl.textContent = `${fmtClock(cur)} / ${fmtClock(bufDur)}`;
+    scrub.setAttribute('aria-valuetext', `${fmtClock(cur)} of ${fmtClock(totalDur)}`);
     toggleBtn.querySelector('.ms').className = playing ? 'ms i-pause' : 'ms i-play_arrow';
     toggleBtn.setAttribute('aria-label', playing ? 'Pause' : (activePb.paused ? 'Resume' : 'Play'));
     const total = activePb.totalChunks || 1;
