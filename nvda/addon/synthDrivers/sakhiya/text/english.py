@@ -446,6 +446,8 @@ def bi81_phones(seq):
         if phones[i + 1:i + 4] == ["ə", "n", "d"] and all(q == "<sp>" or q in PUNCTUATION for q in (phones[i], phones[i + 4])):
             p, s = "æ", 1
         mapped = _TO_BI81.get(p, [p])
+        if mapped and mapped[0] == "ɹ" and len(out) > 1 and out[-1][0] == "ɹ" and out[-2][0] == "ɜ":
+            continue  # deterrent: one r
         for k, q in enumerate(mapped):
             out.append((q, s if k == 0 else 0))
     return out

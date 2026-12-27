@@ -214,6 +214,42 @@ def behaviour():
         wp = [p for p, _ in english.bi81_phones(english.word(w))]
         has_er = any(wp[i:i + 2] == ["ɜ", "ɹ"] for i in range(len(wp) - 1))
         check("bi81 ER word: " + w, has_er and set(wp) <= bi_syms, " ".join(wp))
+    # ɜː ɹ deduplication: deterrent and other ɜː ɹ words emit a single ɹ after ɜ
+    for w, want_bi in (
+        ("deterrent", "d̪ ɪ t̪ ɜ ɹ ə n t̪"),
+        ("fleuri", "f l ɜ ɹ i"),
+        ("perren", "p ɜ ɹ ə n"),
+    ):
+        wp = [p for p, _ in english.bi81_phones(english.word(w))]
+        has_double_r = any(wp[i:i + 3] == ["ɜ", "ɹ", "ɹ"] for i in range(len(wp) - 2))
+        check("bi81 ER dedup: " + w, " ".join(wp) == want_bi and not has_double_r and set(wp) <= bi_syms, " ".join(wp))
+    # All 23 ɜː ɹ words in en_lexicon.v2.bin.gz emit no doubled ɹ ɹ after ɜ
+    en76_syms = json.loads((DOCS / "models/sakhiya-laya-en/config.json").read_text(encoding="utf-8"))["symbols"]
+    slx_rows = gzip.decompress((DOCS / "data/en_lexicon.v2.bin.gz").read_bytes())[5:].splitlines()
+    er_r_bad = []
+    er_r_count = 0
+    for row in slx_rows:
+        if b"\t" not in row:
+            continue
+        wb, cb = row.split(b"\t", 1)
+        seq = [(en76_syms[17 + ((b - 32) % 60)], (b - 32) // 60) for b in cb]
+        phs = [p for p, _ in seq]
+        if any(phs[i:i + 2] == ["ɜː", "ɹ"] for i in range(len(phs) - 1)):
+            er_r_count += 1
+            bp = [p for p, _ in english.bi81_phones(seq)]
+            if any(bp[i:i + 3] == ["ɜ", "ɹ", "ɹ"] for i in range(len(bp) - 2)):
+                er_r_bad.append((wb.decode("ascii"), " ".join(bp)))
+    check("bi81 all ɜː ɹ SLX1 words deduped", er_r_count == 23 and not er_r_bad, f"{er_r_count} words, bad={er_r_bad[:5]}")
+    # Curated RAW_EN_LEX overrides packed into english.lex match canonical bi81 pronunciations
+    for w, want_bi in (
+        ("putting", [("p", 0), ("ʊ", 1), ("t̪", 0), ("ɪ", 0), ("ŋ", 0)]),
+        ("kinda", [("k", 0), ("aɪ", 1), ("n", 0), ("d̪", 0), ("ə", 0)]),
+        ("mic", [("m", 0), ("aɪ", 1), ("k", 0)]),
+        ("tissue", [("t̪", 0), ("ɪ", 1), ("ʃ", 0), ("u", 0)]),
+        ("ma", [("m", 0), ("ɑ", 1)]),
+    ):
+        got_bi = english.bi81_phones(english.word(w))
+        check("bi81 RAW_EN_LEX override: " + w, got_bi == want_bi, repr(got_bi))
     # "and" is said in full by the bilingual voice; the English voice keeps its weak form
     for sample in ("And if you mix them?", "चिया and coffee", "Save the file, and close it.", "black and white"):
         words = " ".join(p for pc in T.pieces([sample], bilingual=True)[0] for p in pc.phones + ["|"]).replace(",", "|").split("|")
