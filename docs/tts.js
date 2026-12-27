@@ -145,7 +145,9 @@ class SakhiyaWeb {
         }
       }
       ort.env.wasm.wasmPaths = ORT_URL;
-      ort.env.wasm.numThreads = (typeof importScripts === "function") ? 1 : (self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1);
+      ort.env.wasm.numThreads = (self.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined")
+        ? Math.min(4, (self.navigator && self.navigator.hardwareConcurrency) || 2)
+        : 1;
     })().catch(err => {
       if (this._ortP === p) this._ortP = null;
       throw err;
