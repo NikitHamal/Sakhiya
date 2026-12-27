@@ -114,7 +114,95 @@ def main() -> int:
     finally:
         shutil.rmtree(tmp)
 
-    # 7. GGUF DSP KV mismatch against config.json must fail
+    # 8. Ready bilingual tiers with missing or null english_wer must fail
+    for bi_id in ("sakhiya-laya-bi", "sakhiya-2-lite-bi"):
+        def _null_bi_en(d: dict, mid: str = bi_id) -> None:
+            leg, mod = _find_model(d, mid)
+            leg["english_wer"] = None
+            mod["metrics"]["english_wer"] = None
+
+        tmp = _make_temp_docs(_null_bi_en)
+        try:
+            errs = verify(tmp / "docs")
+            assert any(bi_id in e and "english_wer" in e for e in errs), (
+                f"Expected null english_wer on {bi_id} to fail, got: {errs}"
+            )
+        finally:
+            shutil.rmtree(tmp)
+
+        def _omit_bi_en(d: dict, mid: str = bi_id) -> None:
+            leg, mod = _find_model(d, mid)
+            leg.pop("english_wer", None)
+            mod["metrics"].pop("english_wer", None)
+
+        tmp = _make_temp_docs(_omit_bi_en)
+        try:
+            errs = verify(tmp / "docs")
+            assert any(bi_id in e and "english_wer" in e for e in errs), (
+                f"Expected missing english_wer on {bi_id} to fail, got: {errs}"
+            )
+        finally:
+            shutil.rmtree(tmp)
+
+    # 9. Legacy tiers[] english_wer mismatch vs manifest_v1.models[].metrics must fail
+    def _legacy_mismatch(d: dict) -> None:
+        leg, _ = _find_model(d, "sakhiya-laya-bi")
+        leg["english_wer"] = 0.04
+
+    tmp = _make_temp_docs(_legacy_mismatch)
+    try:
+        errs = verify(tmp / "docs")
+        assert any("sakhiya-laya-bi" in e and "legacy tiers[].english_wer" in e for e in errs), (
+            f"Expected legacy english_wer mismatch to fail, got: {errs}"
+        )
+    finally:
+        shutil.rmtree(tmp)
+
+    # 10. Bilingual ONNX-only multipart tier missing closed_loop_wer or english_wer must fail
+    def _bilingual_onnx_multipart_missing_wer(d: dict) -> None:
+        leg, mod = _find_model(d, "sakhiya-laya-bi")
+        mod["artifacts"]["gguf_file"] = None
+        leg.pop("gguf_file", None)
+        leg.pop("closed_loop_wer", None)
+        mod["metrics"].pop("closed_loop_wer", None)
+
+    tmp = _make_temp_docs(_bilingual_onnx_multipart_missing_wer)
+    try:
+        errs = verify(tmp / "docs")
+        assert any("sakhiya-laya-bi" in e and "closed_loop_wer" in e for e in errs), (
+            f"Expected missing closed_loop_wer on bilingual ONNX multipart tier to fail, got: {errs}"
+        )
+    finally:
+        shutil.rmtree(tmp)
+
+    # 11. WER and CER values above explicit ceilings must fail with model ID, metric, and threshold
+    ceiling_cases = (
+        ("sakhiya-laya-en", "english_wer", 0.12),
+        ("sakhiya-laya-bi", "english_wer", 0.12),
+        ("sakhiya-laya-bi", "closed_loop_wer", 0.25),
+        ("sakhiya-laya-bi", "closed_loop_cer", 0.08),
+        ("sakhiya-2-lite-bi", "english_wer", 0.15),
+        ("sakhiya-2-lite-bi", "closed_loop_wer", 0.28),
+        ("sakhiya-2-lite-bi", "closed_loop_cer", 0.09),
+        ("sakhiya-laya", "closed_loop_wer", 0.20),
+        ("sakhiya-laya", "closed_loop_cer", 0.06),
+    )
+    for model_id, metric_key, bad_val in ceiling_cases:
+        def _breach(d: dict, mid: str = model_id, k: str = metric_key, v: float = bad_val) -> None:
+            leg, mod = _find_model(d, mid)
+            leg[k] = v
+            mod["metrics"][k] = v
+
+        tmp = _make_temp_docs(_breach)
+        try:
+            errs = verify(tmp / "docs")
+            assert any(model_id in e and metric_key in e and "exceeds ceiling" in e for e in errs), (
+                f"Expected {model_id} {metric_key}={bad_val} to breach ceiling, got: {errs}"
+            )
+        finally:
+            shutil.rmtree(tmp)
+
+    # 12. GGUF DSP KV mismatch against config.json must fail
     tmp = Path(tempfile.mkdtemp(prefix="sakhiya_manifest_dsp_test_"))
     try:
         docs = tmp / "docs"

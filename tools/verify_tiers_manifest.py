@@ -31,6 +31,78 @@ LAYA_DSP_FIELDS = (
     ("noise_scale", 1.0),
 )
 
+# Explicit upper bounds for ready-tier intelligibility metrics.
+# Calibrated from current shipped baselines with headroom for recognizer variance.
+# Update a tier's entry here in a reviewed PR when an intentional size-vs-quality
+# trade-off is approved (for example, the 1 MB sakhiya-2-lite-bi or 55 KB femto tier).
+DEFAULT_METRIC_CEILINGS: dict[str, float] = {
+    "english_wer": 0.08,
+    "closed_loop_wer": 0.18,
+    "closed_loop_cer": 0.05,
+}
+TIER_METRIC_CEILINGS: dict[str, dict[str, float]] = {
+    # 4.7 MB default Nepali voice (baseline 0.1111 / 0.0281)
+    "sakhiya-laya": {"closed_loop_wer": 0.15, "closed_loop_cer": 0.04},
+    # 4.8 MB Nepali v2 voice (baseline 0.1244 / 0.0266)
+    "sakhiya-laya-v2": {"closed_loop_wer": 0.16, "closed_loop_cer": 0.04},
+    # 4.8 MB English voice (baseline 0.0365)
+    "sakhiya-laya-en": {"english_wer": 0.08},
+    # 4.8 MB bilingual voice (baseline 0.0051 / 0.1467 / 0.0399)
+    "sakhiya-laya-bi": {"english_wer": 0.08, "closed_loop_wer": 0.18, "closed_loop_cer": 0.055},
+    # 1.1 MB Nepali lite voice (baseline 0.1022 / 0.0229)
+    "sakhiya-2-lite": {"closed_loop_wer": 0.15, "closed_loop_cer": 0.04},
+    # 1.1 MB bilingual lite voice (baseline 0.0077 / 0.1822 / 0.0510; compact bilingual trade-off)
+    "sakhiya-2-lite-bi": {"english_wer": 0.10, "closed_loop_wer": 0.22, "closed_loop_cer": 0.065},
+    # 10.5 MB earlier-generation Nepali voice (baseline 0.1556 / 0.0325)
+    "sakhiya-2": {"closed_loop_wer": 0.19, "closed_loop_cer": 0.05},
+    # 211 KB nano Nepali voice (baseline 0.1156 / 0.0273)
+    "sakhiya-2-nano": {"closed_loop_wer": 0.16, "closed_loop_cer": 0.045},
+    # 55 KB femto Nepali voice (baseline 0.2133 / 0.0532; ultra-compact trade-off)
+    "sakhiya-2-femto": {"closed_loop_wer": 0.25, "closed_loop_cer": 0.07},
+}
+ACCURACY_METRIC_KEYS = ("english_wer", "closed_loop_wer", "closed_loop_cer")
+
+
+def _metric_ceiling(model_id: str, metric: str) -> float | None:
+    tier_limits = TIER_METRIC_CEILINGS.get(model_id, {})
+    if metric in tier_limits:
+        return tier_limits[metric]
+    return DEFAULT_METRIC_CEILINGS.get(metric)
+
+
+def _is_valid_number(value: object) -> bool:
+    return value is not None and not isinstance(value, bool) and isinstance(value, (int, float))
+
+
+def _check_ready_metrics(
+    mid: str,
+    met: dict,
+    leg: dict | None,
+    req_metrics: tuple[str, ...],
+    is_ready: bool,
+    errors: list[str],
+) -> None:
+    for k in req_metrics:
+        v = met.get(k)
+        if not _is_valid_number(v):
+            errors.append(f"{mid}: manifest metrics.{k} must be a non-null number")
+            continue
+        if k in ACCURACY_METRIC_KEYS:
+            if v < 0:
+                errors.append(f"{mid}: manifest metrics.{k} ({v}) must be non-negative")
+            ceiling = _metric_ceiling(mid, k)
+            if ceiling is not None and v > ceiling:
+                errors.append(f"{mid}: manifest metrics.{k} ({v}) exceeds ceiling {ceiling}")
+    if is_ready and leg is not None:
+        parity_keys = tuple(k for k in ACCURACY_METRIC_KEYS if k in req_metrics or leg.get(k) is not None or met.get(k) is not None)
+        if "ggml_min_cosine_exact" in req_metrics:
+            parity_keys = parity_keys + ("ggml_min_cosine_exact",)
+        for k in parity_keys:
+            if leg.get(k) != met.get(k):
+                errors.append(
+                    f"{mid}: legacy tiers[].{k} ({leg.get(k)}) != manifest_v1.models[].metrics.{k} ({met.get(k)})"
+                )
+
 
 def read_gguf(gguf_path: Path) -> tuple[dict, int]:
     """The file's text and number fields, and how many quantized tensors it holds."""
@@ -177,18 +249,19 @@ def verify(docs_dir: Path) -> list[str]:
                 errors.append(f"{mid}: manifest latency.rtf_ggml_mt must be a positive number")
 
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
+            is_bi = (leg and leg.get("lang") == "ne-en") or any(v.get("language") == "ne-en" for v in (m.get("voices") or []))
             is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
-            req_metrics = (
-                ("english_wer", "ggml_min_cosine_exact") if (is_en and is_ready)
-                else ("ggml_min_cosine_exact",) if not is_ready
-                else ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
-            )
-            if not (isinstance(parts, list) and parts) and not is_en and is_ready:
+            if not is_ready:
+                req_metrics = ("ggml_min_cosine_exact",)
+            elif is_en:
+                req_metrics = ("english_wer", "ggml_min_cosine_exact")
+            elif is_bi:
+                req_metrics = ("english_wer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            elif not (isinstance(parts, list) and parts):
                 req_metrics = ("wer", "cer", "closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
-            for k in req_metrics:
-                v = met.get(k)
-                if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
-                    errors.append(f"{mid}: manifest metrics.{k} must be a non-null number")
+            else:
+                req_metrics = ("closed_loop_wer", "closed_loop_cer", "ggml_min_cosine_exact")
+            _check_ready_metrics(mid, met, leg, req_metrics, is_ready, errors)
 
             kv, q8_count = read_gguf(gguf_path)
             if kv.get("laya.model_rev") and cfg.get("model_rev") and kv["laya.model_rev"] != cfg["model_rev"]:
@@ -245,11 +318,14 @@ def verify(docs_dir: Path) -> list[str]:
             is_en = (leg and leg.get("lang") == "en") or any(v.get("language") == "en" for v in (m.get("voices") or []))
             is_bi = (leg and leg.get("lang") == "ne-en") or any(v.get("language") == "ne-en" for v in (m.get("voices") or []))
             is_ready = m.get("ready", True) and (leg.get("ready", True) if leg else True)
-            if is_ready and not is_en and not is_bi:
-                for k in ("closed_loop_wer", "closed_loop_cer"):
-                    v = met.get(k)
-                    if v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
-                        errors.append(f"{mid}: manifest metrics.{k} must be a non-null number")
+            if is_ready:
+                if is_en:
+                    req_metrics = ("english_wer",)
+                elif is_bi:
+                    req_metrics = ("english_wer", "closed_loop_wer", "closed_loop_cer")
+                else:
+                    req_metrics = ("closed_loop_wer", "closed_loop_cer")
+                _check_ready_metrics(mid, met, leg, req_metrics, is_ready, errors)
             if mid in ("nano", "sakhiya-2-nano") and actual_total >= 250_000:
                 errors.append(f"{mid}: ONNX parts ({actual_total} B) must be under 250,000 B")
 

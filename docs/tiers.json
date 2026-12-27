@@ -103,6 +103,7 @@
       "rtf_onnx": 0.2445,
       "closed_loop_wer": 0.1467,
       "closed_loop_cer": 0.0399,
+      "english_wer": 0.0051,
       "desc": "One voice for Nepali and English, with code switching inside a sentence (4.8 MB).",
       "precision": "int8",
       "supported_controls": [
@@ -162,6 +163,7 @@
       "rtf_onnx": 0.2664,
       "closed_loop_wer": 0.1822,
       "closed_loop_cer": 0.051,
+      "english_wer": 0.0077,
       "desc": "Compact 1M bilingual Nepali and English voice with code switching (1.1 MB).",
       "precision": "int8",
       "supported_controls": [
@@ -481,6 +483,7 @@
         "metrics": {
           "closed_loop_wer": 0.1467,
           "closed_loop_cer": 0.0399,
+          "english_wer": 0.0051,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -603,6 +606,7 @@
         "metrics": {
           "closed_loop_wer": 0.1822,
           "closed_loop_cer": 0.051,
+          "english_wer": 0.0077,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
