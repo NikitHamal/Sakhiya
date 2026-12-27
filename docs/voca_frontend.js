@@ -433,12 +433,43 @@
   function splitLatinMarks(text) {
     return text.replace(/([A-Za-z])[\u2018\u2019\u02BC](?=[A-Za-z])/g, "$1'")
       .replace(/([A-Za-z]["'\u2019\u201D)\]]*)[:\u2026](?=\s|$)/g, "$1 , ")
-      .replace(/([A-Za-z])[\/:\u2026](?=[A-Za-z])/g, "$1 ");
+      .replace(/([A-Za-z])[\/:\u2026](?=[A-Za-z])/g, "$1 ")
+      .replace(/([A-Za-z]{2,})\.(?=[A-Za-z]{2,})/g, "$1 . ");
   }
   // Signs that are read out: English words beside Latin letters, Nepali ones beside Nepali. nepali: the voice knows no English.
   const SIGNS = {"&": ["and", "र", "एन्ड"], "@": ["at", "एट", "एट"], "+": ["plus", "प्लस", "प्लस"], "=": ["equals", "बराबर", "बराबर"], "×": ["times", "गुणा", "गुणा"]};
+  const DOMAIN_TLDS = "com|org|net|edu|gov|io|ai|co|app|dev|info|biz|tv|gg|xyz|np|uk|ca|au|de|fr|jp|cn|ru|ch|nl|se|eu|int|mil|tech|site|online|store|cloud|news|media|wiki";
+  const FILE_EXTS = "html?|txt|pdf|docx?|xlsx?|pptx?|csv|tsv|json|xml|ya?ml|toml|ini|cfg|conf|log|md|rtf|epub|jsx?|tsx?|mjs|cjs|py|cpp|hpp|cc|cs|java|kt|rs|go|rb|php|swift|sh|bat|ps1|sql|css|scss|less|vue|svelte|lua|pl|png|jpe?g|gif|svg|webp|ico|bmp|tiff?|mp3|mp4|wav|flac|ogg|webm|mkv|mov|avi|m4a|zip|gz|tar|tgz|rar|7z|iso|dmg|deb|rpm|msi|exe|dll|so|apk|ipa|wasm|onnx|gguf|bin|bak|tmp|env";
+  const URL_RE = /\b(https?|ftp):\/\/([^\s<>"')\]}]+)/gi;
+  const WWW_RE = /\b(www)\.([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:\/[^\s<>"')\]}]*)?)/gi;
+  const EMAIL_RE = /(?<![A-Za-z0-9._%+-])([A-Za-z0-9][A-Za-z0-9._%+-]*)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?![A-Za-z0-9-])/g;
+  const VER_V_RE = /(?<![A-Za-z0-9.])([vV])(\d+(?:\.\d+)+)(?![A-Za-z0-9.])/g;
+  const VER_BARE_RE = /(?<![A-Za-z0-9.])(\d+(?:\.\d+){2,})(?![A-Za-z0-9.])/g;
+  const CPP_RE = /(?<![A-Za-z0-9])([Cc])\+\+(?![A-Za-z0-9+])/g;
+  const CSHARP_RE = /(?<![A-Za-z0-9])([CcFf])#(?![A-Za-z0-9#])/g;
+  const GRADE_RE = /(?<![A-Za-z0-9])([A-DF])([+-])(?![A-Za-z0-9+-])/g;
+  const DOMAIN_RE = new RegExp("(?<![A-Za-z0-9._-])([A-Za-z0-9][A-Za-z0-9-]{1,}(?:\\.[A-Za-z0-9-]+)*\\.(?:" + DOMAIN_TLDS + "))(?![A-Za-z0-9])", "gi");
+  const FILE_RE = new RegExp("(?<![A-Za-z0-9._-])([A-Za-z0-9][A-Za-z0-9_-]*\\.(?:" + FILE_EXTS + "))(?![A-Za-z0-9])", "gi");
   function spellSigns(text, nepali = false) {
-    const t = String(text || "").replace(/&(?:amp|#38);/gi, "&").replace(/(?<=[a-z0-9])\.(?=[a-z]{2,})/g, nepali ? " डट " : " dot ");
+    let t = String(text || "").replace(/&(?:amp|#38);/gi, "&");
+    const dot = nepali ? " डट " : " dot ", slash = nepali ? " स्ल्याश " : " slash ", colon = nepali ? " कोलन " : " colon ";
+    const atW = nepali ? " एट " : " at ", plusW = nepali ? " प्लस " : " plus ", minusW = nepali ? " माइनस " : " minus ", sharpW = nepali ? " शार्प " : " sharp ";
+    const expandUrlBody = body => {
+      const mTrail = body.match(/([.,?!;:]+)$/);
+      const trail = mTrail ? mTrail[1] : "";
+      const core = trail ? body.slice(0, -trail.length) : body;
+      return core.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot).replace(/\//g, slash) + trail;
+    };
+    t = t.replace(URL_RE, (_, scheme, body) => scheme.toUpperCase() + colon + slash.trim() + slash + expandUrlBody(body));
+    t = t.replace(WWW_RE, (_, _w, body) => "WWW" + dot + expandUrlBody(body));
+    t = t.replace(EMAIL_RE, (_, local, dom) => local.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot) + atW + dom.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot));
+    t = t.replace(VER_V_RE, (_, v, ver) => v + " " + ver.split(".").join(dot));
+    if (nepali) t = t.replace(VER_BARE_RE, (_, ver) => ver.split(".").join(dot));
+    t = t.replace(CPP_RE, (_, c) => c + plusW + plusW.trim());
+    t = t.replace(CSHARP_RE, (_, c) => c + sharpW);
+    t = t.replace(GRADE_RE, (_, g, s) => g + (s === "+" ? plusW : minusW));
+    t = t.replace(DOMAIN_RE, (_, d) => d.replace(/\./g, dot));
+    t = t.replace(FILE_RE, (_, f) => f.replace(/\./g, dot));
     return t.replace(/[&@+=×]/g, (c, at) => {
       const before = t.slice(0, at), after = t.slice(at + 1);
       if (c !== "&" && !(/[A-Za-z0-9\u0900-\u0963\u0966-\u097F)%]\s*$/.test(before) && /^\s*[A-Za-z0-9\u0900-\u0963\u0966-\u097F(]/.test(after))) return c;
@@ -492,7 +523,8 @@
           const prevPunct = !prevTok || /^[.,?!;]+$/.test(prevTok);
           const nextWord = !!nextTok && !/^[.,?!;]+$/.test(nextTok);
           const adjCapLet = corePiece === "A" && (/^[A-Z]$/.test(prevTok) || /^[A-Z]$/.test(nextTok));
-          const isArticle = !adjCapLet && nextWord && (corePiece === "a" || prevPunct);
+          const gradeSign = corePiece === "A" && /^(?:plus|minus|प्लस|माइनस)$/i.test(nextTok);
+          const isArticle = !adjCapLet && !gradeSign && nextWord && (corePiece === "a" || prevPunct);
           const biSeq = isArticle ? [["ə", 0]] : [["eɪ", 1]];
           const enSeq = (targetVocab === "ne63" || targetVocab === "ne61")
             ? biSeq.flatMap(([p, vst]) => (p in EN_TO_NE63 ? EN_TO_NE63[p].map((mp, j) => [mp, j === 0 ? vst : 0]) : [[p, vst]])).filter(([p]) => known.has(p))
