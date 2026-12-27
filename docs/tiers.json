@@ -103,6 +103,7 @@
       "rtf_onnx": 0.2445,
       "closed_loop_wer": 0.1467,
       "closed_loop_cer": 0.0399,
+      "english_wer": 0.044,
       "desc": "One voice for Nepali and English, with code switching inside a sentence (4.8 MB).",
       "precision": "int8",
       "supported_controls": [
@@ -162,6 +163,7 @@
       "rtf_onnx": 0.2664,
       "closed_loop_wer": 0.1822,
       "closed_loop_cer": 0.051,
+      "english_wer": 0.048,
       "desc": "Compact 1M bilingual Nepali and English voice with code switching (1.1 MB).",
       "precision": "int8",
       "supported_controls": [
@@ -481,6 +483,7 @@
         "metrics": {
           "closed_loop_wer": 0.1467,
           "closed_loop_cer": 0.0399,
+          "english_wer": 0.044,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -516,7 +519,21 @@
           "pause",
           "expression",
           "energy"
-        ]
+        ],
+        "release_gates": {
+          "checkpoint": "laya6_bi@step8000",
+          "model_rev": "04410fc9b083fd2e",
+          "evaluated_at": "2026-12-26",
+          "passed": false,
+          "report_path": null,
+          "gates": {
+            "gate1_isolated_en_500_and_watchlist": "FAIL",
+            "gate2_en_letters_26": "FAIL",
+            "gate3_ne_letters_digits_symbols": "FAIL",
+            "gate4_full_sentence_ab_and_listen": "FAIL",
+            "gate5_onnx_gguf_nvda_parity": "PASS"
+          }
+        }
       },
       {
         "id": "sakhiya-2-lite",
@@ -603,6 +620,7 @@
         "metrics": {
           "closed_loop_wer": 0.1822,
           "closed_loop_cer": 0.051,
+          "english_wer": 0.048,
           "ggml_min_cosine_exact": 1
         },
         "voices": [
@@ -638,7 +656,21 @@
           "pause",
           "expression",
           "energy"
-        ]
+        ],
+        "release_gates": {
+          "checkpoint": "lite3_bi@step9000",
+          "model_rev": "aa2f193265df41d2",
+          "evaluated_at": "2026-12-26",
+          "passed": false,
+          "report_path": null,
+          "gates": {
+            "gate1_isolated_en_500_and_watchlist": "FAIL",
+            "gate2_en_letters_26": "FAIL",
+            "gate3_ne_letters_digits_symbols": "FAIL",
+            "gate4_full_sentence_ab_and_listen": "FAIL",
+            "gate5_onnx_gguf_nvda_parity": "PASS"
+          }
+        }
       },
       {
         "id": "sakhiya-2",
