@@ -3,8 +3,8 @@
     "data/en_lexicon.v2.bin.gz": "23089adca6097e42f842c3813a0834c75d6614f4406043eb8e0f743dc4cdc4dc"
   },
   "tts": {
-    "app.js": "f3224e75bcbb8971e44f0bf9aa7c71f16c6b0927d91a5c50dd7eb797a452c154",
-    "compare.js": "74ecddc2bc6a0b41eeaf27899e0beb725ad667c470e81ee0a3cb0436185e71ca",
+    "app.js": "e4c065b6e2d4e28253fc34f5ac43b0fe2f66c46422b9898ea3f588f112130611",
+    "compare.js": "a4781434b1d93107a84b84f7ccb9eef17bc09a45e919c0fdc2faebce2bf32527",
     "mixed.js": "cb88c7c31340f11e52b281277f26b92450ff415a3771a6651a6353c1961e0fe2",
     "nav.js": "64e9a2b76e7e34c92531adca20073f1a6cbfbc1eae2ed05f2d999dd61045cc5d",
     "prosody.js": "587981adce5ef6f91db537964eb22b7a3dc5436e6ea4950b1254b87f762c0e8e",
