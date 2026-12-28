@@ -46,6 +46,23 @@ main>section.on { animation:fade var(--slow-effects); }
 .split-btn #dl.is-buffering { cursor:progress; background:var(--secondary-container); color:color-mix(in srgb,var(--on-secondary-container) 60%,transparent); opacity:1; }
 .deva-preview { padding:8px 6px 2px; color:var(--on-surface-variant); }
 #devaPreviewText { font-size:15px; color:var(--on-surface); overflow-wrap:anywhere; max-height:140px; overflow:auto; }
+.transcript { border-radius:var(--lg); background:var(--surface); overflow:hidden; }
+.transcript-head { display:flex; align-items:center; gap:8px; min-height:36px; padding:6px 10px 6px 12px; color:var(--on-surface-variant); user-select:none; }
+.transcript-head #transcriptTitle { font-weight:500; color:var(--on-surface); }
+.transcript-head .caret { margin-left:auto; transition:transform var(--fast-spatial); }
+.transcript[open]>.transcript-head .caret { transform:rotate(180deg); }
+.transcript-list { display:grid; gap:2px; max-height:192px; overflow:auto; scrollbar-width:thin; padding:0 6px 6px; position:relative; }
+.transcript-seg { display:flex; align-items:baseline; gap:10px; width:100%; min-height:36px; padding:6px 10px; border-radius:var(--sm); text-align:left; color:var(--on-surface); background:transparent; transition:background-color var(--fast-effects),color var(--fast-effects),border-radius var(--fast-spatial); }
+.transcript-seg:hover { background:color-mix(in srgb,var(--on-surface) 6%,transparent); }
+.transcript-seg.is-active,.transcript-seg[aria-current="true"] { background:var(--secondary-container); color:var(--on-secondary-container); border-radius:var(--md); }
+.transcript-time { flex:none; min-width:34px; font-size:12px; line-height:18px; color:var(--on-surface-variant); font-variant-numeric:tabular-nums; }
+.transcript-seg.is-active .transcript-time,.transcript-seg[aria-current="true"] .transcript-time { color:inherit; font-weight:500; }
+.transcript-text { flex:1; min-width:0; font-size:14px; line-height:1.55; overflow-wrap:anywhere; }
+.transcript-seg[lang="ne"] .transcript-text { line-height:1.75; }
+@media (max-width:839px),(pointer:coarse) {
+  .transcript-head { min-height:44px; }
+  .transcript-seg { min-height:44px; padding:8px 10px; }
+}
 .settings { display:grid; gap:12px; padding:12px; }
 .settings .seg>button { padding:0 10px; font-size:13px; gap:4px; }
 .tab-badge { display:grid; place-items:center; min-width:20px; height:20px; padding:0 6px; border-radius:10px; font-size:11px; background:var(--secondary); color:var(--on-secondary); }

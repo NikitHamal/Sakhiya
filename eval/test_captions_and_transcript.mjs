@@ -1,0 +1,516 @@
+// Regression tests for Playback chunk timings, SRT/VTT/JSON caption export,
+// ESM/TypeScript parity, and Sakhiya Studio synced transcript strip.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { setImmediate as flush } from 'node:timers/promises';
+
+const rootFile = rel => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
+
+// 1. SDK runtime: Playback.segments, enriched chunk events, <break> alignment, and formatCaptions / exportCaptions
+{
+  class MockAudioContext {
+    currentTime = 0;
+    createBuffer(_, length, rate) {
+      const data = new Float32Array(length);
+      return {
+        duration: length / rate,
+        sampleRate: rate,
+        length,
+        copyToChannel(src) { data.set(src.subarray(0, length)); },
+        getChannelData() { return data; }
+      };
+    }
+    createBufferSource() {
+      return {
+        buffer: null,
+        connect() {},
+        start() {},
+        stop() {},
+        disconnect() {}
+      };
+    }
+    async close() {}
+  }
+
+  let speakIdx = 0;
+  const speakLengths = [12000, 18000, 24000]; // 0.5s, 0.75s, 1.0s at 24 kHz
+
+  class MockWorker {
+    postMessage(msg) {
+      if (msg.type === 'cancel') return;
+      if (msg.type === 'init') {
+        queueMicrotask(() => this.onmessage({ data: { id: msg.id, type: 'ready', info: { sampleRate: 24000 } } }));
+        return;
+      }
+      if (msg.type === 'speak') {
+        const len = speakLengths[speakIdx++] || 12000;
+        const wav = new Float32Array(len).fill(0.2);
+        queueMicrotask(() => this.onmessage({
+          data: { id: msg.id, type: 'audio', sr: 24000, wav, norm: msg.text, ms: 10 }
+        }));
+      }
+    }
+    terminate() {}
+  }
+
+  const env = vm.createContext({
+    Worker: MockWorker,
+    URL,
+    Blob,
+    AudioContext: MockAudioContext,
+    performance,
+    console,
+    document: {},
+    location: new URL('https://example.org/'),
+    setTimeout: queueMicrotask
+  });
+  env.window = env;
+  vm.runInContext(rootFile('docs/sakhiya.js'), env, { filename: 'docs/sakhiya.js' });
+
+  const voice = await env.Sakhiya.load();
+  // Leading break-only chunk (0.5s), sentence 1 + 1.5s break, sentence 2 + default pause, sentence 3
+  const script = '<break time="500ms" /> नमस्ते संसार। <break time="1.5s" /> आज मौसम राम्रो छ। धन्यवाद।';
+  const pb = voice.play(script);
+  const chunkEvents = [];
+  pb.on('chunk', evt => chunkEvents.push(evt));
+
+  for (let k = 0; k < 20 && !pb.bufferingComplete; k++) await flush();
+  assert.equal(pb.bufferingComplete, true, 'All chunks should finish buffering');
+
+  const segs = pb.segments;
+  assert.ok(segs.length >= 3, `Expected at least 3 segments including leading break, got ${segs.length}`);
+
+  // First segment is the leading break-only chunk: text="", speechDuration=0, pause=0.5
+  assert.equal(segs[0].text, '');
+  assert.equal(segs[0].startTime, 0);
+  assert.equal(segs[0].speechDuration, 0);
+  assert.equal(segs[0].endTime, 0);
+  assert.ok(Math.abs(segs[0].pause - 0.5) < 1e-3, `Leading break pause should be 0.5s, got ${segs[0].pause}`);
+  assert.ok(Math.abs(segs[0].duration - 0.5) < 1e-3);
+
+  // Verify every segment's timing invariants and cumulative continuity
+  let expectedStart = 0;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    assert.ok(Math.abs(s.startTime - expectedStart) < 1e-6, `Segment ${i} startTime drift`);
+    assert.ok(Math.abs(s.endTime - (s.startTime + s.speechDuration)) < 1e-6, `Segment ${i} endTime must equal startTime + speechDuration`);
+    assert.ok(Math.abs(s.duration - (s.speechDuration + s.pause)) < 1e-6, `Segment ${i} duration must equal speechDuration + pause`);
+    expectedStart += s.duration;
+  }
+  assert.ok(Math.abs(expectedStart - pb.bufferedDuration) < 1e-6, 'Sum of segment durations must match pb.bufferedDuration');
+
+  // Verify explicit 1.5s break on the first spoken sentence
+  const firstSpoken = segs[1];
+  assert.ok(firstSpoken.text.includes('नमस्ते संसार'), 'Second segment should be first spoken sentence');
+  assert.ok(Math.abs(firstSpoken.startTime - 0.5) < 1e-3, 'First spoken sentence must start after 0.5s leading break');
+  assert.ok(Math.abs(firstSpoken.pause - 1.5) < 1e-3, 'First spoken sentence must preserve 1.5s break pause');
+  assert.ok(firstSpoken.endTime < firstSpoken.startTime + firstSpoken.duration, 'endTime must not linger across the 1.5s silence gap');
+
+  // Defensive copy semantics on pb.segments
+  segs[1].text = 'MUTATED';
+  segs.pop();
+  assert.ok(pb.segments[1].text.includes('नमस्ते संसार'), 'pb.segments must return defensive copies');
+  assert.equal(pb.segments.length, segs.length + 1, 'Mutating returned array must not affect pb.segments');
+
+  // Enriched chunk event payload preserves backward-compatible duration & bufferedDuration
+  assert.equal(chunkEvents.length, pb.segments.length);
+  for (let i = 0; i < chunkEvents.length; i++) {
+    const ev = chunkEvents[i];
+    const seg = pb.segments[i];
+    assert.equal(ev.startTime, seg.startTime);
+    assert.equal(ev.endTime, seg.endTime);
+    assert.equal(ev.chunkDuration, seg.duration);
+    assert.equal(ev.speechDuration, seg.speechDuration);
+    assert.equal(ev.pause, seg.pause);
+    assert.equal(ev.duration, ev.bufferedDuration, 'Existing chunk event duration must remain cumulative bufferedDuration');
+    assert.ok(Math.abs(ev.bufferedDuration - (seg.startTime + seg.duration)) < 1e-6);
+  }
+
+  // Export SRT
+  const srtRes = pb.exportCaptions('srt');
+  assert.equal(srtRes.format, 'srt');
+  assert.equal(srtRes.ext, 'srt');
+  assert.equal(srtRes.mimeType, 'application/x-subrip;charset=utf-8');
+  assert.equal(await srtRes.blob.text(), srtRes.text);
+  const srtBlocks = srtRes.text.trim().split('\n\n');
+  const spokenSegs = pb.segments.filter(s => s.text.trim().length > 0);
+  assert.equal(srtBlocks.length, spokenSegs.length, 'SRT must skip empty break-only chunks');
+  assert.ok(srtBlocks[0].startsWith('1\n00:00:00,500 --> '), `SRT cue 1 must start at 00:00:00,500, got:\n${srtBlocks[0]}`);
+  assert.ok(srtBlocks[1].startsWith('2\n'), 'SRT cues must be 1-based numbered');
+
+  // Export VTT
+  const vttRes = pb.exportCaptions('vtt');
+  assert.equal(vttRes.format, 'vtt');
+  assert.equal(vttRes.ext, 'vtt');
+  assert.equal(vttRes.mimeType, 'text/vtt;charset=utf-8');
+  assert.equal(await vttRes.blob.text(), vttRes.text);
+  assert.ok(vttRes.text.startsWith('WEBVTT\n\n'), 'VTT must start with WEBVTT header');
+  assert.ok(vttRes.text.includes('00:00:00.500 --> '), 'VTT must use dot millisecond separator and preserve leading break offset');
+
+  // Export JSON
+  const jsonRes = pb.exportCaptions('json');
+  assert.equal(jsonRes.format, 'json');
+  assert.equal(jsonRes.ext, 'json');
+  assert.equal(jsonRes.mimeType, 'application/json;charset=utf-8');
+  assert.equal(await jsonRes.blob.text(), jsonRes.text);
+  const parsed = JSON.parse(jsonRes.text);
+  assert.equal(parsed.version, 1);
+  assert.ok(Math.abs(parsed.duration - pb.bufferedDuration) < 1e-6, 'JSON duration must match audio timeline');
+  assert.equal(parsed.segments.length, pb.segments.length);
+
+  // Pure helper edge cases: hour-scale rounding (no 1000ms overflow), empty input, unsupported format
+  const edgeSrt = env.Sakhiya.formatCaptions([
+    { index: 0, text: 'Hour boundary\n\nline two', startTime: 3661.9999, endTime: 3663.0004, duration: 1.5, speechDuration: 1.0, pause: 0.5 }
+  ], 'srt');
+  assert.ok(edgeSrt.includes('01:01:02,000 --> 01:01:03,000'), `Unexpected rounded SRT timestamp:\n${edgeSrt}`);
+  assert.ok(edgeSrt.includes('Hour boundary\nline two'), 'Blank lines inside a cue must be collapsed');
+  assert.equal(env.Sakhiya.formatCaptions([], 'srt'), '');
+  assert.equal(env.Sakhiya.formatCaptions([], 'vtt'), 'WEBVTT\n');
+  assert.deepEqual(JSON.parse(env.Sakhiya.formatCaptions([], 'json')), { version: 1, duration: 0, segments: [] });
+  assert.throws(() => env.Sakhiya.formatCaptions([], 'ass'), /Unsupported caption format/);
+  assert.throws(() => pb.exportCaptions('ass'), /Unsupported caption format/);
+
+  pb.stop();
+  await pb.done;
+  voice.dispose();
+  console.log('PASS: Playback.segments, enriched chunk timings, <break> offsets, and SRT/VTT/JSON formatting');
+}
+
+// 2. ESM index.mjs and TypeScript index.d.ts parity
+{
+  const esm = await import('../index.mjs');
+  assert.equal(typeof esm.formatCaptions, 'function', 'index.mjs must export formatCaptions');
+  assert.equal(esm.Sakhiya.formatCaptions, esm.formatCaptions);
+  const vtt = esm.formatCaptions([{ index: 0, text: 'Hello', startTime: 0, endTime: 1.25, duration: 1.5, speechDuration: 1.25, pause: 0.25 }], 'vtt');
+  assert.ok(vtt.startsWith('WEBVTT\n\n00:00:00.000 --> 00:00:01.250\nHello'));
+
+  const dts = rootFile('index.d.ts');
+  for (const sym of ['PlaybackSegment', 'CaptionExportFormat', 'CaptionExportResult', 'exportCaptions', 'formatCaptions', 'readonly segments:']) {
+    assert.ok(dts.includes(sym), `index.d.ts must declare ${sym}`);
+  }
+  console.log('PASS: index.mjs and index.d.ts caption API parity');
+}
+
+// 3. Studio HTML/CSS/JS synced transcript strip and SRT/VTT/JSON export integration
+{
+  const html = rootFile('docs/index.html');
+  const css = rootFile('docs/styles/workspace.css');
+  for (const opt of ['value="srt"', 'value="vtt"', 'value="json"']) {
+    assert.ok(html.includes(opt), `docs/index.html #exportFmt must include ${opt}`);
+  }
+  assert.ok(html.includes('id="transcript"'), 'docs/index.html must include #transcript');
+  assert.ok(html.includes('id="transcriptList"'), 'docs/index.html must include #transcriptList');
+  assert.ok(css.includes('.transcript-seg'), 'docs/styles/workspace.css must style .transcript-seg');
+  assert.ok(css.includes('.transcript-seg.is-active'), 'docs/styles/workspace.css must style active transcript segment');
+
+  // Lightweight DOM harness for docs/studio.js
+  class MockClassList {
+    constructor() { this._set = new Set(); }
+    add(...c) { c.forEach(x => this._set.add(x)); }
+    remove(...c) { c.forEach(x => this._set.delete(x)); }
+    toggle(c, force) {
+      if (force === undefined) { if (this._set.has(c)) { this._set.delete(c); return false; } this._set.add(c); return true; }
+      if (force) this._set.add(c); else this._set.delete(c);
+      return !!force;
+    }
+    contains(c) { return this._set.has(c); }
+  }
+
+  let focusCalls = 0;
+  let scrollIntoViewCalls = [];
+
+  class MockEl {
+    constructor(tag, id = '') {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.className = '';
+      this.classList = new MockClassList();
+      this.dataset = {};
+      this.attrs = {};
+      this.children = [];
+      this.hidden = false;
+      this.disabled = false;
+      this.open = true;
+      this.value = '';
+      this.title = '';
+      this.lang = '';
+      this.type = '';
+      this.href = '';
+      this.download = '';
+      this._textContent = '';
+      this.listeners = new Map();
+      this.scrollTop = 0;
+      this.scrollHeight = 0;
+      this.clientHeight = 0;
+    }
+    get textContent() { return this._textContent; }
+    set textContent(v) {
+      this._textContent = String(v);
+      if (v === '') this.children = [];
+    }
+    get lastElementChild() { return this.children[this.children.length - 1] || null; }
+    appendChild(child) { this.children.push(child); return child; }
+    append(...nodes) { nodes.forEach(n => this.appendChild(n)); }
+    remove() {}
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    dispatchEvent(evt) {
+      const fn = this['on' + evt.type];
+      if (typeof fn === 'function') fn(evt);
+      for (const h of this.listeners.get(evt.type) || []) h(evt);
+    }
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = node => {
+        for (const c of node.children) {
+          if (sel.startsWith('.') && c.className.split(/\s+/).includes(sel.slice(1))) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    focus() { focusCalls++; }
+    scrollIntoView(opts) { scrollIntoViewCalls.push({ el: this, opts }); }
+  }
+
+  const els = new Map();
+  const reg = (sel, tag, id = '') => {
+    const n = new MockEl(tag, id);
+    els.set(sel, n);
+    return n;
+  };
+
+  const goBtn = reg('#go', 'button', 'go');
+  const goIcon = new MockEl('span');
+  goIcon.className = 'ms';
+  goBtn.appendChild(goIcon);
+  els.set('#go .ms', goIcon);
+  const dlBtn = reg('#dl', 'button', 'dl');
+  const dlLbl = reg('#dlLbl', 'span', 'dlLbl');
+  dlBtn.appendChild(dlLbl);
+  const exportSplit = reg('#exportSplit', 'div', 'exportSplit');
+  const exportFmt = reg('#exportFmt', 'select', 'exportFmt');
+  exportFmt.value = 'wav';
+  const player = reg('#player', 'div', 'player');
+  const toggleBtn = reg('#playerToggle', 'button', 'playerToggle');
+  toggleBtn.appendChild(Object.assign(new MockEl('span'), { className: 'ms' }));
+  reg('#playerReplay', 'button', 'playerReplay');
+  reg('#playerWave', 'm3-wave', 'playerWave');
+  reg('#playerScrub', 'input', 'playerScrub');
+  reg('#playerTime', 'span', 'playerTime');
+  reg('#playerMeta', 'p', 'playerMeta');
+  const transcriptEl = reg('#transcript', 'details', 'transcript');
+  transcriptEl.hidden = true;
+  const transcriptCount = reg('#transcriptCount', 'span', 'transcriptCount');
+  const transcriptList = reg('#transcriptList', 'div', 'transcriptList');
+  const textEl = reg('#text', 'textarea', 'text');
+  textEl.value = 'नमस्ते। Welcome to Sakhiya.';
+  reg('#msg', 'p', 'msg');
+
+  const downloads = [];
+  const urlBlobs = new Map();
+  const revokedUrls = [];
+  let urlSeq = 0;
+
+  const MockURL = {
+    createObjectURL(blob) {
+      const u = `blob:mock/${++urlSeq}`;
+      urlBlobs.set(u, blob);
+      return u;
+    },
+    revokeObjectURL(u) {
+      revokedUrls.push(u);
+      urlBlobs.delete(u);
+    }
+  };
+
+  // Load real formatCaptions from docs/sakhiya.js
+  const sdkEnv = vm.createContext({ URL, Blob, console, location: new URL('https://example.org/') });
+  sdkEnv.window = sdkEnv;
+  vm.runInContext(rootFile('docs/sakhiya.js'), sdkEnv, { filename: 'docs/sakhiya.js' });
+
+  const seeks = [];
+  const makeMockPb = (segs, { totalChunks = segs.length } = {}) => {
+    const handlers = new Map();
+    const pb = {
+      playing: true,
+      paused: false,
+      currentTime: 0,
+      duration: 0,
+      bufferedDuration: 0,
+      estimatedDuration: 5,
+      bufferedChunks: 0,
+      totalChunks,
+      bufferingComplete: false,
+      synthesizing: true,
+      currentChunkIndex: 0,
+      _segs: [],
+      get segments() { return pb._segs.map(s => ({ ...s })); },
+      on(name, fn) {
+        if (!handlers.has(name)) handlers.set(name, []);
+        handlers.get(name).push(fn);
+        return pb;
+      },
+      emit(name, payload) {
+        for (const fn of handlers.get(name) || []) fn(payload);
+      },
+      stop() { pb.playing = false; pb.emit('state', { state: 'stopped', bufferingComplete: pb.bufferingComplete }); },
+      cancel() { pb.playing = false; pb.synthesizing = false; pb.emit('state', { state: 'stopped', bufferingComplete: pb.bufferingComplete }); },
+      pause() { pb.playing = false; pb.paused = true; },
+      resume() { pb.playing = true; pb.paused = false; },
+      seek(sec) {
+        seeks.push(sec);
+        pb.currentTime = sec;
+        const found = pb._segs.find(s => sec >= s.startTime && sec < s.startTime + s.duration);
+        if (found) pb.currentChunkIndex = found.index;
+      },
+      replay() {},
+      wavBlob() { return new Blob(['wav-data'], { type: 'audio/wav' }); },
+      exportCaptions(fmt) {
+        const text = sdkEnv.Sakhiya.formatCaptions(pb.segments, fmt);
+        const mime = fmt === 'srt' ? 'application/x-subrip;charset=utf-8' : fmt === 'json' ? 'application/json;charset=utf-8' : 'text/vtt;charset=utf-8';
+        return { blob: new Blob([text], { type: mime }), text, format: fmt, mimeType: mime, ext: fmt };
+      }
+    };
+    return pb;
+  };
+
+  let nextPb = null;
+  const studioEnv = vm.createContext({
+    console, Map, Set, Date, Math, Number, String, Array, Promise, Blob,
+    URL: MockURL,
+    Event: class { constructor(type) { this.type = type; } },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    document: {
+      createElement(tag) {
+        const a = new MockEl(tag);
+        a.click = () => downloads.push({ href: a.href, download: a.download, blob: urlBlobs.get(a.href) });
+        return a;
+      },
+      body: { appendChild() {} },
+      addEventListener() {}
+    },
+    window: null,
+    $: sel => els.get(sel) || null,
+    el: (tag, cls, txt) => { const n = new MockEl(tag); n.className = cls || ''; if (txt !== undefined) n.textContent = txt; return n; },
+    TIERS: [{ id: 'sakhiya-laya-bi', label: 'Sakhiya Laya Bilingual', lang: 'ne-en', int8_bytes: 1000 }],
+    st: { tier: 'sakhiya-laya-bi' },
+    playback: null,
+    renderTiers: () => {},
+    tier: () => studioEnv.TIERS[0],
+    htmlLangFor: (lang, text) => /[\u0900-\u097F]/.test(String(text || '')) ? 'ne' : 'en',
+    sliderValues: () => ({ speed: 1 }),
+    setBusy: () => {},
+    stopPlayback: () => { if (studioEnv.playback) { studioEnv.playback.stop(); studioEnv.playback = null; } },
+    speak: async () => { studioEnv.playback = nextPb; },
+    Sakhiya: {
+      models: { 'sakhiya-laya-bi': { label: 'Sakhiya Laya Bilingual', bytes: 1000 } },
+      supportedExportFormats: () => ({ wav: true, mp3: true, opus: true }),
+      formatCaptions: sdkEnv.Sakhiya.formatCaptions
+    },
+    SakhiyaHistory: null,
+    fmtBytes: b => `${b} B`,
+    makeWavFilename: (m, ts) => `sakhiya-${m}-${ts}.wav`
+  });
+  studioEnv.window = studioEnv;
+  studioEnv.addEventListener = () => {};
+  vm.runInContext(rootFile('docs/studio.js'), studioEnv, { filename: 'docs/studio.js' });
+
+  const allSegs = [
+    { index: 0, text: '', norm: '', startTime: 0, endTime: 0, duration: 0.5, speechDuration: 0, pause: 0.5 },
+    { index: 1, text: 'नमस्ते।', norm: 'नमस्ते।', startTime: 0.5, endTime: 1.5, duration: 1.8, speechDuration: 1.0, pause: 0.8 },
+    { index: 2, text: 'Welcome to Sakhiya.', norm: 'Welcome to Sakhiya.', startTime: 2.3, endTime: 4.1, duration: 4.5 - 2.3, speechDuration: 1.8, pause: 0.4 }
+  ];
+  const pb1 = makeMockPb(allSegs, { totalChunks: 3 });
+  nextPb = pb1;
+  await goBtn.onclick();
+
+  // Emit all chunks
+  pb1._segs = allSegs;
+  pb1.bufferedChunks = 3;
+  pb1.bufferedDuration = 4.5;
+  pb1.duration = 4.5;
+  pb1.bufferingComplete = true;
+  pb1.synthesizing = false;
+  pb1.currentChunkIndex = 1;
+  pb1.emit('chunk', { index: 2, total: 3, norm: '', bufferingComplete: true });
+
+  assert.equal(transcriptEl.hidden, false, 'Transcript strip should be visible once spoken segments are buffered');
+  const segButtons = transcriptList.querySelectorAll('.transcript-seg');
+  assert.equal(segButtons.length, 2, 'Break-only chunk must be skipped in transcript strip');
+  assert.equal(transcriptCount.textContent, '2 sentences');
+  assert.equal(segButtons[0].lang, 'ne', 'Nepali sentence button must have lang="ne"');
+  assert.equal(segButtons[1].lang, 'en', 'English sentence button must have lang="en"');
+  assert.equal(segButtons[0].getAttribute('aria-current'), 'true', 'Active sentence must have aria-current="true"');
+  assert.equal(segButtons[1].getAttribute('aria-current'), null);
+  assert.equal(focusCalls, 0, 'Syncing active highlight must never steal keyboard focus');
+  assert.ok(scrollIntoViewCalls.length >= 1, 'Active sentence should scroll into view');
+
+  // Click second sentence -> seeks to its exact startTime (2.3) and moves aria-current
+  segButtons[1].onclick();
+  assert.equal(seeks[seeks.length - 1], 2.3, 'Clicking transcript sentence must seek to segment.startTime');
+  assert.equal(segButtons[0].getAttribute('aria-current'), null);
+  assert.equal(segButtons[1].getAttribute('aria-current'), 'true');
+  assert.equal(focusCalls, 0, 'Scrolling active transcript item must not steal focus');
+
+  // Download WAV, SRT, VTT, JSON and verify matching filename stem
+  exportFmt.value = 'wav';
+  exportFmt.dispatchEvent({ type: 'change' });
+  await dlBtn.onclick();
+  const wavStem = downloads[0].download.replace(/\.wav$/, '');
+
+  for (const fmt of ['srt', 'vtt', 'json']) {
+    exportFmt.value = fmt;
+    exportFmt.dispatchEvent({ type: 'change' });
+    assert.equal(dlBtn.disabled, false);
+    assert.equal(dlLbl.textContent, `Save ${fmt.toUpperCase()}`);
+    await dlBtn.onclick();
+    const last = downloads[downloads.length - 1];
+    assert.equal(last.download, `${wavStem}.${fmt}`, `${fmt.toUpperCase()} download must share the audio take filename stem`);
+    const body = await last.blob.text();
+    assert.ok(body.length > 0, `${fmt.toUpperCase()} download must be non-empty`);
+    if (fmt === 'srt') assert.ok(body.includes('00:00:00,500 --> 00:00:01,500'));
+    if (fmt === 'vtt') assert.ok(body.startsWith('WEBVTT\n\n'));
+    if (fmt === 'json') assert.equal(JSON.parse(body).segments.length, 3);
+  }
+
+  // Partial cancelled take with buffered chunks can still download SRT/VTT/JSON
+  pb1.playing = false;
+  studioEnv.playback = null;
+  const pb2 = makeMockPb(allSegs, { totalChunks: 4 });
+  nextPb = pb2;
+  await goBtn.onclick();
+  assert.equal(transcriptEl.hidden, true, 'Starting a new take must reset and hide transcript strip');
+
+  pb2._segs = [allSegs[1]];
+  pb2.bufferedChunks = 1;
+  pb2.bufferedDuration = 1.8;
+  pb2.duration = 1.8;
+  pb2.currentChunkIndex = 1;
+  pb2.emit('chunk', { index: 0, total: 4, norm: '', bufferingComplete: false });
+  textEl.dispatchEvent({ type: 'input' }); // cancels background synth mid-buffer
+
+  exportFmt.value = 'vtt';
+  exportFmt.dispatchEvent({ type: 'change' });
+  assert.equal(dlBtn.disabled, false, 'Partial cancelled take with buffered chunks must allow VTT export');
+  assert.equal(dlLbl.textContent, 'Save partial VTT');
+  const dlBeforePartial = downloads.length;
+  await dlBtn.onclick();
+  assert.equal(downloads.length, dlBeforePartial + 1);
+  assert.match(downloads[downloads.length - 1].download, /\.vtt$/);
+  const partialVtt = await downloads[downloads.length - 1].blob.text();
+  assert.ok(partialVtt.startsWith('WEBVTT\n\n') && partialVtt.includes('नमस्ते।'));
+
+  console.log('PASS: Studio synced transcript strip, click-to-seek, bilingual lang attrs, and full/partial caption downloads');
+}

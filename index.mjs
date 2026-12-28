@@ -26,6 +26,7 @@ export const wavBlob = rawSakhiya.wavBlob;
 export const wavFromParts = rawSakhiya.wavFromParts;
 export const encodeAudio = rawSakhiya.encodeAudio;
 export const supportedExportFormats = rawSakhiya.supportedExportFormats;
+export const formatCaptions = rawSakhiya.formatCaptions;
 
 export function resolveModelUrls(baseUrl, id) {
   return rawSakhiya.resolveModelUrls(baseUrl || defaultBase, id);
@@ -53,6 +54,7 @@ export const Sakhiya = {
   wavFromParts,
   encodeAudio,
   supportedExportFormats,
+  formatCaptions,
   load,
   warm
 };

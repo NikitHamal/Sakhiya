@@ -14,6 +14,7 @@
   const previewLabel = $('#devaPreviewLabel') || (preview && preview.querySelector('.deva-preview-lbl'));
   const player = $('#player'), toggleBtn = $('#playerToggle'), replayBtn = $('#playerReplay');
   const wave = $('#playerWave'), scrub = $('#playerScrub'), timeEl = $('#playerTime'), metaEl = $('#playerMeta');
+  const transcriptEl = $('#transcript'), transcriptCount = $('#transcriptCount'), transcriptList = $('#transcriptList');
   const exportUrls = new Map();
   const tabSettings = $('#tabSettings'), tabDictionary = $('#tabDictionary'), tabHistory = $('#tabHistory');
   const settingsPanel = $('#settingsPanel'), dictionaryPanel = $('#dictionaryPanel'), historyPanel = $('#historyPanel');
@@ -32,6 +33,7 @@
   const D = window.SakhiyaDictionary || null;
 
   let activePb = null, activeTakeMeta = null, rafId = 0, scrubbing = false;
+  let transcriptRenderedCount = 0, transcriptActiveChunk = -1;
   let exportState = 'idle'; // 'idle' | 'buffering' | 'ready' | 'encoding' | 'cancelled_partial'
   let takeGen = 0;
   let encodingFmt = null;
@@ -44,6 +46,8 @@
   let confirmingClear = false;
   const takeUrls = new Map();
 
+  const CAPTION_FORMATS = new Set(['srt', 'vtt', 'json']);
+  const isCaptionFormat = fmt => CAPTION_FORMATS.has(String(fmt || '').toLowerCase());
   const fmtLabel = fmt => String(fmt || 'wav').toUpperCase();
   const selectedFormat = () => (exportFmt && exportFmt.value ? exportFmt.value : 'wav').toLowerCase();
   const setExportUrl = (key, url) => {
@@ -144,7 +148,8 @@
         dl.disabled = false;
         if (dlLbl) dlLbl.textContent = `Save partial ${label}`;
         const fname = buildFilename(activeTakeMeta ? activeTakeMeta.modelId : st.tier, activeTakeMeta ? activeTakeMeta.createdAt : Date.now(), fmt);
-        dl.title = `Download partial audio (${done} of ${total || done} buffered sentences) as ${label} (${fname})`;
+        const kind = isCaptionFormat(fmt) ? 'captions' : 'audio';
+        dl.title = `Download partial ${kind} (${done} of ${total || done} buffered sentences) as ${label} (${fname})`;
       } else {
         dl.disabled = true;
         if (dlLbl) dlLbl.textContent = 'Export unavailable';
@@ -155,9 +160,10 @@
     dl.disabled = false;
     if (dlLbl) dlLbl.textContent = `Save ${label}`;
     const fname = buildFilename(activeTakeMeta ? activeTakeMeta.modelId : st.tier, activeTakeMeta ? activeTakeMeta.createdAt : Date.now(), fmt);
+    const kind = isCaptionFormat(fmt) ? 'captions' : 'audio';
     dl.title = activeTakeMeta && activeTakeMeta.isSelection
-      ? `Download selection audio as ${label} (${fname})`
-      : `Download full audio as ${label} (${fname})`;
+      ? `Download selection ${kind} as ${label} (${fname})`
+      : `Download full ${kind} as ${label} (${fname})`;
   };
   const triggerDownload = (href, filename) => {
     const a = document.createElement('a');
@@ -242,6 +248,103 @@
     if (!historyStatus || !message) return;
     historyStatus.textContent = message;
   };
+  const resolveSegmentLang = text => {
+    const activeLang = (activeTakeMeta && activeTakeMeta.lang) || (typeof tier === 'function' && tier() && tier().lang) || 'ne';
+    if (typeof htmlLangFor === 'function') return htmlLangFor(activeLang, text);
+    if (activeLang === 'en') return 'en';
+    if (activeLang === 'ne') return 'ne';
+    if (/[\u0900-\u097F]/.test(String(text || ''))) return 'ne';
+    if (/[A-Za-z0-9]/.test(String(text || ''))) return 'en';
+    return 'ne';
+  };
+  const resetTranscript = () => {
+    transcriptRenderedCount = 0;
+    transcriptActiveChunk = -1;
+    if (transcriptCount) transcriptCount.textContent = '';
+    if (transcriptList) transcriptList.textContent = '';
+    if (transcriptEl) transcriptEl.hidden = true;
+  };
+  const scrollTranscriptItemIntoView = btn => {
+    if (!btn || !transcriptList || (transcriptEl && transcriptEl.open === false)) return;
+    if (transcriptList.scrollHeight > transcriptList.clientHeight && transcriptList.clientHeight > 0 && typeof btn.offsetTop === 'number') {
+      const top = btn.offsetTop;
+      const bottom = top + (btn.offsetHeight || 0);
+      const viewTop = transcriptList.scrollTop || 0;
+      const viewBottom = viewTop + transcriptList.clientHeight;
+      if (top < viewTop) {
+        transcriptList.scrollTop = Math.max(0, top - 6);
+      } else if (bottom > viewBottom) {
+        transcriptList.scrollTop = bottom - transcriptList.clientHeight + 6;
+      }
+      return;
+    }
+    if (typeof btn.scrollIntoView === 'function') {
+      btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  };
+  const syncTranscript = pb => {
+    if (!transcriptEl || !transcriptList) return;
+    if (!pb || !Array.isArray(pb.segments)) {
+      resetTranscript();
+      return;
+    }
+    const segs = pb.segments;
+    if (segs.length !== transcriptRenderedCount) {
+      transcriptRenderedCount = segs.length;
+      const spoken = segs.filter(s => s && typeof s.text === 'string' && s.text.trim().length > 0);
+      transcriptList.textContent = '';
+      if (!spoken.length) {
+        if (transcriptCount) transcriptCount.textContent = '';
+        transcriptEl.hidden = true;
+        transcriptActiveChunk = -1;
+        return;
+      }
+      for (const seg of spoken) {
+        const item = el('div', 'transcript-item');
+        item.setAttribute('role', 'listitem');
+        const btn = el('button', 'transcript-seg');
+        btn.type = 'button';
+        btn.dataset.chunkIndex = String(seg.index);
+        btn.dataset.startTime = String(seg.startTime);
+        btn.lang = resolveSegmentLang(seg.text);
+        const tsEl = el('span', 'transcript-time');
+        tsEl.textContent = fmtClock(seg.startTime);
+        const textSpan = el('span', 'transcript-text');
+        textSpan.textContent = seg.text.trim();
+        btn.append(tsEl, textSpan);
+        btn.onclick = () => {
+          if (!activePb) return;
+          activePb.seek(seg.startTime);
+          renderPlayer();
+        };
+        item.appendChild(btn);
+        transcriptList.appendChild(item);
+      }
+      if (transcriptCount) {
+        transcriptCount.textContent = `${spoken.length} ${spoken.length === 1 ? 'sentence' : 'sentences'}`;
+      }
+      transcriptEl.hidden = false;
+      transcriptActiveChunk = -1;
+    }
+    if (transcriptEl.hidden) return;
+    const activeIdx = pb.currentChunkIndex;
+    if (activeIdx !== transcriptActiveChunk) {
+      transcriptActiveChunk = activeIdx;
+      const buttons = transcriptList.querySelectorAll('.transcript-seg');
+      let activeBtn = null;
+      for (const btn of buttons) {
+        const isCurrent = Number(btn.dataset.chunkIndex) === activeIdx;
+        btn.classList.toggle('is-active', isCurrent);
+        if (isCurrent) {
+          btn.setAttribute('aria-current', 'true');
+          activeBtn = btn;
+        } else {
+          btn.removeAttribute('aria-current');
+        }
+      }
+      if (activeBtn) scrollTranscriptItemIntoView(activeBtn);
+    }
+  };
   const resetActivePlayer = () => {
     if (activePb) {
       if (typeof activePb.cancel === 'function') activePb.cancel();
@@ -251,6 +354,7 @@
     }
     if (playback) stopPlayback();
     clearExportUrls();
+    resetTranscript();
     activeTakeMeta = null;
     takeGen++;
     exportState = 'idle';
@@ -919,6 +1023,7 @@
     else suffix = `Buffered (${activePb.bufferedChunks}/${total})`;
     const baseMeta = total > 1 ? `Sentence ${sent} of ${total}. ${suffix}` : suffix;
     metaEl.textContent = activeTakeMeta && activeTakeMeta.isSelection ? `Selection: ${baseMeta}` : baseMeta;
+    syncTranscript(activePb);
     syncExportControl();
   };
   const startTick = () => {
@@ -985,6 +1090,29 @@
     const createdAt = meta ? meta.createdAt : Date.now();
     if (exportUrls.has(fmt)) {
       triggerDownload(exportUrls.get(fmt), buildFilename(modelId, createdAt, fmt));
+      return;
+    }
+    if (isCaptionFormat(fmt)) {
+      try {
+        let res = null;
+        if (typeof pb.exportCaptions === 'function') {
+          res = pb.exportCaptions(fmt);
+        } else if (window.Sakhiya && typeof Sakhiya.formatCaptions === 'function') {
+          const captionText = Sakhiya.formatCaptions(Array.isArray(pb.segments) ? pb.segments : [], fmt);
+          const mime = fmt === 'srt' ? 'application/x-subrip;charset=utf-8' : fmt === 'json' ? 'application/json;charset=utf-8' : 'text/vtt;charset=utf-8';
+          res = { blob: new Blob([captionText], { type: mime }), text: captionText, format: fmt, mimeType: mime, ext: fmt };
+        }
+        if (res && res.blob) {
+          const u = URL.createObjectURL(res.blob);
+          const outKey = res.format || fmt;
+          const outExt = res.ext || outKey || fmt;
+          setExportUrl(outKey, u);
+          triggerDownload(u, buildFilename(modelId, createdAt, outExt));
+        }
+      } catch (err) {
+        const msg = $('#msg');
+        if (msg) msg.textContent = 'Export error: ' + ((err && err.message) || err);
+      }
       return;
     }
     if (fmt === 'wav' && typeof pb.wavBlob === 'function') {
@@ -1120,6 +1248,7 @@
       stopTick();
     }
     clearExportUrls();
+    resetTranscript();
     activeTakeMeta = null;
     encodingFmt = null;
     exportState = 'idle';
@@ -1146,7 +1275,7 @@
     const pb = playback;
     if (!pb) return;
     activePb = pb;
-    activeTakeMeta = { modelId: genSnap.modelId, createdAt: Date.now(), isSelection: genSnap.isSelection };
+    activeTakeMeta = { modelId: genSnap.modelId, createdAt: Date.now(), isSelection: genSnap.isSelection, lang: genSnap.lang };
     exportState = pb.bufferingComplete ? 'ready' : (pb.synthesizing ? 'buffering' : 'cancelled_partial');
     syncExportControl();
     const norms = [];
@@ -1157,7 +1286,7 @@
       if (!savedToHistory) {
         savedToHistory = true;
         const createdAt = Date.now();
-        activeTakeMeta = { modelId: genSnap.modelId, createdAt, isSelection: genSnap.isSelection };
+        activeTakeMeta = { modelId: genSnap.modelId, createdAt, isSelection: genSnap.isSelection, lang: genSnap.lang };
         const wavBlob = typeof pb.wavBlob === 'function' ? pb.wavBlob() : null;
         if (wavBlob) {
           const filename = buildFilename(genSnap.modelId, createdAt, 'wav');
@@ -1243,6 +1372,7 @@
         activeTakeMeta = null;
         encodingFmt = null;
         clearExportUrls();
+        resetTranscript();
         exportState = 'idle';
         syncExportControl();
       }
