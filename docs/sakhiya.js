@@ -49,6 +49,17 @@
         1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11]));
     } catch (e) { return false; }
   }
+  // Same thread probe as gguf_session.js, minus the worker-only document check since warm() runs on the main thread.
+  function hasWasmThreads() {
+    try {
+      return Boolean(
+        typeof crossOriginIsolated !== "undefined" &&
+        crossOriginIsolated &&
+        typeof SharedArrayBuffer !== "undefined" &&
+        typeof Atomics !== "undefined"
+      );
+    } catch (e) { return false; }
+  }
   function normalizeBase(base) {
     var b = base || HOME;
     if (!/\/$/.test(b)) b += "/";
@@ -1145,13 +1156,8 @@
       };
       var go = function () {
         var q = "?v=" + encodeURIComponent(DEFAULT_V);
-        var layaWasm = hasRelaxedSimd() ? "sakhiya_laya_wasm_relaxed" : "sakhiya_laya_wasm";
         var staticUrls = [
           base + "sakhiya-worker.js" + q,
-          base + "wasm/sakhiya_voca_wasm.js" + q,
-          base + "wasm/sakhiya_voca_wasm.wasm" + q,
-          base + "wasm/" + layaWasm + ".js" + q,
-          base + "wasm/" + layaWasm + ".wasm" + q,
           base + "data/frontend.json"
         ].concat(WORKER_SCRIPTS.map(function (f) { return base + f + q; }));
         staticUrls.forEach(lowFetch);
@@ -1166,6 +1172,11 @@
             if (cfg.laya_sf) {
               var crev = cfg.model_rev ? ("?rev=" + encodeURIComponent(cfg.model_rev)) : "";
               if (cfg.gguf_file) {
+                var layaWasm = hasWasmThreads()
+                  ? "sakhiya_laya_wasm_mt"
+                  : (hasRelaxedSimd() ? "sakhiya_laya_wasm_relaxed" : "sakhiya_laya_wasm");
+                lowFetch(base + "wasm/" + layaWasm + ".js" + q);
+                lowFetch(base + "wasm/" + layaWasm + ".wasm" + q);
                 weights = [modelBase + cfg.gguf_file + crev];
               } else {
                 weights = [
@@ -1181,6 +1192,8 @@
                 modelBase + (cfg.vocos_file || "mini_vocos.fp16.onnx") + srev
               ];
             } else if (cfg.single_graph) {
+              lowFetch(base + "wasm/sakhiya_voca_wasm.js" + q);
+              lowFetch(base + "wasm/sakhiya_voca_wasm.wasm" + q);
               weights = [modelBase + "model.q8_0.gguf" + (cfg.model_rev ? "?r=" + encodeURIComponent(cfg.model_rev) : "")];
             } else if (/^apex-/.test(model)) {
               weights = [modelBase + "encoder.int8.onnx", modelBase + "step.int8.onnx", base + "models/shared/vocoder.int8.onnx"];
