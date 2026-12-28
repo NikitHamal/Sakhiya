@@ -181,6 +181,20 @@
       </div>
       <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
         <p class="small muted" id="historyNotice" role="status" aria-live="polite" hidden></p>
+        <div class="history-toolbar" id="historyToolbar" hidden>
+          <label class="history-fmt">
+            <span class="sr-only">History export format</span>
+            <span class="sel">
+              <select id="historyExportFmt" class="select history-select" aria-label="History export format">
+                <option value="wav">WAV</option>
+                <option value="mp3">MP3</option>
+                <option value="opus">Opus</option>
+              </select>
+              <span class="ms i-expand_more" aria-hidden="true"></span>
+            </span>
+          </label>
+          <button type="button" class="btn xs tonal" id="downloadHistoryZip" disabled><span class="ms i-download" aria-hidden="true"></span><span id="downloadHistoryZipLbl">Download ZIP</span></button>
+        </div>
         <div id="historyList" class="joined"></div>
         <div class="title-row" id="historyFooter">
           <span class="small muted grow" id="historyUsage">0 takes, 0 B</span>

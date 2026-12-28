@@ -20,7 +20,7 @@
     return clean || "voice";
   }
 
-  function makeFilename(modelId, dateInput) {
+  function makeFilename(modelId, dateInput, ext = "wav") {
     const d = dateInput instanceof Date ? dateInput : new Date(dateInput || Date.now());
     const valid = Number.isFinite(d.getTime()) ? d : new Date();
     const stamp =
@@ -31,7 +31,222 @@
       pad2(valid.getHours()) +
       pad2(valid.getMinutes()) +
       pad2(valid.getSeconds());
-    return `sakhiya-${modelSlug(modelId)}-${stamp}.wav`;
+    const cleanExt = String(ext || "wav").toLowerCase().replace(/^\.+/, "").replace(/[^a-z0-9]/g, "") || "wav";
+    return `sakhiya-${modelSlug(modelId)}-${stamp}.${cleanExt}`;
+  }
+
+  function readAscii(bytes, offset, length) {
+    let out = "";
+    for (let i = 0; i < length; i++) {
+      out += String.fromCharCode(bytes[offset + i]);
+    }
+    return out;
+  }
+
+  async function toUint8Array(input) {
+    if (input instanceof Uint8Array) return input;
+    if (input instanceof ArrayBuffer) return new Uint8Array(input);
+    if (ArrayBuffer.isView(input)) {
+      return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    }
+    if (input && typeof input.arrayBuffer === "function") {
+      return new Uint8Array(await input.arrayBuffer());
+    }
+    if (typeof input === "string") {
+      return encodeUtf8(input);
+    }
+    throw new Error("Unsupported binary input");
+  }
+
+  function encodeUtf8(str) {
+    const s = String(str || "");
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(s);
+    }
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      let c = s.charCodeAt(i);
+      if (c < 0x80) {
+        out.push(c);
+      } else if (c < 0x800) {
+        out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+      } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+        const c2 = s.charCodeAt(++i);
+        const cp = 0x10000 + (((c & 0x3ff) << 10) | (c2 & 0x3ff));
+        out.push(
+          0xf0 | (cp >> 18),
+          0x80 | ((cp >> 12) & 0x3f),
+          0x80 | ((cp >> 6) & 0x3f),
+          0x80 | (cp & 0x3f)
+        );
+      } else {
+        out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  async function parseWavPcm16(blob) {
+    if (!blob) throw new Error("Missing WAV blob");
+    const bytes = await toUint8Array(blob);
+    if (bytes.byteLength < 44) {
+      throw new Error("WAV data is too short");
+    }
+    if (readAscii(bytes, 0, 4) !== "RIFF" || readAscii(bytes, 8, 4) !== "WAVE") {
+      throw new Error("Invalid WAV header (expected RIFF/WAVE)");
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let offset = 12;
+    let foundFmt = false;
+    let sampleRate = 0;
+    let dataOffset = -1;
+    let dataSize = 0;
+
+    while (offset + 8 <= bytes.byteLength) {
+      const id = readAscii(bytes, offset, 4);
+      const chunkSize = view.getUint32(offset + 4, true);
+      const chunkDataStart = offset + 8;
+      if (chunkDataStart + chunkSize > bytes.byteLength) {
+        throw new Error(`Truncated WAV chunk: ${id}`);
+      }
+      if (id === "fmt ") {
+        if (chunkSize < 16) throw new Error("Invalid WAV fmt chunk");
+        const audioFormat = view.getUint16(chunkDataStart, true);
+        const numChannels = view.getUint16(chunkDataStart + 2, true);
+        sampleRate = view.getUint32(chunkDataStart + 4, true);
+        const bitsPerSample = view.getUint16(chunkDataStart + 14, true);
+        if (audioFormat !== 1) throw new Error(`Unsupported WAV format: ${audioFormat}`);
+        if (numChannels !== 1) throw new Error(`Unsupported WAV channel count: ${numChannels}`);
+        if (bitsPerSample !== 16) throw new Error(`Unsupported WAV bit depth: ${bitsPerSample}`);
+        if (!sampleRate) throw new Error("Invalid WAV sample rate");
+        foundFmt = true;
+      } else if (id === "data") {
+        if (chunkSize % 2 !== 0) throw new Error("Invalid WAV PCM16 data length");
+        dataOffset = chunkDataStart;
+        dataSize = chunkSize;
+      }
+      offset = chunkDataStart + chunkSize + (chunkSize & 1);
+    }
+
+    if (!foundFmt) throw new Error("WAV missing fmt chunk");
+    if (dataOffset < 0) throw new Error("WAV missing data chunk");
+
+    const sampleCount = dataSize >>> 1;
+    const pcm16 = new Int16Array(sampleCount);
+    for (let i = 0; i < sampleCount; i++) {
+      pcm16[i] = view.getInt16(dataOffset + i * 2, true);
+    }
+    return { pcm16, sampleRate };
+  }
+
+  let crcTable = null;
+  function getCrcTable() {
+    if (crcTable) return crcTable;
+    crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      crcTable[i] = c >>> 0;
+    }
+    return crcTable;
+  }
+
+  function crc32(bytes) {
+    const table = getCrcTable();
+    let crc = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = table[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function dosDateTime(ts) {
+    const d = ts instanceof Date ? ts : new Date(Number(ts) || Date.now());
+    const valid = Number.isFinite(d.getTime()) ? d : new Date();
+    const year = Math.max(1980, Math.min(2107, valid.getFullYear()));
+    const dosTime =
+      ((valid.getHours() & 0x1f) << 11) |
+      ((valid.getMinutes() & 0x3f) << 5) |
+      ((valid.getSeconds() >> 1) & 0x1f);
+    const dosDate =
+      (((year - 1980) & 0x7f) << 9) |
+      (((valid.getMonth() + 1) & 0x0f) << 5) |
+      (valid.getDate() & 0x1f);
+    return { dosTime, dosDate };
+  }
+
+  async function buildZipBlob(entries) {
+    const list = Array.isArray(entries) ? entries : [];
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+    let centralSize = 0;
+
+    for (const entry of list) {
+      if (!entry || !entry.name) continue;
+      const nameBytes = encodeUtf8(entry.name);
+      const rawData = entry.data !== undefined ? entry.data : entry.blob;
+      const dataBytes = rawData !== undefined && rawData !== null ? await toUint8Array(rawData) : new Uint8Array(0);
+      const crc = crc32(dataBytes);
+      const size = dataBytes.byteLength;
+      const { dosTime, dosDate } = dosDateTime(entry.lastModified);
+
+      const localHeader = new ArrayBuffer(30 + nameBytes.length);
+      const lv = new DataView(localHeader);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      new Uint8Array(localHeader, 30).set(nameBytes);
+
+      const centralHeader = new ArrayBuffer(46 + nameBytes.length);
+      const cv = new DataView(centralHeader);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      new Uint8Array(centralHeader, 46).set(nameBytes);
+
+      localParts.push(localHeader, dataBytes);
+      centralParts.push(centralHeader);
+      offset += localHeader.byteLength + size;
+      centralSize += centralHeader.byteLength;
+    }
+
+    const eocd = new ArrayBuffer(22);
+    const ev = new DataView(eocd);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, centralParts.length, true);
+    ev.setUint16(10, centralParts.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
   }
 
   function makeSnippet(text, maxLen = 140) {
@@ -428,6 +643,9 @@
     makeFilename,
     makeSnippet,
     formatBytes,
+    parseWavPcm16,
+    crc32,
+    buildZipBlob,
     createStore,
     init: () => defaultStore.init(),
     list: () => defaultStore.list(),
