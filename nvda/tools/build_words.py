@@ -1,6 +1,6 @@
-"""Adds the words of names.txt and words.txt, and British spellings, to the English dictionaries of the website and the add-on.
+"""Adds the words of names.txt and words.txt, and British spellings, to the canonical English lexicon in tts and rebuilds en_lexicon.v2.bin.gz.
 
-python nvda/tools/build_words.py, then build_text.py. Running it again changes nothing.
+python nvda/tools/build_words.py [/path/to/tts], then build_text.py. Running it again changes nothing.
 """
 import gzip
 import re
@@ -46,13 +46,21 @@ def british(lex):
     return out
 
 
-def main():
-    path = DATA / "en_lexicon.tsv"
+def main(tts_dir=None):
+    tts_root = Path(tts_dir) if tts_dir else HERE.parents[2] / "tts"
+    path = tts_root / "data" / "en_lexicon.v2.tsv.gz"
+    builder = tts_root / "scripts" / "build_en_lexicon.py"
+    if not path.exists():
+        sys.exit(
+            f"Canonical lexicon not found at {path}. "
+            "Pass the NikitHamal/tts checkout path: python3 nvda/tools/build_words.py /path/to/tts"
+        )
     lex = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        w, _, p = line.partition("\t")
-        if w and w.lower() not in lex:
-            lex[w.lower()] = p
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        for line in f:
+            w, _, p = line.rstrip("\r\n").partition("\t")
+            if w and w.lower() not in lex:
+                lex[w.lower()] = p
     before = dict(lex)
     names = dict(l.split("\t") for l in (HERE / "names.txt").read_text(encoding="utf-8").splitlines() if l and l[0] != "#")
     words = dict(l.split("\t") for l in (HERE / "words.txt").read_text(encoding="utf-8").splitlines() if l and l[0] != "#")
@@ -64,14 +72,19 @@ def main():
             break
         lex.update(more)
     if lex != before:
-        old = [l.split("\t")[0] for l in path.read_text(encoding="utf-8").splitlines()]
-        rows, seen = [], set()
-        for w in old + sorted(set(lex) - {o.lower() for o in old}):
-            if w.lower() not in seen:
-                seen.add(w.lower())
-                rows.append(w + "\t" + lex[w.lower()])
-        path.write_text("\n".join(rows) + "\n", encoding="utf-8")
-        subprocess.check_call([sys.executable, str(HERE.parent.parent / "tools/pack_en_lexicon.py")])
+        rows = [f"{w}\t{lex[w]}" for w in sorted(lex)]
+        payload = ("\n".join(rows) + "\n").encode("utf-8")
+        with gzip.GzipFile(filename="", mode="wb", fileobj=path.open("wb"), compresslevel=9, mtime=0) as gz:
+            gz.write(payload)
+        subprocess.check_call([
+            sys.executable,
+            str(builder),
+            "--src", str(path),
+            "--out-tsv-gz", str(path),
+            "--out-bin-gz", str(tts_root / "docs" / "data" / "en_lexicon.v2.bin.gz"),
+            "--copy-bin-to", str(DATA / "en_lexicon.v2.bin.gz"),
+            "--verify",
+        ])
     (OUT / "data/names.tsv").write_text("\n" + "".join("%s\t%s\n" % x for x in sorted(names.items())), encoding="utf-8")
     changed = [w for w in lex if before.get(w) != lex[w]]
     print(len(before), "->", len(lex), "words,", len(changed), "new or changed;", len(names), "names")
@@ -79,4 +92,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1] if len(sys.argv) > 1 else None)

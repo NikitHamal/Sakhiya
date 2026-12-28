@@ -1,6 +1,7 @@
 // Exercise the public SDK with a controllable worker and audio clock, without a browser.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import vm from 'node:vm';
 import { setImmediate as flush } from 'node:timers/promises';
 
@@ -512,49 +513,65 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
 
 // English G2P, lexicon caching, and sakhiya-laya-en manifest/CDN parity tests
 {
-  // 1. Lexicon loading uses window.MC.get when available
+  // 1. Lexicon loading uses window.MC.get when available (v2 SLX1 gzipped binary)
+  const enLexV2Gz = readFileSync(new URL('../docs/data/en_lexicon.v2.bin.gz', import.meta.url));
+  const enLexV2Raw = new Uint8Array(gunzipSync(enLexV2Gz));
   const mcUrls = [];
   const lexEnv = vm.createContext({
-    console, URL, TextDecoder,
+    console, URL, TextDecoder, DecompressionStream, Response,
     MC: {
       async get(u) {
         mcUrls.push(u);
-        return new TextEncoder().encode("example\tɪ ɡ z ˈæ m p əl\n");
+        return enLexV2Gz;
       }
     }
   });
   lexEnv.window = lexEnv;
   lexEnv.SK = { F: { symbols: [] }, normalize: s => s, wordToPhones: () => [] };
   vm.runInContext(source('voca_frontend.js'), lexEnv, { filename: 'voca_frontend.js' });
-  const ok = await lexEnv.SK.loadEnLexicon('https://example.org/data/en_lexicon.tsv');
+  const ok = await lexEnv.SK.loadEnLexicon('https://example.org/data/en_lexicon.v2.bin.gz');
   assert.equal(ok, true, 'loadEnLexicon should succeed via window.MC.get');
-  assert.deepEqual(mcUrls, ['https://example.org/data/en_lexicon.tsv']);
+  assert.deepEqual(mcUrls, ['https://example.org/data/en_lexicon.v2.bin.gz']);
 
-  // 2. Load full en_lexicon.tsv and verify 0 spurious post-punctuation <sp>, abbreviations, and acronyms
-  const enLexText = source('data/en_lexicon.tsv');
-  assert.ok(SK.setEnLexicon(enLexText) > 100000, 'en_lexicon.tsv should load >100k entries');
+  // 2. Load full en_lexicon.v2.bin.gz directly and verify 0 spurious post-punctuation <sp>, abbreviations, and acronyms
+  assert.ok(SK.setEnLexicon(enLexV2Raw) > 100000, 'en_lexicon.v2.bin.gz should load >100k bytes of SLX1 entries');
 
-  // 2b. The packed dictionary gives the same phonemes as the .tsv, and the .tsv is read where the packed one cannot be
+  // 2b. Direct v2 SLX1 loading matches setEnLexicon, and legacy .tsv upgrade/fallback works with an inline TSV fixture
   {
+    const v2Url = 'https://example.org/data/en_lexicon.v2.bin.gz';
     const packUrl = 'https://example.org/data/en_lexicon.bin.gz', tsvUrl = 'https://example.org/data/en_lexicon.tsv';
-    const open = async (extra, packed = readFileSync(new URL('../docs/data/en_lexicon.bin.gz', import.meta.url))) => {
+    const inlineTsv = [
+      'colonel\tk ˈɜː n əl',
+      'example\tɪ ɡ z ˈæ m p əl',
+      'fifteen\tf ɪ f t ˈiː n',
+      'psychology\ts aɪ k ˈɑː l ə dʒ i',
+      'readings\tɹ ˈiː d ɪ ŋ z',
+      'really\tɹ ˈɪ l i',
+      'walked\tw ˈɔː k t',
+    ].join('\n') + '\n';
+    const open = async (extra, url = tsvUrl, packed = enLexV2Gz) => {
       const urls = [];
       const env = vm.createContext({ console, URL, TextDecoder, ...extra,
-        MC: { async get(u) { urls.push(u); if (u === packUrl && !packed) throw new Error('HTTP 404'); return u === packUrl ? packed : new TextEncoder().encode(enLexText); } } });
+        MC: { async get(u) { urls.push(u); if ((u === packUrl || u === v2Url) && !packed) throw new Error('HTTP 404'); return (u === packUrl || u === v2Url) ? packed : new TextEncoder().encode(inlineTsv); } } });
       env.window = env;
       env.SK = { F: { symbols: [] }, normalize: s => s, wordToPhones: () => [] };
       vm.runInContext(source('voca_frontend.js'), env, { filename: 'voca_frontend.js' });
-      assert.equal(await env.SK.loadEnLexicon(tsvUrl), true);
+      assert.equal(await env.SK.loadEnLexicon(url), true);
       return { urls, say: w => { const v = env.SK.vocaSymbolsEn(w); return v.sym.join(' ') + Array.from(v.stress).join(''); } };
     };
     const modern = { DecompressionStream, Response };
-    const small = await open(modern), old = await open({}), missing = await open(modern, null), broken = await open(modern, Buffer.from('not gzip'));
+    const v2 = await open(modern, v2Url);
+    assert.deepEqual(v2.urls, [v2Url], 'v2 loader downloads only en_lexicon.v2.bin.gz');
+    const sayDirect = w => { const v = SK.vocaSymbolsEn(w); return v.sym.join(' ') + Array.from(v.stress).join(''); };
+    for (const w of ["we're", "didn't", 'fifteen', 'really', 'colonel', 'psychology', 'zzxqv', 'walked', 'readings']) {
+      assert.equal(v2.say(w), sayDirect(w), w);
+    }
+    const small = await open(modern, tsvUrl), old = await open({}, tsvUrl), missing = await open(modern, tsvUrl, null), broken = await open(modern, tsvUrl, Buffer.from('not gzip'));
     assert.deepEqual(small.urls, [packUrl], 'only the packed dictionary is downloaded');
     assert.deepEqual(old.urls, [tsvUrl], 'a browser that cannot unpack reads the .tsv');
     assert.deepEqual(missing.urls, [packUrl, tsvUrl]);
     assert.deepEqual(broken.urls, [packUrl, tsvUrl]);
-    const words = enLexText.split('\n').filter(Boolean).map(l => l.split('\t')[0]);
-    const some = words.filter((_, i) => i % 40 === 0).concat(words[0], words.at(-1), "we're", "didn't", 'fifteen', 'really', 'colonel', 'psychology', 'zzxqv', 'walked', 'readings');
+    const some = ['colonel', 'example', 'fifteen', 'psychology', 'readings', 'really', 'walked', 'zzxqv'];
     for (const w of some) for (const other of [small, missing, broken]) assert.equal(other.say(w), old.say(w), w);
   }
 
