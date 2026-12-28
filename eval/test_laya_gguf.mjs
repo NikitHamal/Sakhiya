@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import zlib from "node:zlib";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { performance as nodePerf } from "node:perf_hooks";
@@ -436,7 +437,7 @@ async function testMasterAudioParityAndRtfGate() {
   for (const tier of TIERS) {
     const sess = await sb.SakhiyaGGUF.createLayaSession(GGUF_BYTES[tier]);
     const isEn = CONFIGS[tier].lang === "en";
-    const wantClear = CONFIGS[tier].clear_speech !== false;
+    const wantClear = CONFIGS[tier].clear_speech === true;
     const toks = isEn ? EN_TOKENS : NE_TOKENS;
     const out = sess.synthesizeChunk({ tokens: toks, seed: 42 });
     const sr = sess.getSampleRate();
@@ -550,39 +551,46 @@ async function testWasmMasteringRoutingAndWorker() {
     return origMaster(wav, opts);
   };
 
-  // Production Nepali with clear_speech: true
-  const rProd = await eng.say("नमस्ते", { lang: "ne", clear_speech: true });
+  // Shipped nano config has clear_speech: false -> must NOT apply clearSpeech even if opt.clear_speech is true
+  const rShipped = await eng.say("नमस्ते", { lang: "ne", clear_speech: true });
   assert.equal(masterCalls.length, 1);
   assert.equal(masterCalls[0].level, true);
   assert.equal(masterCalls[0].cleanFloor, true);
   assert.equal(masterCalls[0].deess, true);
-  assert.equal(masterCalls[0].clearSpeech, true);
-  assert.equal(rProd.clear_speech_applied, true);
+  assert.equal(masterCalls[0].clearSpeech, false);
+  assert.equal(rShipped.clear_speech_applied, false);
 
-  // eval_clean: true must bypass masterAudio completely
-  const rClean = await eng.say("नमस्ते", { lang: "ne", eval_clean: true, clear_speech: true });
-  assert.equal(masterCalls.length, 1, "eval_clean: true must not call masterAudio");
-  assert.equal(rClean.clear_speech_applied, false);
-
-  // clear_speech: false in config (like sakhiya-laya-v2) must skip clearSpeech
-  eng.cfg.clear_speech = false;
-  const rV2 = await eng.say("नमस्ते", { lang: "ne", clear_speech: true });
+  // Omitting clear_speech in a Laya config must default clearSpeech to false
+  delete eng.cfg.clear_speech;
+  const rOmitted = await eng.say("नमस्ते", { lang: "ne", clear_speech: true });
   assert.equal(masterCalls.length, 2);
   assert.equal(masterCalls[1].clearSpeech, false);
-  assert.equal(rV2.clear_speech_applied, false);
-  delete eng.cfg.clear_speech;
+  assert.equal(rOmitted.clear_speech_applied, false);
 
-  // Isolated single letter (SK.isLetter === true) must skip clearSpeech
+  // Explicitly setting clear_speech: true in a Laya config must enable clearSpeech
+  eng.cfg.clear_speech = true;
+  const rExplicit = await eng.say("नमस्ते", { lang: "ne", clear_speech: true });
+  assert.equal(masterCalls.length, 3);
+  assert.equal(masterCalls[2].clearSpeech, true);
+  assert.equal(rExplicit.clear_speech_applied, true);
+
+  // eval_clean: true must bypass masterAudio completely even when cfg.clear_speech === true
+  const rClean = await eng.say("नमस्ते", { lang: "ne", eval_clean: true, clear_speech: true });
+  assert.equal(masterCalls.length, 3, "eval_clean: true must not call masterAudio");
+  assert.equal(rClean.clear_speech_applied, false);
+
+  // Isolated single letter (SK.isLetter === true) must skip clearSpeech even when cfg.clear_speech === true
   isLetterFlag = true;
   const rLetter = await eng.say("क", { lang: "ne", clear_speech: true });
-  assert.equal(masterCalls.length, 3);
-  assert.equal(masterCalls[2].clearSpeech, false);
+  assert.equal(masterCalls.length, 4);
+  assert.equal(masterCalls[3].clearSpeech, false);
   assert.equal(rLetter.clear_speech_applied, false);
   isLetterFlag = false;
 
   await eng.disposeSessions();
 
-  // English Laya must skip _levelSpeech and _cleanFloor (level: false, cleanFloor: false)
+  // English Laya must skip _levelSpeech and _cleanFloor (level: false, cleanFloor: false),
+  // and default clearSpeech to false unless cfg.clear_speech === true
   const cfgEn = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-laya-en", "config.json"), "utf-8"));
   const ggufEn = GGUF_BYTES["sakhiya-laya-en"];
   const enCalls = [];
@@ -611,12 +619,19 @@ async function testWasmMasteringRoutingAndWorker() {
   assert.equal(enCalls[0].level, false, "English Laya must skip _levelSpeech");
   assert.equal(enCalls[0].cleanFloor, false, "English Laya must skip _cleanFloor");
   assert.equal(enCalls[0].deess, true, "English Laya must apply _deess");
-  assert.equal(enCalls[0].clearSpeech, true, "English Laya must still run clearSpeech");
+  assert.equal(enCalls[0].clearSpeech, false, "Shipped English Laya must not stack clearSpeech on _deess");
+  engEn.cfg.clear_speech = true;
+  await engEn.say("hello", { lang: "en", clear_speech: true });
+  assert.equal(enCalls.length, 2);
+  assert.equal(enCalls[1].clearSpeech, true, "English Laya with explicit clear_speech: true must run clearSpeech");
   await engEn.disposeSessions();
 
-  // 2. Verify sakhiya-worker.js avoids second JS clearSpeech traversal when clear_speech_applied is true
+  // 2. Verify sakhiya-worker.js preserves legacy non-Laya clear_speech default and defaults Laya to false
   let jsClearCalls = 0;
   let mockApplied = true;
+  let mockCfg = { sample_rate: 24000, default_speed: 1.0, model_rev: "r1" };
+  let mockIsLaya = false;
+  let lastSayOpts = null;
   const posted = [];
   const workerEnv = vm.createContext({
     console, URL, Promise, Map, Set, Float32Array, Uint8Array, performance: nodePerf,
@@ -626,26 +641,46 @@ async function testWasmMasteringRoutingAndWorker() {
       workerEnv.STYLES = { neutral: { pause_scale: 1, pitch_scale: 1, pitch_shift: 0, energy_scale: 1 } };
       workerEnv.MC = { registerModel() {} };
       workerEnv.SakhiyaWeb = class {
-        constructor() { this.sess = {}; this.cfg = null; this.loadMs = 1; }
-        async init() {}
+        constructor() { this.sess = {}; this.cfg = null; this.laya = mockIsLaya; this.loadMs = 1; }
+        async init() { this.laya = mockIsLaya; }
         clearSpeech(wav) { jsClearCalls++; return wav; }
         async say(text, opts) {
+          lastSayOpts = { ...opts };
           return { wav: Float32Array.of(0.1, 0.2), sr: 24000, norm: text, phones: "p", clear_speech_applied: mockApplied && !!opts.clear_speech };
         }
       };
     },
-    fetch: async () => ({ ok: true, async json() { return { sample_rate: 24000, default_speed: 1.0, model_rev: "r1" }; } }),
+    fetch: async () => ({ ok: true, async json() { return structuredClone(mockCfg); } }),
   });
   workerEnv.self = workerEnv;
   vm.runInContext(WORKER_SRC, workerEnv, { filename: "sakhiya-worker.js" });
-  workerEnv.onmessage({ data: { type: "init", id: 1, base: "https://example.org/", ort: "https://ort.test/", v: "110", modelUrl: "https://example.org/models/sakhiya-laya/" } });
+  workerEnv.onmessage({ data: { type: "init", id: 1, base: "https://example.org/", ort: "https://ort.test/", v: "110", modelUrl: "https://example.org/models/sakhiya-2/" } });
   workerEnv.onmessage({ data: { type: "speak", id: 2, text: "नमस्ते।", opts: {}, group: 1 } });
   await new Promise(r => setTimeout(r, 20));
-  assert.equal(jsClearCalls, 0, "Worker must NOT call JS clearSpeech when WASM already applied it");
+  assert.equal(lastSayOpts.clear_speech, true, "Legacy non-Laya worker must keep default clear_speech: true");
+  assert.equal(jsClearCalls, 0, "Worker must NOT call JS clearSpeech when engine already applied it");
   mockApplied = false;
   workerEnv.onmessage({ data: { type: "speak", id: 3, text: "नमस्ते।", opts: {}, group: 2 } });
   await new Promise(r => setTimeout(r, 20));
-  assert.equal(jsClearCalls, 1, "Worker must fall back to JS clearSpeech when clear_speech_applied is false");
+  assert.equal(jsClearCalls, 1, "Legacy non-Laya worker must fall back to JS clearSpeech when clear_speech_applied is false");
+
+  // Laya voice omitting clear_speech in config must default wantClear to false in worker
+  jsClearCalls = 0;
+  mockIsLaya = true;
+  mockCfg = { sample_rate: 24000, default_speed: 1.0, model_rev: "r2", laya_sf: true };
+  workerEnv.onmessage({ data: { type: "switchModel", id: 4, base: "https://example.org/", ort: "https://ort.test/", v: "110", modelUrl: "https://example.org/models/sakhiya-laya/" } });
+  workerEnv.onmessage({ data: { type: "speak", id: 5, text: "नमस्ते।", opts: {}, group: 3 } });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(lastSayOpts.clear_speech, undefined, "Laya worker omitting clear_speech must not request clear_speech");
+  assert.equal(jsClearCalls, 0, "Laya worker omitting clear_speech must not apply post-hoc clearSpeech");
+
+  // Laya voice with explicit clear_speech: true must enable wantClear in worker
+  mockCfg = { sample_rate: 24000, default_speed: 1.0, model_rev: "r3", laya_sf: true, clear_speech: true };
+  workerEnv.onmessage({ data: { type: "switchModel", id: 6, base: "https://example.org/", ort: "https://ort.test/", v: "110", modelUrl: "https://example.org/models/sakhiya-laya/" } });
+  workerEnv.onmessage({ data: { type: "speak", id: 7, text: "नमस्ते।", opts: {}, group: 4 } });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(lastSayOpts.clear_speech, true, "Laya worker with explicit clear_speech: true must pass clear_speech");
+  assert.equal(jsClearCalls, 1, "Laya worker with explicit clear_speech: true falls back if clear_speech_applied is false");
 }
 
 async function testWasmBinaryMetadataAndDeessGate() {
@@ -1151,6 +1186,210 @@ async function testVoiceSwitchAndMtPoolRegression() {
   }
 }
 
+// Radix-2 in-place FFT for 10-11.5 kHz vs 1-4 kHz spectral air metric (matching tts/sonnet/nepbench/acoustic.py).
+function fftRadix2(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      let t = re[i]; re[i] = re[j]; re[j] = t;
+      t = im[i]; im[i] = im[j]; im[j] = t;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len;
+    const wLenRe = Math.cos(ang), wLenIm = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let wRe = 1, wIm = 0;
+      for (let j = 0; j < half; j++) {
+        const uRe = re[i + j], uIm = im[i + j];
+        const vRe = re[i + j + half] * wRe - im[i + j + half] * wIm;
+        const vIm = re[i + j + half] * wIm + im[i + j + half] * wRe;
+        re[i + j] = uRe + vRe;
+        im[i + j] = uIm + vIm;
+        re[i + j + half] = uRe - vRe;
+        im[i + j + half] = uIm - vIm;
+        const nRe = wRe * wLenRe - wIm * wLenIm;
+        wIm = wRe * wLenIm + wIm * wLenRe;
+        wRe = nRe;
+      }
+    }
+  }
+}
+
+function computeAirDb(wav, sr) {
+  const nfft = 1024;
+  const hop = nfft >> 1;
+  const win = new Float64Array(nfft);
+  for (let i = 0; i < nfft; i++) win[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / nfft));
+  const re = new Float64Array(nfft), im = new Float64Array(nfft);
+  const psd = new Float64Array((nfft >> 1) + 1);
+  let frames = 0;
+  for (let off = 0; off + nfft <= wav.length; off += hop) {
+    for (let i = 0; i < nfft; i++) { re[i] = wav[off + i] * win[i]; im[i] = 0; }
+    fftRadix2(re, im);
+    for (let k = 0; k <= (nfft >> 1); k++) psd[k] += re[k] * re[k] + im[k] * im[k];
+    frames++;
+  }
+  assert.ok(frames > 0, "Waveform too short for spectral air measurement");
+  let air = 0, mid = 0;
+  for (let k = 0; k <= (nfft >> 1); k++) {
+    const hz = (k * sr) / nfft;
+    if (hz >= 10000 && hz <= 11500) air += psd[k];
+    if (hz >= 1000 && hz <= 4000) mid += psd[k];
+  }
+  return 10 * Math.log10((air + 1e-30) / (mid + 1e-30));
+}
+
+async function testMasteredGgufVsOnnxParityGate() {
+  const FRONTEND_JSON = JSON.parse(fs.readFileSync(path.join(DOCS, "data", "frontend.json"), "utf-8"));
+  const EN_LEX = new Uint8Array(zlib.gunzipSync(fs.readFileSync(path.join(DOCS, "data", "en_lexicon.v2.bin.gz"))));
+  const G2P_SRC = fs.readFileSync(path.join(DOCS, "g2p.js"), "utf-8");
+  const VOCA_SRC = fs.readFileSync(path.join(DOCS, "voca_frontend.js"), "utf-8");
+  const PROSODY_SRC = fs.readFileSync(path.join(DOCS, "prosody.js"), "utf-8");
+  const ROMAN_SRC = fs.readFileSync(path.join(DOCS, "roman.js"), "utf-8");
+  const LAYA_SF_SRC = fs.readFileSync(path.join(DOCS, "laya_sf.js"), "utf-8");
+
+  class MockTensor {
+    constructor(type, data, dims) { this.type = type; this.data = data; this.dims = dims; }
+  }
+
+  const factory = createWasmFactory();
+  const sb = makeSandbox({
+    SakhiyaLayaWasm: () => factory({ wasmBinary: WASM_BIN }),
+    Float64Array,
+    Uint32Array,
+    Int16Array,
+    Uint16Array,
+    DataView,
+    ArrayBuffer,
+    URL,
+    ort: { Tensor: MockTensor, env: { wasm: {} } },
+    fetch: async () => ({ ok: true, json: async () => FRONTEND_JSON }),
+  });
+  vm.runInContext(G2P_SRC, sb, { filename: "g2p.js" });
+  vm.runInContext(VOCA_SRC, sb, { filename: "voca_frontend.js" });
+  vm.runInContext(PROSODY_SRC, sb, { filename: "prosody.js" });
+  vm.runInContext(ROMAN_SRC, sb, { filename: "roman.js" });
+  vm.runInContext(LAYA_SF_SRC, sb, { filename: "laya_sf.js" });
+  vm.runInContext(TTS_SRC, sb, { filename: "tts.js" });
+  await sb.SK.load("data/frontend.json", FRONTEND_JSON);
+  sb.SK.setEnLexicon(EN_LEX);
+
+  async function runPair(tier, cfgOverride, text, lang) {
+    const cfg = Object.assign(structuredClone(CONFIGS[tier]), cfgOverride || {});
+    if (cfgOverride && Object.prototype.hasOwnProperty.call(cfgOverride, "clear_speech") && cfgOverride.clear_speech === undefined) {
+      delete cfg.clear_speech;
+    }
+    const ggufSess = await sb.SakhiyaGGUF.createLayaSession(GGUF_BYTES[tier]);
+    try {
+      const hasVoicedF = cfg.min_phase_folded === false;
+      const engGguf = new sb.SakhiyaWeb();
+      engGguf.cfg = structuredClone(cfg);
+      engGguf.laya = true;
+      engGguf.bi = cfg.lang === "ne-en";
+      engGguf.symIdx = engGguf.bi ? new Map(cfg.symbols.map((p, i) => [p, i])) : null;
+      engGguf.sess.laya_gguf = ggufSess;
+
+      const engOnnx = new sb.SakhiyaWeb();
+      engOnnx.cfg = structuredClone(cfg);
+      engOnnx.laya = true;
+      engOnnx.bi = cfg.lang === "ne-en";
+      engOnnx.symIdx = engOnnx.bi ? new Map(cfg.symbols.map((p, i) => [p, i])) : null;
+      engOnnx.sess.c_enc = {
+        inputNames: ["tokens", "stress"],
+        async run(feeds) {
+          const ids = Int32Array.from(feeds.tokens.data, Number);
+          const stress = Int32Array.from(feeds.stress.data, Number);
+          const e = ggufSess.encode({ tokens: ids, stress });
+          return {
+            hidden: { data: e.hidden, dims: [1, ids.length, e.channels] },
+            dur_log: { data: e.dur_log, dims: [1, ids.length] },
+            pause_logit: { data: e.pause_logit, dims: [1, ids.length] },
+          };
+        },
+      };
+      engOnnx.sess.c_dec = {
+        inputNames: ["expanded_hidden", "frame_feat", "vowel_mask", "pitch_range"],
+        async run(feeds) {
+          const T = feeds.vowel_mask.dims[1];
+          const d = ggufSess.decode({
+            expandedHidden: feeds.expanded_hidden.data,
+            frameFeat: feeds.frame_feat.data,
+            vowelMask: feeds.vowel_mask.data,
+            pitchRange: feeds.pitch_range.data[0],
+          });
+          const out = {
+            h_coeffs: { data: d.h_coeffs, dims: [1, T, d.hw] },
+            n_coeffs: { data: d.n_coeffs, dims: [1, T, d.nw] },
+            f0_hz: { data: d.f0_hz, dims: [1, T] },
+          };
+          if (hasVoicedF) out.voiced_f = { data: d.voiced_f, dims: [1, T] };
+          return out;
+        },
+      };
+
+      const rG = await engGguf.say(text, { lang });
+      const rO = await engOnnx.say(text, { lang });
+      const cos = cosineSimilarity(rG.wav, rO.wav);
+      const airG = computeAirDb(rG.wav, rG.sr);
+      const airO = computeAirDb(rO.wav, rO.sr);
+      return { rG, rO, cos, airG, airO, airDiff: Math.abs(airG - airO) };
+    } finally {
+      ggufSess.dispose();
+    }
+  }
+
+  let minCos = 1.0, maxAirDiff = 0.0;
+  for (const tier of TIERS) {
+    assert.equal(
+      CONFIGS[tier].clear_speech,
+      false,
+      `${tier}: shipped Laya config.json must explicitly set "clear_speech": false`
+    );
+    const lang = CONFIGS[tier].lang || "ne";
+    const prompts = lang === "en"
+      ? [["Hello, welcome to Sakhiya.", "en"]]
+      : lang === "ne-en"
+        ? [["नमस्ते, नेपाल सुन्दर देश हो।", "ne-en"], ["आजको meeting तीन बजे start हुन्छ।", "ne-en"]]
+        : [["नमस्ते, नेपाल सुन्दर देश हो।", "ne"]];
+
+    for (const [text, pLang] of prompts) {
+      const res = await runPair(tier, null, text, pLang);
+      assert.equal(res.rG.clear_speech_applied, false, `${tier}: GGUF must not stack clearSpeech on _deess`);
+      assert.equal(res.rO.clear_speech_applied, false, `${tier}: ONNX must not stack clearSpeech on _deess`);
+      assert.ok(res.cos >= 0.9999, `${tier}: mastered GGUF-vs-ONNX cosine ${res.cos.toFixed(6)} < 0.9999`);
+      assert.ok(res.airDiff <= 0.1, `${tier}: mastered spectral air diff ${res.airDiff.toFixed(4)} dB > 0.1 dB`);
+      if (res.cos < minCos) minCos = res.cos;
+      if (res.airDiff > maxAirDiff) maxAirDiff = res.airDiff;
+    }
+  }
+
+  // Omitted clear_speech in a Laya test config must disable clearSpeech on both GGUF and ONNX with full parity
+  for (const [tier, text, lang] of [["sakhiya-laya", "नमस्ते, नेपाल सुन्दर देश हो।", "ne"], ["sakhiya-laya-en", "Hello, welcome to Sakhiya.", "en"]]) {
+    const omitRes = await runPair(tier, { clear_speech: undefined }, text, lang);
+    assert.equal(omitRes.rG.clear_speech_applied, false, `${tier} (omitted): GGUF must default clear_speech to false`);
+    assert.equal(omitRes.rO.clear_speech_applied, false, `${tier} (omitted): ONNX must default clear_speech to false`);
+    assert.ok(omitRes.cos >= 0.9999, `${tier} (omitted): cosine ${omitRes.cos.toFixed(6)} < 0.9999`);
+    assert.ok(omitRes.airDiff <= 0.1, `${tier} (omitted): spectral air diff ${omitRes.airDiff.toFixed(4)} dB > 0.1 dB`);
+
+    // Explicit clear_speech: true must apply clearSpeech symmetrically on both GGUF+WASM and ONNX+JS
+    const onRes = await runPair(tier, { clear_speech: true }, text, lang);
+    assert.equal(onRes.rG.clear_speech_applied, true, `${tier} (explicit true): GGUF must apply clearSpeech`);
+    assert.equal(onRes.rO.clear_speech_applied, true, `${tier} (explicit true): ONNX must apply clearSpeech`);
+    assert.ok(onRes.cos >= 0.9999, `${tier} (explicit true): cosine ${onRes.cos.toFixed(6)} < 0.9999`);
+    assert.ok(onRes.airDiff <= 0.1, `${tier} (explicit true): spectral air diff ${onRes.airDiff.toFixed(4)} dB > 0.1 dB`);
+    assert.ok(
+      cosineSimilarity(omitRes.rG.wav, onRes.rG.wav) < 0.995,
+      `${tier}: explicit clear_speech: true must audibly differ from default disabled state`
+    );
+  }
+  console.log(`PASS [parity gate]: All ${TIERS.length} Laya tiers mastered GGUF-vs-ONNX min_cosine=${minCos.toFixed(6)} (>=0.9999), max_air_diff=${maxAirDiff.toFixed(4)} dB (<=0.1 dB).`);
+}
+
 await testAllTiersAndIsolation();
 await testValidationOomAndVersioning();
 await testEngineSelection();
@@ -1162,4 +1401,5 @@ await testWasmBinaryMetadataAndDeessGate();
 await testWasmMasteringRoutingAndWorker();
 await testMtWasmFallbackAndOrtWorkerThreads();
 await testVoiceSwitchAndMtPoolRegression();
-console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), binary metadata & 10s de-esser gate, routing, MT/relaxed/ST fallback, ORT worker threads, voice-switch MT pool/heap regression, and 1-thread RTF gate tests succeeded.`);
+await testMasteredGgufVsOnnxParityGate();
+console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), binary metadata & 10s de-esser gate, mastered GGUF-vs-ONNX parity gate (>=0.9999 cos, <=0.1 dB air), routing, MT/relaxed/ST fallback, ORT worker threads, voice-switch MT pool/heap regression, and 1-thread RTF gate tests succeeded.`);

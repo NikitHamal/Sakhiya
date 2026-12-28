@@ -238,15 +238,30 @@ def test_skv_dsp_config():
         bad += not ok_cfg
         print("ok " if ok_cfg else "BAD", f"singular sound_kind + lsk=8 + clear=False: split={got['split_band']} lsk={got['lifter_slope_k']} clear={got['clear_speech']}")
 
-        # 2. Legacy config without lifter_slope_k / clear_speech keeps defaults (4.0, 1.0)
+        # 2. Shipped config & omitted clear_speech default to (lifter_slope_k=4.0, clear_speech=0.0)
         skv_en = d / "en.skv"
         convert_voice.main(src_en, skv_en)
         leg_cfg = read_skv_cfg(skv_en)
-        ok_leg = leg_cfg["split_band"] == 1.0 and leg_cfg["lifter_slope_k"] == 4.0 and leg_cfg["clear_speech"] == 1.0
+        ok_leg = leg_cfg["split_band"] == 1.0 and leg_cfg["lifter_slope_k"] == 4.0 and leg_cfg["clear_speech"] == 0.0
         bad += not ok_leg
-        print("ok " if ok_leg else "BAD", f"legacy defaults: split={leg_cfg['split_band']} lsk={leg_cfg['lifter_slope_k']} clear={leg_cfg['clear_speech']}")
+        print("ok " if ok_leg else "BAD", f"shipped en defaults: split={leg_cfg['split_band']} lsk={leg_cfg['lifter_slope_k']} clear={leg_cfg['clear_speech']}")
 
-        # 3. Verify lifter_slope_k=8.0 and clear_speech=False actually change C vocoder output
+        cfg_omit = dict(cfg_en)
+        cfg_omit.pop("clear_speech", None)
+        omit_dir = d / "en_omit"
+        omit_dir.mkdir()
+        for key in ("enc_file", "dec_file"):
+            (omit_dir / cfg_en[key]).symlink_to(src_en / cfg_en[key])
+        (omit_dir / "config.json").write_text(json.dumps(cfg_omit), encoding="utf-8")
+        skv_omit = d / "en_omit.skv"
+        convert_voice.main(omit_dir, skv_omit)
+        omit_cfg = read_skv_cfg(skv_omit)
+        ok_omit = omit_cfg["split_band"] == 1.0 and omit_cfg["lifter_slope_k"] == 4.0 and omit_cfg["clear_speech"] == 0.0
+        bad += not ok_omit
+        print("ok " if ok_omit else "BAD", f"omitted clear_speech defaults to 0.0: clear={omit_cfg['clear_speech']}")
+
+        # 3. Verify lifter_slope_k=8.0 and explicit clear_speech=True actually change C vocoder output,
+        #    while legacy .skv without cfg.clear_speech matches clear_speech=False (no stacked clearer()).
         sym = {s: i for i, s in enumerate(cfg_en["symbols"])}
         ids = [sym[t] for t in ["<bos>"] + "h ə l oʊ , <sp> w ɜː l d .".split() + ["<eos>"]]
         st = [1 if i in cfg_en["vowel_ids"] else 0 for i in ids]
@@ -256,21 +271,32 @@ def test_skv_dsp_config():
         bad += not ok_lsk
         print("ok " if ok_lsk else "BAD", f"lifter_slope_k=8.0 changes raw vocoder output: max_diff={np.abs(w_lsk4_raw - w_lsk8_raw).max():.4f}")
 
-        # Same lifter_slope_k=4.0, toggle clear_speech only -> verify clarity shelf is gated
-        cfg_nc = dict(cfg_en)
-        cfg_nc["clear_speech"] = False
-        nc_dir = d / "en_noclear"
-        nc_dir.mkdir()
+        # Same lifter_slope_k=4.0, toggle clear_speech=True explicitly -> verify clarity shelf is gated
+        cfg_cl = dict(cfg_en)
+        cfg_cl["clear_speech"] = True
+        cl_dir = d / "en_clear"
+        cl_dir.mkdir()
         for key in ("enc_file", "dec_file"):
-            (nc_dir / cfg_en[key]).symlink_to(src_en / cfg_en[key])
-        (nc_dir / "config.json").write_text(json.dumps(cfg_nc), encoding="utf-8")
-        skv_nc = d / "en_nc.skv"
-        convert_voice.main(nc_dir, skv_nc)
-        w_clear = say_skv(lib, skv_en, ids, st, raw=0)
-        w_noclear = say_skv(lib, skv_nc, ids, st, raw=0)
+            (cl_dir / cfg_en[key]).symlink_to(src_en / cfg_en[key])
+        (cl_dir / "config.json").write_text(json.dumps(cfg_cl), encoding="utf-8")
+        skv_cl = d / "en_cl.skv"
+        convert_voice.main(cl_dir, skv_cl)
+        cl_cfg = read_skv_cfg(skv_cl)
+        ok_cl_meta = cl_cfg["clear_speech"] == 1.0
+        bad += not ok_cl_meta
+        w_clear = say_skv(lib, skv_cl, ids, st, raw=0)
+        w_noclear = say_skv(lib, skv_en, ids, st, raw=0)
         ok_clear = len(w_clear) == len(w_noclear) > 0 and not np.allclose(w_clear, w_noclear, atol=1e-3)
         bad += not ok_clear
-        print("ok " if ok_clear else "BAD", f"clear_speech=False gates clarity shelf: max_diff={np.abs(w_clear - w_noclear).max():.4f}")
+        print("ok " if ok_clear else "BAD", f"explicit clear_speech=True enables clarity shelf: max_diff={np.abs(w_clear - w_noclear).max():.4f}")
+
+        # Legacy .skv without cfg.clear_speech tensor must default to disabled (identical to clear_speech=False)
+        skv_legacy_nc = d / "en_legacy_noclear.skv"
+        strip_skv_tensors(skv_en, skv_legacy_nc, {"cfg.clear_speech"})
+        w_legacy_nc = say_skv(lib, skv_legacy_nc, ids, st, raw=0)
+        ok_legacy_nc = np.array_equal(w_legacy_nc, w_noclear)
+        bad += not ok_legacy_nc
+        print("ok " if ok_legacy_nc else "BAD", f"legacy .skv omitting cfg.clear_speech disables clearer(): exact={ok_legacy_nc}")
 
         # 4. Verify has_voiced_f detection on sakhiya-laya-v2 (singular sound_kind + voiced_f decoder output)
         v2_dir = MODELS / "sakhiya-laya-v2"

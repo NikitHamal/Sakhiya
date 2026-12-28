@@ -352,7 +352,7 @@ sk_voice *sk_load(const void *data, size_t size) {
 	if (find(&b, "cfg.", "attack")) v->attack = steal(&b, "cfg.", "attack", ATTACK);
 	if (find(&b, "cfg.", "glide")) v->glide = steal(&b, "cfg.", "glide", GLIDE);
 	c->lifter_slope_k = cfg(&b, "lifter_slope_k");
-	c->clear_speech = !find(&b, "cfg.", "clear_speech") || cfg(&b, "clear_speech") > 0.5f;
+	c->clear_speech = cfg(&b, "clear_speech") > 0.5f;
 	c->has_voiced_f = cfg(&b, "has_voiced_f") > 0.5f;
 	c->phase_noise = cfg(&b, "phase_noise");
 	c->phase_from = cfg(&b, "phase_noise_start");
