@@ -91,6 +91,7 @@ main>section.on { animation:fade var(--slow-effects); }
 .dict-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; width:100%; }
 .dict-confirm .small { margin-right:auto; }
 @media (max-width:839px),(pointer:coarse) {
+  .break-control .break-caret { min-width:44px; min-height:44px; }
   .dict-field input { min-height:44px; height:44px; font-size:14px; }
   .dict-select { min-height:44px; height:44px; font-size:14px; }
   .dict-check { min-height:44px; padding:0 4px; gap:8px; font-size:13px; }
@@ -172,7 +173,7 @@ main>section.on { animation:fade var(--slow-effects); }
 .sent-bar { display:grid; gap:12px; padding:12px; }
 .cat-row { display:flex; gap:6px; margin:0 -12px; padding:0 12px; }
 .sent-text { padding:0 4px; font-size:19px; line-height:1.7; text-wrap:pretty; min-height:32px; }
-.ctrl-bar { display:flex; align-items:center; gap:8px; }
+.ctrl-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .cmp-grid,.duel-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); gap:8px; margin-top:8px; }
 .mcard,.duel-card { display:flex; align-items:center; gap:12px; min-width:0; padding:12px 14px 10px 12px; border-radius:var(--lgi); background:var(--sc); transition:background-color var(--default-effects),border-radius var(--default-spatial); }
 .mcard.playing,.duel-card.playing { background:var(--tint); border-radius:var(--xl); }
@@ -208,6 +209,7 @@ kbd { display:inline-block; min-width:20px; padding:1px 5px; border-radius:var(-
 
 /* Developer guide */
 .manual { display:grid; gap:8px 32px; }
+.manual nav { min-width:0; }
 .manual nav ul { display:flex; gap:6px; margin:0 -12px; padding:0 12px 4px; overflow-x:auto; scrollbar-width:none; }
 .manual nav a { display:flex; align-items:center; height:32px; padding:0 12px; border-radius:var(--sm); background:var(--sc-highest); color:var(--on-surface-variant); font-size:13px; font-weight:500; text-decoration:none; white-space:nowrap; }
 .doc { min-width:0; font-size:14px; line-height:23px; overflow-wrap:anywhere; }
@@ -250,6 +252,9 @@ kbd { display:inline-block; min-width:20px; padding:1px 5px; border-radius:var(-
   #loopBtn span:last-child { position:absolute; clip-path:inset(50%); }
   .mcard-h .meta { font-size:11px; }
   .track,.track.waveform { min-height:44px; height:44px; }
+}
+@media (max-width:839px),(pointer:coarse) {
+  .manual nav a { min-height:44px; height:44px; }
 }
 @media (pointer:coarse) {
   .track,.track.waveform { min-height:44px; height:44px; }
