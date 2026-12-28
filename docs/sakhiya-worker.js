@@ -213,7 +213,9 @@ async function render(text, opts) {
     sentences.push({ norm: result.norm, phones: result.phones });
     return result;
   };
-  const wantClear = !opts.eval_clean && !(tts.cfg && tts.cfg.clear_speech === false) && !(self.SK.isLetter && self.SK.isLetter(text));
+  const isLaya = !!(tts && (tts.laya || (tts.cfg && tts.cfg.laya_sf)));
+  const clearCfg = isLaya ? !!(tts.cfg && tts.cfg.clear_speech === true) : !(tts.cfg && tts.cfg.clear_speech === false);
+  const wantClear = !opts.eval_clean && clearCfg && !(self.SK.isLetter && self.SK.isLetter(text));
   const eOpts = engineOptions(opts);
   if (wantClear) eOpts.clear_speech = true;
   const r = await tts.say.call(engine, text, eOpts);

@@ -160,7 +160,7 @@ def main(src, dst):
         write_tensor(f, "cfg.chha_id", F32, (1,), np.float32([chha_id]))
         write_tensor(f, "cfg.schwa_id", F32, (1,), np.float32([schwa_id]))
         write_tensor(f, "cfg.lifter_slope_k", F32, (1,), np.float32([float(cfg.get("lifter_slope_k") or 4.0)]))
-        write_tensor(f, "cfg.clear_speech", F32, (1,), np.float32([0.0 if cfg.get("clear_speech") is False else 1.0]))
+        write_tensor(f, "cfg.clear_speech", F32, (1,), np.float32([1.0 if cfg.get("clear_speech") is True else 0.0]))
         write_tensor(f, "cfg.split_band", F32, (1,), np.float32([1.0 if kinds else 0.0]))
         write_tensor(f, "cfg.has_voiced_f", F32, (1,), np.float32([1.0 if has_voiced_f(src / cfg["dec_file"]) else 0.0]))
         if gelu:  # only said when true, so that the files of the other voices stay as they were

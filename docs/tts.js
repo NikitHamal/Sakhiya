@@ -1421,7 +1421,7 @@ class SakhiyaWeb {
     for (const p of pieces) { wav.set(p, off); off += p.length; }
     let clearSpeechApplied = false;
     if (!evalClean) {
-      const doClear = !!(opt.clear_speech && c.clear_speech !== false && !(window.SK && window.SK.isLetter && window.SK.isLetter(text)));
+      const doClear = !!(c.clear_speech === true && opt.clear_speech !== false && !(window.SK && window.SK.isLetter && window.SK.isLetter(text)));
       if (useLayaGGUF && typeof this.sess.laya_gguf.masterAudio === "function") {
         this.sess.laya_gguf.masterAudio(wav, {
           sampleRate: sr,
@@ -1449,6 +1449,10 @@ class SakhiyaWeb {
         const targetPk = isLong ? 0.89 : 0.90;
         const sc = targetPk / peak;
         for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i] * sc));
+        if (doClear) {
+          this.clearSpeech(wav, sr);
+          clearSpeechApplied = true;
+        }
       }
     } else {
       for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));

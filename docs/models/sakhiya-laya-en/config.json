@@ -311,5 +311,6 @@
   "breath_depth": 0.45,
   "breath_kappa": 1.8,
   "min_phase_folded": true,
+  "clear_speech": false,
   "gguf_file": "model.q8_0.gguf"
 }

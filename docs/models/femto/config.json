@@ -190,5 +190,6 @@
   "sharpen_from": 8,
   "sharpen_to": 44,
   "noise_scale": 0.85,
+  "clear_speech": false,
   "gguf_file": "model.q8_0.gguf"
 }
