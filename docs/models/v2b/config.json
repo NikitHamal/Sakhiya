@@ -98,6 +98,7 @@
   },
   "lock_voice": false,
   "single_graph": true,
+  "default_speed": 1.0,
   "controls": [
     "dur_mult",
     "pitch_add",
