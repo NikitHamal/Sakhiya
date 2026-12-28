@@ -305,11 +305,16 @@
     }
     if (!handle) throw new Error("Failed to parse Sakhiya Laya GGUF model");
 
-    if (typeof mod._sl_set_threads === "function") {
-      const threads = (mod._isMt || (wasmBaseOrOpts && typeof wasmBaseOrOpts === "object" && Number.isInteger(wasmBaseOrOpts.threads)))
-        ? resolveLayaThreads(wasmBaseOrOpts)
-        : 1;
-      mod._sl_set_threads(handle, threads);
+    try {
+      if (typeof mod._sl_set_threads === "function") {
+        const threads = (mod._isMt || (wasmBaseOrOpts && typeof wasmBaseOrOpts === "object" && Number.isInteger(wasmBaseOrOpts.threads)))
+          ? resolveLayaThreads(wasmBaseOrOpts)
+          : 1;
+        mod._sl_set_threads(handle, threads);
+      }
+    } catch (err) {
+      try { mod._sl_destroy(handle); } catch (_) {}
+      throw err;
     }
 
     return {

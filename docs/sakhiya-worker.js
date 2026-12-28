@@ -87,11 +87,14 @@ function installNormalizeWrapper() {
 
 async function releaseSessions(sess) {
   if (!sess) return;
+  const disposed = new Set();
   for (const s of Object.values(sess)) {
-    if (!s) continue;
+    if (!s || disposed.has(s)) continue;
+    disposed.add(s);
     try {
-      if (typeof s.release === "function") await s.release();
-      else if (typeof s.dispose === "function") s.dispose();
+      if (s._isGGUF && typeof s.dispose === "function") await s.dispose();
+      else if (typeof s.release === "function") await s.release();
+      else if (typeof s.dispose === "function") await s.dispose();
     } catch (_) {}
   }
 }
@@ -247,13 +250,7 @@ self.onmessage = e => {
       if (tts && typeof tts.disposeSessions === "function") {
         try { await tts.disposeSessions(); } catch (_) {}
       } else if (tts && tts.sess) {
-        for (const s of Object.values(tts.sess)) {
-          if (!s) continue;
-          try {
-            if (typeof s.release === "function") await s.release();
-            else if (typeof s.dispose === "function") s.dispose();
-          } catch (_) {}
-        }
+        await releaseSessions(tts.sess);
         tts.sess = {};
       }
       tts = null;
