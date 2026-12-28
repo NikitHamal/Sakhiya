@@ -16,17 +16,22 @@
 static float g_sin[LUT + 1], g_cos[LUT + 1];
 static int g_lut;
 
-static inline float sin_cyc(float c) {
-	float p = (c - (float)(int)c) * LUT;
+/* table index is always clamped: a stray phase can never read outside the table,
+   whatever a voice file or a predicted frame contains (GHSA-pw5w-pm5x-9qrf) */
+static inline float lut_cyc(const float *tab, float c) {
+	if (!isfinite(c)) return tab[0];
+	float p = (c - floorf(c)) * LUT;
 	int i = (int)p;
-	return g_sin[i] + (p - i) * (g_sin[i + 1] - g_sin[i]);
+	if (i < 0) i = 0;
+	if (i > LUT - 1) i = LUT - 1;
+	float f = p - i;
+	if (!(f >= 0.0f)) f = 0.0f;
+	if (f > 1.0f) f = 1.0f;
+	return tab[i] + f * (tab[i + 1] - tab[i]);
 }
 
-static inline float cos_cyc(float c) {
-	float p = (c - (float)(int)c) * LUT;
-	int i = (int)p;
-	return g_cos[i] + (p - i) * (g_cos[i + 1] - g_cos[i]);
-}
+static inline float sin_cyc(float c) { return lut_cyc(g_sin, c); }
+static inline float cos_cyc(float c) { return lut_cyc(g_cos, c); }
 
 /* ---- noise ---- */
 
@@ -492,7 +497,8 @@ static void filter_step(sk_vocoder *v, int harmonic) {
 		/* fade the cepstrum out before one pitch period, so the filter never models single harmonics */
 		float f0 = (w0 * v->f0[v->first + i0] + w1 * v->f0[v->first + i1]) * v->pitch;
 		float t0 = c->sr / (f0 < c->f0_min ? c->f0_min : f0), from = c->adaptive_lifter * t0, span = t0 - from;
-		for (int i = (int)from + 1; i < causal; i++) {
+		int start = from >= (float)causal ? causal : from > 0.0f ? (int)from + 1 : 0;
+		for (int i = start; i < causal; i++) {
 			float u = (i - from) / (span < 1.0f ? 1.0f : span);
 			x[i] *= u >= 1.0f ? 0.0f : 0.5f * (1.0f + cosf((float)PI * u));
 		}
