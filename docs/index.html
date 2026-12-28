@@ -133,6 +133,17 @@
         <button type="button" class="btn xs" id="reset"><span class="ms i-restart_alt" aria-hidden="true"></span>Reset</button>
       </div>
       <div id="dictionaryPanel" role="tabpanel" aria-labelledby="tabDictionary" hidden>
+        <div class="dict-toolbar">
+          <button type="button" id="dictImportBtn" class="btn xs quiet" aria-label="Import dictionary JSON or TXT file" title="Import .json or .txt dictionary"><span class="ms i-upload_file" aria-hidden="true"></span>Import</button>
+          <input type="file" id="dictImportInput" class="sr-only" accept=".json,.txt,application/json,text/plain" aria-label="Import local JSON or TXT dictionary file" tabindex="-1">
+          <details class="menu dict-export-menu" id="dictExportMenu">
+            <summary class="btn xs quiet" id="dictExportBtn" aria-label="Export dictionary"><span class="ms i-download" aria-hidden="true"></span>Export<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+            <div class="pop" id="dictExportOptions" role="menu" aria-label="Export dictionary format">
+              <button type="button" class="opt" role="menuitem" id="dictExportJson" data-export="json">Export JSON<small>Full backup (.json)</small></button>
+              <button type="button" class="opt" role="menuitem" id="dictExportTxt" data-export="txt">Export TXT<small>Word list (.txt)</small></button>
+            </div>
+          </details>
+        </div>
         <form id="dictForm" class="dict-form" autocomplete="off">
           <div class="dict-fields">
             <label class="dict-field">
