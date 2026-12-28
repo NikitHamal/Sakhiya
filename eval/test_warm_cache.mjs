@@ -33,6 +33,7 @@ const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
 // Versioned-model path: Sakhiya 2's real single_graph config with a test model_rev.
 const V3_CONFIG = { ...JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-2", "config.json"), "utf-8")), model_rev: "r1" };
 const V2B_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "v2b", "config.json"), "utf-8"));
+const LAYA_CONFIG = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-laya", "config.json"), "utf-8"));
 const TIERS_JSON = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8"));
 const TIERS = TIERS_JSON.tiers;
 const MANIFEST_BY_ID = new Map((TIERS_JSON.manifest_v1?.models || []).map(m => [m.id, m]));
@@ -141,10 +142,14 @@ function createEnv({
   withCaches = true,
   failPut = false,
   existingCaches = null,
-  configs = { "micro-am2": V3_CONFIG, v2b: V2B_CONFIG },
-  modelSizes = { "micro-am2": V3_BYTES, v2b: 10503489 },
+  configs = { "micro-am2": V3_CONFIG, v2b: V2B_CONFIG, "sakhiya-laya": LAYA_CONFIG },
+  modelSizes = { "micro-am2": V3_BYTES, v2b: 10503489, "sakhiya-laya": 4715712 },
   failConfig = false,
   offline = false,
+  crossOriginIsolated = false,
+  withSharedArrayBuffer = true,
+  withAtomics = true,
+  relaxedSimd = null,
 } = {}) {
   const fetches = [];
   const cachesApi = withCaches ? (existingCaches || createMockCaches({ failPut })) : undefined;
@@ -233,7 +238,13 @@ function createEnv({
     SakhiyaGGUF: { async createSession(bytes) { ortSessions.push({ byteLength: bytes.byteLength, gguf: true }); return { _isGGUF: true, inputNames: ["ids", "dur_mult"] }; } },
     requestIdleCallback: fn => { idleQueue.push(fn); },
     setTimeout: fn => { idleQueue.push(fn); return 1; },
+    crossOriginIsolated,
   };
+  if (!withSharedArrayBuffer) sandbox.SharedArrayBuffer = undefined;
+  if (!withAtomics) sandbox.Atomics = undefined;
+  if (typeof relaxedSimd === "boolean") {
+    sandbox.WebAssembly = { validate: () => relaxedSimd };
+  }
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
@@ -414,10 +425,11 @@ process.on("unhandledRejection", err => unhandled.push(err));
 
 // ---- Test 7: Error resilience (config.json failures, QuotaExceededError, offline) ----
 for (const failConfig of ["throw", "500", "badjson"]) {
-  const env = createEnv({ failConfig });
+  const env = createEnv({ failConfig, crossOriginIsolated: true });
   env.sandbox.Sakhiya.warm("micro-am2");
   await env.runIdle();
   assert.equal(env.fetches.filter(f => f.abs.includes(".gguf")).length, 0, `No model fetch expected when config.json fails (${failConfig})`);
+  assert.equal(env.fetches.filter(f => f.abs.includes("/wasm/")).length, 0, `No WASM prefetch expected when config.json fails (${failConfig})`);
 }
 {
   const env = createEnv({ failPut: true });
@@ -743,6 +755,121 @@ for (const failConfig of ["throw", "500", "badjson"]) {
     assert.ok(readyMsg, `Expected worker init to succeed via local fallback (${mode}), got: ${JSON.stringify(posted)}`);
     assert.ok(fetchedUrls.some(u => u.startsWith(HF_V2B_BASE)), `Expected primary HF attempt (${mode})`);
     assert.ok(fetchedUrls.some(u => u.startsWith(`${ORIGIN}models/v2b/`)), `Expected local fallback fetch (${mode})`);
+  }
+}
+
+// ---- Test 11: Config-driven WASM prefetch alignment with worker runtime selection ----
+{
+  const vMatch = SAKHIYA_SRC.match(/var\s+DEFAULT_V\s*=\s*"([^"]+)"/);
+  const assetV = vMatch ? vMatch[1] : "141";
+  const wasmUrls = (fetches) => fetches.filter(f => f.abs.includes("/wasm/"));
+
+  // 11a: Laya GGUF under COI -> prefetches only sakhiya_laya_wasm_mt.{js,wasm} (exact 314,981-byte budget)
+  {
+    const env = createEnv({ crossOriginIsolated: true, relaxedSimd: true });
+    env.sandbox.Sakhiya.warm("sakhiya-laya");
+    await env.runIdle();
+    const prefetched = wasmUrls(env.fetches);
+    assert.deepEqual(
+      prefetched.map(f => f.abs),
+      [
+        `${ORIGIN}wasm/sakhiya_laya_wasm_mt.js?v=${assetV}`,
+        `${ORIGIN}wasm/sakhiya_laya_wasm_mt.wasm?v=${assetV}`,
+      ],
+      "Laya GGUF warming under COI must prefetch only sakhiya_laya_wasm_mt.{js,wasm}"
+    );
+    for (const rec of prefetched) {
+      assert.equal(rec.opts.mode, "cors");
+      assert.equal(rec.opts.priority, "low");
+    }
+    const fetchedBytes = prefetched.reduce((sum, rec) => {
+      const name = path.basename(new URL(rec.abs).pathname);
+      return sum + fs.statSync(path.join(DOCS, "wasm", name)).size;
+    }, 0);
+    const mtDiskBytes =
+      fs.statSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_mt.js")).size +
+      fs.statSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_mt.wasm")).size;
+    assert.equal(fetchedBytes, mtDiskBytes, "Warmed WASM bytes under COI must equal sakhiya_laya_wasm_mt.{js,wasm} size");
+  }
+
+  // 11b: Laya GGUF under non-COI with relaxed SIMD -> prefetches only sakhiya_laya_wasm_relaxed.{js,wasm}
+  {
+    const env = createEnv({ crossOriginIsolated: false, relaxedSimd: true });
+    env.sandbox.Sakhiya.warm("sakhiya-laya");
+    await env.runIdle();
+    assert.deepEqual(
+      wasmUrls(env.fetches).map(f => f.abs),
+      [
+        `${ORIGIN}wasm/sakhiya_laya_wasm_relaxed.js?v=${assetV}`,
+        `${ORIGIN}wasm/sakhiya_laya_wasm_relaxed.wasm?v=${assetV}`,
+      ],
+      "Laya GGUF warming under non-COI with relaxed SIMD must prefetch only sakhiya_laya_wasm_relaxed.{js,wasm}"
+    );
+  }
+
+  // 11c: Laya GGUF under non-COI without relaxed SIMD -> prefetches only sakhiya_laya_wasm.{js,wasm}
+  {
+    const env = createEnv({ crossOriginIsolated: false, relaxedSimd: false });
+    env.sandbox.Sakhiya.warm("sakhiya-laya");
+    await env.runIdle();
+    assert.deepEqual(
+      wasmUrls(env.fetches).map(f => f.abs),
+      [
+        `${ORIGIN}wasm/sakhiya_laya_wasm.js?v=${assetV}`,
+        `${ORIGIN}wasm/sakhiya_laya_wasm.wasm?v=${assetV}`,
+      ],
+      "Laya GGUF warming under non-COI without relaxed SIMD must prefetch only sakhiya_laya_wasm.{js,wasm}"
+    );
+  }
+
+  // 11d: Laya GGUF under COI without SharedArrayBuffer -> falls back to single-threaded Laya binary
+  {
+    const env = createEnv({ crossOriginIsolated: true, withSharedArrayBuffer: false, relaxedSimd: true });
+    env.sandbox.Sakhiya.warm("sakhiya-laya");
+    await env.runIdle();
+    assert.deepEqual(
+      wasmUrls(env.fetches).map(f => f.abs),
+      [
+        `${ORIGIN}wasm/sakhiya_laya_wasm_relaxed.js?v=${assetV}`,
+        `${ORIGIN}wasm/sakhiya_laya_wasm_relaxed.wasm?v=${assetV}`,
+      ],
+      "Laya GGUF warming without SharedArrayBuffer must fall back to single-threaded Laya WASM"
+    );
+  }
+
+  // 11e: Voca single_graph warming (even under COI) -> prefetches only sakhiya_voca_wasm.{js,wasm}
+  {
+    const env = createEnv({ crossOriginIsolated: true, relaxedSimd: true });
+    env.sandbox.Sakhiya.warm("v2b");
+    await env.runIdle();
+    assert.deepEqual(
+      wasmUrls(env.fetches).map(f => f.abs),
+      [
+        `${ORIGIN}wasm/sakhiya_voca_wasm.js?v=${assetV}`,
+        `${ORIGIN}wasm/sakhiya_voca_wasm.wasm?v=${assetV}`,
+      ],
+      "Voca single_graph warming must prefetch only sakhiya_voca_wasm.{js,wasm}"
+    );
+  }
+
+  // 11f: ONNX-only configs (Laya without gguf_file, studio_flow, legacy encoder/decoder ONNX) -> 0 WASM prefetch
+  for (const [label, cfg] of [
+    ["laya-onnx", { ...LAYA_CONFIG, gguf_file: undefined }],
+    ["studio-flow", { studio_flow: true, model_rev: "sf1" }],
+    ["legacy-onnx", { sample_rate: 24000 }],
+  ]) {
+    const env = createEnv({
+      crossOriginIsolated: true,
+      relaxedSimd: true,
+      configs: { "sakhiya-laya": cfg },
+    });
+    env.sandbox.Sakhiya.warm("sakhiya-laya");
+    await env.runIdle();
+    assert.deepEqual(
+      wasmUrls(env.fetches),
+      [],
+      `ONNX-only config (${label}) must not prefetch any WASM binaries`
+    );
   }
 }
 
