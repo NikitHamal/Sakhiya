@@ -135,6 +135,10 @@ static float cfg(bag *b, const char *name) {
 	return t && floats(t) ? t->data[0] : 0.0f;
 }
 
+/* voice files are data, not trusted code: every cfg number must be finite and in a sane range,
+   or the whole voice is refused (GHSA-pw5w-pm5x-9qrf, reported by noob6t5) */
+static int cfg_ok(float x, float lo, float hi) { return isfinite(x) && x >= lo && x <= hi; }
+
 /* ---- layers ---- */
 
 /* rows x cols weights (row = input) into panels of SK_PANEL columns */
@@ -312,15 +316,26 @@ sk_voice *sk_load(const void *data, size_t size) {
 	v->table = steal(&b, "cfg.", "table", tab->size);
 	v->tokens = steal(&b, "enc.", "tokens.weight", tok->size);
 	v->stress = steal(&b, "enc.", "stress.weight", st->size);
-	v->comma_id = (int)cfg(&b, "comma_id");
-	v->comma_min = (int)cfg(&b, "comma_min_frames");
+	{
+		float comma_id = cfg(&b, "comma_id"), comma_min = cfg(&b, "comma_min_frames");
+		float chha_id = find(&b, "cfg.", "chha_id") ? cfg(&b, "chha_id") : -1.0f;
+		float schwa_id = find(&b, "cfg.", "schwa_id") ? cfg(&b, "schwa_id") : -1.0f;
+		if (!cfg_ok(comma_id, -1, 4096) || !cfg_ok(comma_min, 0, 200) || !cfg_ok(chha_id, -1, 4096) || !cfg_ok(schwa_id, -1, 4096)) goto fail;
+		v->comma_id = (int)comma_id;
+		v->comma_min = (int)comma_min;
+		v->chha_id = (int)chha_id;
+		v->schwa_id = (int)schwa_id;
+	}
 	if (v->comma_min < 14) v->comma_min = 14;
-	v->chha_id = find(&b, "cfg.", "chha_id") ? (int)cfg(&b, "chha_id") : -1;
-	v->schwa_id = find(&b, "cfg.", "schwa_id") ? (int)cfg(&b, "schwa_id") : -1;
 	v->final_chha = find(&b, "cfg.", "final_chha") ? cfg(&b, "final_chha") : 0.86f;
-	if (!(v->final_chha > 0.0f)) v->final_chha = 0.86f;
+	if (!cfg_ok(v->final_chha, 0.01f, 4.0f)) v->final_chha = 0.86f;
 	v->dur_norm_first = cfg(&b, "dur_norm_first") > 0.5f;
 	sk_vocoder_cfg *c = &v->voc.c;
+	if (!cfg_ok(cfg(&b, "sample_rate"), 0, 192000) || !cfg_ok(cfg(&b, "hop"), 0, 8192) || !cfg_ok(cfg(&b, "synth_fft"), 0, 8192) ||
+	    !cfg_ok(cfg(&b, "synth_hop"), 0, 8192) || !cfg_ok(cfg(&b, "noise_fft"), 0, 8192) || !cfg_ok(cfg(&b, "noise_hop"), 0, 8192) ||
+	    !cfg_ok(cfg(&b, "cep_causal"), 0, 4096) || !cfg_ok(cfg(&b, "cep_anti"), 0, 4096) || !cfg_ok(cfg(&b, "noise_cep"), 0, 4096) ||
+	    !cfg_ok(cfg(&b, "sharpen_from"), 0, 4096) || !cfg_ok(cfg(&b, "sharpen_to"), 0, 4096))
+		goto fail;
 	c->sr = (int)cfg(&b, "sample_rate");
 	c->hop = (int)cfg(&b, "hop");
 	c->hfft = (int)cfg(&b, "synth_fft");
@@ -358,7 +373,18 @@ sk_voice *sk_load(const void *data, size_t size) {
 	c->phase_from = cfg(&b, "phase_noise_start");
 	c->phase_full = cfg(&b, "phase_noise_full");
 	if (c->sr != 24000 || c->hop != 256 || c->hfft != 512 || c->hhop != 128 || c->nfft != 256 || c->nhop != 64 || c->causal < 1 || c->anti < 0 ||
-	    c->ncep < 17 || c->causal + c->anti > c->hfft / 2 || c->ncep > c->nfft / 2 || c->sharpen_to > c->causal)
+	    c->ncep < 17 || c->causal + c->anti > c->hfft / 2 || c->ncep > c->nfft / 2 || c->sharpen_from < 0 || c->sharpen_from > c->sharpen_to ||
+	    c->sharpen_to > c->causal)
+		goto fail;
+	/* float cfg ranges: generous around every shipped voice, tight enough that no value can
+	   drive an index, a loop bound, or a gain out of the buffers (GHSA-pw5w-pm5x-9qrf) */
+	if (!cfg_ok(c->limit, 0.01f, 1.0f) || !cfg_ok(c->f0_min, 20.0f, 500.0f) || !cfg_ok(c->f0_max, c->f0_min, 2000.0f) ||
+	    !cfg_ok(c->adaptive_lifter, 0.0f, 1.0f) || !cfg_ok(c->noise_cap_db, -80.0f, 0.0f) || !cfg_ok(c->sharpen, 0.0f, 4.0f) ||
+	    !cfg_ok(c->noise_scale, 0.0f, 4.0f) || !cfg_ok(c->open_limit, 0.0f, 12000.0f) || !cfg_ok(c->consonant_limit, 0.0f, 12000.0f) ||
+	    !cfg_ok(c->jitter, 0.0f, 0.5f) || !cfg_ok(c->shimmer, 0.0f, 0.5f) || !cfg_ok(c->breath_depth, 0.0f, 1.0f) ||
+	    !cfg_ok(c->breath_kappa, 0.0f, 10.0f) || !cfg_ok(c->pre_gain, 0.0f, 16.0f) || !cfg_ok(c->post_gain, 0.0f, 16.0f) ||
+	    !cfg_ok(c->lifter_slope_k, 0.0f, 64.0f) || !cfg_ok(c->phase_noise, 0.0f, 4.0f) || !cfg_ok(c->phase_from, 0.0f, 12000.0f) ||
+	    !cfg_ok(c->phase_full, 0.0f, 12000.0f))
 		goto fail;
 	int H = c->causal + c->anti + c->hop / c->hhop, N = c->ncep + c->hop / c->nhop;
 	int conv = find(&b, "enc.", "enc_blocks.0.pw1.weight") != NULL;
