@@ -539,16 +539,23 @@ function makeBi79Config(biSyms, overrides = {}) {
   assert.equal(recorded.length, 1);
   assert.notEqual(recorded[0].ids[recorded[0].ids.length - 2], dotId, 'Multi-word bilingual chunk must not inject trailing "."');
 
-  // Lone letter and lone English word MUST still append '.' in production mode, and NOT in eval_clean mode
+  // Lone English word MUST still append '.' and lone letters ('क', 'A') receive carrier padding in production mode, and NOT in eval_clean mode
   for (const lone of ['क', 'home', 'A']) {
     recorded.length = 0;
     await sw.say(lone, { eval_clean: false });
     assert.equal(recorded.length, 1);
-    assert.equal(recorded[0].ids[recorded[0].ids.length - 2], dotId, `Lone word/letter ${lone} must still append trailing "."`);
+    const prodLen = recorded[0].ids.length;
+    const prodPenult = recorded[0].ids[prodLen - 2];
     recorded.length = 0;
     await sw.say(lone, { eval_clean: true });
     assert.equal(recorded.length, 1);
-    assert.notEqual(recorded[0].ids[recorded[0].ids.length - 2], dotId, `eval_clean must bypass trailing "." for ${lone}`);
+    const cleanLen = recorded[0].ids.length;
+    assert.notEqual(recorded[0].ids[cleanLen - 2], dotId, `eval_clean must bypass trailing "." for ${lone}`);
+    if (lone === 'home') {
+      assert.equal(prodPenult, dotId, `Lone word ${lone} must still append trailing "."`);
+    } else {
+      assert.ok(prodLen > cleanLen + 1, `Lone letter ${lone} must receive carrier padding in production mode`);
+    }
   }
 
   console.log('PASS: bilingual single-word vs multi-word trailing full-stop guard tests succeeded.');

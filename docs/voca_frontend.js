@@ -296,6 +296,7 @@
     if (_enLexBin && lookupEnLexBin(w)) return true;
     if (/(chh|chha|chhu|haru|lai|bata|sanga|eko|inchha|hunch)$/.test(w) && !contextHasDeva) return false;
     if (/^[A-Z]{2,5}(?:'[sS]|s)?$/.test(rawAlpha)) return true;
+    if (w.length >= 2 && w.length <= 4 && !/[aeiouy]/.test(w) && /^[A-Za-z]+$/.test(rawAlpha)) return true;
     if (["tion","sion","ght","ough","qu","kn","wr","oo","ee","ck","dge","tch","x","v","z","f","w"].some(c => w.includes(c))) return true;
     return !!(contextHasDeva || contextHasEn);
   }
@@ -316,6 +317,7 @@
     for (let i = 0; i < seq.length; i++) if (vset.has(seq[i])) lastV = i;
     return seq.map((p, i) => [p, i === lastV ? 1 : 0]);
   }
+  const BI_FORCE_SPELL = new Set("WHO UN US UK EU IT AM ID TV PC CD OS IP IE HR PR VP UI UX ORG EDU GOV IO NP GG XYZ PHD MBA".split(" "));
   function enLtsWord(word, isArticle = false) {
     const orig = String(word || "").replace(/^'+|'+$/g, "");
     const w = orig.toLowerCase();
@@ -324,6 +326,8 @@
       if (w === "a" && isArticle) return [["ə", 0]];
       return EN_LETTERS[w].map(x => [x[0], x[1]]);
     }
+    const isAllCaps = orig.length >= 2 && orig.length <= 5 && /^[A-Z]+$/.test(orig);
+    if (isAllCaps && BI_FORCE_SPELL.has(orig)) return spellOutAcronym(w);
     if (w in EN_LEX) return EN_LEX[w].map(x => [x[0], x[1]]);
     if (_enLexBin && !ROMAN_NE_HINTS.has(w)) {
       const binHit = lookupEnLexBin(w);
@@ -344,7 +348,6 @@
       if (!base) base = spellOutAcronym(stem);
       if (base.length) return appendPluralS(base);
     }
-    const isAllCaps = orig.length >= 2 && orig.length <= 5 && /^[A-Z]+$/.test(orig);
     if (isAllCaps || (w.length <= 4 && !/[aeiouy]/.test(w))) return spellOutAcronym(w);
     for (const [sfx, addP] of [["ing", [["ɪ",0],["ŋ",0]]], ["ness", [["n",0],["ə",0],["s",0]]], ["ment", [["m",0],["ə",0],["n",0],["t̪",0]]], ["ly", [["l",0],["i",0]]], ["er", [["ə",0],["ɹ",0]]], ["ed", [["d̪",0]]]]) {
       if (w.length > sfx.length + 2 && w.endsWith(sfx)) {
@@ -454,21 +457,33 @@
     let t = String(text || "").replace(/&(?:amp|#38);/gi, "&");
     const dot = nepali ? " डट " : " dot ", slash = nepali ? " स्ल्याश " : " slash ", colon = nepali ? " कोलन " : " colon ";
     const atW = nepali ? " एट " : " at ", plusW = nepali ? " प्लस " : " plus ", minusW = nepali ? " माइनस " : " minus ", sharpW = nepali ? " शार्प " : " sharp ";
+    const SPELLED_TLDS = new Set(["org", "edu", "gov", "io", "np", "tv", "gg", "xyz"]);
+    const spellDomain = dom => {
+      const parts = dom.split(".");
+      if (parts.length >= 2 && SPELLED_TLDS.has(parts[parts.length - 1].toLowerCase())) {
+        parts[parts.length - 1] = parts[parts.length - 1].toUpperCase();
+      }
+      return parts.join(dot);
+    };
     const expandUrlBody = body => {
       const mTrail = body.match(/([.,?!;:]+)$/);
       const trail = mTrail ? mTrail[1] : "";
       const core = trail ? body.slice(0, -trail.length) : body;
-      return core.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot).replace(/\//g, slash) + trail;
+      const sl = core.indexOf("/");
+      if (sl >= 0) {
+        return spellDomain(core.slice(0, sl)) + slash + core.slice(sl + 1).replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot).replace(/\//g, slash) + trail;
+      }
+      return spellDomain(core) + trail;
     };
     t = t.replace(URL_RE, (_, scheme, body) => scheme.toUpperCase() + colon + slash.trim() + slash + expandUrlBody(body));
     t = t.replace(WWW_RE, (_, _w, body) => "WWW" + dot + expandUrlBody(body));
-    t = t.replace(EMAIL_RE, (_, local, dom) => local.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot) + atW + dom.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot));
+    t = t.replace(EMAIL_RE, (_, local, dom) => local.replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, dot) + atW + spellDomain(dom));
     t = t.replace(VER_V_RE, (_, v, ver) => v + " " + ver.split(".").join(dot));
     if (nepali) t = t.replace(VER_BARE_RE, (_, ver) => ver.split(".").join(dot));
     t = t.replace(CPP_RE, (_, c) => c + plusW + plusW.trim());
     t = t.replace(CSHARP_RE, (_, c) => c + sharpW);
     t = t.replace(GRADE_RE, (_, g, s) => g + (s === "+" ? plusW : minusW));
-    t = t.replace(DOMAIN_RE, (_, d) => d.replace(/\./g, dot));
+    t = t.replace(DOMAIN_RE, (_, d) => spellDomain(d));
     t = t.replace(FILE_RE, (_, f) => f.replace(/\./g, dot));
     return t.replace(/[&@+=×]/g, (c, at) => {
       const before = t.slice(0, at), after = t.slice(at + 1);
@@ -480,7 +495,9 @@
   }
   function vocaSymbolsBi(text, lang = "auto", vocabSymbols = null) {
     let origRaw = spellSigns(text).normalize("NFC");
+    origRaw = origRaw.replace(/(?<![A-Za-z])(?:[A-Z][a-z]?\.)+[A-Z][a-z]?\.?(?![A-Za-z])/g, m => m.replace(/\./g, "").toUpperCase());
     origRaw = origRaw.replace(/\bA\.I\.(?!\w)/gi, "AI").replace(/\bU\.S\.A\.(?!\w)/gi, "USA");
+    origRaw = origRaw.replace(/([A-Za-z])[-–]?([0-9०-९])/g, "$1 $2").replace(/([0-9०-९])[-–]([A-Za-z])/g, "$1 $2");
     const hasDeva = /[\u0900-\u097F]/.test(origRaw);
     const latinWords = origRaw.match(/[A-Za-z][A-Za-z'\-]*/g) || [];
     const hasRomanNe = !hasDeva && latinWords.some(lw => ROMAN_NE_HINTS.has(lw.replace(/[^A-Za-z']/g, "").toLowerCase()));
@@ -508,6 +525,30 @@
           words.push([piece, spanA, sym.length]);
         }
         continue;
+      }
+      const mAbbr = piece.match(/^([A-Za-z]+(?:\.[A-Za-z]+)*\.)([,?!;]*)$/);
+      if (mAbbr) {
+        const abbrTok = mAbbr[1], abbrLow = abbrTok.toLowerCase(), abbrTrail = mAbbr[2] ? mAbbr[2][0] : "";
+        const expanded = abbrLow === "rs." ? "rupees" : (Object.prototype.hasOwnProperty.call(EN_ABBREV_MAP, abbrLow) ? EN_ABBREV_MAP[abbrLow] : "");
+        const allowAbbr = !!expanded && (
+          (abbrLow !== "no." || (abbrTok === "No." && pi + 1 < pieces.length))
+          && ((abbrLow !== "min." && abbrLow !== "max.") || pi + 1 < pieces.length)
+        );
+        if (allowAbbr) {
+          for (const expW of expanded.split(/\s+/).filter(Boolean)) {
+            const enSeq = enWordToIpa(expW, targetVocab);
+            if (!enSeq.length) continue;
+            if (!PAUSE.has(sym[sym.length - 1])) { sym.push("|"); st.push(0); }
+            const spanA = sym.length;
+            for (const [ph, vst] of enSeq) if (known.has(ph)) { sym.push(ph); st.push(vst); }
+            if (sym.length > spanA) words.push([expW, spanA, sym.length]);
+          }
+          if (abbrTrail && ",?!;".includes(abbrTrail)) {
+            const last = sym[sym.length - 1];
+            if (last === "|") sym[sym.length - 1] = abbrTrail; else if (!PAUSE.has(last)) { sym.push(abbrTrail); st.push(0); }
+          }
+          continue;
+        }
       }
       const mTrail = piece.match(/^(.+?)([.,?!;]+)$/);
       const corePiece = mTrail ? mTrail[1] : piece, trailPunc = mTrail ? mTrail[2][0] : "";
@@ -732,12 +773,13 @@
     });
     return t;
   }
-  const NE_UNITS = { "km/h": "किलोमिटर प्रति घण्टा", "m/s": "मिटर प्रति सेकेन्ड", mg: "मिलिग्राम", kg: "किलोग्राम", g: "ग्राम", ml: "मिलिलिटर", km: "किलोमिटर", cm: "सेन्टिमिटर", mm: "मिलिमिटर", tb: "टिबी", gb: "जिबी", mb: "एमबी", kb: "केबी", ghz: "गिगाहर्ज", mhz: "मेगाहर्ज", khz: "किलोहर्ज", hz: "हर्ज" };
+  const NE_UNITS = { "km/h": "किलोमिटर प्रति घण्टा", "m/s": "मिटर प्रति सेकेन्ड", gbps: "जिबिपिएस", mbps: "एमबिपिएस", kbps: "केबिपिएस", bps: "बिपिएस", mg: "मिलिग्राम", kg: "किलोग्राम", g: "ग्राम", ml: "मिलिलिटर", km: "किलोमिटर", cm: "सेन्टिमिटर", mm: "मिलिमिटर", ms: "मिलिसेकेन्ड", tb: "टिबी", gb: "जिबी", mb: "एमबी", kb: "केबी", fps: "एफपिएस", ghz: "गिगाहर्ज", mhz: "मेगाहर्ज", khz: "किलोहर्ज", hz: "हर्ज" };
   function neUnits(text, lang) {
     if (lang === "en") return text;
-    return text.replace(/([0-9०-९][0-9०-९.,]*)\s*(km\/h|m\/s|ghz|mhz|khz|hz|mg|kg|ml|km|cm|mm|tb|gb|mb|kb|g)(?![A-Za-z0-9])/gi, (m, n, unit, at, all) => {
+    const hasDeva = /[\u0900-\u097F]/.test(text);
+    return text.replace(/([0-9०-९][0-9०-९.,]*)\s*(gbps|mbps|kbps|bps|km\/h|m\/s|ghz|mhz|khz|hz|mg|kg|ml|km|cm|mm|ms|tb|gb|mb|kb|fps|g)(?![A-Za-z0-9])/gi, (m, n, unit, at, all) => {
       const before = all.slice(0, at).match(/[A-Za-z\u0900-\u097F][^\sA-Za-z\u0900-\u097F]*\s*$/);
-      const nepali = /[०-९]/.test(n) || (before ? /[\u0900-\u097F]/.test(before[0]) : /[\u0900-\u097F]/.test(all));
+      const nepali = /[०-९]/.test(n) || hasDeva || (before ? /[\u0900-\u097F]/.test(before[0]) : false);
       return nepali && unit !== "G" ? n + " " + NE_UNITS[unit.toLowerCase()] : m;
     });
   }
@@ -747,6 +789,7 @@
     if (lang === "sa" || !/[0-9०-९]/.test(orig)) return SK.expandNumbers(orig);
     const toks = neUnits(orig, lang).split(/\s+/).filter(Boolean);
     const kind = toks.map(tok => {
+      if (/^(?:Rs\.?|NPR|NRs\.?|USD|\$|₹|€|£)$/i.test(tok)) return "";
       const latin = tok.match(/[A-Za-z][A-Za-z'-]*/g) || [];
       const deva = /[\u0900-\u097F]/.test(tok);
       const ne = deva || latin.some(w => { const lw = w.toLowerCase().replace(/[^a-z']/g, ""); return ROMAN_NE_HINTS.has(lw) || sureNepali(lw) || looksNepali(lw) || (!!(SK.F && SK.F.direct) && lw in SK.F.direct && !hasBiEnWord(lw)); });
@@ -1267,6 +1310,7 @@
     return hiddenEn[words + end];
   }
   const ONE_LETTER = /^[\u0904-\u0939\u0958-\u0961](?:[्][\u0915-\u0939])*$/;
+  const SHORT_DEVA = /^[\u0904-\u0939\u0958-\u0961](?:[\u093c\u094d][\u0915-\u0939\u0958-\u095f])*[\u093e-\u094c\u0901-\u0903]*$/;
   const bareText = t => String(t).normalize("NFC").replace(/[\s.,;:!?।॥"'“”‘’()[\]]+/g, "");
   function hiddenFor(original, vo, english) {
     const bare = bareText(original);
@@ -1278,7 +1322,7 @@
       if (vo.sym.filter(p => p === "<sp>").length < 2) return { before: quietEn("the word", "."), after: ended ? [] : [[".", 0]], least: 0, slower: 1 };
       return { before: quietEn("the word", ","), after: [], least: 0, slower: 1 };
     }
-    if (!latin && !ONE_LETTER.test(bare)) return null;
+    if (!latin && !SHORT_DEVA.test(bare)) return null;
     while (said.length && PAUSE.has(said[said.length - 1][0])) said.pop();
     if (!said.length) return null;
     const last = said[said.length - 1];

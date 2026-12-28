@@ -1152,9 +1152,11 @@ class SakhiyaWeb {
         }
       }
     } else {
-      const clauseRe = isBi ? /[A-Za-z\u0900-\u097F]/ : /[\u0900-\u097F]/;
+      const clauseRe = isBi ? /[A-Za-z0-9\u0900-\u097F]/ : /[\u0900-\u097F]/;
       for (const sc of sentChunks) {
-        const parts = isBi ? [sc.text] : sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));   // bi: keep commas inside the sentence, a lone first clause gets sentence-final pitch
+        const parts = isBi
+          ? (evalClean ? [sc.text] : sc.text.split(/(?<![0-9०-९])\s*,\s*|\s*,\s*(?![0-9०-९])/).map(s => s.trim()).filter(s => clauseRe.test(s)))
+          : sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));
         if (parts.length <= 1) {
           chunks.push(sc);
         } else {
@@ -1192,16 +1194,7 @@ class SakhiyaWeb {
         if (!vo.words || vo.words.length === 0) continue;
         enWordCount += vo.words.length;
       }
-      // words said along with this chunk but not heard, so that a letter or a word on its own is not swallowed
-      const hid = !isBi && !evalClean && SK.hiddenFor && (isEn || chunks.length === 1) ? SK.hiddenFor(isEn ? chunk : text, vo, isEn) : null;
       let sym = vo.sym, stress = vo.stress, from = 0, to = 0, speed = chunkSpeed;
-      if (hid) {
-        const seq = hid.said || sym.slice(1, -1).map((p, i) => [p, stress[i + 1]]), all = [...hid.before, ...seq, ...hid.after];
-        sym = [sym[0], ...all.map(x => x[0]), sym[sym.length - 1]];
-        stress = [0, ...all.map(x => x[1]), 0];
-        from = 1 + hid.before.length; to = from + seq.length;
-        speed *= hid.slower;
-      }
       // Shared bilingual post-processing (bypassed in evalClean; two-part vowel rewrite gated behind legacy_two_part_vowels)
       if (isBi && !evalClean && SK.postprocessBilingualSymbols) {
         const legacyTwoPartVowels = opt.legacy_two_part_vowels !== undefined
@@ -1217,13 +1210,25 @@ class SakhiyaWeb {
         sym = pp.sym;
         if (pp.stress) stress = pp.stress;
       }
-      phs.push(sym.join(" "));
+      const baseSym = sym, baseStress = stress;
+      // words said along with this chunk but not heard, so that a letter or a word on its own is not swallowed
+      let hid = !evalClean && SK.hiddenFor && (isEn || chunks.length === 1)
+        ? SK.hiddenFor(isEn ? chunk : text, { ...vo, sym, stress }, isEn)
+        : null;
+      if (hid) {
+        const seq = hid.said || sym.slice(1, -1).map((p, i) => [p, stress[i + 1]]), all = [...hid.before, ...seq, ...hid.after];
+        sym = [sym[0], ...all.map(x => x[0]), sym[sym.length - 1]];
+        stress = [0, ...all.map(x => x[1]), 0];
+        from = 1 + hid.before.length; to = from + seq.length;
+        speed *= hid.slower;
+      }
+      let outSym = sym;
       const ids = sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = stress || new Array(ids.length).fill(0);
       let durs, T, hiss, w;
       if (useLayaGGUF) {
         const hidLeast = (hid && hid.least) ? Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed))) : 0;
-        const outG = this.sess.laya_gguf.synthesizeChunk({
+        let outG = this.sess.laya_gguf.synthesizeChunk({
           tokens: ids,
           stress: st,
           speed,
@@ -1237,9 +1242,32 @@ class SakhiyaWeb {
         durs = Array.from(outG.durations);
         hiss = outG.hiss;
         T = hiss.length;
-        if (T < 1) continue;
         w = outG.wav;
+        if (hid && (T < 1 || !w || w.length === 0)) {
+          const baseIds = baseSym.map(s => symMap.has(s) ? symMap.get(s) : 0);
+          const baseSt = baseStress || new Array(baseIds.length).fill(0);
+          outG = this.sess.laya_gguf.synthesizeChunk({
+            tokens: baseIds,
+            stress: baseSt,
+            speed: chunkSpeed,
+            pauseScale,
+            pitchRange,
+            seed: 42 + ci * 7919,
+            hidFrom: -1,
+            hidTo: -1,
+            hidLeast: 0,
+          });
+          durs = Array.from(outG.durations);
+          hiss = outG.hiss;
+          T = hiss.length;
+          w = outG.wav;
+          outSym = baseSym;
+          hid = null;
+        }
+        phs.push(outSym.join(" "));
+        if (T < 1 || !w || w.length === 0) continue;
       } else {
+        phs.push(outSym.join(" "));
         const encFeeds = {
           tokens: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
         };

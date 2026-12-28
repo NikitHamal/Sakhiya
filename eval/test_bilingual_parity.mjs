@@ -159,10 +159,14 @@ for (const gguf of [false, true]) {
     const prodRes = await swRetrained.say(tc.text, { eval_clean: false });
     const prodSyms = recorded[0].ids.map(id => biSyms[id]);
     assert.equal(prodRes.phones, prodSyms.join(' '), `prod phones log mismatch for ${tc.text} (gguf=${gguf})`);
-    const addedPeriod = prodSyms.length === rawSyms.length + 1 && prodSyms[prodSyms.length - 2] === '.';
-    assert.equal(addedPeriod, tc.expectPeriod, `Trailing period mismatch for ${tc.text}: ${prodSyms.join(' ')}`);
-    const prodWithoutDot = addedPeriod ? [...prodSyms.slice(0, -2), prodSyms[prodSyms.length - 1]] : prodSyms;
-    assert.deepEqual(prodWithoutDot, rawSyms, `Default retrained config must not rewrite vowels for ${tc.text}`);
+    if (tc.isChar) {
+      assert.ok(prodSyms.length > rawSyms.length, `Expected carrier padding for short char ${tc.text}: ${prodSyms.join(' ')}`);
+    } else {
+      const addedPeriod = prodSyms.length === rawSyms.length + 1 && prodSyms[prodSyms.length - 2] === '.';
+      assert.equal(addedPeriod, tc.expectPeriod, `Trailing period mismatch for ${tc.text}: ${prodSyms.join(' ')}`);
+      const prodWithoutDot = addedPeriod ? [...prodSyms.slice(0, -2), prodSyms[prodSyms.length - 1]] : prodSyms;
+      assert.deepEqual(prodWithoutDot, rawSyms, `Default retrained config must not rewrite vowels for ${tc.text}`);
+    }
 
     // 3. Legacy config: two-part vowel rewrite ONLY on single-word English oʊ+m/n or eɪ+l, exact phones log
     recorded.length = 0;
@@ -172,6 +176,76 @@ for (const gguf of [false, true]) {
     const didSplit = JSON.stringify(legSyms) !== JSON.stringify(prodSyms);
     assert.equal(didSplit, tc.expectLegacySplit, `Legacy vowel split mismatch for ${tc.text}: ${legSyms.join(' ')}`);
   }
+}
+
+// 3b. Code-mixed normalization regressions (Rs. 450, Mr. Gurung, Ph.D., COVID-19, info@sakhiya.org, WHO, UN, 100 Mbps)
+{
+  const symOf = (t) => env.SK.vocaSymbolsBi(t, 'auto', biSyms).sym.join(' ');
+  const rsSyms = symOf('यसको मूल्य Rs. 450 छ।');
+  assert.ok(rsSyms.includes('ts a r | s ʌ j ʌ | p ʌ ts a s | r u p ʌ i j ã'), `Rs. 450 failed: ${rsSyms}`);
+  assert.ok(!rsSyms.includes('ɑ ɹ ɛ s .'), `Rs. 450 leaked mid-sentence stop: ${rsSyms}`);
+
+  const mrSyms = symOf('Mr. Gurung आज आउनुभयो।');
+  assert.ok(mrSyms.startsWith('<s> m ɪ s t̪ ə ɹ | g u ɹ ʊ ŋ |'), `Mr. Gurung failed: ${mrSyms}`);
+
+  const phdSyms = symOf('उहाँले Ph.D. गर्नुभयो।');
+  assert.ok(phdSyms.includes('| p i eɪ tʃ d̪ i |'), `Ph.D. failed: ${phdSyms}`);
+  assert.ok(!phdSyms.includes('pʰ ʌ d̪'), `Ph.D. fell back to Nepali transliteration: ${phdSyms}`);
+
+  const covidSyms = symOf('नेपालमा COVID-19 फैलियो।');
+  assert.ok(covidSyms.includes('| k oʊ v ɪ d̪ | u n n a i s |'), `COVID-19 (Nepali) failed: ${covidSyms}`);
+  const covidEnSyms = symOf('COVID-19');
+  assert.ok(covidEnSyms.includes('k oʊ v ɪ d̪ | n aɪ n t̪ i n'), `COVID-19 (EN) failed: ${covidEnSyms}`);
+
+  const emailSyms = symOf('कृपया info@sakhiya.org मा इमेल पठाउनुहोस्।');
+  assert.ok(emailSyms.includes('ɪ n f oʊ | æ t̪ | s ʌ kʰ i j a | d̪ ɑ t̪ | oʊ ɑ ɹ dʒ i'), `info@sakhiya.org failed: ${emailSyms}`);
+
+  const whoSyms = symOf('WHO ले नयाँ प्रतिवेदन जारी गर्‍यो।');
+  assert.ok(whoSyms.startsWith('<s> d̪ ʌ b ə l j u eɪ tʃ oʊ |'), `WHO failed: ${whoSyms}`);
+  const unSyms = symOf('UN को बैठक आज सुरु भयो।');
+  assert.ok(unSyms.startsWith('<s> j u ɛ n |'), `UN failed: ${unSyms}`);
+
+  const mbpsSyms = symOf('हाम्रो WiFi 100 Mbps छ।');
+  assert.ok(mbpsSyms.includes('| e k | s ʌ j ʌ | e m | b i | p i | e s |'), `100 Mbps failed: ${mbpsSyms}`);
+}
+
+// 3c. Short Devanagari words (हो, क, के?), comma-list splitting, digit-comma preservation, and GGUF fallback guard
+{
+  for (const w of ['हो', 'क', 'के?']) {
+    const vo = env.SK.vocaSymbolsBi(w, 'auto', biSyms);
+    const hid = env.SK.hiddenFor(w, vo, false);
+    assert.ok(hid && hid.after.length > 0 && hid.least >= 30, `hiddenFor must pad short Devanagari word ${w}`);
+  }
+  const swGguf = await makePlayer({ gguf: true });
+  recorded.length = 0;
+  await swGguf.say('एक, दुई, तीन, चार।', { eval_clean: false });
+  assert.equal(recorded.length, 4, `Expected 4 comma-split chunks for एक, दुई, तीन, चार।, got ${recorded.length}`);
+
+  recorded.length = 0;
+  await swGguf.say('४५,००० रुपैयाँ।', { eval_clean: false });
+  assert.equal(recorded.length, 1, `Digit comma in ४५,००० must not split chunks, got ${recorded.length}`);
+
+  // Non-empty audio fallback guard when padded GGUF call returns empty audio
+  const calls = [];
+  const swGuard = new env.SakhiyaWeb();
+  swGuard.cfg = Object.assign({}, baseCfg);
+  swGuard.bi = true;
+  swGuard.laya = true;
+  swGuard.sess.laya_gguf = {
+    synthesizeChunk(opts) {
+      calls.push({ hidFrom: opts.hidFrom, hidTo: opts.hidTo, hidLeast: opts.hidLeast, n: opts.tokens.length });
+      if (opts.hidFrom >= 0) {
+        return { durations: new Int32Array(0), hiss: new Float32Array(0), wav: new Float32Array(0) };
+      }
+      return { durations: new Int32Array(opts.tokens.length).fill(2), hiss: new Float32Array(opts.tokens.length * 2), wav: new Float32Array(128).fill(0.1) };
+    },
+  };
+  const guardRes = await swGuard.say('हो', { eval_clean: false });
+  assert.equal(calls.length, 2, `Expected padded attempt + unpadded fallback retry, got ${calls.length}`);
+  assert.ok(calls[0].hidFrom >= 0 && calls[0].hidTo > calls[0].hidFrom, 'First call must use carrier padding');
+  assert.equal(calls[1].hidFrom, -1, 'Fallback retry must disable hidFrom');
+  assert.equal(calls[1].hidTo, -1, 'Fallback retry must disable hidTo');
+  assert.ok(guardRes.wav.length > 0, 'Fallback guard must return non-empty audio');
 }
 
 // 4. Cross-surface parity with NVDA text/__init__.py when english.lex is built
