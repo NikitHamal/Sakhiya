@@ -236,6 +236,8 @@ function createStudioEnv({ storage = createMemoryStorage(), loadStudio = false, 
   clearNotice.hidden = true;
   const clearNoticeText = reg('p', 'clearNoticeText', '', clearNotice);
   clearNoticeText.textContent = 'Text cleared.';
+  const keepRawImport = reg('button', 'keepRawImport', 'btn xs', clearNotice);
+  keepRawImport.hidden = true;
   reg('button', 'undoClear', 'btn xs tonal', clearNotice);
   const langNotice = reg('div', 'langNotice', 'lang-notice', editorPane);
   langNotice.hidden = true;
@@ -378,7 +380,7 @@ function createStudioEnv({ storage = createMemoryStorage(), loadStudio = false, 
     };
   }
 
-  vm.runInContext(source('app.js') + '\n;globalThis.__app = { PRESETS, st, selectTier, normalizeImportedText, validateImportFile, readImportFileText };', ctx, { filename: 'app.js' });
+  vm.runInContext(source('app.js') + '\n;globalThis.__app = { PRESETS, st, selectTier, stripMarkdownForSpeech, normalizeImportedText, validateImportFile, readImportFileText };', ctx, { filename: 'app.js' });
   if (loadStudio) {
     vm.runInContext(source('studio.js'), ctx, { filename: 'studio.js' });
   }
@@ -397,6 +399,8 @@ function createStudioEnv({ storage = createMemoryStorage(), loadStudio = false, 
   assert.match(html, /id="importFile"[^>]*class="btn xs quiet"/, 'docs/index.html must include #importFile button in toolbar');
   assert.match(html, /class="ms i-upload_file"/, 'Import button must use existing .i-upload_file icon');
   assert.match(html, /<input[^>]+type="file"[^>]+id="importFileInput"[^>]+accept="\.txt,\.md,\.markdown,text\/plain,text\/markdown"/, 'docs/index.html must include hidden file input with .txt/.md/.markdown accept filter');
+  assert.match(html, /id="clearNotice"[^>]*role="status"[^>]*aria-live="polite"/, '#clearNotice must preserve role="status" aria-live="polite"');
+  assert.match(html, /id="keepRawImport"[^>]*type="button"[^>]*hidden>Keep raw<\/button>/, 'docs/index.html must include hidden #keepRawImport button in #clearNotice');
   assert.match(html, /id="msg"[^>]*role="status"[^>]*aria-live="polite"/, '#msg must announce status and errors with role="status" aria-live="polite"');
 
   const css = source('styles/workspace.css');
@@ -496,8 +500,9 @@ function createStudioEnv({ storage = createMemoryStorage(), loadStudio = false, 
   for (let i = 0; i < 5; i++) await flush();
 
   assert.equal(editorPane.classList.contains('is-dragover'), false, 'Drop must clear highlight');
-  assert.equal(ta.value, '# नमस्ते\nयो नेपाली मार्कडाउन हो।');
-  assert.equal(env.document.querySelector('#clearNoticeText').textContent, 'Imported notes.md.');
+  assert.equal(ta.value, 'नमस्ते\nयो नेपाली मार्कडाउन हो।', 'Dropping .md file must strip Markdown heading syntax');
+  assert.equal(env.document.querySelector('#clearNoticeText').textContent, 'Imported notes.md (Markdown syntax cleaned).');
+  assert.equal(env.document.querySelector('#keepRawImport').hidden, false, 'Keep raw button must be visible after Markdown cleaning');
   assert.equal(langNotice.hidden, false, 'Importing Nepali Markdown with English voice must show language mismatch notice');
 }
 
@@ -571,4 +576,202 @@ function createStudioEnv({ storage = createMemoryStorage(), loadStudio = false, 
   assert.ok(cancelCalls >= 1, 'Importing a file must trigger background synthesis cancellation in studio.js');
 }
 
-console.log('PASS: local text/Markdown file import, drag-and-drop, undo, validation, and studio cancellation tests succeeded.');
+// 6. Unit tests for stripMarkdownForSpeech and normalizeImportedText (.md/.markdown vs .txt)
+{
+  const env = createStudioEnv();
+  const { stripMarkdownForSpeech, normalizeImportedText } = env.ctx;
+
+  const nepaliMd = [
+    '---',
+    'title: सखिया परिचय',
+    'author: निकित',
+    '---',
+    '',
+    '# **सखिया** परिचय ##',
+    '',
+    '> यो _नेपाली_ र **अंग्रेजी** [ब्राउजर टीटीएस](https://nikithamal.github.io/Sakhiya/) हो।',
+    '',
+    '![सखिया लोगो](https://example.com/logo.png "Logo") ![](https://example.com/empty.png)',
+    '',
+    '- पहिलो बुँदा `कोड` सहित।',
+    '- [x] दोस्रो ~~पुरानो~~ बुँदा।',
+    '1. तेस्रो [सन्दर्भ][ref1] बुँदा।',
+    '',
+    '---',
+    '',
+    '```js',
+    'const url = "https://example.com/api";',
+    'console.log(1 + 2 === 3);',
+    '```',
+    '',
+    'अन्तिम हरफ <break time="1.0s" /> समाप्त।',
+    '',
+    '[ref1]: https://example.com/reference "Ref Title"',
+  ].join('\n');
+
+  const cleanedNe = normalizeImportedText(nepaliMd, 'article.MD');
+  assert.ok(!cleanedNe.includes('title:'), 'YAML frontmatter must be stripped');
+  assert.ok(!cleanedNe.includes('https://'), 'Markdown link/image/reference URLs must be stripped');
+  assert.ok(!cleanedNe.includes('console.log'), 'Fenced code block body must be omitted');
+  assert.ok(!cleanedNe.includes('```'), 'Code fence delimiters must be omitted');
+  assert.ok(!cleanedNe.includes('# '), 'ATX heading markers must be stripped');
+  assert.ok(!cleanedNe.includes('**') && !cleanedNe.includes('~~'), 'Emphasis and strikethrough markers must be stripped');
+  assert.ok(!cleanedNe.includes('[ref1]:'), 'Reference link definitions must be removed');
+  assert.ok(cleanedNe.includes('सखिया परिचय'), 'Nepali heading text must be preserved');
+  assert.ok(cleanedNe.includes('यो नेपाली र अंग्रेजी ब्राउजर टीटीएस हो।'), 'Devanagari prose, matras, and danda must be preserved');
+  assert.ok(cleanedNe.includes('सखिया लोगो'), 'Non-empty image alt text must be preserved');
+  assert.ok(cleanedNe.includes('पहिलो बुँदा कोड सहित।'), 'Inline code text must be preserved without backticks');
+  assert.ok(cleanedNe.includes('दोस्रो पुरानो बुँदा।'), 'Task list checkbox and strikethrough markers must be stripped');
+  assert.ok(cleanedNe.includes('तेस्रो सन्दर्भ बुँदा।'), 'Ordered list marker and reference link must resolve to label');
+  assert.ok(cleanedNe.includes('अन्तिम हरफ <break time="1.0s" /> समाप्त।'), 'Explicit <break> tags must be preserved');
+  assert.ok(cleanedNe.includes('\n\n'), 'Blank-line paragraph boundaries must be preserved');
+
+  const englishMd = [
+    '---',
+    'title: Release Notes',
+    '---',
+    '## Welcome to [Sakhiya](https://en.wikipedia.org/wiki/Nepal_(country))',
+    '',
+    'Read <https://sakhiya.org/docs> and use `snake_case_name` with **bold and *italic* text**.',
+    '',
+    '~~~python',
+    'def speak(x):',
+    '    return x + 1',
+    '~~~',
+    '',
+    'After pause <break time="0.5s" /> continue speaking.',
+  ].join('\n');
+
+  const cleanedEn = normalizeImportedText(englishMd, 'README.markdown');
+  assert.ok(!cleanedEn.includes('Release Notes'), 'English YAML frontmatter must be stripped');
+  assert.ok(!cleanedEn.includes('https://'), 'English URLs and autolinks must be stripped');
+  assert.ok(!cleanedEn.includes('def speak'), 'Tilde-fenced code blocks must be omitted');
+  assert.ok(cleanedEn.includes('Welcome to Sakhiya'), 'Links with balanced parentheses must resolve to label');
+  assert.ok(cleanedEn.includes('snake_case_name'), 'Underscores inside identifiers must not be mangled');
+  assert.ok(cleanedEn.includes('bold and italic text'), 'Nested emphasis markers must be stripped');
+  assert.ok(cleanedEn.includes('After pause <break time="0.5s" /> continue speaking.'), 'English <break> tag must be preserved');
+
+  // .txt pass-through must NOT invoke stripMarkdownForSpeech
+  const rawTxt = '\uFEFF---\r\ntitle: Keep\r\n---\r\n# Heading *bold* https://example.com\r\n';
+  const normalizedTxt = normalizeImportedText(rawTxt, 'notes.txt');
+  assert.equal(normalizedTxt, '---\ntitle: Keep\n---\n# Heading *bold* https://example.com\n', '.txt files must only strip BOM and normalize CRLF');
+  assert.equal(stripMarkdownForSpeech('**अ** *ब*'), 'अ ब', 'Single-character Devanagari emphasis must strip cleanly');
+}
+
+// 7. Downstream pipeline verification: stripped Nepali & English Markdown produce zero spoken URLs/frontmatter/fences
+{
+  const env = createStudioEnv();
+  const { normalizeImportedText } = env.ctx;
+
+  const frontBox = {
+    console, TextDecoder, TextEncoder, URL, performance, setTimeout, clearTimeout,
+    fetch: async u => ({ ok: true, json: async () => JSON.parse(source(String(u))), text: async () => source(String(u)) }),
+  };
+  frontBox.window = frontBox.self = frontBox;
+  vm.createContext(frontBox);
+  for (const f of ['g2p.js', 'voca_frontend.js', 'prosody.js', 'sakhiya.js']) {
+    vm.runInContext(source(f), frontBox, { filename: f });
+  }
+  await frontBox.SK.load('data/frontend.json');
+
+  const neSample = '---\ntitle: test\n---\n# समाचार\n\nयो [सखिया](https://nikithamal.github.io/Sakhiya/) समाचार हो।\n\n```js\nconst a = 1 + 2;\n```\n\nअर्को वाक्य <break time="1.0s" /> धन्यवाद।';
+  const enSample = '---\nauthor: demo\n---\n# Update\n\nVisit [our docs](https://sakhiya.org/docs/index.html) today.\n\n~~~\nlet x = a + b;\n~~~\n\nReady to speak <break time="0.5s" /> now.';
+
+  const neClean = normalizeImportedText(neSample, 'news.md');
+  const neChunks = frontBox.Sakhiya.chunkText(neClean);
+  const neSpoken = neChunks.map(c => frontBox.SK.spellSigns(c.text, true)).join(' ');
+  assert.ok(!/कोलन|स्ल्याश|http|title|const|प्लस|```/i.test(neSpoken), `Nepali spoken output must not contain URLs/frontmatter/code: ${neSpoken}`);
+  assert.ok(neChunks.some(c => c.breakAfter === 1), 'Nepali <break time="1.0s" /> must survive chunkText');
+
+  const enClean = normalizeImportedText(enSample, 'update.markdown');
+  const enChunks = frontBox.Sakhiya.chunkText(enClean);
+  const enSpoken = enChunks.map(c => frontBox.SK.normalizeEn(frontBox.SK.spellSigns(c.text, false))).join(' ');
+  assert.ok(!/colon|slash|http|author|let x|plus|~~~/i.test(enSpoken), `English spoken output must not contain URLs/frontmatter/code: ${enSpoken}`);
+  assert.ok(enChunks.some(c => c.breakAfter === 0.5), 'English <break time="0.5s" /> must survive chunkText');
+}
+
+// 8. Keep raw toggle, #count accuracy, Undo recovery, manual-edit clearing, .txt pass-through, and empty-after-strip recovery
+{
+  const env = createStudioEnv();
+  for (let i = 0; i < 5; i++) await flush();
+
+  const ta = env.document.querySelector('#text');
+  const countEl = env.document.querySelector('#count');
+  const importInput = env.document.querySelector('#importFileInput');
+  const clearNotice = env.document.querySelector('#clearNotice');
+  const clearNoticeText = env.document.querySelector('#clearNoticeText');
+  const keepRawBtn = env.document.querySelector('#keepRawImport');
+  const undoBtn = env.document.querySelector('#undoClear');
+  const msg = env.document.querySelector('#msg');
+
+  const priorDraft = 'अघिल्लो ड्राफ्ट यहाँ छ।';
+  ta.value = priorDraft;
+  ta.dispatchEvent({ type: 'input' });
+
+  const rawMd = '---\ntitle: Demo\n---\n# नमस्ते\n\n[सखिया](https://example.com) <break time="1.0s" /> बोल्छ।';
+  const expectedClean = 'नमस्ते\n\nसखिया <break time="1.0s" /> बोल्छ।';
+  importInput.files = [makeFakeFile('demo.md', rawMd, { type: 'text/markdown' })];
+  importInput.dispatchEvent({ type: 'change' });
+  for (let i = 0; i < 5; i++) await flush();
+
+  assert.equal(ta.value, expectedClean, 'Markdown import must load cleaned prose into #text');
+  assert.equal(countEl.textContent, 'नमस्ते\n\nसखिया  बोल्छ।'.length, '#count must reflect cleaned spoken characters excluding <break> tags');
+  assert.equal(JSON.parse(env.storage.getItem(DRAFT_KEY)).text, expectedClean, 'Cleaned Markdown must flush to localStorage');
+  assert.equal(clearNotice.hidden, false);
+  assert.equal(clearNoticeText.textContent, 'Imported demo.md (Markdown syntax cleaned).');
+  assert.equal(keepRawBtn.hidden, false, 'Keep raw button must be shown after Markdown cleaning');
+  assert.equal(undoBtn.hidden, false, 'Undo button must be shown when prior draft existed');
+
+  // Click Keep raw -> restores unstripped UTF-8 text, updates #count and localStorage, keeps Undo available
+  keepRawBtn.click();
+  assert.equal(ta.value, rawMd, 'Keep raw must restore unstripped normalized Markdown text');
+  assert.equal(countEl.textContent, rawMd.replace(/<break[^>]+>/gi, '').length, '#count must update to raw Markdown length');
+  assert.equal(JSON.parse(env.storage.getItem(DRAFT_KEY)).text, rawMd, 'Keep raw must persist raw text to localStorage');
+  assert.equal(keepRawBtn.hidden, true, 'Keep raw button must hide after switching to raw');
+  assert.equal(undoBtn.hidden, false, 'Undo must remain available after Keep raw');
+
+  // Click Undo -> restores prior draft before the import
+  undoBtn.click();
+  assert.equal(ta.value, priorDraft, 'Undo after Keep raw must restore the prior draft');
+  assert.equal(clearNotice.hidden, true);
+  assert.equal(JSON.parse(env.storage.getItem(DRAFT_KEY)).text, priorDraft);
+
+  // Manual edit clears Keep raw state and hides banner
+  importInput.files = [makeFakeFile('edit-test.md', '# Title\nBody', { type: 'text/markdown' })];
+  importInput.dispatchEvent({ type: 'change' });
+  for (let i = 0; i < 5; i++) await flush();
+  assert.equal(keepRawBtn.hidden, false);
+  ta.value = 'Title\nBody edited';
+  ta.dispatchEvent({ type: 'input' });
+  assert.equal(clearNotice.hidden, true, 'Manual edit must hide banner');
+  assert.equal(keepRawBtn.hidden, true, 'Manual edit must hide and clear Keep raw state');
+  keepRawBtn.click();
+  assert.equal(ta.value, 'Title\nBody edited', 'Stale Keep raw click after manual edit must be a no-op');
+
+  // Importing a .txt file with Markdown-like characters must NOT strip or show Keep raw
+  const txtWithMd = '# Not a heading\n**bold** [link](https://example.com)';
+  importInput.files = [makeFakeFile('plain.txt', txtWithMd, { type: 'text/plain' })];
+  importInput.dispatchEvent({ type: 'change' });
+  for (let i = 0; i < 5; i++) await flush();
+  assert.equal(ta.value, txtWithMd, '.txt import must leave Markdown-like syntax untouched');
+  assert.equal(keepRawBtn.hidden, true, '.txt import must not show Keep raw button');
+  assert.equal(clearNoticeText.textContent, 'Imported plain.txt.');
+
+  // Markdown file whose stripping leaves no speakable text -> reports error, preserves draft, offers Keep raw recovery
+  const codeOnlyMd = '---\ntitle: Code Only\n---\n```js\nconsole.log("hi");\n```';
+  msg.textContent = '';
+  importInput.files = [makeFakeFile('code-only.md', codeOnlyMd, { type: 'text/markdown' })];
+  importInput.dispatchEvent({ type: 'change' });
+  for (let i = 0; i < 5; i++) await flush();
+  assert.equal(ta.value, txtWithMd, 'Empty-after-strip Markdown must not clobber existing draft');
+  assert.ok(msg.textContent.includes('No speakable text'), 'Empty-after-strip Markdown must report an error in #msg');
+  assert.equal(clearNotice.hidden, false, 'Empty-after-strip Markdown must show recovery banner');
+  assert.equal(keepRawBtn.hidden, false, 'Empty-after-strip Markdown must offer Keep raw recovery');
+  keepRawBtn.click();
+  assert.equal(ta.value, codeOnlyMd, 'Keep raw recovery must load the raw Markdown text');
+  assert.equal(undoBtn.hidden, false, 'Undo must allow returning to the draft preserved before recovery');
+  undoBtn.click();
+  assert.equal(ta.value, txtWithMd, 'Undo after Keep raw recovery must restore the previous draft');
+}
+
+console.log('PASS: local text/Markdown file import, Markdown stripping, Keep raw toggle, drag-and-drop, undo, validation, and studio cancellation tests succeeded.');
