@@ -35,8 +35,6 @@ jobs:
           else
             python3 tools/verify_bilingual_gate_report.py --docs-dir docs
           fi
-      - name: Check the packed English dictionary matches the .tsv
-        run: python3 tools/pack_en_lexicon.py --check
       - name: Validate v2 English lexicon (SLX1 header, < 1 MB budget, manifest SHA-256)
         run: |
           python3 - <<'PY'

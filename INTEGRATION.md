@@ -305,7 +305,6 @@ Copy the runtime and each required model from the same revision of `docs/`.
   sakhiya.js  sakhiya-worker.js  gguf_session.js  laya_sf.js  g2p.js  voca_frontend.js
   prosody.js  mixed.js  roman.js  modelcache.js  tts.js
   data/frontend.json
-  data/en_lexicon.bin.gz  data/en_lexicon.tsv    (legacy English words fallback)
   data/en_lexicon.v2.bin.gz                       (unified English & bilingual voices)
   wasm/sakhiya_voca_wasm.js
   wasm/sakhiya_voca_wasm.wasm
