@@ -303,7 +303,10 @@ async function testTtsJsGgufFirstAndOnnxFallback() {
   assert.ok(eng1.sess.laya_gguf && eng1.sess.laya_gguf._isLayaGGUF, "Expected laya_gguf session");
   const r1 = await eng1.say("नमस्ते", { lang: "ne", eval_clean: true });
   assert.ok(r1.wav.length > 0, "Expected non-empty waveform from _sayLaya GGUF path");
+  const layaSess1 = eng1.sess.laya_gguf;
   await eng1.disposeSessions();
+  assert.equal(layaSess1.disposed, true, "disposeSessions() must dispose laya_gguf session");
+  assert.equal(eng1.sess.laya_gguf, undefined, "disposeSessions() must clear sess.laya_gguf");
 
   // Case 2: GGUF returns 404 -> falls back cleanly to dual ONNX + _ensureOrt()
   let ortFallbackCalls = 0;
@@ -704,6 +707,277 @@ async function testMtWasmFallbackAndOrtWorkerThreads() {
   }
 }
 
+async function testVoiceSwitchAndMtPoolRegression() {
+  // 1. createLayaSession() destroys the native handle if post-create thread setup throws
+  {
+    const destroyed = [];
+    const mockMod = {
+      HEAPU8: new Uint8Array(64),
+      _malloc: () => 8,
+      _free: () => {},
+      _sl_create_from_buffer: () => 77,
+      _sl_set_threads: () => { throw new Error("pthread setup failed"); },
+      _sl_destroy: (h) => { destroyed.push(h); },
+    };
+    const sb = makeSandbox({ SakhiyaLayaWasm: async () => mockMod });
+    await assert.rejects(
+      () => sb.SakhiyaGGUF.createLayaSession(new Uint8Array([1, 2, 3, 4])),
+      /pthread setup failed/
+    );
+    assert.deepEqual(destroyed, [77], "createLayaSession must call _sl_destroy(handle) if _sl_set_threads throws");
+  }
+
+  // 2. disposeSessions() deduplicates shared handles and skips null entries
+  {
+    const sb = makeSandbox();
+    vm.runInContext(TTS_SRC, sb, { filename: "tts.js" });
+    const eng = new sb.SakhiyaWeb();
+    let disposeCount = 0;
+    const shared = { _isGGUF: true, dispose() { disposeCount++; } };
+    eng.sess = { laya_gguf: shared, alias: shared, sanskrit: null };
+    await eng.disposeSessions();
+    assert.equal(disposeCount, 1, "Shared session handles must be disposed exactly once");
+    assert.deepEqual(Object.keys(eng.sess), [], "disposeSessions must clear this.sess");
+  }
+
+  // 3. sakhiya-worker.js fallback loop awaits _isGGUF dispose() before loadModel(m) when disposeSessions is absent
+  {
+    const events = [];
+    const posted = [];
+    let pendingWaiter = null;
+    const waitMsg = (id) => new Promise((resolve) => { pendingWaiter = { id, resolve }; });
+    const workerEnv = vm.createContext({
+      console, URL, Promise, Map, Set, Float32Array, Uint8Array, performance: nodePerf,
+      setTimeout, clearTimeout,
+      postMessage(msg) {
+        posted.push(msg);
+        if (pendingWaiter && msg.id === pendingWaiter.id && (msg.type === "ready" || msg.type === "error")) {
+          const r = pendingWaiter.resolve;
+          pendingWaiter = null;
+          r(msg);
+        }
+      },
+      importScripts() {
+        workerEnv.SK = { load: () => Promise.resolve(), expand: t => t, normalizeAsync: async t => t, isLetter: () => false };
+        workerEnv.STYLES = { neutral: { pause_scale: 1, pitch_scale: 1, pitch_shift: 0, energy_scale: 1 } };
+        workerEnv.MC = { registerModel() {} };
+        workerEnv.SakhiyaWeb = class {
+          constructor() { this.sess = {}; this.cfg = null; this.loadMs = 1; }
+          async init(_variant, base) {
+            events.push(`init:${base}`);
+            this.sess.laya_gguf = {
+              _isGGUF: true,
+              async dispose() {
+                events.push(`dispose:start:${base}`);
+                await new Promise(r => setTimeout(r, 15));
+                events.push(`dispose:done:${base}`);
+              },
+            };
+          }
+        };
+      },
+      fetch: async () => ({ ok: true, async json() { return { sample_rate: 24000, default_speed: 1.0, model_rev: "r1" }; } }),
+    });
+    workerEnv.self = workerEnv;
+    workerEnv.window = workerEnv;
+    vm.runInContext(WORKER_SRC, workerEnv, { filename: "sakhiya-worker.js" });
+
+    let p = waitMsg(1);
+    workerEnv.onmessage({ data: { type: "init", id: 1, base: "https://example.org/", ort: "https://ort.test/", v: "110", modelUrl: "https://example.org/models/v1/" } });
+    assert.equal((await p).type, "ready");
+
+    p = waitMsg(2);
+    workerEnv.onmessage({ data: { type: "switchModel", id: 2, modelUrl: "https://example.org/models/v2/" } });
+    assert.equal((await p).type, "ready");
+    assert.deepEqual(
+      events,
+      [
+        "init:https://example.org/models/v1/",
+        "dispose:start:https://example.org/models/v1/",
+        "dispose:done:https://example.org/models/v1/",
+        "init:https://example.org/models/v2/",
+      ],
+      "switchModel fallback must await _isGGUF dispose() before starting next loadModel()"
+    );
+  }
+
+  // 4. Repeated switchModel() across real Laya voices on real sakhiya_laya_wasm_mt.wasm:
+  //    asserts 0 leaked handles, flat WASM heap, and 0 worker spawns above 4.
+  const workerThreads = require("node:worker_threads");
+  const WASM_MT_JS_SRC = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_mt.js"), "utf-8");
+  const WASM_MT_BIN = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_mt.wasm"));
+  let workerSpawns = 0;
+  const spawnedWorkers = [];
+  class TrackedWorker extends workerThreads.Worker {
+    constructor(...args) {
+      super(...args);
+      workerSpawns++;
+      spawnedWorkers.push(this);
+    }
+  }
+  const mtRequire = (id) => (id === "node:worker_threads" || id === "worker_threads")
+    ? { ...workerThreads, Worker: TrackedWorker }
+    : require(id);
+  const mtFactory = new Function("require", "__dirname", "__filename", WASM_MT_JS_SRC + "\nreturn SakhiyaLayaWasm;")(
+    mtRequire,
+    path.join(DOCS, "wasm"),
+    path.join(DOCS, "wasm", "sakhiya_laya_wasm_mt.js")
+  );
+
+  const activeHandles = new Set();
+  let maxActiveHandles = 0;
+  let createdHandles = 0;
+  let destroyedHandles = 0;
+  let mtMod = null;
+  let mtModuleInstantiations = 0;
+  let pendingWaiter = null;
+  const waitMsg = (id) => new Promise((resolve) => { pendingWaiter = { id, resolve }; });
+
+  const workerEnv = vm.createContext({
+    console, URL, Promise, Map, Set, Array, Object, Number, String, Boolean, Math, JSON, Date,
+    Uint8Array, Int32Array, Float32Array, Float64Array, Uint32Array, BigInt, BigInt64Array,
+    RangeError, Error, encodeURIComponent, setTimeout, clearTimeout,
+    performance: nodePerf,
+    crossOriginIsolated: true,
+    SharedArrayBuffer,
+    Atomics,
+    navigator: { hardwareConcurrency: 4 },
+    location: new URL("https://example.org/"),
+    postMessage(msg) {
+      if (pendingWaiter && msg.id === pendingWaiter.id && (msg.type === "ready" || msg.type === "error")) {
+        const r = pendingWaiter.resolve;
+        pendingWaiter = null;
+        r(msg);
+      }
+    },
+    importScripts(...urls) {
+      for (const raw of urls) {
+        const u = String(raw);
+        if (u.includes("gguf_session.js")) {
+          vm.runInContext(GGUF_SESSION_SRC, workerEnv, { filename: "gguf_session.js" });
+        } else if (u.includes("tts.js")) {
+          workerEnv.SK = {
+            load: () => Promise.resolve(),
+            loadEnLexicon: () => Promise.resolve(),
+            expand: t => t,
+            normalizeAsync: async t => t,
+            isLetter: () => false,
+            vocaSymbols: () => ({ sym: ["<s>", "n", "ʌ", "m", "ʌ", "s", "t̪", "e", "</s>"], stress: [0, 0, 1, 0, 0, 0, 0, 1, 0] }),
+            vocaSymbolsEn: () => ({ sym: ["<s>", "h", "ə", "l", "oʊ", "</s>"], stress: [0, 0, 0, 0, 1, 0], words: ["hello"] }),
+          };
+          workerEnv.STYLES = { neutral: { pause_scale: 1, pitch_scale: 1, pitch_shift: 0, energy_scale: 1 } };
+          workerEnv.MC = {
+            registerModel() {},
+            async get(url) {
+              const m = String(url).match(/\/models\/([^/]+)\//);
+              const bytes = GGUF_BYTES[m[1]];
+              return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+            },
+          };
+          vm.runInContext(TTS_SRC, workerEnv, { filename: "tts.js" });
+        } else if (u.includes("sakhiya_laya_wasm_mt.js")) {
+          workerEnv.SakhiyaLayaWasm = async () => {
+            mtModuleInstantiations++;
+            const mod = await mtFactory({ wasmBinary: WASM_MT_BIN });
+            const origCreate = mod._sl_create_from_buffer.bind(mod);
+            const origDestroy = mod._sl_destroy.bind(mod);
+            mod._sl_create_from_buffer = (ptr, len) => {
+              const h = origCreate(ptr, len);
+              if (h) {
+                createdHandles++;
+                activeHandles.add(h);
+                if (activeHandles.size > maxActiveHandles) maxActiveHandles = activeHandles.size;
+              }
+              return h;
+            };
+            mod._sl_destroy = (h) => {
+              if (h) {
+                destroyedHandles++;
+                activeHandles.delete(h);
+              }
+              return origDestroy(h);
+            };
+            mtMod = mod;
+            return mod;
+          };
+        }
+      }
+    },
+    fetch: async (url) => {
+      const s = String(url);
+      const m = s.match(/\/models\/([^/]+)\//);
+      assert.ok(m && CONFIGS[m[1]], `Unexpected fetch URL in MT switch test: ${s}`);
+      if (s.includes("config.json")) {
+        return { ok: true, async json() { return structuredClone(CONFIGS[m[1]]); } };
+      }
+      const bytes = GGUF_BYTES[m[1]];
+      return { ok: true, async arrayBuffer() { return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } };
+    },
+  });
+  workerEnv.self = workerEnv;
+  workerEnv.window = workerEnv;
+  vm.runInContext(WORKER_SRC, workerEnv, { filename: "sakhiya-worker.js" });
+
+  try {
+    const switchOrder = ["sakhiya-laya-en", "sakhiya-laya", "sakhiya-laya-bi", "sakhiya-laya-v2", "nano", "sakhiya-laya-en"];
+    let reqId = 1;
+
+    const initP = waitMsg(reqId);
+    workerEnv.onmessage({
+      data: {
+        type: "init",
+        id: reqId++,
+        base: "https://example.org/",
+        ort: "https://ort.test/",
+        v: "110",
+        modelUrl: `https://example.org/models/${switchOrder[0]}/`,
+      },
+    });
+    const initRes = await initP;
+    assert.equal(initRes.type, "ready", `MT init failed: ${initRes.message || ""}`);
+    assert.equal(mtModuleInstantiations, 1, "MT WASM module must be instantiated once and cached");
+    assert.ok(mtMod && mtMod._isMt, "Expected real MT WASM module to be active");
+    assert.equal(activeHandles.size, 1, "Initial load must have exactly 1 active handle");
+    assert.equal(workerSpawns, 4, `Expected 4 pre-allocated MT pool workers, got ${workerSpawns}`);
+    const baselineHeapBytes = mtMod.HEAPU8.buffer.byteLength;
+
+    for (let i = 1; i < switchOrder.length; i++) {
+      const tier = switchOrder[i];
+      const swP = waitMsg(reqId);
+      workerEnv.onmessage({
+        data: {
+          type: "switchModel",
+          id: reqId++,
+          base: "https://example.org/",
+          modelUrl: `https://example.org/models/${tier}/`,
+        },
+      });
+      const swRes = await swP;
+      assert.equal(swRes.type, "ready", `MT switchModel #${i} (${tier}) failed: ${swRes.message || ""}`);
+      assert.equal(mtModuleInstantiations, 1, "MT WASM module must stay cached across switches");
+      assert.equal(activeHandles.size, 1, `Switch #${i} (${tier}) leaked a handle: active=${activeHandles.size}`);
+      assert.equal(maxActiveHandles, 1, `Switch #${i} (${tier}) overlapped handles before teardown: max=${maxActiveHandles}`);
+      assert.equal(
+        mtMod.HEAPU8.buffer.byteLength,
+        baselineHeapBytes,
+        `Switch #${i} (${tier}) grew MT WASM heap: ${mtMod.HEAPU8.buffer.byteLength} vs ${baselineHeapBytes}`
+      );
+      assert.equal(workerSpawns, 4, `Switch #${i} (${tier}) spawned workers above 4-worker pool: ${workerSpawns}`);
+    }
+
+    assert.equal(createdHandles, switchOrder.length, "Expected one created handle per voice load");
+    assert.equal(destroyedHandles, switchOrder.length - 1, "Expected prior handle destroyed on every switch");
+
+    // Dispose the final active handle cleanly and confirm 0 leaked handles
+    for (const h of [...activeHandles]) mtMod._sl_destroy(h);
+    assert.equal(activeHandles.size, 0, "Expected 0 active handles after final teardown");
+    assert.equal(createdHandles, destroyedHandles, "Every created handle must be destroyed (0 leaks)");
+    assert.equal(workerSpawns, 4, `Total MT worker spawns ${workerSpawns} must stay at 4`);
+  } finally {
+    await Promise.all(spawnedWorkers.map(w => w.terminate().catch(() => {})));
+  }
+}
+
 await testAllTiersAndIsolation();
 await testValidationOomAndVersioning();
 await testEngineSelection();
@@ -713,4 +987,5 @@ await testMasterAudioValidationAndOom();
 await testMasterAudioParityAndRtfGate();
 await testWasmMasteringRoutingAndWorker();
 await testMtWasmFallbackAndOrtWorkerThreads();
-console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), routing, MT/ST fallback, ORT worker threads, and 1-thread RTF gate tests succeeded.`);
+await testVoiceSwitchAndMtPoolRegression();
+console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), routing, MT/ST fallback, ORT worker threads, voice-switch MT pool/heap regression, and 1-thread RTF gate tests succeeded.`);

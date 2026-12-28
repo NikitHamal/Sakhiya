@@ -227,10 +227,11 @@ class SakhiyaWeb {
     this.sess = {};
     this._vocoderUrl = null;
     if (!sess) return;
-    const keys = ["s_bb", "s_cfm", "s_voc", "c_enc", "c_dec", "single", "encoder", "decoder", "vocoder", "sanskrit"];
-    for (const k of keys) {
+    const disposed = new Set();
+    for (const k of Object.keys(sess)) {
       const h = sess[k];
-      if (!h) continue;
+      if (!h || disposed.has(h)) continue;
+      disposed.add(h);
       try {
         if (h._isGGUF && typeof h.dispose === "function") await h.dispose();
         else if (typeof h.release === "function") await h.release();
