@@ -197,8 +197,8 @@
       "rtf_onnx": 0.02018,
       "rtf_ggml_mt": 0.02721,
       "ggml_min_cosine_exact": 0.999569,
-      "closed_loop_wer": 0.1556,
-      "closed_loop_cer": 0.0325,
+      "closed_loop_wer": 0.12,
+      "closed_loop_cer": 0.0251,
       "desc": "Larger 9.7M voice from the earlier generation (10.5 MB).",
       "supported_controls": [
         "speed",
@@ -695,15 +695,15 @@
           "rtf_ggml_mt": 0.02721
         },
         "metrics": {
-          "wer": 0.1556,
+          "wer": 0.12,
           "wer_all": null,
-          "cer": 0.0325,
+          "cer": 0.0251,
           "utmos": null,
           "ne_pcer": null,
           "sa_pcer": null,
           "ggml_min_cosine_exact": 0.999569,
-          "closed_loop_wer": 0.1556,
-          "closed_loop_cer": 0.0325
+          "closed_loop_wer": 0.12,
+          "closed_loop_cer": 0.0251
         },
         "voices": [
           {

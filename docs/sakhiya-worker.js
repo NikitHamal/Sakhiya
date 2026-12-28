@@ -188,7 +188,7 @@ function engineOptions(o) {
   const spk = (tts.cfg.spk2id || {})[tts.cfg.default_speaker || "sakhiya"] ?? Number(tts.cfg.default_spk || 0);
   const opts = {
     lang: (tts.cfg && tts.cfg.lang) || o.lang || "ne", spk, style: "neutral",
-    rate: (tts.cfg.base_rate ?? tts.cfg.default_speed ?? (ctl ? 1.12 : 1.0)) * n(o.speed, 1),
+    rate: (tts.cfg.base_rate ?? tts.cfg.default_speed ?? 1.0) * n(o.speed, 1),
     pause_scale: base.pause_scale * n(o.pause, 1),
     pitch_scale: base.pitch_scale * n(o.expression, 1),
     expression: n(o.expression, tts.cfg.default_pitch_range ?? 1),

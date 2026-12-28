@@ -1,6 +1,8 @@
 // Unit and contract tests for worker control wiring, pause scaling, and Studio capability gating.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { setImmediate as flush } from 'node:timers/promises';
 
@@ -91,7 +93,88 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   assert.equal(capturedOpts[1].opts.pause_scale, 2.0);
   assert.equal(capturedOpts[2].opts.expression, 1.0, 'Omitted expression must default to default_pitch_range/1.0');
   assert.equal(capturedOpts[2].opts.pause_scale, 1.0, 'Omitted pause must default to 1.0');
-  assert.ok(Math.abs(capturedOpts[3].opts.rate - 1.12) < 1e-6, 'Sakhiya 2 ctl model without default_speed must keep 1.12');
+  assert.ok(Math.abs(capturedOpts[3].opts.rate - 1.0) < 1e-6, 'Sakhiya 2 ctl model without default_speed must default to 1.0');
+}
+
+// 2b. Regression test: every shipped docs/models/*/config.json resolves to rate 1.0 unless explicitly configured
+{
+  const modelsRoot = fileURLToPath(new URL('../docs/models', import.meta.url));
+  const modelDirs = readdirSync(modelsRoot, { withFileTypes: true })
+    .filter(d => d.isDirectory() && existsSync(path.join(modelsRoot, d.name, 'config.json')))
+    .map(d => d.name)
+    .sort();
+  assert.ok(modelDirs.length >= 10, `Expected at least 10 shipped model configs, found ${modelDirs.length}`);
+
+  const loadedConfigs = Object.fromEntries(
+    modelDirs.map(name => [name, JSON.parse(readFileSync(path.join(modelsRoot, name, 'config.json'), 'utf8'))])
+  );
+  const captured = [];
+  let activeModel = modelDirs[0];
+  const workerEnv = vm.createContext({
+    console, URL, Promise, Map, Set, Float32Array, Uint8Array, performance,
+    postMessage() {},
+    importScripts() {
+      workerEnv.SK = {
+        load: () => Promise.resolve(),
+        expand: t => t,
+        normalizeAsync: async t => t,
+      };
+      workerEnv.STYLES = { neutral: { pause_scale: 1, pitch_scale: 1, pitch_shift: 0, energy_scale: 1 } };
+      workerEnv.MC = { registerModel() {} };
+      workerEnv.SakhiyaWeb = class {
+        constructor() { this.sess = {}; this.cfg = null; this.loadMs = 1; }
+        async init() {
+          const cfg = loadedConfigs[activeModel];
+          if (Array.isArray(cfg.controls) && cfg.controls.includes('dur_mult')) {
+            this.sess = { single: { inputNames: cfg.controls } };
+          } else {
+            this.sess = {};
+          }
+        }
+        clearSpeech(wav) { return wav; }
+        async say(text, opts) {
+          captured.push({ model: activeModel, rate: opts.rate });
+          return { wav: Float32Array.of(0.1, 0.2), sr: 24000, norm: text, phones: 'p' };
+        }
+      };
+    },
+    fetch(url) {
+      const m = /\/models\/([^/]+)\/config\.json/.exec(url);
+      assert.ok(m && loadedConfigs[m[1]], `Unexpected config URL: ${url}`);
+      activeModel = m[1];
+      return Promise.resolve({ ok: true, async json() { return loadedConfigs[activeModel]; } });
+    },
+  });
+  workerEnv.self = workerEnv;
+  vm.runInContext(source('sakhiya-worker.js'), workerEnv, { filename: 'sakhiya-worker.js' });
+
+  let id = 1;
+  for (let i = 0; i < modelDirs.length; i++) {
+    const name = modelDirs[i];
+    const modelUrl = `https://example.org/models/${name}/`;
+    if (i === 0) {
+      workerEnv.onmessage({ data: { type: 'init', id: id++, base: 'https://example.org/', ort: 'https://ort.test/', v: '108', modelUrl } });
+    } else {
+      workerEnv.onmessage({ data: { type: 'switchModel', id: id++, modelUrl } });
+    }
+    workerEnv.onmessage({ data: { type: 'speak', id: id++, text: 'नमस्ते।', opts: { speed: 1.0 }, group: i + 1 } });
+  }
+  for (let i = 0; i < modelDirs.length * 4 + 10; i++) await flush();
+
+  assert.equal(captured.length, modelDirs.length, 'Expected one captured speak call per shipped model');
+  for (const { model, rate } of captured) {
+    const cfg = loadedConfigs[model];
+    const expectedRate = cfg.base_rate ?? cfg.default_speed ?? 1.0;
+    assert.ok(
+      Math.abs(rate - expectedRate) < 1e-6,
+      `Shipped model ${model} resolved default rate ${rate}, expected ${expectedRate}`
+    );
+    if (cfg.base_rate == null && cfg.default_speed == null) {
+      assert.equal(rate, 1.0, `Model ${model} without explicit rate must default to 1.0`);
+    }
+  }
+  assert.equal(loadedConfigs['sakhiya-2'].default_speed, 1.0, 'sakhiya-2/config.json must explicitly set default_speed: 1.0');
+  assert.equal(loadedConfigs['v2b'].default_speed, 1.0, 'v2b/config.json must explicitly set default_speed: 1.0');
 }
 
 // 3. Verify _sayStudio() and _sayLaya() scale silence gaps and commaMin by clamped pause_scale

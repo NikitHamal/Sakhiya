@@ -142,7 +142,7 @@
     const sr = tts.cfg.sample_rate, paras = splitText(text), pieces = []; let k = 0, gPrev = null, tot = 0;
     for (let pi = 0; pi < paras.length; pi++) for (let si = 0; si < paras[pi].length; si++) {
       const [s, kind] = paras[pi][si], [off, rm] = sentenceShift(si, paras[pi].length, si === 0, si === paras[pi].length - 1);
-      const r = await tts.say(s, Object.assign({}, o, { _long: false, eval_clean: evalClean, plan_index: k, rate: (o.rate || 1.12) * rm, pitch_shift: (o.pitch_shift || -0.02) + off }));
+      const r = await tts.say(s, Object.assign({}, o, { _long: false, eval_clean: evalClean, plan_index: k, rate: (o.rate || 1.0) * rm, pitch_shift: (o.pitch_shift || -0.02) + off }));
       let w = r.wav, a0 = 0, a1 = w.length, mx = 1e-6; for (let i = 0; i < a1; i++) { const a = Math.abs(w[i]); if (a > mx) mx = a; } const pk = mx * 0.01;
       while (a0 < a1 && Math.abs(w[a0]) < pk) a0++; while (a1 > a0 && Math.abs(w[a1 - 1]) < pk) a1--;
       a0 = Math.max(0, a0 - Math.round(0.025 * sr)); a1 = Math.min(w.length, a1 + Math.round(0.09 * sr)); w = w.slice(a0, a1);
