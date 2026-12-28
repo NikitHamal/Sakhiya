@@ -235,7 +235,7 @@
     await loadScript(scriptUrl);
     layaGlueLoaded = true;
     const opts = { locateFile: (p) => appendVersion(base + p, version) };
-    if (name.endsWith("_mt") && typeof importScripts === "function") {
+    if ((name.endsWith("_mt") || name.endsWith("_mt_relaxed")) && typeof importScripts === "function") {
       try {
         opts.mainScriptUrlOrBlob = root.location && root.location.href
           ? new URL(scriptUrl, root.location.href).href
@@ -259,7 +259,17 @@
           // The page brought its own copy of the engine.
           return await root.SakhiyaLayaWasm({ locateFile: (p) => appendVersion(base + p, version) });
         }
+        const relaxed = hasRelaxedSimd();
         if (wantMt) {
+          if (relaxed) {
+            try {
+              const mtMod = await startLayaModule(base, version, "sakhiya_laya_wasm_mt_relaxed");
+              mtMod._isMt = true;
+              return mtMod;
+            } catch (err) {
+              console.warn("Multi-threaded relaxed-SIMD Laya engine unavailable, falling back to standard MT:", err && err.message ? err.message : err);
+            }
+          }
           try {
             const mtMod = await startLayaModule(base, version, "sakhiya_laya_wasm_mt");
             mtMod._isMt = true;
@@ -268,7 +278,7 @@
             console.warn("Multi-threaded Laya engine unavailable, falling back to single-threaded:", err && err.message ? err.message : err);
           }
         }
-        if (hasRelaxedSimd()) {
+        if (relaxed) {
           // Same engine built with fused multiply-add: about a third faster on the large voices.
           try {
             return await startLayaModule(base, version, "sakhiya_laya_wasm_relaxed");
