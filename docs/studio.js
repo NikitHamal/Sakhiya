@@ -18,6 +18,8 @@
   const tabSettings = $('#tabSettings'), tabDictionary = $('#tabDictionary'), tabHistory = $('#tabHistory');
   const settingsPanel = $('#settingsPanel'), dictionaryPanel = $('#dictionaryPanel'), historyPanel = $('#historyPanel');
   const dictCount = $('#dictCount'), dictNotice = $('#dictNotice'), dictStatus = $('#dictStatus');
+  const dictImportBtn = $('#dictImportBtn'), dictImportInput = $('#dictImportInput');
+  const dictExportMenu = $('#dictExportMenu'), dictExportJsonBtn = $('#dictExportJson'), dictExportTxtBtn = $('#dictExportTxt');
   const dictForm = $('#dictForm'), dictFrom = $('#dictFrom'), dictTo = $('#dictTo');
   const dictLang = $('#dictLang'), dictWholeWord = $('#dictWholeWord'), dictCaseSensitive = $('#dictCaseSensitive');
   const dictSaveBtn = $('#dictSaveBtn'), dictCancelBtn = $('#dictCancelBtn');
@@ -38,6 +40,13 @@
   let editingRuleId = null;
   let dictRules = [];
   let confirmingClearDict = false;
+  let dictPreviewGen = 0;
+  let dictPreviewRuleId = null;
+  let dictPreviewState = 'idle'; // 'idle' | 'loading' | 'playing'
+  let dictPreviewAudio = null;
+  let dictPreviewUrl = null;
+  const MAX_DICT_IMPORT_BYTES = (D && D.MAX_IMPORT_BYTES) || (1024 * 1024);
+  const DICT_IMPORT_EXT_RE = /\.(json|txt)$/i;
   let historyItems = [];
   let historyAudio = null;
   let playingTakeId = null;
@@ -215,6 +224,7 @@
   };
   if (window.SakhiyaVoicePreview && typeof window.SakhiyaVoicePreview.registerStopOtherAudio === 'function') {
     window.SakhiyaVoicePreview.registerStopOtherAudio(() => {
+      stopDictPreview();
       stopStudioPlayback();
       stopHistoryPlayback();
     });
@@ -403,11 +413,118 @@
       voice.setPronunciations(D.getActiveRules());
     }
   };
-  const updateDictNotice = (modeInfo, errorMsg = '') => {
+  const syncDictPreviewStates = () => {
+    if (!dictList) return;
+    dictList.querySelectorAll('.dict-item').forEach(card => {
+      const id = card.dataset.id;
+      const isActive = id === dictPreviewRuleId && dictPreviewState !== 'idle';
+      const isLoading = isActive && dictPreviewState === 'loading';
+      const isPlaying = isActive && dictPreviewState === 'playing';
+      card.classList.toggle('is-previewing', isActive);
+      const btn = card.querySelector('[data-action="preview"]');
+      if (btn) {
+        const from = card.dataset.from || 'rule';
+        btn.classList.toggle('is-loading', isLoading);
+        btn.classList.toggle('is-playing', isPlaying);
+        btn.setAttribute('aria-pressed', String(isActive));
+        btn.setAttribute('aria-label', isActive ? `Stop preview for ${from}` : `Preview pronunciation for ${from}`);
+        btn.title = isPlaying ? 'Stop preview' : (isLoading ? 'Synthesizing preview…' : 'Preview pronunciation');
+        const icon = btn.querySelector('.ms');
+        if (icon) icon.className = isActive ? 'ms i-stop' : 'ms i-play_arrow';
+        const lbl = btn.querySelector('.act-lbl');
+        if (lbl) lbl.textContent = isActive ? 'Stop' : 'Preview';
+      }
+    });
+  };
+  const stopDictPreview = () => {
+    dictPreviewGen++;
+    if (dictPreviewAudio) {
+      const a = dictPreviewAudio;
+      dictPreviewAudio = null;
+      a.onended = null;
+      a.onerror = null;
+      a.onpause = null;
+      try {
+        a.pause();
+        a.currentTime = 0;
+      } catch (_) {}
+    }
+    if (dictPreviewUrl) {
+      try { URL.revokeObjectURL(dictPreviewUrl); } catch (_) {}
+      dictPreviewUrl = null;
+    }
+    const hadActive = dictPreviewRuleId !== null || dictPreviewState !== 'idle';
+    dictPreviewRuleId = null;
+    dictPreviewState = 'idle';
+    if (hadActive) syncDictPreviewStates();
+  };
+  const toggleDictRulePreview = async rule => {
+    if (!rule) return;
+    if (dictPreviewRuleId === rule.id && dictPreviewState !== 'idle') {
+      stopDictPreview();
+      announceDictStatus(`Stopped preview for ${rule.from}.`);
+      return;
+    }
+    stopDictPreview();
+    stopPreviewPlayback();
+    stopStudioPlayback();
+    stopHistoryPlayback();
+    const gen = ++dictPreviewGen;
+    dictPreviewRuleId = rule.id;
+    dictPreviewState = 'loading';
+    syncDictPreviewStates();
+    try {
+      const v = await getVoice();
+      if (!playback || !playback.playing) syncGoButton(false);
+      if (gen !== dictPreviewGen) return;
+      const activeLang = (typeof tier === 'function' && tier() && tier().lang) || 'ne';
+      const previewRule = {
+        from: rule.from,
+        to: rule.to,
+        caseSensitive: !!rule.caseSensitive,
+        wholeWord: rule.wholeWord !== false,
+        lang: rule.lang || 'all',
+        enabled: true,
+      };
+      const speakOpts = Object.assign(
+        { lang: activeLang, pronunciations: [previewRule] },
+        typeof sliderValues === 'function' ? sliderValues() : {}
+      );
+      const res = await v.speak(rule.from, speakOpts);
+      if (gen !== dictPreviewGen) return;
+      const url = res && typeof res.blob === 'function'
+        ? URL.createObjectURL(res.blob())
+        : (res && typeof res.url === 'function' ? res.url() : null);
+      if (!url) throw new Error('No audio generated for preview.');
+      dictPreviewUrl = url;
+      const audio = new Audio(url);
+      dictPreviewAudio = audio;
+      dictPreviewState = 'playing';
+      const onDone = () => {
+        if (dictPreviewAudio === audio) stopDictPreview();
+      };
+      audio.onended = onDone;
+      audio.onerror = onDone;
+      audio.onpause = onDone;
+      syncDictPreviewStates();
+      announceDictStatus(`Previewing alias ${rule.from}.`);
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') await playPromise;
+    } catch (err) {
+      if (!playback || !playback.playing) syncGoButton(false);
+      if (gen === dictPreviewGen) {
+        stopDictPreview();
+        const errText = 'Preview failed: ' + ((err && err.message) || err);
+        updateDictNotice(null, errText, true);
+        announceDictStatus(errText);
+      }
+    }
+  };
+  const updateDictNotice = (modeInfo, noticeMsg = '', isError = true) => {
     if (!dictNotice) return;
-    if (errorMsg) {
-      dictNotice.textContent = errorMsg;
-      dictNotice.classList.add('is-error');
+    if (noticeMsg) {
+      dictNotice.textContent = noticeMsg;
+      dictNotice.classList.toggle('is-error', !!isError);
       dictNotice.hidden = false;
       return;
     }
@@ -433,6 +550,7 @@
   };
   const startEditRule = rule => {
     if (!rule) return;
+    if (dictPreviewRuleId === rule.id) stopDictPreview();
     editingRuleId = rule.id;
     if (dictFrom) dictFrom.value = rule.from;
     if (dictTo) dictTo.value = rule.to;
@@ -444,7 +562,7 @@
     renderDictionary(dictRules);
     if (dictFrom) dictFrom.focus();
   };
-  const renderDictionary = (rules, modeInfo, errorMsg = '') => {
+  const renderDictionary = (rules, modeInfo, noticeMsg = '', noticeIsError = true) => {
     dictRules = Array.isArray(rules) ? rules : [];
     const totalCount = dictRules.length;
     const activeCount = dictRules.filter(r => r.enabled !== false).length;
@@ -458,6 +576,8 @@
         ? `${activeCount} ${activeCount === 1 ? 'active rule' : 'active rules'}`
         : `${activeCount} of ${totalCount} active`;
     }
+    if (dictExportJsonBtn) dictExportJsonBtn.disabled = totalCount === 0;
+    if (dictExportTxtBtn) dictExportTxtBtn.disabled = totalCount === 0;
     if (totalCount === 0 && confirmingClearDict) {
       cancelClearDictConfirm(false);
     } else if (confirmingClearDict) {
@@ -467,7 +587,7 @@
     } else if (clearDictBtn) {
       clearDictBtn.hidden = totalCount === 0;
     }
-    updateDictNotice(modeInfo, errorMsg);
+    updateDictNotice(modeInfo, noticeMsg, noticeIsError);
 
     if (!dictList) return;
     dictList.innerHTML = '';
@@ -480,8 +600,18 @@
     for (const rule of dictRules) {
       const enabled = rule.enabled !== false;
       const isEditing = rule.id === editingRuleId;
-      const card = el('article', 'dict-item' + (!enabled ? ' is-disabled' : '') + (isEditing ? ' is-editing' : ''));
+      const isPreviewing = rule.id === dictPreviewRuleId && dictPreviewState !== 'idle';
+      const isPreviewLoading = isPreviewing && dictPreviewState === 'loading';
+      const isPreviewPlaying = isPreviewing && dictPreviewState === 'playing';
+      const card = el(
+        'article',
+        'dict-item'
+          + (!enabled ? ' is-disabled' : '')
+          + (isEditing ? ' is-editing' : '')
+          + (isPreviewing ? ' is-previewing' : '')
+      );
       card.dataset.id = rule.id;
+      card.dataset.from = rule.from;
 
       const head = el('div', 'dict-head');
       const pair = el('div', 'dict-pair');
@@ -529,6 +659,20 @@
         meta.appendChild(caseTag);
       }
 
+      const previewBtn = el(
+        'button',
+        'btn xs quiet dict-preview-btn'
+          + (isPreviewLoading ? ' is-loading' : '')
+          + (isPreviewPlaying ? ' is-playing' : '')
+      );
+      previewBtn.type = 'button';
+      previewBtn.dataset.action = 'preview';
+      previewBtn.setAttribute('aria-pressed', String(isPreviewing));
+      previewBtn.setAttribute('aria-label', isPreviewing ? `Stop preview for ${rule.from}` : `Preview pronunciation for ${rule.from}`);
+      previewBtn.title = isPreviewPlaying ? 'Stop preview' : (isPreviewLoading ? 'Synthesizing preview…' : 'Preview pronunciation');
+      previewBtn.innerHTML = `<span class="ms ${isPreviewing ? 'i-stop' : 'i-play_arrow'}" aria-hidden="true"></span><span class="act-lbl">${isPreviewing ? 'Stop' : 'Preview'}</span>`;
+      previewBtn.onclick = () => toggleDictRulePreview(rule);
+
       const editBtn = el('button', 'btn xs');
       editBtn.type = 'button';
       editBtn.dataset.action = 'edit';
@@ -546,6 +690,7 @@
         if (!D) return;
         const deletedIndex = dictRules.findIndex(x => x.id === rule.id);
         cancelClearDictConfirm(false);
+        if (dictPreviewRuleId === rule.id) stopDictPreview();
         if (editingRuleId === rule.id) resetDictForm();
         const res = D.remove(rule.id);
         cancelBackgroundSynth();
@@ -560,17 +705,140 @@
         );
       };
 
-      actions.append(meta, editBtn, delBtn);
+      actions.append(meta, previewBtn, editBtn, delBtn);
       card.append(head, actions);
       dictList.appendChild(card);
     }
   };
+
+  const readDictImportFile = async file => {
+    const formatHint = 'Choose a UTF-8 .json or .txt dictionary file up to 1 MB.';
+    if (!file || typeof file !== 'object') {
+      return { ok: false, error: formatHint };
+    }
+    const name = typeof file.name === 'string' ? file.name.trim() : '';
+    const extMatch = name.match(DICT_IMPORT_EXT_RE);
+    if (!extMatch) {
+      return { ok: false, error: 'Unsupported file type. ' + formatHint };
+    }
+    const format = extMatch[1].toLowerCase();
+    if (typeof file.size === 'number') {
+      if (file.size === 0) return { ok: false, error: 'The selected dictionary file is empty.' };
+      if (file.size > MAX_DICT_IMPORT_BYTES) return { ok: false, error: 'Dictionary file exceeds the 1 MB limit.' };
+    }
+    let raw = '';
+    try {
+      if (typeof file.arrayBuffer === 'function' && typeof TextDecoder === 'function') {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        if (bytes.byteLength === 0) return { ok: false, error: 'The selected dictionary file is empty.' };
+        if (bytes.byteLength > MAX_DICT_IMPORT_BYTES) return { ok: false, error: 'Dictionary file exceeds the 1 MB limit.' };
+        if (bytes.includes(0)) return { ok: false, error: 'Binary files are not supported. ' + formatHint };
+        raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } else if (typeof file.text === 'function') {
+        raw = await file.text();
+      } else if (typeof FileReader === 'function') {
+        raw = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error || new Error('Could not read file.'));
+          reader.readAsText(file, 'utf-8');
+        });
+      } else {
+        return { ok: false, error: 'Could not read the selected file.' };
+      }
+    } catch (_) {
+      return { ok: false, error: 'Could not read file as UTF-8 text. ' + formatHint };
+    }
+    if (raw.includes('\0')) {
+      return { ok: false, error: 'Binary files are not supported. ' + formatHint };
+    }
+    return { ok: true, name, format, text: raw };
+  };
+
+  const handleDictImportFile = async file => {
+    if (!D) return;
+    const readRes = await readDictImportFile(file);
+    if (!readRes.ok) {
+      updateDictNotice(null, readRes.error, true);
+      announceDictStatus(readRes.error);
+      return;
+    }
+    const res = D.importRules(readRes.text, readRes.format);
+    if (!res.ok) {
+      updateDictNotice(res, res.error || 'Could not import dictionary file.', true);
+      announceDictStatus(res.error || 'Could not import dictionary file.');
+      return;
+    }
+    stopDictPreview();
+    cancelClearDictConfirm(false);
+    cancelBackgroundSynth();
+    syncVoicePronunciations();
+    const parts = [`${res.added} added`, `${res.updated} updated`];
+    if (res.skipped > 0) parts.push(`${res.skipped} skipped`);
+    const summary = `Imported ${readRes.name}: ${parts.join(', ')}.`;
+    renderDictionary(res.rules, res, summary, false);
+    announceDictStatus(summary);
+  };
+
+  const exportDictionary = format => {
+    if (dictExportMenu) dictExportMenu.open = false;
+    if (!D || !dictRules.length) {
+      const msg = 'Add at least one rule before exporting.';
+      updateDictNotice(null, msg, false);
+      announceDictStatus(msg);
+      return;
+    }
+    const isJson = format === 'json';
+    const content = isJson ? D.exportJson() : D.exportTxt();
+    const filename = isJson ? 'sakhiya-dictionary.json' : 'sakhiya-dictionary.txt';
+    const mime = isJson ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8';
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    triggerDownload(url, filename);
+    setTimeout(() => {
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 20000);
+    const count = dictRules.length;
+    const msg = `Exported ${count} ${count === 1 ? 'rule' : 'rules'} to ${filename}.`;
+    updateDictNotice(D.getMode(), msg, false);
+    announceDictStatus(msg);
+  };
+
+  if (dictImportBtn && dictImportInput && D) {
+    dictImportBtn.onclick = () => dictImportInput.click();
+    dictImportInput.addEventListener('change', async () => {
+      const file = dictImportInput.files && dictImportInput.files[0];
+      dictImportInput.value = '';
+      if (!file) return;
+      await handleDictImportFile(file);
+    });
+  }
+  if (dictExportJsonBtn) {
+    dictExportJsonBtn.onclick = () => exportDictionary('json');
+  }
+  if (dictExportTxtBtn) {
+    dictExportTxtBtn.onclick = () => exportDictionary('txt');
+  }
+  if (dictExportMenu) {
+    document.addEventListener('click', e => {
+      if (!dictExportMenu.contains(e.target)) dictExportMenu.open = false;
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && dictExportMenu.open) {
+        dictExportMenu.open = false;
+        const summary = dictExportMenu.querySelector('summary');
+        if (summary) summary.focus();
+      }
+    });
+  }
 
   if (dictForm && D) {
     dictForm.onsubmit = e => {
       e.preventDefault();
       const wasEditing = !!editingRuleId;
       const existing = editingRuleId ? dictRules.find(r => r.id === editingRuleId) : null;
+      if (wasEditing && existing && dictPreviewRuleId === existing.id) stopDictPreview();
       const res = D.save({
         id: editingRuleId || undefined,
         from: dictFrom ? dictFrom.value : '',
@@ -609,6 +877,7 @@
   if (confirmClearDictBtn && D) {
     confirmClearDictBtn.onclick = () => {
       const clearedCount = dictRules.length;
+      stopDictPreview();
       cancelClearDictConfirm(false);
       resetDictForm();
       const res = D.clear();
@@ -687,12 +956,14 @@
         historyAudio.pause();
         syncHistoryPlayStates();
       } else {
+        stopDictPreview();
         stopPreviewPlayback();
         stopStudioPlayback();
         historyAudio.play().then(syncHistoryPlayStates).catch(() => {});
       }
       return;
     }
+    stopDictPreview();
     stopPreviewPlayback();
     stopStudioPlayback();
     stopHistoryPlayback();
@@ -877,6 +1148,7 @@
   }
 
   window.addEventListener('pagehide', () => {
+    stopDictPreview();
     stopPreviewPlayback();
     stopHistoryPlayback();
     revokeAllTakeUrls();
@@ -944,6 +1216,7 @@
     if (!activePb) return;
     if (activePb.playing) activePb.pause();
     else {
+      stopDictPreview();
       stopPreviewPlayback();
       stopHistoryPlayback();
       if (activePb.paused) activePb.resume();
@@ -952,6 +1225,7 @@
   };
   replayBtn.onclick = () => {
     if (activePb) {
+      stopDictPreview();
       stopPreviewPlayback();
       stopHistoryPlayback();
       activePb.replay();
@@ -1095,6 +1369,7 @@
 
   go.onclick = async () => {
     const forceFull = typeof consumeForceFull === 'function' ? consumeForceFull() : false;
+    stopDictPreview();
     stopPreviewPlayback();
     stopHistoryPlayback();
     // Stop silences playback immediately while letting background synthesis finish.
