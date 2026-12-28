@@ -18,6 +18,12 @@ function loadHistoryModule() {
     Set,
     Promise,
     Error,
+    ArrayBuffer,
+    DataView,
+    Uint8Array,
+    Int16Array,
+    Uint32Array,
+    TextEncoder,
     Blob: typeof Blob !== 'undefined' ? Blob : class { constructor(parts) { this.size = parts.reduce((n, p) => n + p.length, 0); } },
   });
   ctx.window = ctx;
@@ -127,6 +133,10 @@ const H = loadHistoryModule();
   assert.equal(H.makeFilename('sakhiya-2-lite', d), 'sakhiya-2-lite-20261224-090507.wav');
   assert.equal(H.makeFilename('v2b', d), 'sakhiya-v2b-20261224-090507.wav');
   assert.equal(H.makeFilename('', d), 'sakhiya-voice-20261224-090507.wav');
+  assert.equal(H.makeFilename('sakhiya-laya', d, 'mp3'), 'sakhiya-laya-20261224-090507.mp3');
+  assert.equal(H.makeFilename('sakhiya-laya', d, '.Opus'), 'sakhiya-laya-20261224-090507.opus');
+  assert.equal(H.makeFilename('history', d, 'zip'), 'sakhiya-history-20261224-090507.zip');
+  assert.equal(H.makeFilename('sakhiya-laya', d, ''), 'sakhiya-laya-20261224-090507.wav');
   assert.equal(H.makeSnippet('  नमस्ते   सखिया  ', 40), 'नमस्ते सखिया');
   assert.equal(H.makeSnippet('a'.repeat(20), 10), 'a'.repeat(9) + '…');
   assert.equal(H.formatBytes(0), '0 B');
@@ -251,7 +261,140 @@ const H = loadHistoryModule();
   assert.equal(qRes.items.length, 1);
 }
 
-// 5. Contract checks on docs/app.js, docs/studio.js, and docs/index.html
+// 5. WAV PCM16 parser tests (valid, extra/padded chunks, and malformed inputs)
+{
+  function makeWavBytes(samples, { sampleRate = 22050, audioFormat = 1, channels = 1, bitsPerSample = 16, extraChunk = null } = {}) {
+    const dataSize = samples.length * 2;
+    const extraBytes = extraChunk ? (8 + extraChunk.data.length + (extraChunk.data.length & 1)) : 0;
+    const totalLen = 12 + 24 + extraBytes + 8 + dataSize;
+    const buf = new ArrayBuffer(totalLen);
+    const view = new DataView(buf);
+    const u8 = new Uint8Array(buf);
+    const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) u8[off + i] = s.charCodeAt(i); };
+
+    writeStr(0, 'RIFF');
+    view.setUint32(4, totalLen - 8, true);
+    writeStr(8, 'WAVE');
+    let off = 12;
+
+    writeStr(off, 'fmt ');
+    view.setUint32(off + 4, 16, true);
+    view.setUint16(off + 8, audioFormat, true);
+    view.setUint16(off + 10, channels, true);
+    view.setUint32(off + 12, sampleRate, true);
+    view.setUint32(off + 16, sampleRate * channels * (bitsPerSample / 8), true);
+    view.setUint16(off + 20, channels * (bitsPerSample / 8), true);
+    view.setUint16(off + 22, bitsPerSample, true);
+    off += 24;
+
+    if (extraChunk) {
+      writeStr(off, extraChunk.id);
+      view.setUint32(off + 4, extraChunk.data.length, true);
+      u8.set(extraChunk.data, off + 8);
+      off += 8 + extraChunk.data.length + (extraChunk.data.length & 1);
+    }
+
+    writeStr(off, 'data');
+    view.setUint32(off + 4, dataSize, true);
+    off += 8;
+    for (let i = 0; i < samples.length; i++) {
+      view.setInt16(off + i * 2, samples[i], true);
+    }
+    return u8;
+  }
+
+  const samples = [0, 1234, -5678, 32767, -32768, 42];
+  const validWav = new Blob([makeWavBytes(samples, { sampleRate: 24000 })], { type: 'audio/wav' });
+  const parsed = await H.parseWavPcm16(validWav);
+  assert.equal(parsed.sampleRate, 24000);
+  assert.deepEqual(Array.from(parsed.pcm16), samples);
+
+  // Odd-sized JUNK chunk before data chunk must respect RIFF word-alignment padding.
+  const paddedWav = new Blob([
+    makeWavBytes(samples, { sampleRate: 22050, extraChunk: { id: 'JUNK', data: new Uint8Array([1, 2, 3]) } })
+  ], { type: 'audio/wav' });
+  const parsedPadded = await H.parseWavPcm16(paddedWav);
+  assert.equal(parsedPadded.sampleRate, 22050);
+  assert.deepEqual(Array.from(parsedPadded.pcm16), samples);
+
+  // Malformed inputs must reject cleanly.
+  await assert.rejects(() => H.parseWavPcm16(new Blob([new Uint8Array(10)])), /too short/i);
+  const badHeader = makeWavBytes(samples);
+  badHeader[0] = 0x58; // 'X'IFF
+  await assert.rejects(() => H.parseWavPcm16(new Blob([badHeader])), /RIFF\/WAVE/i);
+  await assert.rejects(() => H.parseWavPcm16(new Blob([makeWavBytes(samples, { audioFormat: 3 })])), /format/i);
+  await assert.rejects(() => H.parseWavPcm16(new Blob([makeWavBytes(samples, { channels: 2 })])), /channel/i);
+  await assert.rejects(() => H.parseWavPcm16(new Blob([makeWavBytes(samples, { bitsPerSample: 8 })])), /bit depth/i);
+  const truncated = makeWavBytes(samples).slice(0, 48);
+  await assert.rejects(() => H.parseWavPcm16(new Blob([truncated])), /truncated/i);
+}
+
+// 6. PKZIP STORE archive builder and CRC-32 tests
+{
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  assert.equal(H.crc32(enc.encode('123456789')), 0xcbf43926, 'CRC-32 must match IEEE 802.3 standard vector');
+
+  const payload1 = enc.encode('hello wav payload');
+  const payload2 = new Uint8Array([0xff, 0xfb, 0x90, 0x00, 1, 2, 3, 4]);
+  const zipBlob = await H.buildZipBlob([
+    { name: 'sakhiya-laya-20261224-090507.wav', data: new Blob([payload1], { type: 'audio/wav' }), lastModified: Date.UTC(2026, 11, 24, 9, 5, 7) },
+    { name: 'सखिया-take-2.mp3', data: payload2, lastModified: Date.UTC(2026, 11, 24, 9, 6, 0) },
+  ]);
+  assert.equal(zipBlob.type, 'application/zip');
+
+  const zipBytes = new Uint8Array(await zipBlob.arrayBuffer());
+  const dv = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
+
+  // Locate and verify EOCD (22 bytes at end with no comment).
+  const eocdOff = zipBytes.byteLength - 22;
+  assert.equal(dv.getUint32(eocdOff, true), 0x06054b50, 'EOCD signature must match');
+  assert.equal(dv.getUint16(eocdOff + 8, true), 2, 'Disk entry count must be 2');
+  assert.equal(dv.getUint16(eocdOff + 10, true), 2, 'Total entry count must be 2');
+  const cdSize = dv.getUint32(eocdOff + 12, true);
+  const cdOff = dv.getUint32(eocdOff + 16, true);
+  assert.equal(cdOff + cdSize, eocdOff, 'Central directory must end right at EOCD');
+
+  // Walk central directory and verify corresponding local headers and payloads.
+  const expected = [
+    { name: 'sakhiya-laya-20261224-090507.wav', bytes: payload1 },
+    { name: 'सखिया-take-2.mp3', bytes: payload2 },
+  ];
+  let cursor = cdOff;
+  for (const exp of expected) {
+    assert.equal(dv.getUint32(cursor, true), 0x02014b50, 'Central directory signature must match');
+    assert.equal(dv.getUint16(cursor + 8, true), 0x0800, 'UTF-8 flag bit 11 must be set');
+    assert.equal(dv.getUint16(cursor + 10, true), 0, 'Compression method must be STORE (0)');
+    const expCrc = H.crc32(exp.bytes);
+    assert.equal(dv.getUint32(cursor + 16, true), expCrc, 'Central directory CRC-32 must match');
+    assert.equal(dv.getUint32(cursor + 20, true), exp.bytes.length, 'Compressed size must match');
+    assert.equal(dv.getUint32(cursor + 24, true), exp.bytes.length, 'Uncompressed size must match');
+    const nameLen = dv.getUint16(cursor + 28, true);
+    const localOff = dv.getUint32(cursor + 42, true);
+    const cdName = dec.decode(zipBytes.subarray(cursor + 46, cursor + 46 + nameLen));
+    assert.equal(cdName, exp.name);
+    cursor += 46 + nameLen;
+
+    // Verify local file header at localOff.
+    assert.equal(dv.getUint32(localOff, true), 0x04034b50, 'Local file header signature must match');
+    assert.equal(dv.getUint16(localOff + 6, true), 0x0800, 'Local UTF-8 flag must be set');
+    assert.equal(dv.getUint16(localOff + 8, true), 0, 'Local compression method must be STORE (0)');
+    assert.equal(dv.getUint32(localOff + 14, true), expCrc, 'Local CRC-32 must match');
+    const localNameLen = dv.getUint16(localOff + 26, true);
+    const localName = dec.decode(zipBytes.subarray(localOff + 30, localOff + 30 + localNameLen));
+    assert.equal(localName, exp.name);
+    const dataStart = localOff + 30 + localNameLen;
+    const actualData = zipBytes.subarray(dataStart, dataStart + exp.bytes.length);
+    assert.deepEqual(Array.from(actualData), Array.from(exp.bytes));
+  }
+  assert.equal(cursor, eocdOff);
+
+  // Empty ZIP archive is still a valid 22-byte EOCD record.
+  const emptyZip = await H.buildZipBlob([]);
+  assert.equal(emptyZip.size, 22);
+}
+
+// 7. Contract checks on docs/app.js, docs/studio.js, and docs/index.html
 {
   const appJs = source('app.js');
   const studioJs = source('studio.js');
@@ -264,11 +407,17 @@ const H = loadHistoryModule();
   assert.ok(/id="tabSettings"[^>]*tabindex="0"/.test(indexHtml), 'docs/index.html must set tabindex="0" on #tabSettings');
   assert.ok(/id="tabHistory"[^>]*tabindex="-1"/.test(indexHtml), 'docs/index.html must set tabindex="-1" on #tabHistory');
   assert.ok(indexHtml.includes('id="historyPanel"'), 'docs/index.html must include History panel');
+  assert.ok(indexHtml.includes('id="historyExportFmt"'), 'docs/index.html must include #historyExportFmt selector');
+  assert.ok(/id="historyExportFmt"[\s\S]*?<option value="wav">[\s\S]*?<option value="mp3">[\s\S]*?<option value="opus">/.test(indexHtml), 'docs/index.html must include WAV, MP3, and Opus options in #historyExportFmt');
+  assert.ok(indexHtml.includes('id="downloadHistoryZip"'), 'docs/index.html must include #downloadHistoryZip button');
   assert.ok(!/<div[^>]*id="historyList"[^>]*aria-live=/.test(indexHtml), 'docs/index.html must not set aria-live on #historyList');
   assert.ok(indexHtml.includes('id="historyStatus"'), 'docs/index.html must include dedicated #historyStatus live region');
   assert.ok(indexHtml.includes('id="clearHistory"'), 'docs/index.html must include Clear history button');
   assert.ok(indexHtml.includes('id="confirmClearHistory"') && indexHtml.includes('id="cancelClearHistory"'), 'docs/index.html must include inline clear confirmation buttons');
   assert.ok(studioJs.includes("setSidebarTab('settings')"), 'docs/studio.js must initialize sidebar tab state at startup');
+  assert.ok(studioJs.includes('historyExportFmt') && studioJs.includes('downloadHistoryZip'), 'docs/studio.js must wire #historyExportFmt and #downloadHistoryZip');
+  assert.ok(studioJs.includes('parseWavPcm16') && studioJs.includes('encodeAudio') && studioJs.includes('buildZipBlob'), 'docs/studio.js must use parseWavPcm16, Sakhiya.encodeAudio, and buildZipBlob');
+  assert.ok(studioJs.includes('takeEncodedUrls'), 'docs/studio.js must cache and revoke encoded take object URLs');
   assert.ok(
     indexHtml.indexOf('history.js') < indexHtml.indexOf('app.js') &&
       indexHtml.indexOf('app.js') < indexHtml.indexOf('studio.js'),
@@ -276,4 +425,4 @@ const H = loadHistoryModule();
   );
 }
 
-console.log('PASS: Studio IndexedDB history, eviction, fallback, and descriptive WAV filename tests succeeded.');
+console.log('PASS: Studio IndexedDB history, eviction, fallback, WAV/MP3/Opus/ZIP export, and filename tests succeeded.');

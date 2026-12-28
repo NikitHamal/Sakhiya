@@ -25,6 +25,8 @@
   const clearDictConfirm = $('#clearDictConfirm'), clearDictPrompt = $('#clearDictPrompt');
   const confirmClearDictBtn = $('#confirmClearDict'), cancelClearDictBtn = $('#cancelClearDict');
   const historyCount = $('#historyCount'), historyNotice = $('#historyNotice'), historyStatus = $('#historyStatus');
+  const historyToolbar = $('#historyToolbar'), historyExportFmt = $('#historyExportFmt');
+  const downloadHistoryZipBtn = $('#downloadHistoryZip'), downloadHistoryZipLbl = $('#downloadHistoryZipLbl');
   const historyList = $('#historyList'), historyUsage = $('#historyUsage'), clearHistoryBtn = $('#clearHistory');
   const clearHistoryConfirm = $('#clearHistoryConfirm'), clearHistoryPrompt = $('#clearHistoryPrompt');
   const confirmClearHistoryBtn = $('#confirmClearHistory'), cancelClearHistoryBtn = $('#cancelClearHistory');
@@ -42,10 +44,18 @@
   let historyAudio = null;
   let playingTakeId = null;
   let confirmingClear = false;
+  let historyGen = 0;
+  let historyExportNotice = '';
+  let zipExporting = false;
+  let zipProgressText = '';
   const takeUrls = new Map();
+  const takeEncodedUrls = new Map();
+  const transientExportUrls = new Set();
+  const selectedTakeIds = new Set();
+  const encodingTakeIds = new Set();
 
   const fmtLabel = fmt => String(fmt || 'wav').toUpperCase();
-  const selectedFormat = () => (exportFmt && exportFmt.value ? exportFmt.value : 'wav').toLowerCase();
+  const selectedFormat = () => ((exportFmt && exportFmt.value) || (historyExportFmt && historyExportFmt.value) || 'wav').toLowerCase();
   const setExportUrl = (key, url) => {
     const prev = exportUrls.get(key);
     if (prev && prev !== url) URL.revokeObjectURL(prev);
@@ -57,10 +67,12 @@
   };
 
   // Mark Opus option if WebCodecs AudioEncoder is unavailable (still falls back to WAV if chosen).
-  if (exportFmt && window.Sakhiya && typeof Sakhiya.supportedExportFormats === 'function') {
+  if (window.Sakhiya && typeof Sakhiya.supportedExportFormats === 'function') {
     const sup = Sakhiya.supportedExportFormats();
-    const opusOpt = exportFmt.querySelector('option[value="opus"]');
-    if (opusOpt && !sup.opus) opusOpt.textContent = 'Opus (saves WAV here)';
+    for (const sel of [exportFmt, historyExportFmt]) {
+      const opusOpt = sel && typeof sel.querySelector === 'function' ? sel.querySelector('option[value="opus"]') : null;
+      if (opusOpt && !sup.opus) opusOpt.textContent = 'Opus (saves WAV here)';
+    }
   }
 
   const fmtClock = sec => {
@@ -79,12 +91,21 @@
   };
   const fmtStorage = bytes => (H && typeof H.formatBytes === 'function' ? H.formatBytes(bytes) : fmtBytes(bytes));
   const buildFilename = (modelId, ts, ext = 'wav') => {
+    const cleanExt = String(ext || 'wav').toLowerCase().replace(/^\.+/, '').replace(/[^a-z0-9]/g, '') || 'wav';
+    if (H && typeof H.makeFilename === 'function') return H.makeFilename(modelId, ts, cleanExt);
     let base;
-    if (H && typeof H.makeFilename === 'function') base = H.makeFilename(modelId, ts);
-    else if (typeof makeWavFilename === 'function') base = makeWavFilename(modelId, ts);
+    if (typeof makeWavFilename === 'function') base = makeWavFilename(modelId, ts);
     else base = 'sakhiya-voice.wav';
-    const cleanExt = String(ext || 'wav').toLowerCase().replace(/[^a-z0-9]/g, '') || 'wav';
     return cleanExt === 'wav' ? base : base.replace(/\.wav$/i, '.' + cleanExt);
+  };
+  const takeFilename = (take, ext = 'wav') => {
+    const cleanExt = String(ext || 'wav').toLowerCase().replace(/^\.+/, '').replace(/[^a-z0-9]/g, '') || 'wav';
+    if (take && take.filename) {
+      return cleanExt === 'wav'
+        ? take.filename
+        : (/\.[^./]+$/.test(take.filename) ? take.filename.replace(/\.[^./]+$/, '.' + cleanExt) : take.filename + '.' + cleanExt);
+    }
+    return buildFilename(take && take.modelId, take && take.createdAt, cleanExt);
   };
   const setScrubTracks = (playPct, bufPct) => {
     const p = Math.max(0, Math.min(100, playPct));
@@ -173,18 +194,51 @@
       URL.revokeObjectURL(u);
       takeUrls.delete(id);
     }
+    const encMap = takeEncodedUrls.get(id);
+    if (encMap) {
+      for (const entry of encMap.values()) {
+        if (entry && entry.url) URL.revokeObjectURL(entry.url);
+      }
+      takeEncodedUrls.delete(id);
+    }
   };
   const revokeAllTakeUrls = () => {
     for (const u of takeUrls.values()) URL.revokeObjectURL(u);
     takeUrls.clear();
+    for (const encMap of takeEncodedUrls.values()) {
+      for (const entry of encMap.values()) {
+        if (entry && entry.url) URL.revokeObjectURL(entry.url);
+      }
+    }
+    takeEncodedUrls.clear();
+    for (const u of transientExportUrls) URL.revokeObjectURL(u);
+    transientExportUrls.clear();
+  };
+  const getTakeBlob = take => {
+    if (!take || !take.blob) return null;
+    return take.blob instanceof Blob ? take.blob : new Blob([take.blob], { type: 'audio/wav' });
   };
   const getTakeUrl = take => {
-    if (!take || !take.blob) return null;
+    const blob = getTakeBlob(take);
+    if (!blob) return null;
     if (takeUrls.has(take.id)) return takeUrls.get(take.id);
-    const blob = take.blob instanceof Blob ? take.blob : new Blob([take.blob], { type: 'audio/wav' });
     const u = URL.createObjectURL(blob);
     takeUrls.set(take.id, u);
     return u;
+  };
+  const getCachedEncodedTake = (takeId, fmt) => {
+    const encMap = takeEncodedUrls.get(takeId);
+    return encMap ? encMap.get(fmt) || null : null;
+  };
+  const setCachedEncodedTake = (takeId, fmt, entry) => {
+    let encMap = takeEncodedUrls.get(takeId);
+    if (!encMap) {
+      encMap = new Map();
+      takeEncodedUrls.set(takeId, encMap);
+    }
+    const prev = encMap.get(fmt);
+    if (prev && prev.url && prev.url !== entry.url) URL.revokeObjectURL(prev.url);
+    encMap.set(fmt, entry);
   };
   const stopStudioPlayback = () => {
     if (activePb) {
@@ -637,13 +691,24 @@
   const updateHistoryNotice = modeInfo => {
     if (!historyNotice) return;
     const info = modeInfo || (H && typeof H.getMode === 'function' ? H.getMode() : null);
+    const parts = [];
     if (info && info.mode === 'memory' && info.fallbackReason) {
-      historyNotice.textContent = info.fallbackReason;
+      parts.push(info.fallbackReason);
+    }
+    if (historyExportNotice) {
+      parts.push(historyExportNotice);
+    }
+    if (parts.length) {
+      historyNotice.textContent = parts.join(' ');
       historyNotice.hidden = false;
     } else {
       historyNotice.textContent = '';
       historyNotice.hidden = true;
     }
+  };
+  const setHistoryExportNotice = message => {
+    historyExportNotice = String(message || '').trim();
+    updateHistoryNotice();
   };
 
   const restoreTake = take => {
@@ -731,15 +796,261 @@
     });
   };
 
-  const downloadTake = take => {
-    if (!take) return;
-    const u = getTakeUrl(take);
-    if (!u) return;
-    triggerDownload(u, take.filename || buildFilename(take.modelId, take.createdAt));
+  const syncHistoryExportUi = () => {
+    const fmt = selectedFormat();
+    const label = fmtLabel(fmt);
+    if (historyToolbar) {
+      historyToolbar.hidden = historyItems.length === 0;
+    }
+    if (historyExportFmt) {
+      if (historyExportFmt.value !== fmt) historyExportFmt.value = fmt;
+      historyExportFmt.disabled = zipExporting;
+    }
+    let selectedCount = 0;
+    for (const take of historyItems) {
+      if (selectedTakeIds.has(take.id)) selectedCount++;
+    }
+    if (downloadHistoryZipBtn) {
+      downloadHistoryZipBtn.disabled = zipExporting || selectedCount === 0;
+      if (zipExporting) {
+        downloadHistoryZipBtn.setAttribute('aria-busy', 'true');
+        if (downloadHistoryZipLbl) downloadHistoryZipLbl.textContent = zipProgressText || 'Exporting…';
+        downloadHistoryZipBtn.title = zipProgressText || `Exporting selected takes as ${label} ZIP…`;
+      } else {
+        downloadHistoryZipBtn.removeAttribute('aria-busy');
+        if (downloadHistoryZipLbl) {
+          downloadHistoryZipLbl.textContent = selectedCount > 0 ? `Download ZIP (${selectedCount})` : 'Download ZIP';
+        }
+        downloadHistoryZipBtn.title = selectedCount > 0
+          ? `Download ${selectedCount} selected ${selectedCount === 1 ? 'take' : 'takes'} as ${label} ZIP`
+          : 'Select takes to download as a ZIP archive';
+      }
+    }
+    if (historyList && typeof historyList.querySelectorAll === 'function') {
+      historyList.querySelectorAll('.history-item').forEach(card => {
+        const id = card.dataset.id;
+        const take = historyItems.find(x => x.id === id);
+        if (!take) return;
+        const isSelected = selectedTakeIds.has(id);
+        card.classList.toggle('is-selected', isSelected);
+        const check = typeof card.querySelector === 'function' ? card.querySelector('.history-check') : null;
+        if (check) {
+          check.checked = isSelected;
+          check.disabled = zipExporting;
+        }
+        const dlBtn = typeof card.querySelector === 'function' ? card.querySelector('[data-action="download"]') : null;
+        if (dlBtn) {
+          const isEncodingTake = encodingTakeIds.has(id);
+          const fname = takeFilename(take, fmt);
+          dlBtn.disabled = isEncodingTake || zipExporting;
+          if (isEncodingTake) {
+            dlBtn.setAttribute('aria-busy', 'true');
+            dlBtn.setAttribute('aria-label', `Encoding ${label} ${fname}`);
+            dlBtn.title = `Encoding ${label}…`;
+          } else {
+            dlBtn.removeAttribute('aria-busy');
+            dlBtn.setAttribute('aria-label', `Download ${label} ${fname}`);
+            dlBtn.title = `Download ${label} (${fname})`;
+          }
+        }
+      });
+    }
+  };
+
+  const encodeTakeBlob = async (take, fmt) => {
+    const rawBlob = getTakeBlob(take);
+    if (!rawBlob) return null;
+    if (fmt === 'wav') {
+      return { blob: rawBlob, format: 'wav', ext: 'wav', fallback: false, fallbackReason: null };
+    }
+    const cached = getCachedEncodedTake(take.id, fmt);
+    if (cached && cached.blob) {
+      return { blob: cached.blob, format: cached.format || fmt, ext: cached.ext || fmt, fallback: false, fallbackReason: null, cached: true };
+    }
+    if (!H || typeof H.parseWavPcm16 !== 'function' || !window.Sakhiya || typeof Sakhiya.encodeAudio !== 'function') {
+      return { blob: rawBlob, format: 'wav', ext: 'wav', fallback: true, fallbackReason: `${fmtLabel(fmt)} encoding is unavailable in this browser.` };
+    }
+    let parsed;
+    try {
+      parsed = await H.parseWavPcm16(rawBlob);
+    } catch (err) {
+      return { blob: rawBlob, format: 'wav', ext: 'wav', fallback: true, fallbackReason: 'Take audio could not be decoded for transcoding.', parseError: true };
+    }
+    try {
+      const res = await Sakhiya.encodeAudio(parsed.pcm16, parsed.sampleRate, fmt);
+      if (!res || !res.blob || res.fallback) {
+        return {
+          blob: rawBlob,
+          format: 'wav',
+          ext: 'wav',
+          fallback: true,
+          fallbackReason: (res && res.fallbackReason) || `${fmtLabel(fmt)} encoding is unavailable in this browser.`
+        };
+      }
+      return {
+        blob: res.blob,
+        format: res.format || fmt,
+        ext: res.ext || fmt,
+        fallback: false,
+        fallbackReason: null
+      };
+    } catch (err) {
+      return {
+        blob: rawBlob,
+        format: 'wav',
+        ext: 'wav',
+        fallback: true,
+        fallbackReason: String((err && err.message) || err)
+      };
+    }
+  };
+
+  const downloadTake = async take => {
+    if (!take || encodingTakeIds.has(take.id) || zipExporting) return;
+    const fmt = selectedFormat();
+    const label = fmtLabel(fmt);
+    if (fmt === 'wav') {
+      const u = getTakeUrl(take);
+      if (!u) return;
+      setHistoryExportNotice('');
+      const fname = takeFilename(take, 'wav');
+      triggerDownload(u, fname);
+      announceHistoryStatus(`Downloaded ${fname}.`);
+      return;
+    }
+    const cached = getCachedEncodedTake(take.id, fmt);
+    if (cached && cached.url) {
+      setHistoryExportNotice('');
+      const fname = takeFilename(take, cached.ext || fmt);
+      triggerDownload(cached.url, fname);
+      announceHistoryStatus(`Downloaded ${fname}.`);
+      return;
+    }
+    const gen = historyGen;
+    encodingTakeIds.add(take.id);
+    syncHistoryExportUi();
+    announceHistoryStatus(`Encoding ${label}…`);
+    try {
+      const res = await encodeTakeBlob(take, fmt);
+      if (gen !== historyGen || !historyItems.some(t => t.id === take.id)) return;
+      if (!res || !res.blob) return;
+      if (res.fallback) {
+        const notice = res.parseError
+          ? `Could not transcode take audio as ${label} — saved WAV instead.`
+          : `${label} encoding is unavailable in this browser — saved WAV instead.`;
+        setHistoryExportNotice(notice);
+        announceHistoryStatus(notice);
+        const u = getTakeUrl(take);
+        if (u) triggerDownload(u, takeFilename(take, 'wav'));
+        return;
+      }
+      const u = URL.createObjectURL(res.blob);
+      if (gen !== historyGen || !historyItems.some(t => t.id === take.id)) {
+        URL.revokeObjectURL(u);
+        return;
+      }
+      setCachedEncodedTake(take.id, fmt, { url: u, blob: res.blob, format: res.format, ext: res.ext });
+      setHistoryExportNotice('');
+      const fname = takeFilename(take, res.ext || fmt);
+      triggerDownload(u, fname);
+      announceHistoryStatus(`Downloaded ${fname}.`);
+    } finally {
+      encodingTakeIds.delete(take.id);
+      syncHistoryExportUi();
+    }
+  };
+
+  const uniqueZipName = (baseName, usedNames) => {
+    const key = baseName.toLowerCase();
+    if (!usedNames.has(key)) {
+      usedNames.add(key);
+      return baseName;
+    }
+    const dot = baseName.lastIndexOf('.');
+    const stem = dot > 0 ? baseName.slice(0, dot) : baseName;
+    const ext = dot > 0 ? baseName.slice(dot) : '';
+    let n = 2;
+    let candidate = `${stem}-${n}${ext}`;
+    while (usedNames.has(candidate.toLowerCase())) {
+      n++;
+      candidate = `${stem}-${n}${ext}`;
+    }
+    usedNames.add(candidate.toLowerCase());
+    return candidate;
+  };
+
+  const downloadHistoryZip = async () => {
+    if (zipExporting || !H || typeof H.buildZipBlob !== 'function') return;
+    const targets = historyItems.filter(t => selectedTakeIds.has(t.id));
+    if (!targets.length) return;
+    const fmt = selectedFormat();
+    const label = fmtLabel(fmt);
+    const gen = historyGen;
+    zipExporting = true;
+    zipProgressText = `Packing 1/${targets.length}…`;
+    setHistoryExportNotice('');
+    syncHistoryExportUi();
+    announceHistoryStatus(`Preparing ${targets.length} ${targets.length === 1 ? 'take' : 'takes'} as ${label} ZIP…`);
+    try {
+      const entries = [];
+      const usedNames = new Set();
+      let fallbackCount = 0;
+      for (let i = 0; i < targets.length; i++) {
+        const take = targets[i];
+        if (gen !== historyGen) return;
+        if (!historyItems.some(t => t.id === take.id)) continue;
+        zipProgressText = fmt === 'wav'
+          ? `Packing ${i + 1}/${targets.length}…`
+          : `Encoding ${i + 1}/${targets.length}…`;
+        syncHistoryExportUi();
+        const res = await encodeTakeBlob(take, fmt);
+        if (gen !== historyGen) return;
+        if (!historyItems.some(t => t.id === take.id)) continue;
+        if (!res || !res.blob) continue;
+        if (!res.fallback && fmt !== 'wav' && !res.cached) {
+          const cachedUrl = URL.createObjectURL(res.blob);
+          if (gen !== historyGen || !historyItems.some(t => t.id === take.id)) {
+            URL.revokeObjectURL(cachedUrl);
+            if (gen !== historyGen) return;
+            continue;
+          }
+          setCachedEncodedTake(take.id, fmt, { url: cachedUrl, blob: res.blob, format: res.format, ext: res.ext });
+        }
+        if (res.fallback) fallbackCount++;
+        const name = uniqueZipName(takeFilename(take, res.ext || fmt), usedNames);
+        entries.push({ name, data: res.blob, lastModified: take.createdAt });
+      }
+      if (gen !== historyGen || !entries.length) return;
+      const zipBlob = await H.buildZipBlob(entries);
+      if (gen !== historyGen) return;
+      const zipName = buildFilename('history', Date.now(), 'zip');
+      const zipUrl = URL.createObjectURL(zipBlob);
+      transientExportUrls.add(zipUrl);
+      triggerDownload(zipUrl, zipName);
+      setTimeout(() => {
+        if (transientExportUrls.delete(zipUrl)) URL.revokeObjectURL(zipUrl);
+      }, 10000);
+      if (fallbackCount > 0) {
+        const msg = `${label} encoding was unavailable for ${fallbackCount} ${fallbackCount === 1 ? 'take' : 'takes'} — saved WAV inside ${zipName}.`;
+        setHistoryExportNotice(msg);
+        announceHistoryStatus(msg);
+      } else {
+        setHistoryExportNotice('');
+        announceHistoryStatus(`Downloaded ${entries.length} ${entries.length === 1 ? 'take' : 'takes'} in ${zipName}.`);
+      }
+    } finally {
+      zipExporting = false;
+      zipProgressText = '';
+      syncHistoryExportUi();
+    }
   };
 
   const renderHistory = (items, modeInfo) => {
     historyItems = Array.isArray(items) ? items : [];
+    const validIds = new Set(historyItems.map(t => t.id));
+    for (const id of [...selectedTakeIds]) {
+      if (!validIds.has(id)) selectedTakeIds.delete(id);
+    }
     const totalBytes = historyItems.reduce((sum, t) => sum + (Number(t.bytes) || 0), 0);
     const count = historyItems.length;
 
@@ -761,28 +1072,49 @@
     }
     updateHistoryNotice(modeInfo);
 
-    if (!historyList) return;
+    if (!historyList) {
+      syncHistoryExportUi();
+      return;
+    }
     historyList.innerHTML = '';
     if (!count) {
       const empty = el('p', 'history-empty', 'Finished takes show up here and stay on this device.');
       historyList.appendChild(empty);
+      syncHistoryExportUi();
       return;
     }
 
+    const fmt = selectedFormat();
+    const label = fmtLabel(fmt);
+
     for (const take of historyItems) {
       const isPlaying = take.id === playingTakeId && historyAudio && !historyAudio.paused;
-      const card = el('article', 'history-item' + (isPlaying ? ' is-playing' : ''));
+      const isSelected = selectedTakeIds.has(take.id);
+      const card = el('article', 'history-item' + (isPlaying ? ' is-playing' : '') + (isSelected ? ' is-selected' : ''));
       card.dataset.id = take.id;
       const snippet = take.snippet || (H ? H.makeSnippet(take.text) : String(take.text || '').trim());
       card.dataset.snippet = snippet;
 
       const head = el('div', 'history-head');
+      const headMain = el('span', 'history-head-main');
+      const selectCheck = el('input', 'history-check');
+      selectCheck.type = 'checkbox';
+      selectCheck.checked = isSelected;
+      selectCheck.disabled = zipExporting;
+      selectCheck.setAttribute('aria-label', `Select take: ${snippet || (take.modelLabel || take.modelId)}`);
+      selectCheck.onchange = () => {
+        if (selectCheck.checked) selectedTakeIds.add(take.id);
+        else selectedTakeIds.delete(take.id);
+        card.classList.toggle('is-selected', selectCheck.checked);
+        syncHistoryExportUi();
+      };
       const modelEl = el('span', 'history-model');
       modelEl.textContent = take.modelLabel || take.modelId;
+      headMain.append(selectCheck, modelEl);
       const meta = el('span', 'history-meta');
       const metaParts = [fmtClock(take.duration), fmtStorage(take.bytes), fmtTimestamp(take.createdAt)].filter(Boolean);
       meta.textContent = metaParts.join(', ');
-      head.append(modelEl, meta);
+      head.append(headMain, meta);
 
       const snipEl = el('p', 'history-snippet');
       snipEl.textContent = snippet || '(empty text)';
@@ -811,9 +1143,17 @@
       const dlBtn = el('button', 'icon-btn xs');
       dlBtn.type = 'button';
       dlBtn.dataset.action = 'download';
-      const fname = take.filename || buildFilename(take.modelId, take.createdAt);
-      dlBtn.setAttribute('aria-label', `Download WAV ${fname}`);
-      dlBtn.title = `Download ${fname}`;
+      const fname = takeFilename(take, fmt);
+      const isEncodingTake = encodingTakeIds.has(take.id);
+      dlBtn.disabled = isEncodingTake || zipExporting;
+      if (isEncodingTake) {
+        dlBtn.setAttribute('aria-busy', 'true');
+        dlBtn.setAttribute('aria-label', `Encoding ${label} ${fname}`);
+        dlBtn.title = `Encoding ${label}…`;
+      } else {
+        dlBtn.setAttribute('aria-label', `Download ${label} ${fname}`);
+        dlBtn.title = `Download ${label} (${fname})`;
+      }
       dlBtn.innerHTML = '<span class="ms i-download" aria-hidden="true"></span>';
       dlBtn.onclick = () => downloadTake(take);
 
@@ -827,6 +1167,8 @@
         const deletedIndex = historyItems.findIndex(x => x.id === take.id);
         cancelClearConfirm(false);
         if (playingTakeId === take.id) stopHistoryPlayback();
+        selectedTakeIds.delete(take.id);
+        encodingTakeIds.delete(take.id);
         revokeTakeUrl(take.id);
         if (H) {
           const res = await H.remove(take.id);
@@ -843,7 +1185,21 @@
       card.append(head, snipEl, actions);
       historyList.appendChild(card);
     }
+    syncHistoryExportUi();
   };
+
+  if (historyExportFmt) {
+    historyExportFmt.onchange = () => {
+      if (exportFmt && exportFmt.value !== historyExportFmt.value) {
+        exportFmt.value = historyExportFmt.value;
+      }
+      syncExportControl();
+      syncHistoryExportUi();
+    };
+  }
+  if (downloadHistoryZipBtn) {
+    downloadHistoryZipBtn.onclick = () => downloadHistoryZip();
+  }
 
   if (clearHistoryBtn) {
     clearHistoryBtn.onclick = () => openClearConfirm();
@@ -854,6 +1210,10 @@
   if (confirmClearHistoryBtn) {
     confirmClearHistoryBtn.onclick = async () => {
       const clearedCount = historyItems.length;
+      historyGen++;
+      selectedTakeIds.clear();
+      encodingTakeIds.clear();
+      historyExportNotice = '';
       cancelClearConfirm(false);
       stopHistoryPlayback();
       revokeAllTakeUrls();
@@ -972,7 +1332,13 @@
   };
 
   if (exportFmt) {
-    exportFmt.onchange = () => syncExportControl();
+    exportFmt.onchange = () => {
+      if (historyExportFmt && historyExportFmt.value !== exportFmt.value) {
+        historyExportFmt.value = exportFmt.value;
+      }
+      syncExportControl();
+      syncHistoryExportUi();
+    };
   }
   dl.onclick = async () => {
     const pb = activePb;
@@ -1180,6 +1546,8 @@
               if (Array.isArray(res.evictedIds)) {
                 for (const id of res.evictedIds) {
                   if (playingTakeId === id) stopHistoryPlayback();
+                  selectedTakeIds.delete(id);
+                  encodingTakeIds.delete(id);
                   revokeTakeUrl(id);
                 }
               }
