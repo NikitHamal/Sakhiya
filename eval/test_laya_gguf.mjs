@@ -648,27 +648,199 @@ async function testWasmMasteringRoutingAndWorker() {
   assert.equal(jsClearCalls, 1, "Worker must fall back to JS clearSpeech when clear_speech_applied is false");
 }
 
+async function testWasmBinaryMetadataAndDeessGate() {
+  const wasmDir = path.join(DOCS, "wasm");
+  const wasmFiles = fs.readdirSync(wasmDir).filter((f) => /^sakhiya_laya_wasm.*\.wasm$/.test(f)).sort();
+  const expectedVariants = [
+    "sakhiya_laya_wasm.wasm",
+    "sakhiya_laya_wasm_mt.wasm",
+    "sakhiya_laya_wasm_mt_relaxed.wasm",
+    "sakhiya_laya_wasm_relaxed.wasm",
+  ];
+  for (const name of expectedVariants) {
+    assert.ok(wasmFiles.includes(name), `Missing expected Laya WASM binary: ${name}`);
+  }
+  const needle = Buffer.from("laya.final_chha", "utf-8");
+  for (const name of wasmFiles) {
+    const bin = fs.readFileSync(path.join(wasmDir, name));
+    assert.ok(bin.includes(needle), `${name} is missing GGUF metadata string "laya.final_chha" (stale WASM build)`);
+  }
+
+  // Benchmark _sl_master_audio(..., do_deess=1) on 10 s of 24 kHz audio (1 ms decimation baseline ~9 ms vs ~26.5 ms regression).
+  const sr = 24000;
+  const nSamples = sr * 10;
+  const plainFactory = createWasmFactory();
+  const sbBase = makeSandbox({ SakhiyaLayaWasm: () => plainFactory({ wasmBinary: WASM_BIN }) });
+  const baseSess = await sbBase.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"]);
+  const chunk = baseSess.synthesizeChunk({ tokens: NE_TOKENS, seed: 42 }).wav;
+  baseSess.dispose();
+  const audio10s = new Float32Array(nSamples);
+  for (let off = 0; off < nSamples; off += chunk.length) {
+    audio10s.set(chunk.subarray(0, Math.min(chunk.length, nSamples - off)), off);
+  }
+
+  const variants = [{ name: "sakhiya_laya_wasm", factory: plainFactory, bin: WASM_BIN }];
+  if (makeSandbox({ WebAssembly }).SakhiyaGGUF.hasRelaxedSimd()) {
+    const relaxedSrc = fs.readFileSync(path.join(wasmDir, "sakhiya_laya_wasm_relaxed.js"), "utf-8");
+    const relaxedBin = fs.readFileSync(path.join(wasmDir, "sakhiya_laya_wasm_relaxed.wasm"));
+    const relaxedFactory = new Function("require", "__dirname", "__filename", relaxedSrc + "\nreturn SakhiyaLayaWasm;")(
+      require, wasmDir, path.join(wasmDir, "sakhiya_laya_wasm_relaxed.js")
+    );
+    variants.push({ name: "sakhiya_laya_wasm_relaxed", factory: relaxedFactory, bin: relaxedBin });
+  }
+
+  for (const { name, factory, bin } of variants) {
+    const mod = await factory({ wasmBinary: bin });
+    const ptr = mod._malloc(nSamples * 4);
+    assert.ok(ptr !== 0, `${name}: _malloc failed for 10 s de-esser benchmark`);
+    try {
+      for (let w = 0; w < 2; w++) {
+        mod.HEAPF32.set(audio10s, ptr >> 2);
+        const rc = mod._sl_master_audio(ptr, nSamples, sr, 0, 0, 0, 0, 0, 0, 0, 1);
+        assert.equal(rc, 0, `${name}: warmup _sl_master_audio failed`);
+      }
+      const times = [];
+      for (let r = 0; r < 7; r++) {
+        mod.HEAPF32.set(audio10s, ptr >> 2);
+        const t0 = nodePerf.now();
+        const rc = mod._sl_master_audio(ptr, nSamples, sr, 0, 0, 0, 0, 0, 0, 0, 1);
+        const dt = nodePerf.now() - t0;
+        assert.equal(rc, 0, `${name}: _sl_master_audio failed`);
+        times.push(dt);
+      }
+      times.sort((a, b) => a - b);
+      const medianMs = times[Math.floor(times.length / 2)];
+      assert.ok(
+        medianMs < 15,
+        `${name}: 10 s 24 kHz _sl_master_audio(..., do_deess=1) median ${medianMs.toFixed(2)} ms exceeded 15 ms budget`
+      );
+    } finally {
+      mod._free(ptr);
+    }
+  }
+}
+
 async function testMtWasmFallbackAndOrtWorkerThreads() {
-  // 1. MT WASM selected inside an isolated Web Worker; falls back to ST when MT load fails
+  const makeMockMtModule = () => {
+    let threads = 1;
+    return {
+      HEAPU8: new Uint8Array(64),
+      _malloc: () => 8,
+      _free: () => {},
+      _sl_create_from_buffer: () => 1,
+      _sl_destroy: () => {},
+      _sl_set_threads: (_h, n) => { threads = n; },
+      _sl_get_threads: () => threads,
+    };
+  };
+
+  // 1a. Isolated worker with relaxed SIMD prefers sakhiya_laya_wasm_mt_relaxed and passes mainScriptUrlOrBlob
+  const loadedMtRelaxed = [];
+  const mtRelaxedOpts = [];
+  const sbMtRelaxed = makeSandbox({
+    crossOriginIsolated: true,
+    SharedArrayBuffer,
+    Atomics,
+    WebAssembly: { validate: () => true },
+    location: { href: "https://example.org/sakhiya-worker.js" },
+    URL,
+    navigator: { hardwareConcurrency: 8 },
+    importScripts(u) {
+      loadedMtRelaxed.push(String(u));
+      sbMtRelaxed.SakhiyaLayaWasm = async (opts) => {
+        mtRelaxedOpts.push(opts);
+        return makeMockMtModule();
+      };
+    },
+  });
+  const sessMtRelaxed = await sbMtRelaxed.SakhiyaGGUF.createLayaSession(new Uint8Array([1, 2, 3, 4]), "https://example.org/wasm/");
+  assert.deepEqual(loadedMtRelaxed, ["https://example.org/wasm/sakhiya_laya_wasm_mt_relaxed.js"]);
+  assert.equal(mtRelaxedOpts[0].mainScriptUrlOrBlob, "https://example.org/wasm/sakhiya_laya_wasm_mt_relaxed.js");
+  assert.equal(sessMtRelaxed.getThreads(), 4, "MT relaxed session must configure bounded worker thread count");
+  sessMtRelaxed.dispose();
+
+  // 1b. Isolated worker with relaxed SIMD falls back to sakhiya_laya_wasm_mt when _mt_relaxed fails
+  const loadedMtRelaxedFallback = [];
+  const mtFallbackOpts = [];
+  const sbMtRelaxedFb = makeSandbox({
+    crossOriginIsolated: true,
+    SharedArrayBuffer,
+    Atomics,
+    WebAssembly: { validate: () => true },
+    location: { href: "https://example.org/sakhiya-worker.js" },
+    URL,
+    console: { ...console, warn() {} },
+    navigator: { hardwareConcurrency: 8 },
+    importScripts(u) {
+      loadedMtRelaxedFallback.push(String(u));
+      if (String(u).includes("sakhiya_laya_wasm_mt_relaxed.js")) {
+        throw new Error("Simulated MT relaxed 404");
+      }
+      sbMtRelaxedFb.SakhiyaLayaWasm = async (opts) => {
+        mtFallbackOpts.push(opts);
+        return makeMockMtModule();
+      };
+    },
+  });
+  const sessMtFb = await sbMtRelaxedFb.SakhiyaGGUF.createLayaSession(new Uint8Array([1, 2, 3, 4]), "https://example.org/wasm/");
+  assert.deepEqual(loadedMtRelaxedFallback, [
+    "https://example.org/wasm/sakhiya_laya_wasm_mt_relaxed.js",
+    "https://example.org/wasm/sakhiya_laya_wasm_mt.js",
+  ]);
+  assert.equal(mtFallbackOpts[0].mainScriptUrlOrBlob, "https://example.org/wasm/sakhiya_laya_wasm_mt.js");
+  assert.equal(sessMtFb.getThreads(), 4, "Plain MT fallback must retain MT thread count");
+  sessMtFb.dispose();
+
+  // 1c. Isolated worker with relaxed SIMD falls back to ST when both MT variants fail
   const loadedMt = [];
   const sbMt = makeSandbox({
     crossOriginIsolated: true,
     SharedArrayBuffer,
     Atomics,
+    WebAssembly: { validate: () => true },
+    console: { ...console, warn() {} },
     navigator: { hardwareConcurrency: 8 },
     importScripts(u) {
       loadedMt.push(String(u));
-      if (String(u).includes("sakhiya_laya_wasm_mt.js")) {
+      if (String(u).includes("sakhiya_laya_wasm_mt")) {
         throw new Error("Simulated MT 404");
       }
       sbMt.SakhiyaLayaWasm = () => createWasmFactory()({ wasmBinary: WASM_BIN });
     },
   });
   const sessFallback = await sbMt.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"], "https://example.org/wasm/");
-  assert.ok(loadedMt.some((u) => u.includes("sakhiya_laya_wasm_mt.js")), "Isolated worker must attempt MT WASM first");
-  assert.ok(loadedMt.some((u) => /sakhiya_laya_wasm(_relaxed)?\.js/.test(u)), "Failed MT load must fall back to ST WASM");
+  assert.deepEqual(loadedMt, [
+    "https://example.org/wasm/sakhiya_laya_wasm_mt_relaxed.js",
+    "https://example.org/wasm/sakhiya_laya_wasm_mt.js",
+    "https://example.org/wasm/sakhiya_laya_wasm_relaxed.js",
+  ]);
   assert.equal(sessFallback.getThreads(), 1, "ST fallback must report 1 thread");
   sessFallback.dispose();
+
+  // 1d. Isolated worker WITHOUT relaxed SIMD skips _mt_relaxed and loads plain _mt (falling back to plain ST if _mt fails)
+  const loadedMtNoRelaxed = [];
+  const sbMtNoRelaxed = makeSandbox({
+    crossOriginIsolated: true,
+    SharedArrayBuffer,
+    Atomics,
+    WebAssembly: { validate: () => false },
+    console: { ...console, warn() {} },
+    navigator: { hardwareConcurrency: 8 },
+    importScripts(u) {
+      loadedMtNoRelaxed.push(String(u));
+      if (String(u).includes("sakhiya_laya_wasm_mt.js")) {
+        throw new Error("Simulated MT 404");
+      }
+      sbMtNoRelaxed.SakhiyaLayaWasm = () => createWasmFactory()({ wasmBinary: WASM_BIN });
+    },
+  });
+  const sessNoRelaxed = await sbMtNoRelaxed.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"], "https://example.org/wasm/");
+  assert.deepEqual(loadedMtNoRelaxed, [
+    "https://example.org/wasm/sakhiya_laya_wasm_mt.js",
+    "https://example.org/wasm/sakhiya_laya_wasm.js",
+  ]);
+  assert.equal(sessNoRelaxed.getThreads(), 1, "Plain ST fallback must report 1 thread");
+  sessNoRelaxed.dispose();
 
   // 2. Non-isolated worker skips MT WASM entirely
   const loadedSt = [];
@@ -676,6 +848,7 @@ async function testMtWasmFallbackAndOrtWorkerThreads() {
     crossOriginIsolated: false,
     SharedArrayBuffer,
     Atomics,
+    WebAssembly: { validate: () => true },
     navigator: { hardwareConcurrency: 8 },
     importScripts(u) {
       loadedSt.push(String(u));
@@ -683,7 +856,7 @@ async function testMtWasmFallbackAndOrtWorkerThreads() {
     },
   });
   const sessSt = await sbSt.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"], "https://example.org/wasm/");
-  assert.ok(!loadedSt.some((u) => u.includes("sakhiya_laya_wasm_mt.js")), "Non-isolated worker must not request MT WASM");
+  assert.ok(!loadedSt.some((u) => u.includes("sakhiya_laya_wasm_mt")), "Non-isolated worker must not request MT WASM");
   sessSt.dispose();
 
   // 3. Web Worker ORT numThreads uses Math.min(4, hardwareConcurrency) when isolated, 1 otherwise
@@ -985,7 +1158,8 @@ await testRelaxedBuildMatchesPlain();
 await testTtsJsGgufFirstAndOnnxFallback();
 await testMasterAudioValidationAndOom();
 await testMasterAudioParityAndRtfGate();
+await testWasmBinaryMetadataAndDeessGate();
 await testWasmMasteringRoutingAndWorker();
 await testMtWasmFallbackAndOrtWorkerThreads();
 await testVoiceSwitchAndMtPoolRegression();
-console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), routing, MT/ST fallback, ORT worker threads, voice-switch MT pool/heap regression, and 1-thread RTF gate tests succeeded.`);
+console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), binary metadata & 10s de-esser gate, routing, MT/relaxed/ST fallback, ORT worker threads, voice-switch MT pool/heap regression, and 1-thread RTF gate tests succeeded.`);
