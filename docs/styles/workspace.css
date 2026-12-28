@@ -33,7 +33,7 @@ main>section.on { animation:fade var(--slow-effects); }
 #msg { font-size:13px; color:var(--primary); }
 #msg:empty { display:none; }
 .lang-notice,.clear-notice { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 8px 8px 14px; border-radius:var(--lg); background:var(--tint); font-size:13px; }
-.lang-notice p,.clear-notice p { flex:1 1 220px; }
+.lang-notice p,.clear-notice p { flex:1 1 220px; min-width:0; overflow-wrap:anywhere; }
 .player { display:grid; gap:8px; padding:10px; border-radius:var(--lgi); background:var(--tint); animation:rise var(--default-spatial); }
 @keyframes rise { from { opacity:0; transform:translateY(12px); } }
 .player-row { display:flex; align-items:center; gap:8px; }

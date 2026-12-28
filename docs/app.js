@@ -8,6 +8,7 @@ const DRAFT_STORAGE_KEY = "sakhiya-studio-draft-v1";
 const DRAFT_SAVE_DEBOUNCE_MS = 200;
 const MAX_IMPORT_BYTES = 1024 * 1024;
 const ALLOWED_IMPORT_EXT_RE = /\.(txt|md|markdown)$/i;
+const MARKDOWN_IMPORT_EXT_RE = /\.(md|markdown)$/i;
 const IMPORT_UNSUPPORTED_MSG = "Only UTF-8 .txt and .md files up to 1 MB are supported.";
 const BREAK_TAG_RE = /<break\s+time\s*=\s*(?:"\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*"|'\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*')\s*\/>/gi;
 const stripBreakTags = s => String(s || "").replace(BREAK_TAG_RE, "");
@@ -789,8 +790,88 @@ async function download() {   // full-length WAV, rendered in the worker
   lab.textContent = old; delete a.dataset.busy;
 }
 
-function normalizeImportedText(raw) {
-  return String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+function stripMarkdownForSpeech(text) {
+  let out = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  out = out.replace(/^---[ \t]*\n(?:[\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/, "");
+  const rawLines = out.split("\n");
+  const proseLines = [];
+  let fenceChar = "", fenceLen = 0;
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    if (!fenceChar) {
+      const open = line.match(/^[ \t]{0,3}(`{3,}|~{3,})/);
+      if (open && !(open[1][0] === "`" && line.slice(open[0].length).includes("`"))) {
+        fenceChar = open[1][0];
+        fenceLen = open[1].length;
+        if (proseLines.length && proseLines[proseLines.length - 1] !== "") proseLines.push("");
+        continue;
+      }
+      proseLines.push(line);
+    } else {
+      const close = line.match(/^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/);
+      if (close && close[1][0] === fenceChar && close[1].length >= fenceLen) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+    }
+  }
+  out = proseLines.join("\n");
+  const breakTags = [];
+  out = out.replace(BREAK_TAG_RE, m => {
+    const idx = breakTags.length;
+    breakTags.push(m);
+    return `\uE000SB${idx}\uE001`;
+  });
+  out = out.replace(/^[ \t]{0,3}\[[^\]]+\]:[ \t]*\S+(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm, "");
+  out = out.split("\n").map(line => {
+    let s = line.replace(/^[ \t]{0,3}(?:>[ \t]?)+/, "");
+    if (/^[ \t]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|={3,}[ \t]*)$/.test(s)) {
+      return "";
+    }
+    if (/^[ \t]{0,3}#{1,6}[ \t]+/.test(s)) {
+      s = s.replace(/^[ \t]{0,3}#{1,6}[ \t]+/, "").replace(/[ \t]+#+[ \t]*$/, "");
+    } else {
+      s = s.replace(/^[ \t]*[-*+][ \t]+(?:\[[ xX]\][ \t]+)?/, "");
+      s = s.replace(/^[ \t]*\d+[.)][ \t]+/, "");
+    }
+    return s;
+  }).join("\n");
+  const linkTarget = "\\(\\s*(?:<[^>\\n]+>|(?:\\([^()\\n]*\\)|[^()\\s\\n])+)(?:\\s+(?:\"[^\"\\n]*\"|'[^'\\n]*'|\\([^)\\n]*\\)))?\\s*\\)";
+  out = out.replace(new RegExp("!\\[([^\\]]*)\\]" + linkTarget, "g"), (_, alt) => alt.trim());
+  out = out.replace(/!\[([^\]]*)\]\[[^\]]*\]/g, (_, alt) => alt.trim());
+  out = out.replace(new RegExp("\\[([^\\]]*)\\]" + linkTarget, "g"), (_, label) => label);
+  out = out.replace(/\[([^\]]+)\]\[[^\]]*\]/g, (_, label) => label);
+  out = out.replace(/<https?:\/\/[^>\s]+>/gi, "");
+  out = out.replace(/~~([^\n~](?:[^\n~]*[^\n~])?)~~/g, "$1");
+  for (let pass = 0; pass < 2; pass++) {
+    out = out.replace(/\*\*\*([^\n*\s](?:[^\n*]*[^\n*\s])?)\*\*\*/g, "$1");
+    out = out.replace(/(?<![\p{L}\p{M}\p{N}_])___([^\n_\s](?:[^\n_]*[^\n_\s])?)___(?![\p{L}\p{M}\p{N}_])/gu, "$1");
+    out = out.replace(/\*\*([^\n*\s](?:[^\n*]*[^\n*\s])?)\*\*/g, "$1");
+    out = out.replace(/(?<![\p{L}\p{M}\p{N}_])__([^\n_\s](?:[^\n_]*[^\n_\s])?)__(?![\p{L}\p{M}\p{N}_])/gu, "$1");
+    out = out.replace(/(?<!\*)\*([^\n*\s](?:[^\n*]*[^\n*\s])?)\*(?!\*)/g, "$1");
+    out = out.replace(/(?<![\p{L}\p{M}\p{N}_])_([^\n_\s](?:[^\n_]*[^\n_\s])?)_(?![\p{L}\p{M}\p{N}_])/gu, "$1");
+  }
+  out = out.replace(/(`+)([^`\n]+?)\1/g, (_, _ticks, code) =>
+    code.length >= 2 && code.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code) ? code.slice(1, -1) : code
+  );
+  out = out.replace(/\\([\\`*_{}[\]()#+\-.!~>])/g, "$1");
+  out = out
+    .split("\n")
+    .map(l => l.replace(/[ \t]{2,}/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (breakTags.length) {
+    out = out.replace(/\uE000SB(\d+)\uE001/g, (_, idx) => breakTags[Number(idx)] || "");
+  }
+  return out;
+}
+function normalizeImportedText(raw, fileName = "") {
+  const normalized = String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (MARKDOWN_IMPORT_EXT_RE.test(String(fileName || "").trim())) {
+    return stripMarkdownForSpeech(normalized);
+  }
+  return normalized;
 }
 function validateImportFile(file) {
   if (!file || typeof file !== "object") {
@@ -849,11 +930,31 @@ async function readImportFileText(file) {
   if (typeof TextEncoder === "function" && new TextEncoder().encode(raw).byteLength > MAX_IMPORT_BYTES) {
     return { ok: false, error: "File is too large. " + IMPORT_UNSUPPORTED_MSG };
   }
-  const text = normalizeImportedText(raw);
-  if (!text.trim()) {
+  const rawText = normalizeImportedText(raw);
+  if (!rawText.trim()) {
     return { ok: false, error: "The selected file is empty." };
   }
-  return { ok: true, name: check.name, text };
+  const isMarkdown = MARKDOWN_IMPORT_EXT_RE.test(check.name);
+  const text = isMarkdown ? normalizeImportedText(raw, check.name) : rawText;
+  if (!text.trim()) {
+    return {
+      ok: false,
+      error: `No speakable text found after cleaning Markdown in ${check.name}.`,
+      name: check.name,
+      text: "",
+      rawText,
+      isMarkdown: true,
+      emptyAfterStrip: true,
+    };
+  }
+  return {
+    ok: true,
+    name: check.name,
+    text,
+    rawText,
+    isMarkdown,
+    markdownCleaned: isMarkdown && text !== rawText,
+  };
 }
 function hasDraggedFiles(dt) {
   if (!dt) return false;
@@ -872,14 +973,21 @@ function init() {
   const examples = $('.examples');
   const clearNotice = $('#clearNotice');
   const clearNoticeText = $('#clearNoticeText');
+  const keepRawBtn = $('#keepRawImport');
   const undoClearBtn = $('#undoClear');
   let undoSnapshot = null;
-  const showClearBanner = (message = 'Text cleared.', canUndo = true) => {
+  let rawImportState = null;
+  const showClearBanner = (message = 'Text cleared.', canUndo = true, canKeepRaw = false) => {
     if (clearNoticeText) clearNoticeText.textContent = message;
+    if (keepRawBtn) keepRawBtn.hidden = !canKeepRaw;
     if (undoClearBtn) undoClearBtn.hidden = !canUndo;
     if (clearNotice) clearNotice.hidden = false;
   };
-  const hideClearBanner = () => { if (clearNotice) clearNotice.hidden = true; };
+  const hideClearBanner = () => {
+    rawImportState = null;
+    if (keepRawBtn) keepRawBtn.hidden = true;
+    if (clearNotice) clearNotice.hidden = true;
+  };
   const replaceText = text => {
     stopPlayback();
     examples.open = false;
@@ -1003,14 +1111,37 @@ function init() {
       flushDraftSave();
     };
   }
+  if (keepRawBtn) {
+    keepRawBtn.onclick = () => {
+      if (!rawImportState) return;
+      const { name, rawText, applyUndoOnRaw } = rawImportState;
+      rawImportState = null;
+      if (applyUndoOnRaw) {
+        const prev = ta.value;
+        undoSnapshot = prev.length > 0 ? prev : null;
+      }
+      const canUndo = undoSnapshot !== null;
+      const msg = $('#msg');
+      if (msg) msg.textContent = '';
+      replaceText(rawText);
+      flushDraftSave();
+      showClearBanner(`Kept raw Markdown from ${name}.`, canUndo, false);
+    };
+  }
   const importBtn = $('#importFile');
   const importInput = $('#importFileInput');
   const editorPane = typeof ta.closest === 'function' ? (ta.closest('.editor') || $('.editor')) : $('.editor');
   const importLocalFile = async file => {
+    rawImportState = null;
+    if (keepRawBtn) keepRawBtn.hidden = true;
     const res = await readImportFileText(file);
     if (!res.ok) {
       const msg = $('#msg');
       if (msg) msg.textContent = res.error;
+      if (res.emptyAfterStrip && res.rawText) {
+        rawImportState = { name: res.name, rawText: res.rawText, applyUndoOnRaw: true };
+        showClearBanner(`No speakable text in ${res.name} after cleaning Markdown.`, false, true);
+      }
       return false;
     }
     const prev = ta.value;
@@ -1018,7 +1149,12 @@ function init() {
     undoSnapshot = hasPrev ? prev : null;
     replaceText(res.text);
     flushDraftSave();
-    showClearBanner(`Imported ${res.name}.`, hasPrev);
+    if (res.markdownCleaned) {
+      rawImportState = { name: res.name, rawText: res.rawText, applyUndoOnRaw: false };
+      showClearBanner(`Imported ${res.name} (Markdown syntax cleaned).`, hasPrev, true);
+    } else {
+      showClearBanner(`Imported ${res.name}.`, hasPrev, false);
+    }
     return true;
   };
   if (importBtn && importInput) {
