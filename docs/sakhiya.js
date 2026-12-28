@@ -236,6 +236,95 @@
     return w.subarray(s, e);
   }
 
+  var CAPTION_FORMATS = {
+    srt: { format: "srt", ext: "srt", mimeType: "application/x-subrip;charset=utf-8" },
+    vtt: { format: "vtt", ext: "vtt", mimeType: "text/vtt;charset=utf-8" },
+    json: { format: "json", ext: "json", mimeType: "application/json;charset=utf-8" }
+  };
+
+  function formatCaptionTimestamp(seconds, sep) {
+    var totalMs = Math.max(0, Math.round((Number.isFinite(seconds) ? seconds : 0) * 1000));
+    var ms = totalMs % 1000;
+    var totalSec = Math.floor(totalMs / 1000);
+    var s = totalSec % 60;
+    var totalMin = Math.floor(totalSec / 60);
+    var m = totalMin % 60;
+    var h = Math.floor(totalMin / 60);
+    return (
+      String(h).padStart(2, "0") + ":" +
+      String(m).padStart(2, "0") + ":" +
+      String(s).padStart(2, "0") + sep +
+      String(ms).padStart(3, "0")
+    );
+  }
+
+  function normalizeCaptionSegments(segments) {
+    if (!Array.isArray(segments)) return [];
+    var out = [];
+    for (var i = 0; i < segments.length; i++) {
+      var seg = segments[i];
+      if (!seg || typeof seg !== "object") continue;
+      var startTime = Number.isFinite(seg.startTime) ? Math.max(0, seg.startTime) : 0;
+      var speechDuration = Number.isFinite(seg.speechDuration)
+        ? Math.max(0, seg.speechDuration)
+        : (Number.isFinite(seg.endTime)
+          ? Math.max(0, seg.endTime - startTime)
+          : (Number.isFinite(seg.duration) ? Math.max(0, seg.duration) : 0));
+      var pause = Number.isFinite(seg.pause)
+        ? Math.max(0, seg.pause)
+        : (Number.isFinite(seg.duration) ? Math.max(0, seg.duration - speechDuration) : 0);
+      var duration = Number.isFinite(seg.duration) ? Math.max(0, seg.duration) : (speechDuration + pause);
+      var endTime = Number.isFinite(seg.endTime) ? Math.max(startTime, seg.endTime) : (startTime + speechDuration);
+      out.push({
+        index: Number.isFinite(seg.index) ? seg.index : i,
+        text: typeof seg.text === "string" ? seg.text : "",
+        norm: typeof seg.norm === "string" ? seg.norm : undefined,
+        startTime: startTime,
+        endTime: endTime,
+        duration: duration,
+        speechDuration: speechDuration,
+        pause: pause
+      });
+    }
+    return out;
+  }
+
+  function formatCaptions(segments, format) {
+    var fmt = String(format || "vtt").toLowerCase();
+    if (!CAPTION_FORMATS[fmt]) {
+      throw new Error("Unsupported caption format: " + format);
+    }
+    var list = normalizeCaptionSegments(segments);
+    if (fmt === "json") {
+      var totalDuration = 0;
+      for (var j = 0; j < list.length; j++) {
+        var segEnd = Math.max(list[j].endTime, list[j].startTime + list[j].duration);
+        if (segEnd > totalDuration) totalDuration = segEnd;
+      }
+      return JSON.stringify({
+        version: 1,
+        duration: totalDuration,
+        segments: list
+      }, null, 2);
+    }
+    var sep = fmt === "srt" ? "," : ".";
+    var cues = [];
+    for (var i = 0; i < list.length; i++) {
+      var cueText = list[i].text.replace(/\r\n?/g, "\n").replace(/\n{2,}/g, "\n").trim();
+      if (!cueText) continue;
+      var ts = formatCaptionTimestamp(list[i].startTime, sep) + " --> " + formatCaptionTimestamp(list[i].endTime, sep);
+      if (fmt === "srt") {
+        cues.push((cues.length + 1) + "\n" + ts + "\n" + cueText);
+      } else {
+        cues.push(ts + "\n" + cueText);
+      }
+    }
+    if (fmt === "vtt") {
+      return cues.length ? "WEBVTT\n\n" + cues.join("\n\n") + "\n" : "WEBVTT\n";
+    }
+    return cues.length ? cues.join("\n\n") + "\n" : "";
+  }
+
   function floatToPcm16(samples, gap) {
     var n = samples.length, g = gap > 0 ? gap : 0, out = new Int16Array(n + g);
     for (var i = 0; i < n; i++) {
@@ -844,6 +933,29 @@
       sampleRate
     });
     const getWavBlob = () => wavFromParts(rendered.map(e => e.pcm16), totalSamples, sampleRate);
+    const getSegments = () => rendered.map(e => ({
+      index: e.index,
+      text: e.text,
+      norm: e.norm,
+      startTime: e.startTime,
+      endTime: e.endTime,
+      duration: e.duration,
+      speechDuration: e.speechDuration,
+      pause: e.pause
+    }));
+    const exportCaptions = format => {
+      const fmt = String(format || 'vtt').toLowerCase();
+      const meta = CAPTION_FORMATS[fmt];
+      if (!meta) throw new Error('Unsupported caption format: ' + format);
+      const captionText = formatCaptions(getSegments(), fmt);
+      return {
+        blob: new Blob([captionText], { type: meta.mimeType }),
+        text: captionText,
+        format: meta.format,
+        mimeType: meta.mimeType,
+        ext: meta.ext
+      };
+    };
     const pb = {
       done,
       ignored,
@@ -914,6 +1026,8 @@
         const data = getPcm16();
         return encodeAudio(data.pcm16, data.sampleRate, fmt, Object.assign({ base: voice.base }, exportOpts));
       },
+      exportCaptions,
+      get segments() { return getSegments(); },
       get playing() { return started && state === 'playing'; },
       get paused() { return state === 'paused'; },
       get currentTime() { return getCurrentTime(); },
@@ -946,14 +1060,21 @@
           bufferedChars += chunk.text.length;
           if (!samples.length && gap <= 0) continue;
           const pcm16 = floatToPcm16(samples, gap);
+          const speechDuration = samples.length / sr;
+          const pause = (gap > 0 ? gap : 0) / sr;
           const chunkDuration = pcm16.length / sr;
+          const startTime = bufferedDuration;
+          const endTime = startTime + speechDuration;
           const entry = {
             index: i,
             pcm16,
             sampleRate: sr,
             buffer: null,
-            startTime: bufferedDuration,
+            startTime,
+            endTime,
             duration: chunkDuration,
+            speechDuration,
+            pause,
             text: chunk.text,
             norm
           };
@@ -975,6 +1096,11 @@
               norm,
               pcm16,
               sampleRate: sr,
+              startTime,
+              endTime,
+              chunkDuration,
+              speechDuration,
+              pause,
               duration: bufferedDuration,
               bufferedDuration,
               estimatedDuration: getEstimatedDuration(),
@@ -1086,6 +1212,7 @@
     wavFromParts: wavFromParts,
     encodeAudio: encodeAudio,
     supportedExportFormats: supportedExportFormats,
+    formatCaptions: formatCaptions,
     /** Load a model. Options: model (an id from Sakhiya.models, default "sakhiya-laya"), base (folder that holds the runtime and models/),
      *  modelUrl (override), onStatus(stage: "runtime" | "model"). Resolves a Voice. */
     load: function (opts) {

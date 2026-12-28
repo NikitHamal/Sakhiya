@@ -177,6 +177,17 @@ export interface PlaybackStartEvent {
   latencyMs: number;
 }
 
+export interface PlaybackSegment {
+  index: number;
+  text: string;
+  norm?: string;
+  startTime: number;
+  endTime: number;
+  duration: number;
+  speechDuration: number;
+  pause: number;
+}
+
 export interface PlaybackChunkEvent {
   index: number;
   total: number;
@@ -185,7 +196,15 @@ export interface PlaybackChunkEvent {
   buffer: AudioBuffer;
   pcm16: Int16Array;
   sampleRate: number;
+  startTime: number;
+  endTime: number;
+  chunkDuration: number;
+  speechDuration: number;
+  pause: number;
   duration: number;
+  bufferedDuration: number;
+  estimatedDuration: number;
+  bufferingComplete: boolean;
 }
 
 export interface PlaybackEndEvent {
@@ -216,6 +235,16 @@ export interface AudioExportResult {
   fallback?: boolean;
 }
 
+export type CaptionExportFormat = "srt" | "vtt" | "json";
+
+export interface CaptionExportResult {
+  blob: Blob;
+  text: string;
+  format: CaptionExportFormat;
+  mimeType: string;
+  ext: CaptionExportFormat;
+}
+
 export interface Playback {
   readonly done: Promise<void>;
   /** Options you gave that this voice does not follow. */
@@ -233,6 +262,8 @@ export interface Playback {
   getPcm16(): { pcm16: Int16Array; sampleRate: number } | null;
   wavBlob(): Blob | null;
   exportAudio(format?: AudioExportFormat, options?: AudioExportOptions): Promise<AudioExportResult>;
+  exportCaptions(format?: CaptionExportFormat): CaptionExportResult;
+  readonly segments: PlaybackSegment[];
   readonly playing: boolean;
   readonly paused: boolean;
   readonly currentTime: number;
@@ -292,6 +323,7 @@ export interface SakhiyaSDK {
   wavFromParts(parts: BlobPart[], n: number, sr: number): Blob;
   encodeAudio(pcm16: Int16Array, sr: number, format?: AudioExportFormat, options?: AudioExportOptions): Promise<AudioExportResult>;
   supportedExportFormats(): AudioExportFormat[];
+  formatCaptions(segments: readonly PlaybackSegment[], format?: CaptionExportFormat): string;
   load(options?: LoadOptions): Promise<Voice>;
   warm(model?: ModelId | (string & {}), base?: string): void;
 }
@@ -309,6 +341,7 @@ export declare const wavBlob: SakhiyaSDK["wavBlob"];
 export declare const wavFromParts: SakhiyaSDK["wavFromParts"];
 export declare const encodeAudio: SakhiyaSDK["encodeAudio"];
 export declare const supportedExportFormats: SakhiyaSDK["supportedExportFormats"];
+export declare const formatCaptions: SakhiyaSDK["formatCaptions"];
 export declare const load: SakhiyaSDK["load"];
 export declare const warm: SakhiyaSDK["warm"];
 
