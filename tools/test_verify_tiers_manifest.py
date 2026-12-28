@@ -457,7 +457,37 @@ def main() -> int:
         f"Expected bilingual model diff without committed passing report to fail closed, got: {errs}"
     )
 
-    print("PASS: verify_tiers_manifest.py fail-closed accuracy, bilingual WER, and GGUF DSP gate tests succeeded.")
+    # 18. Optional UTMOS / DNSMOS naturalness gating: valid scores pass, below-floor fails, null stays valid
+    def _set_valid_nat(d: dict) -> None:
+        _, mod = _find_model(d, "sakhiya-laya-bi")
+        mod["metrics"]["utmos"] = 3.75
+        mod["metrics"]["dnsmos"] = 3.50
+
+    tmp = _make_temp_docs(_set_valid_nat)
+    try:
+        errs = verify(tmp / "docs")
+        assert not errs, f"Expected valid UTMOS/DNSMOS naturalness scores to pass, got: {errs}"
+    finally:
+        shutil.rmtree(tmp)
+
+    def _set_low_nat(d: dict) -> None:
+        _, mod = _find_model(d, "sakhiya-laya-bi")
+        mod["metrics"]["utmos"] = 2.1
+        mod["metrics"]["dnsmos"] = 1.9
+
+    tmp = _make_temp_docs(_set_low_nat)
+    try:
+        errs = verify(tmp / "docs")
+        assert any("sakhiya-laya-bi" in e and "utmos" in e for e in errs), (
+            f"Expected low UTMOS to fail naturalness floor, got: {errs}"
+        )
+        assert any("sakhiya-laya-bi" in e and "dnsmos" in e for e in errs), (
+            f"Expected low DNSMOS to fail naturalness floor, got: {errs}"
+        )
+    finally:
+        shutil.rmtree(tmp)
+
+    print("PASS: verify_tiers_manifest.py fail-closed accuracy, bilingual WER, naturalness, and GGUF DSP gate tests succeeded.")
     return 0
 
 

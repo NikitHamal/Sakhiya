@@ -171,8 +171,136 @@ export function createEnglishAsr({ parakeetDir = null, enAsrCmd = null } = {}) {
   return null;
 }
 
-export async function evaluateEnglishVoice(voice, engine, enAsr, prompts = ENGLISH_PROMPTS) {
+function parseNaturalnessOutput(raw, fallbackMetric = "utmos") {
+  const text = String(raw || "").trim();
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed === "number" && Number.isFinite(parsed)) {
+      return { [fallbackMetric]: parsed };
+    }
+    if (parsed && typeof parsed === "object") {
+      const out = {};
+      if (typeof parsed.utmos === "number" && Number.isFinite(parsed.utmos)) out.utmos = parsed.utmos;
+      if (typeof parsed.dnsmos === "number" && Number.isFinite(parsed.dnsmos)) out.dnsmos = parsed.dnsmos;
+      if (typeof parsed.mos === "number" && Number.isFinite(parsed.mos) && out[fallbackMetric] === undefined) {
+        out[fallbackMetric] = parsed.mos;
+      }
+      return out;
+    }
+  } catch {
+    const num = Number(text.split(/\s+/).pop());
+    if (Number.isFinite(num)) return { [fallbackMetric]: num };
+  }
+  return {};
+}
+
+export function aggregateNaturalness(samples) {
+  const utmosVals = [];
+  const dnsmosVals = [];
+  for (const s of samples || []) {
+    if (!s || typeof s !== "object") continue;
+    if (typeof s.utmos === "number" && Number.isFinite(s.utmos)) utmosVals.push(s.utmos);
+    if (typeof s.dnsmos === "number" && Number.isFinite(s.dnsmos)) dnsmosVals.push(s.dnsmos);
+  }
+  if (!utmosVals.length && !dnsmosVals.length) return null;
+  const mean = (arr) => Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(4));
+  const summary = { n_scored: Math.max(utmosVals.length, dnsmosVals.length) };
+  if (utmosVals.length) summary.utmos = mean(utmosVals);
+  if (dnsmosVals.length) summary.dnsmos = mean(dnsmosVals);
+  return summary;
+}
+
+function makeCmdNaturalnessRunner(cmdStr, fallbackMetric) {
+  const parts = cmdStr.trim().split(/\s+/);
+  const bin = parts[0];
+  const baseArgs = parts.slice(1);
+  return (tmpWav, promptMeta = {}) => {
+    const out = execFileSync(bin, [...baseArgs, tmpWav], {
+      encoding: "utf-8",
+      env: { ...process.env, SAKHIYA_PROMPT_ID: promptMeta.id || "" },
+    });
+    return parseNaturalnessOutput(out, fallbackMetric);
+  };
+}
+
+export function createNaturalnessScorer({
+  naturalnessCmd = null,
+  utmosCmd = null,
+  dnsmosCmd = null,
+  utmosModel = null,
+  dnsmosModel = null,
+  metric = "utmos",
+  requireNaturalness = false,
+} = {}) {
+  const runners = [];
+  if (naturalnessCmd) runners.push(makeCmdNaturalnessRunner(naturalnessCmd, metric));
+  if (utmosCmd) runners.push(makeCmdNaturalnessRunner(utmosCmd, "utmos"));
+  if (dnsmosCmd) runners.push(makeCmdNaturalnessRunner(dnsmosCmd, "dnsmos"));
+
+  for (const [label, modelPath] of [["utmos", utmosModel], ["dnsmos", dnsmosModel]]) {
+    if (!modelPath) continue;
+    const resolved = path.resolve(modelPath);
+    if (!fs.existsSync(resolved)) {
+      if (requireNaturalness) {
+        throw new Error(`${label.toUpperCase()} model path does not exist: ${resolved}`);
+      }
+      console.warn(`[naturalness] ${label.toUpperCase()} model unavailable (${resolved}); continuing in advisory mode.`);
+      continue;
+    }
+    const pyScorer = [
+      "import json, sys, wave, numpy as np, onnxruntime as ort",
+      "model_path, wav_path, metric = sys.argv[1], sys.argv[2], sys.argv[3]",
+      "with wave.open(wav_path, 'rb') as wf: raw = wf.readframes(wf.getnframes())",
+      "x = (np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32767.0)[None, :]",
+      "sess = ort.InferenceSession(model_path, providers=['CPUExecutionProvider'])",
+      "out = sess.run(None, {sess.get_inputs()[0].name: x})[0]",
+      "val = float(np.asarray(out).reshape(-1)[-1])",
+      "print(json.dumps({metric: val}))",
+    ].join("; ");
+    runners.push((tmpWav) => {
+      const out = execFileSync("python3", ["-c", pyScorer, resolved, tmpWav, label], { encoding: "utf-8" });
+      return parseNaturalnessOutput(out, label);
+    });
+  }
+
+  if (!runners.length) {
+    if (requireNaturalness) {
+      throw new Error("Naturalness scoring required (--require-naturalness) but no scorer command or model was provided.");
+    }
+    return null;
+  }
+
+  return {
+    async score(wav16k, promptMeta = {}) {
+      const tmp = path.join(os.tmpdir(), `sakhiya_nat_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2)}.wav`);
+      try {
+        writeWav16k(tmp, wav16k, 16000);
+        const merged = {};
+        for (const run of runners) {
+          Object.assign(merged, run(tmp, promptMeta));
+        }
+        return merged;
+      } catch (err) {
+        if (requireNaturalness) throw err;
+        console.warn(`[naturalness] scorer failed (${err.message}); continuing in advisory mode.`);
+        return {};
+      } finally {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+      }
+    },
+  };
+}
+
+export async function evaluateEnglishVoice(
+  voice,
+  engine,
+  enAsr,
+  prompts = ENGLISH_PROMPTS,
+  { naturalnessScorer = null } = {}
+) {
   const heard = [];
+  const natSamples = [];
   let audio = 0;
   let ms = 0;
   for (const prompt of prompts) {
@@ -185,10 +313,14 @@ export async function evaluateEnglishVoice(voice, engine, enAsr, prompts = ENGLI
       sourceContract: speech.audio_contract,
     });
     heard.push((await enAsr.transcribe(wav, prompt)).text);
+    if (naturalnessScorer) {
+      natSamples.push(await naturalnessScorer.score(wav, prompt));
+    }
   }
   const refs = prompts.map((p) => p.ref ?? p.text);
-  const scores = scoreEnglishSet(refs, heard);
-  return {
+  const scores = scoreEnglishCtcSet(refs, heard);
+  const naturalness = naturalnessScorer ? aggregateNaturalness(natSamples) : null;
+  const result = {
     voice: voice.id,
     lang: "en",
     set: "english",
@@ -196,8 +328,13 @@ export async function evaluateEnglishVoice(voice, engine, enAsr, prompts = ENGLI
     ...scores,
     audio_sec: Number(audio.toFixed(1)),
     rtf: Number((ms / 1000 / Math.max(audio, 1e-6)).toFixed(4)),
-    heard,
   };
+  if (naturalness) {
+    if (naturalness.utmos !== undefined) result.utmos = naturalness.utmos;
+    if (naturalness.dnsmos !== undefined) result.dnsmos = naturalness.dnsmos;
+    result.naturalness = naturalness;
+  }
+  return { ...result, heard };
 }
 
 // The recognizer writes some numbers as digits, joins a counting word to its number, and spells ten two ways. None of that is
@@ -218,36 +355,22 @@ function found(paragraphs, heard, kind, form) {
   return { hits, total, percent: Number((100 * hits / total).toFixed(1)) };
 }
 
-export async function runEnglishEval({ docsDir = DOCS, voices, enAsr, sentences }) {
+export async function runEnglishEval({
+  docsDir = DOCS,
+  voices,
+  enAsr,
+  sentences = ENGLISH_PROMPTS,
+  engines = null,
+  naturalnessScorer = null,
+  hostWorkerFn = hostWorker,
+}) {
   const results = [];
   for (const voice of voices) {
-    const engine = await hostWorker(docsDir, path.basename(voice.dir));
-    const heard = [];
-    let audio = 0, ms = 0;
-    for (const prompt of sentences) {
-      const speech = await engine.speak(prompt.text);
-      audio += speech.wav.length / speech.sr;
-      ms += speech.ms;
-      const { wav } = prepareForAsr(speech.wav, {
-        srcRate: speech.sr,
-        targetFrontend: "conformer-ctc",
-        sourceContract: speech.audio_contract,
-      });
-      heard.push((await enAsr.transcribe(wav)).text);
-    }
-    const refs = sentences.map((p) => p.ref ?? p.text);
-    const scores = scoreEnglishCtcSet(refs, heard);
-    const result = {
-      voice: voice.id,
-      lang: voice.lang || "en",
-      set: "english",
-      written: "text",
-      ...scores,
-      audio_sec: Number(audio.toFixed(1)),
-      rtf: Number((ms / 1000 / Math.max(1e-6, audio)).toFixed(4)),
-    };
-    results.push({ ...result, heard });
-    console.log(JSON.stringify(result));
+    const engine = (engines && engines.get(voice.id)) || (await hostWorkerFn(docsDir, path.basename(voice.dir)));
+    const enFull = await evaluateEnglishVoice(voice, engine, enAsr, sentences, { naturalnessScorer });
+    results.push(enFull);
+    const { heard: _heard, ...summary } = enFull;
+    console.log(JSON.stringify(summary));
   }
   return results;
 }
@@ -257,6 +380,7 @@ async function runCli() {
     const at = process.argv.indexOf(`--${name}`);
     return at > 0 ? process.argv[at + 1] : normal;
   };
+  const hasFlag = (name) => process.argv.includes(`--${name}`);
 
   const set = option("set", "short");
   const langMode = option("lang", set === "english" ? "en" : "all");
@@ -265,23 +389,55 @@ async function runCli() {
   const parakeetDir = option("parakeet-dir", null);
   const enAsrCmd = option("en-asr-cmd", null);
   const enAsrDirOpt = option("en-asr-dir", null);
+  const enFixtureOpt = option("en-fixture", null);
+  const naturalnessCmd = option("naturalness-cmd", null);
+  const utmosCmd = option("utmos-cmd", null);
+  const dnsmosCmd = option("dnsmos-cmd", null);
+  const utmosModel = option("utmos-model", null);
+  const dnsmosModel = option("dnsmos-model", null);
+  const naturalnessMetric = option("naturalness-metric", "utmos");
+  const requireNaturalness = hasFlag("require-naturalness");
   const outPath = option("out", null);
 
   const allTiers = JSON.parse(fs.readFileSync(path.join(DOCS, "tiers.json"), "utf-8")).tiers;
   const paragraphs = JSON.parse(fs.readFileSync(path.join(HERE, "fixtures", "long_mixed.json"), "utf-8")).paragraphs;
 
   const runNepali = langMode === "ne" || (langMode === "all" && set !== "english");
-  const enAsr = createEnglishAsr({ parakeetDir, enAsrCmd });
-  const runEnglish = langMode === "en" || set === "english" || (langMode === "all" && (enAsr !== null || Boolean(enAsrDirOpt)));
+  let activeEnAsr = createEnglishAsr({ parakeetDir, enAsrCmd });
+  const runEnglish = langMode === "en" || set === "english" || (langMode === "all" && (activeEnAsr !== null || Boolean(enAsrDirOpt)));
 
-  if (runEnglish && !enAsr && !enAsrDirOpt) {
+  if (runEnglish && !activeEnAsr && !enAsrDirOpt) {
     console.error("English evaluation requires --parakeet-dir <dir>, --en-asr-cmd <command>, or --en-asr-dir <dir>.");
     process.exit(1);
   }
 
+  const naturalnessScorer = createNaturalnessScorer({
+    naturalnessCmd,
+    utmosCmd,
+    dnsmosCmd,
+    utmosModel,
+    dnsmosModel,
+    metric: naturalnessMetric,
+    requireNaturalness,
+  });
+
   const neVoices = runNepali ? selectVoicesForLang(allTiers, "ne", voiceFilter) : [];
   const enVoices = runEnglish ? selectVoicesForLang(allTiers, "en", voiceFilter) : [];
   const uniqueVoices = Array.from(new Map([...neVoices, ...enVoices].map((v) => [v.id, v])).values());
+
+  let enPrompts = ENGLISH_PROMPTS;
+  if (enFixtureOpt) {
+    enPrompts = JSON.parse(fs.readFileSync(path.resolve(enFixtureOpt), "utf-8")).sentences;
+  } else if (enAsrDirOpt && !activeEnAsr) {
+    const defaultFixture = path.join(HERE, "fixtures", "english_sentences.json");
+    enPrompts = JSON.parse(fs.readFileSync(defaultFixture, "utf-8")).sentences;
+  }
+
+  if (enAsrDirOpt && !activeEnAsr && enVoices.length) {
+    const enAsrDir = path.resolve(enAsrDirOpt);
+    const enOrt = await loadEnglishOrt(enAsrDir, fs.existsSync(asrDir) ? asrDir : null);
+    activeEnAsr = await createEnglishCtcAsr(enOrt, enAsrDir);
+  }
 
   const asr = neVoices.length ? await createShrotaAsr(await loadOrt(asrDir), asrDir, "model_tiny_v8") : null;
   const report = [];
@@ -295,6 +451,7 @@ async function runCli() {
         : { text: paragraphs, ...(voice.lang === "ne-en" && { mixed: paragraphs }) };
       for (const [field, prompts] of Object.entries(readings)) {
         const heard = [];
+        const natSamples = [];
         let audio = 0, ms = 0;
         for (const prompt of prompts) {
           const speech = await engine.speak(prompt[field]);
@@ -302,33 +459,32 @@ async function runCli() {
           ms += speech.ms;
           const { wav } = prepareForAsr(speech.wav, { srcRate: speech.sr, targetFrontend: "conformer-ctc", sourceContract: speech.audio_contract });
           heard.push((await asr.transcribe(wav)).text);
+          if (naturalnessScorer) {
+            natSamples.push(await naturalnessScorer.score(wav, prompt));
+          }
         }
         const refs = prompts.map((p) => p.ref ?? p.text);
         const long = set === "long";
         const scores = scoreSet(refs, heard);
         if (long) Object.assign(scores, { wer_spelled: scores.wer, wer: scoreSet(refs.map((t) => oneForm(t, spell)), heard.map((t) => oneForm(t, spell))).wer });
         const result = { voice: voice.id, lang: voice.lang || "ne", set, written: field, ...scores, audio_sec: Number(audio.toFixed(1)), rtf: Number((ms / 1000 / audio).toFixed(4)) };
+        const naturalness = naturalnessScorer ? aggregateNaturalness(natSamples) : null;
+        if (naturalness) {
+          if (naturalness.utmos !== undefined) result.utmos = naturalness.utmos;
+          if (naturalness.dnsmos !== undefined) result.dnsmos = naturalness.dnsmos;
+          result.naturalness = naturalness;
+        }
         if (long) for (const kind of ["names", "numbers", "english"]) result[kind] = found(prompts, heard, kind, (t) => oneForm(t, spell));
         report.push({ ...result, heard });
         console.log(JSON.stringify(result));
       }
     }
-    if (enAsr && enVoices.some((v) => v.id === voice.id)) {
-      const enFull = await evaluateEnglishVoice(voice, engine, enAsr);
+    if (activeEnAsr && enVoices.some((v) => v.id === voice.id)) {
+      const enFull = await evaluateEnglishVoice(voice, engine, activeEnAsr, enPrompts, { naturalnessScorer });
       report.push(enFull);
       const { heard: _heard, ...summary } = enFull;
       console.log(JSON.stringify(summary));
     }
-  }
-
-  if (enAsrDirOpt && !enAsr && enVoices.length) {
-    const enAsrDir = path.resolve(enAsrDirOpt);
-    const fixturePath = path.resolve(option("en-fixture", path.join(HERE, "fixtures", "english_sentences.json")));
-    const sentences = JSON.parse(fs.readFileSync(fixturePath, "utf-8")).sentences;
-    const enOrt = await loadEnglishOrt(enAsrDir, fs.existsSync(asrDir) ? asrDir : null);
-    const enCtcAsr = await createEnglishCtcAsr(enOrt, enAsrDir);
-    const enResults = await runEnglishEval({ docsDir: DOCS, voices: enVoices, enAsr: enCtcAsr, sentences });
-    report.push(...enResults);
   }
 
   if (outPath) fs.writeFileSync(outPath, JSON.stringify(report, null, 1) + "\n");

@@ -115,16 +115,23 @@ export function scoreEnglishSet(refs, hyps) {
   const H = hyps.map(normalizeEnglishAsr);
   let wErr = 0;
   let wTot = 0;
+  let cErr = 0;
+  let cTot = 0;
   for (let i = 0; i < R.length; i++) {
     const rw = R[i].split(" ").filter(Boolean);
     const hw = H[i].split(" ").filter(Boolean);
     wErr += editDistance(rw, hw);
     wTot += rw.length;
+    const rc = Array.from(R[i]);
+    const hc = Array.from(H[i]);
+    cErr += editDistance(rc, hc);
+    cTot += rc.length;
   }
   const frac = wErr / Math.max(1, wTot);
   return {
     english_wer: Number(frac.toFixed(4)),
     wer: Number((100 * frac).toFixed(2)),
+    cer: Number(((100 * cErr) / Math.max(1, cTot)).toFixed(2)),
     n_utts: R.length,
     n_words: wTot,
     word_errors: wErr,

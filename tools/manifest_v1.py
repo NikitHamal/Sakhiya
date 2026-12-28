@@ -44,7 +44,7 @@ ALLOWED_SIZE_KEYS = {
 }
 ALLOWED_LATENCY_KEYS = {"rtf", "rtf_onnx", "rtf_ggml_mt"}
 ALLOWED_METRICS_KEYS = {
-    "wer", "wer_all", "cer", "utmos", "ne_pcer", "sa_pcer",
+    "wer", "wer_all", "cer", "utmos", "dnsmos", "ne_pcer", "sa_pcer",
     "ggml_min_cosine_exact", "closed_loop_wer", "closed_loop_cer", "english_wer",
 }
 ALLOWED_ARTIFACTS_KEYS = {"variant", "params", "gguf_file", "parts"}
