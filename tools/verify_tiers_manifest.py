@@ -81,6 +81,11 @@ TIER_METRIC_CEILINGS: dict[str, dict[str, float]] = {
     "sakhiya-2-femto": {"closed_loop_wer": 0.25, "closed_loop_cer": 0.07},
 }
 ACCURACY_METRIC_KEYS = ("english_wer", "closed_loop_wer", "closed_loop_cer")
+NATURALNESS_METRIC_FLOORS: dict[str, float] = {
+    "utmos": 2.5,
+    "dnsmos": 2.5,
+}
+NATURALNESS_METRIC_KEYS = tuple(NATURALNESS_METRIC_FLOORS.keys())
 
 
 def _metric_ceiling(model_id: str, metric: str) -> float | None:
@@ -113,10 +118,25 @@ def _check_ready_metrics(
             ceiling = _metric_ceiling(mid, k)
             if ceiling is not None and v > ceiling:
                 errors.append(f"{mid}: manifest metrics.{k} ({v}) exceeds ceiling {ceiling}")
+    if is_ready:
+        for nk in NATURALNESS_METRIC_KEYS:
+            nv = met.get(nk)
+            if nv is not None:
+                if not _is_valid_number(nv):
+                    errors.append(f"{mid}: manifest metrics.{nk} must be a number or null")
+                else:
+                    floor = NATURALNESS_METRIC_FLOORS[nk]
+                    if float(nv) < floor or float(nv) > 5.0:
+                        errors.append(
+                            f"{mid}: manifest metrics.{nk} ({nv}) outside allowed naturalness range [{floor}, 5.0]"
+                        )
     if is_ready and leg is not None:
         parity_keys = tuple(k for k in ACCURACY_METRIC_KEYS if k in req_metrics or leg.get(k) is not None or met.get(k) is not None)
         if "ggml_min_cosine_exact" in req_metrics:
             parity_keys = parity_keys + ("ggml_min_cosine_exact",)
+        for nk in NATURALNESS_METRIC_KEYS:
+            if nk in leg and leg.get(nk) is not None and met.get(nk) is not None:
+                parity_keys = parity_keys + (nk,)
         for k in parity_keys:
             if leg.get(k) != met.get(k):
                 errors.append(

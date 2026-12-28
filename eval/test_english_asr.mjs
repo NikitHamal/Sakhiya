@@ -39,12 +39,14 @@ assert.equal(normalizeEnglishAsr("Hello, World! It\u2019s 9:30."), "hello world 
 const exact = scoreEnglishSet(["The quick brown fox."], ["the quick brown fox"]);
 assert.equal(exact.english_wer, 0);
 assert.equal(exact.wer, 0);
+assert.equal(exact.cer, 0);
 assert.equal(exact.word_errors, 0);
 assert.equal(exact.n_words, 4);
 
 const oneErr = scoreEnglishSet(["The quick brown fox."], ["the quick red fox"]);
 assert.equal(oneErr.english_wer, 0.25);
 assert.equal(oneErr.wer, 25);
+assert.ok(typeof oneErr.cer === "number" && oneErr.cer > 0, `Expected positive CER, got ${oneErr.cer}`);
 assert.equal(oneErr.word_errors, 1);
 
 // 3. Validate NeMo vocab.txt parsing and CTC greedy decoding
