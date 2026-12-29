@@ -111,16 +111,16 @@ const TIERS_JSON = JSON.parse(readDoc("tiers.json"));
 
   const speakMsgs = sent.filter(m => m.type === "speak");
   assert.equal(speakMsgs.length, 3);
-  // Chunk 0: fallback to active voice sakhiya-laya, no pitch (unsupported), lang="ne"
+  // Chunk 0: fallback to active voice sakhiya-laya, pitch=0.25 supported, lang="ne"
   assert.equal(speakMsgs[0].model, "sakhiya-laya");
   assert.equal(speakMsgs[0].opts.lang, "ne");
   assert.equal(speakMsgs[0].opts.speed, 1.1);
-  assert.equal("pitch" in speakMsgs[0].opts, false, "sakhiya-laya does not support pitch");
-  // Chunk 1: sakhiya-laya-en, lang="en", no pitch
+  assert.equal(speakMsgs[0].opts.pitch, 0.25, "sakhiya-laya must receive pitch control");
+  // Chunk 1: sakhiya-laya-en, lang="en", pitch=0.25 supported
   assert.equal(speakMsgs[1].model, "sakhiya-laya-en");
   assert.equal(speakMsgs[1].opts.lang, "en");
   assert.ok(speakMsgs[1].modelUrl.includes("sakhiya-laya-en"));
-  assert.equal("pitch" in speakMsgs[1].opts, false);
+  assert.equal(speakMsgs[1].opts.pitch, 0.25, "sakhiya-laya-en must receive pitch control");
   // Chunk 2: sakhiya-2, lang="ne", pitch=0.25 supported!
   assert.equal(speakMsgs[2].model, "sakhiya-2");
   assert.equal(speakMsgs[2].opts.lang, "ne");
