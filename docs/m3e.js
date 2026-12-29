@@ -173,9 +173,11 @@
   document.addEventListener("click", function (e) {
     var opt = e.target && e.target.closest && e.target.closest(".opt");
     var activeOpt = opt && !opt.disabled && opt.getAttribute("aria-disabled") !== "true" ? opt : null;
+    var path = typeof e.composedPath === "function" ? e.composedPath() : null;
     openMenus().forEach(function (d) {
-      if (!d.contains(e.target)) closeMenu(d, false);
-      else if (activeOpt && d.contains(activeOpt)) closeMenu(d, true);
+      var inside = d.contains(e.target) || (path && path.indexOf(d) !== -1);
+      if (!inside) closeMenu(d, false);
+      else if (activeOpt && (d.contains(activeOpt) || (path && path.indexOf(d) !== -1))) closeMenu(d, true);
     });
   });
   document.addEventListener("keydown", function (e) {
@@ -193,6 +195,8 @@
     if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
       var pop = e.target && e.target.closest && e.target.closest("details.menu[open] > .pop");
       if (!pop) return;
+      var tag = String((e.target && e.target.tagName) || "").toUpperCase();
+      if ((e.key === "Home" || e.key === "End") && (tag === "INPUT" || tag === "TEXTAREA")) return;
       var opts = menuOpts(pop.parentElement);
       if (!opts.length) return;
       e.preventDefault();
