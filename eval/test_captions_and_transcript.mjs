@@ -514,3 +514,281 @@ const rootFile = rel => readFileSync(new URL('../' + rel, import.meta.url), 'utf
 
   console.log('PASS: Studio synced transcript strip, click-to-seek, bilingual lang attrs, and full/partial caption downloads');
 }
+
+// 4. History audio format decoupling from caption formats and 44x44 px mobile checkbox label target
+{
+  const css = rootFile('docs/styles/workspace.css');
+  assert.match(css, /\.history-head-main\s*\{[^}]*cursor:\s*pointer/, 'workspace.css must set cursor:pointer on .history-head-main');
+  const mobileMediaRules = [...css.matchAll(/@media\s*\(max-width:839px\),\(pointer:coarse\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)]
+    .map(m => m[1])
+    .join('\n');
+  const mobileHeadMain = mobileMediaRules.match(/\.history-head-main\s*\{([^}]*)\}/);
+  assert.ok(mobileHeadMain, 'workspace.css must style .history-head-main inside @media (max-width:839px),(pointer:coarse)');
+  assert.match(mobileHeadMain[1], /min-width:\s*44px/, 'workspace.css must set min-width:44px on .history-head-main for mobile/coarse pointers');
+  assert.match(mobileHeadMain[1], /min-height:\s*44px/, 'workspace.css must set min-height:44px on .history-head-main for mobile/coarse pointers');
+
+  // Load real SakhiyaHistory helpers (parseWavPcm16, buildZipBlob, makeFilename, makeSnippet, formatBytes)
+  const histEnv = vm.createContext({
+    console, Date, Math, Number, String, Array, Object, Map, Set, Promise, Error,
+    ArrayBuffer, DataView, Uint8Array, Int16Array, Uint32Array, TextEncoder, Blob
+  });
+  histEnv.window = histEnv;
+  histEnv.globalThis = histEnv;
+  vm.runInContext(rootFile('docs/history.js'), histEnv, { filename: 'docs/history.js' });
+  const realH = histEnv.SakhiyaHistory;
+
+  // Build a minimal valid mono 16-bit PCM WAV blob
+  const makeTestWavBlob = () => {
+    const samples = [0, 1000, -1000, 500];
+    const dataSize = samples.length * 2;
+    const buf = new ArrayBuffer(44 + dataSize);
+    const dv = new DataView(buf);
+    const u8 = new Uint8Array(buf);
+    const w = (off, s) => { for (let i = 0; i < s.length; i++) u8[off + i] = s.charCodeAt(i); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + dataSize, true); w(8, 'WAVE');
+    w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 24000, true); dv.setUint32(28, 48000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    w(36, 'data'); dv.setUint32(40, dataSize, true);
+    samples.forEach((s, i) => dv.setInt16(44 + i * 2, s, true));
+    return new Blob([u8], { type: 'audio/wav' });
+  };
+
+  class MockClassList {
+    constructor() { this._set = new Set(); }
+    add(...c) { c.forEach(x => this._set.add(x)); }
+    remove(...c) { c.forEach(x => this._set.delete(x)); }
+    toggle(c, force) {
+      if (force === undefined) { if (this._set.has(c)) { this._set.delete(c); return false; } this._set.add(c); return true; }
+      if (force) this._set.add(c); else this._set.delete(c);
+      return !!force;
+    }
+    contains(c) { return this._set.has(c); }
+  }
+
+  class MockEl {
+    constructor(tag, id = '') {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.className = '';
+      this.classList = new MockClassList();
+      this.dataset = {};
+      this.attrs = {};
+      this.children = [];
+      this.hidden = false;
+      this.disabled = false;
+      this.checked = false;
+      this.value = '';
+      this.title = '';
+      this.type = '';
+      this.href = '';
+      this.download = '';
+      this._textContent = '';
+      this._innerHTML = '';
+      this.listeners = new Map();
+    }
+    get textContent() { return this._textContent; }
+    set textContent(v) { this._textContent = String(v); }
+    get innerHTML() { return this._innerHTML; }
+    set innerHTML(v) { this._innerHTML = String(v); if (v === '') this.children = []; }
+    appendChild(child) { this.children.push(child); return child; }
+    append(...nodes) { nodes.forEach(n => this.appendChild(n)); }
+    remove() {}
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    dispatchEvent(evt) {
+      const fn = this['on' + evt.type];
+      if (typeof fn === 'function') fn(evt);
+      for (const h of this.listeners.get(evt.type) || []) h(evt);
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = node => {
+        for (const c of node.children) {
+          if (sel.startsWith('.') && c.className.split(/\s+/).includes(sel.slice(1))) out.push(c);
+          else if (sel === '[data-action="download"]' && c.dataset.action === 'download') out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    focus() {}
+  }
+
+  const els = new Map();
+  const reg = (sel, tag, id = '') => { const n = new MockEl(tag, id); els.set(sel, n); return n; };
+
+  const goBtn = reg('#go', 'button', 'go');
+  const goIcon = new MockEl('span'); goIcon.className = 'ms'; goBtn.appendChild(goIcon); els.set('#go .ms', goIcon);
+  const dlBtn = reg('#dl', 'button', 'dl');
+  const dlLbl = reg('#dlLbl', 'span', 'dlLbl'); dlBtn.appendChild(dlLbl);
+  reg('#exportSplit', 'div', 'exportSplit');
+  const exportFmt = reg('#exportFmt', 'select', 'exportFmt');
+  exportFmt.value = 'wav';
+  reg('#player', 'div', 'player');
+  const toggleBtn = reg('#playerToggle', 'button', 'playerToggle');
+  toggleBtn.appendChild(Object.assign(new MockEl('span'), { className: 'ms' }));
+  reg('#playerReplay', 'button', 'playerReplay');
+  reg('#playerWave', 'm3-wave', 'playerWave');
+  reg('#playerScrub', 'input', 'playerScrub');
+  reg('#playerTime', 'span', 'playerTime');
+  reg('#playerMeta', 'p', 'playerMeta');
+  reg('#text', 'textarea', 'text');
+  reg('#msg', 'p', 'msg');
+
+  const historyToolbar = reg('#historyToolbar', 'div', 'historyToolbar');
+  const historyExportFmt = reg('#historyExportFmt', 'select', 'historyExportFmt');
+  historyExportFmt.value = 'wav';
+  const historyList = reg('#historyList', 'div', 'historyList');
+  const historyNotice = reg('#historyNotice', 'p', 'historyNotice');
+  historyNotice.hidden = true;
+  reg('#historyStatus', 'div', 'historyStatus');
+  const downloadHistoryZipBtn = reg('#downloadHistoryZip', 'button', 'downloadHistoryZip');
+  const downloadHistoryZipLbl = reg('#downloadHistoryZipLbl', 'span', 'downloadHistoryZipLbl');
+  downloadHistoryZipBtn.appendChild(downloadHistoryZipLbl);
+
+  const downloads = [];
+  const urlBlobs = new Map();
+  let urlSeq = 0;
+  const MockURL = {
+    createObjectURL(blob) { const u = `blob:hist/${++urlSeq}`; urlBlobs.set(u, blob); return u; },
+    revokeObjectURL(u) { urlBlobs.delete(u); }
+  };
+
+  const encodeCalls = [];
+  const sampleTake = {
+    id: 'take-hist-1',
+    blob: makeTestWavBlob(),
+    text: 'नमस्ते संसार',
+    modelId: 'sakhiya-laya',
+    modelLabel: 'Sakhiya Laya',
+    duration: 1.2,
+    bytes: 52,
+    createdAt: Date.UTC(2026, 11, 24, 9, 5, 7),
+    filename: 'sakhiya-laya-20261224-090507.wav'
+  };
+
+  const mockHistory = {
+    init: async () => ({ mode: 'idb', fallbackReason: null }),
+    list: async () => [sampleTake],
+    parseWavPcm16: realH.parseWavPcm16,
+    buildZipBlob: realH.buildZipBlob,
+    makeFilename: realH.makeFilename,
+    makeSnippet: realH.makeSnippet,
+    formatBytes: realH.formatBytes
+  };
+
+  const env = vm.createContext({
+    console, Map, Set, Date, Math, Number, String, Array, Promise, Blob, Uint8Array,
+    URL: MockURL,
+    setTimeout: () => 0,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    document: {
+      createElement(tag) {
+        const a = new MockEl(tag);
+        a.click = () => downloads.push({ href: a.href, download: a.download, blob: urlBlobs.get(a.href) });
+        return a;
+      },
+      body: { appendChild() {} },
+      addEventListener() {}
+    },
+    window: null,
+    $: sel => els.get(sel) || null,
+    el: (tag, cls, txt) => { const n = new MockEl(tag); n.className = cls || ''; if (txt !== undefined) n.textContent = txt; return n; },
+    TIERS: [{ id: 'sakhiya-laya', label: 'Sakhiya Laya', lang: 'ne', int8_bytes: 1000 }],
+    st: { tier: 'sakhiya-laya' },
+    playback: null,
+    renderTiers: () => {},
+    tier: () => env.TIERS[0],
+    sliderValues: () => ({ speed: 1 }),
+    setBusy: () => {},
+    stopPlayback: () => {},
+    speak: async () => {},
+    Sakhiya: {
+      models: { 'sakhiya-laya': { label: 'Sakhiya Laya', bytes: 1000 } },
+      supportedExportFormats: () => ({ wav: true, mp3: true, opus: false }),
+      encodeAudio: async (pcm16, sr, fmt) => {
+        encodeCalls.push(fmt);
+        if (fmt === 'mp3') {
+          return { blob: new Blob([new Uint8Array([0x49, 0x44, 0x33])], { type: 'audio/mpeg' }), format: 'mp3', ext: 'mp3', fallback: false, fallbackReason: null };
+        }
+        return { blob: sampleTake.blob, format: 'wav', ext: 'wav', fallback: true, fallbackReason: 'WebCodecs AudioEncoder is not supported in this browser' };
+      }
+    },
+    SakhiyaHistory: mockHistory,
+    fmtBytes: b => `${b} B`,
+    makeWavFilename: (m, ts) => `sakhiya-${m}-${ts}.wav`
+  });
+  env.window = env;
+  env.addEventListener = () => {};
+  vm.runInContext(rootFile('docs/studio.js'), env, { filename: 'docs/studio.js' });
+  await flush();
+  await flush();
+
+  // Verify rendered History card wraps .history-check in <label class="history-head-main">
+  const card = historyList.querySelector('.history-item');
+  assert.ok(card, 'History take card must render');
+  const headMain = card.querySelector('.history-head-main');
+  assert.ok(headMain, 'History card must render .history-head-main');
+  assert.equal(headMain.tagName, 'LABEL', '.history-head-main must be a <label> wrapping the checkbox');
+  const check = headMain.querySelector('.history-check');
+  const modelEl = headMain.querySelector('.history-model');
+  assert.ok(check && check.tagName === 'INPUT' && check.type === 'checkbox', '<label class="history-head-main"> must wrap .history-check');
+  assert.ok(modelEl, '<label class="history-head-main"> must wrap .history-model');
+  assert.equal(historyToolbar.hidden, false);
+
+  // Sync valid audio format from #exportFmt -> #historyExportFmt
+  exportFmt.value = 'mp3';
+  exportFmt.dispatchEvent({ type: 'change' });
+  assert.equal(historyExportFmt.value, 'mp3', 'Audio format selected in #exportFmt must mirror to #historyExportFmt');
+
+  // Selecting caption formats in #exportFmt must preserve #historyExportFmt as mp3
+  for (const capFmt of ['srt', 'vtt', 'json']) {
+    exportFmt.value = capFmt;
+    exportFmt.dispatchEvent({ type: 'change' });
+    assert.equal(historyExportFmt.value, 'mp3', `Selecting ${capFmt} in #exportFmt must keep #historyExportFmt on mp3`);
+    const cardDlBtn = card.querySelector('[data-action="download"]');
+    assert.ok(cardDlBtn.title.includes('MP3') && cardDlBtn.title.includes('.mp3'), `History download tooltip must remain MP3 while #exportFmt is ${capFmt}`);
+  }
+
+  // Single-take History download while #exportFmt is json must encode mp3 with no fallback error
+  const cardDlBtn = card.querySelector('[data-action="download"]');
+  await cardDlBtn.onclick();
+  assert.deepEqual(encodeCalls, ['mp3'], 'downloadTake() must pass mp3 (never caption formats) to Sakhiya.encodeAudio');
+  assert.equal(downloads[downloads.length - 1].download, 'sakhiya-laya-20261224-090507.mp3');
+  assert.equal(historyNotice.hidden, true, 'History download must not show a WAV fallback error when #exportFmt is a caption format');
+  assert.equal(historyNotice.textContent, '');
+
+  // History ZIP export while #exportFmt is srt must pack mp3 with no fallback error
+  exportFmt.value = 'srt';
+  exportFmt.dispatchEvent({ type: 'change' });
+  check.checked = true;
+  check.onchange();
+  assert.equal(downloadHistoryZipBtn.disabled, false);
+  await downloadHistoryZipBtn.onclick();
+  const zipDl = downloads[downloads.length - 1];
+  assert.match(zipDl.download, /\.zip$/);
+  const zipText = new TextDecoder().decode(new Uint8Array(await zipDl.blob.arrayBuffer()));
+  assert.ok(zipText.includes('sakhiya-laya-20261224-090507.mp3'), 'ZIP archive must contain .mp3 entry');
+  assert.equal(historyNotice.hidden, true, 'History ZIP export must not show a WAV fallback error when #exportFmt is srt');
+  assert.equal(encodeCalls.every(f => f === 'mp3'), true, 'Caption formats must never be passed to Sakhiya.encodeAudio');
+
+  // Switching #historyExportFmt to opus syncs back to #exportFmt, and unavailable Opus still triggers WAV fallback notice
+  historyExportFmt.value = 'opus';
+  historyExportFmt.dispatchEvent({ type: 'change' });
+  assert.equal(exportFmt.value, 'opus', '#historyExportFmt audio changes must sync back to #exportFmt');
+  await cardDlBtn.onclick();
+  assert.equal(encodeCalls[encodeCalls.length - 1], 'opus');
+  assert.equal(downloads[downloads.length - 1].download, 'sakhiya-laya-20261224-090507.wav', 'Unavailable Opus must still fall back to WAV');
+  assert.equal(historyNotice.hidden, false, 'Unavailable Opus must still display the WAV fallback notice');
+  assert.match(historyNotice.textContent, /OPUS encoding is unavailable/i);
+
+  console.log('PASS: History audio format decoupling, ZIP/take MP3 export under caption selection, Opus fallback, and 44x44px mobile checkbox label');
+}

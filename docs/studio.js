@@ -66,9 +66,18 @@
   const encodingTakeIds = new Set();
 
   const CAPTION_FORMATS = new Set(['srt', 'vtt', 'json']);
+  const AUDIO_FORMATS = new Set(['wav', 'mp3', 'opus']);
   const isCaptionFormat = fmt => CAPTION_FORMATS.has(String(fmt || '').toLowerCase());
+  const isAudioFormat = fmt => AUDIO_FORMATS.has(String(fmt || '').toLowerCase());
   const fmtLabel = fmt => String(fmt || 'wav').toUpperCase();
   const selectedFormat = () => ((exportFmt && exportFmt.value) || (historyExportFmt && historyExportFmt.value) || 'wav').toLowerCase();
+  const selectedAudioFormat = () => {
+    const histFmt = historyExportFmt && String(historyExportFmt.value || '').toLowerCase();
+    if (isAudioFormat(histFmt)) return histFmt;
+    const expFmt = exportFmt && String(exportFmt.value || '').toLowerCase();
+    if (isAudioFormat(expFmt)) return expFmt;
+    return 'wav';
+  };
   const setExportUrl = (key, url) => {
     const prev = exportUrls.get(key);
     if (prev && prev !== url) URL.revokeObjectURL(prev);
@@ -1172,7 +1181,7 @@
   };
 
   const syncHistoryExportUi = () => {
-    const fmt = selectedFormat();
+    const fmt = selectedAudioFormat();
     const label = fmtLabel(fmt);
     if (historyToolbar) {
       historyToolbar.hidden = historyItems.length === 0;
@@ -1233,6 +1242,7 @@
   };
 
   const encodeTakeBlob = async (take, fmt) => {
+    fmt = isAudioFormat(fmt) ? String(fmt).toLowerCase() : 'wav';
     const rawBlob = getTakeBlob(take);
     if (!rawBlob) return null;
     if (fmt === 'wav') {
@@ -1282,7 +1292,7 @@
 
   const downloadTake = async take => {
     if (!take || encodingTakeIds.has(take.id) || zipExporting) return;
-    const fmt = selectedFormat();
+    const fmt = selectedAudioFormat();
     const label = fmtLabel(fmt);
     if (fmt === 'wav') {
       const u = getTakeUrl(take);
@@ -1358,7 +1368,7 @@
     if (zipExporting || !H || typeof H.buildZipBlob !== 'function') return;
     const targets = historyItems.filter(t => selectedTakeIds.has(t.id));
     if (!targets.length) return;
-    const fmt = selectedFormat();
+    const fmt = selectedAudioFormat();
     const label = fmtLabel(fmt);
     const gen = historyGen;
     zipExporting = true;
@@ -1459,7 +1469,7 @@
       return;
     }
 
-    const fmt = selectedFormat();
+    const fmt = selectedAudioFormat();
     const label = fmtLabel(fmt);
 
     for (const take of historyItems) {
@@ -1471,7 +1481,7 @@
       card.dataset.snippet = snippet;
 
       const head = el('div', 'history-head');
-      const headMain = el('span', 'history-head-main');
+      const headMain = el('label', 'history-head-main');
       const selectCheck = el('input', 'history-check');
       selectCheck.type = 'checkbox';
       selectCheck.checked = isSelected;
@@ -1565,7 +1575,7 @@
 
   if (historyExportFmt) {
     historyExportFmt.onchange = () => {
-      if (exportFmt && exportFmt.value !== historyExportFmt.value) {
+      if (exportFmt && isAudioFormat(historyExportFmt.value) && exportFmt.value !== historyExportFmt.value) {
         exportFmt.value = historyExportFmt.value;
       }
       syncExportControl();
@@ -1712,7 +1722,7 @@
 
   if (exportFmt) {
     exportFmt.onchange = () => {
-      if (historyExportFmt && historyExportFmt.value !== exportFmt.value) {
+      if (historyExportFmt && isAudioFormat(exportFmt.value) && historyExportFmt.value !== exportFmt.value) {
         historyExportFmt.value = exportFmt.value;
       }
       syncExportControl();

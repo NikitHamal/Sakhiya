@@ -399,6 +399,7 @@ const H = loadHistoryModule();
   const appJs = source('app.js');
   const studioJs = source('studio.js');
   const indexHtml = source('index.html');
+  const workspaceCss = source('styles/workspace.css');
 
   assert.ok(!/download\s*=\s*["']sakhiya\.wav["']/.test(appJs), 'docs/app.js must not hardcode sakhiya.wav');
   assert.ok(!/download\s*=\s*["']sakhiya\.wav["']/.test(studioJs), 'docs/studio.js must not hardcode sakhiya.wav');
@@ -416,6 +417,13 @@ const H = loadHistoryModule();
   assert.ok(indexHtml.includes('id="confirmClearHistory"') && indexHtml.includes('id="cancelClearHistory"'), 'docs/index.html must include inline clear confirmation buttons');
   assert.ok(studioJs.includes("setSidebarTab('settings')"), 'docs/studio.js must initialize sidebar tab state at startup');
   assert.ok(studioJs.includes('historyExportFmt') && studioJs.includes('downloadHistoryZip'), 'docs/studio.js must wire #historyExportFmt and #downloadHistoryZip');
+  assert.ok(studioJs.includes('AUDIO_FORMATS') && studioJs.includes('selectedAudioFormat'), 'docs/studio.js must decouple History audio format selection from caption formats');
+  assert.ok(studioJs.includes("el('label', 'history-head-main')"), 'docs/studio.js must wrap .history-check in <label class="history-head-main">');
+  assert.match(workspaceCss, /\.history-head-main\s*\{[^}]*cursor:\s*pointer/, 'docs/styles/workspace.css must set cursor:pointer on .history-head-main');
+  const mobileMediaRules = [...workspaceCss.matchAll(/@media\s*\(max-width:839px\),\(pointer:coarse\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)]
+    .map(m => m[1])
+    .join('\n');
+  assert.match(mobileMediaRules, /\.history-head-main\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/, 'docs/styles/workspace.css must enforce a 44x44 px mobile touch target on .history-head-main');
   assert.ok(studioJs.includes('parseWavPcm16') && studioJs.includes('encodeAudio') && studioJs.includes('buildZipBlob'), 'docs/studio.js must use parseWavPcm16, Sakhiya.encodeAudio, and buildZipBlob');
   assert.ok(studioJs.includes('takeEncodedUrls'), 'docs/studio.js must cache and revoke encoded take object URLs');
   assert.ok(
