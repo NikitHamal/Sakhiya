@@ -394,6 +394,122 @@ const H = loadHistoryModule();
   assert.equal(emptyZip.size, 22);
 }
 
+// 6b. Client-side search and voice filter helpers (filterTakes & listVoices)
+{
+  const takes = [
+    {
+      id: 't1',
+      text: 'नमस्ते नेपाल! आजको मौसम राम्रो छ।',
+      snippet: 'नमस्ते नेपाल! आजको मौसम…',
+      modelId: 'sakhiya-laya',
+      modelLabel: 'Sakhiya Laya',
+      createdAt: 3000,
+    },
+    {
+      id: 't2',
+      text: 'Welcome to Sakhiya Studio on-device speech synthesis.',
+      snippet: 'Welcome to Sakhiya Studio…',
+      modelId: 'sakhiya-laya-en',
+      modelLabel: 'Sakhiya Laya EN',
+      createdAt: 2000,
+    },
+    {
+      id: 't3',
+      text: 'काठमाडौं उपत्यकामा सखिया आवाज परीक्षण।',
+      snippet: '',
+      modelId: 'sakhiya-laya',
+      modelLabel: 'Sakhiya Laya',
+      createdAt: 1500,
+    },
+    {
+      id: 't4',
+      text: undefined,
+      snippet: null,
+      modelId: 'micro-am2',
+      modelLabel: 'Sakhiya Lite',
+      createdAt: 1000,
+    },
+  ];
+
+  // listVoices returns unique { modelId, modelLabel } entries
+  const voices = H.listVoices(takes);
+  assert.deepEqual(
+    Array.from(voices, v => ({ modelId: v.modelId, modelLabel: v.modelLabel })),
+    [
+      { modelId: 'sakhiya-laya', modelLabel: 'Sakhiya Laya' },
+      { modelId: 'sakhiya-laya-en', modelLabel: 'Sakhiya Laya EN' },
+      { modelId: 'micro-am2', modelLabel: 'Sakhiya Lite' },
+    ]
+  );
+  assert.deepEqual(Array.from(H.listVoices([])), []);
+  assert.deepEqual(Array.from(H.listVoices(null)), []);
+  assert.deepEqual(
+    Array.from(H.listVoices([{ modelId: '', modelLabel: 'Ignored' }, { modelId: 'v2b' }]), v => ({
+      modelId: v.modelId,
+      modelLabel: v.modelLabel,
+    })),
+    [{ modelId: 'v2b', modelLabel: 'v2b' }]
+  );
+
+  // Empty / whitespace queries and default criteria return all items
+  assert.equal(H.filterTakes(takes).length, 4);
+  assert.equal(H.filterTakes(takes, { query: '   ', modelId: 'all' }).length, 4);
+  assert.equal(H.filterTakes(takes, null).length, 4);
+  assert.deepEqual(Array.from(H.filterTakes(null, { query: 'test' })), []);
+
+  // Case-insensitive English text query
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { query: '  STUDIO  ' }), t => t.id),
+    ['t2']
+  );
+
+  // Devanagari Unicode text query (including take with empty snippet)
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { query: 'नमस्ते' }), t => t.id),
+    ['t1']
+  );
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { query: 'सखिया' }), t => t.id),
+    ['t3']
+  );
+
+  // Query matches modelLabel and modelId too (handles missing text/snippet without throwing)
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { query: 'micro-am2' }), t => t.id),
+    ['t4']
+  );
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { query: 'sakhiya lite' }), t => t.id),
+    ['t4']
+  );
+
+  // Voice filter alone
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { modelId: 'sakhiya-laya' }), t => t.id),
+    ['t1', 't3']
+  );
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { modelId: 'sakhiya-laya-en' }), t => t.id),
+    ['t2']
+  );
+
+  // Combined text query and voice filter
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { query: 'मौसम', modelId: 'sakhiya-laya' }), t => t.id),
+    ['t1']
+  );
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { query: 'मौसम', modelId: 'sakhiya-laya-en' }), t => t.id),
+    []
+  );
+
+  // Zero-match query
+  assert.deepEqual(
+    Array.from(H.filterTakes(takes, { query: 'nonexistent-phrase-xyz' })),
+    []
+  );
+}
+
 // 7. Contract checks on docs/app.js, docs/studio.js, and docs/index.html
 {
   const appJs = source('app.js');
@@ -407,6 +523,10 @@ const H = loadHistoryModule();
   assert.ok(/id="tabSettings"[^>]*tabindex="0"/.test(indexHtml), 'docs/index.html must set tabindex="0" on #tabSettings');
   assert.ok(/id="tabHistory"[^>]*tabindex="-1"/.test(indexHtml), 'docs/index.html must set tabindex="-1" on #tabHistory');
   assert.ok(indexHtml.includes('id="historyPanel"'), 'docs/index.html must include History panel');
+  assert.ok(indexHtml.includes('id="historyFilters"'), 'docs/index.html must include #historyFilters container');
+  assert.ok(/<input[^>]*type="search"[^>]*id="historySearch"[^>]*aria-label="Search history takes"/.test(indexHtml), 'docs/index.html must include #historySearch search input with aria-label');
+  assert.ok(/<select[^>]*id="historyVoiceFilter"[^>]*class="select history-select"/.test(indexHtml), 'docs/index.html must include #historyVoiceFilter voice dropdown');
+  assert.ok(indexHtml.indexOf('id="historyFilters"') < indexHtml.indexOf('id="historyToolbar"'), 'docs/index.html must place #historyFilters above #historyToolbar');
   assert.ok(indexHtml.includes('id="historyExportFmt"'), 'docs/index.html must include #historyExportFmt selector');
   assert.ok(/id="historyExportFmt"[\s\S]*?<option value="wav">[\s\S]*?<option value="mp3">[\s\S]*?<option value="opus">/.test(indexHtml), 'docs/index.html must include WAV, MP3, and Opus options in #historyExportFmt');
   assert.ok(indexHtml.includes('id="downloadHistoryZip"'), 'docs/index.html must include #downloadHistoryZip button');
@@ -415,6 +535,8 @@ const H = loadHistoryModule();
   assert.ok(indexHtml.includes('id="clearHistory"'), 'docs/index.html must include Clear history button');
   assert.ok(indexHtml.includes('id="confirmClearHistory"') && indexHtml.includes('id="cancelClearHistory"'), 'docs/index.html must include inline clear confirmation buttons');
   assert.ok(studioJs.includes("setSidebarTab('settings')"), 'docs/studio.js must initialize sidebar tab state at startup');
+  assert.ok(studioJs.includes('historySearch') && studioJs.includes('historyVoiceFilter'), 'docs/studio.js must wire #historySearch and #historyVoiceFilter');
+  assert.ok(studioJs.includes('filterTakes') && studioJs.includes('listVoices') && studioJs.includes('resetHistoryFilters'), 'docs/studio.js must use filterTakes, listVoices, and #resetHistoryFilters');
   assert.ok(studioJs.includes('historyExportFmt') && studioJs.includes('downloadHistoryZip'), 'docs/studio.js must wire #historyExportFmt and #downloadHistoryZip');
   assert.ok(studioJs.includes('parseWavPcm16') && studioJs.includes('encodeAudio') && studioJs.includes('buildZipBlob'), 'docs/studio.js must use parseWavPcm16, Sakhiya.encodeAudio, and buildZipBlob');
   assert.ok(studioJs.includes('takeEncodedUrls'), 'docs/studio.js must cache and revoke encoded take object URLs');

@@ -192,6 +192,21 @@
       </div>
       <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
         <p class="small muted" id="historyNotice" role="status" aria-live="polite" hidden></p>
+        <div class="history-filters" id="historyFilters" hidden>
+          <label class="history-search-wrap">
+            <span class="sr-only">Search history takes</span>
+            <input type="search" id="historySearch" placeholder="Search takes…" aria-label="Search history takes" autocomplete="off">
+          </label>
+          <label class="history-voice-wrap">
+            <span class="sr-only">Filter history by voice</span>
+            <span class="sel">
+              <select id="historyVoiceFilter" class="select history-select" aria-label="Filter history by voice">
+                <option value="all">All voices</option>
+              </select>
+              <span class="ms i-expand_more" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
         <div class="history-toolbar" id="historyToolbar" hidden>
           <label class="history-fmt">
             <span class="sr-only">History export format</span>
