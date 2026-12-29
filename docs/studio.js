@@ -37,7 +37,10 @@
   const D = window.SakhiyaDictionary || null;
 
   let activePb = null, activeTakeMeta = null, rafId = 0, scrubbing = false;
-  let transcriptRenderedCount = 0, transcriptActiveChunk = -1;
+  let transcriptPb = null;
+  let transcriptRenderedCount = 0, transcriptSpokenCount = 0, transcriptActiveChunk = -1;
+  let transcriptActiveBtn = null;
+  const transcriptButtons = new Map();
   let exportState = 'idle'; // 'idle' | 'buffering' | 'ready' | 'encoding' | 'cancelled_partial'
   let takeGen = 0;
   let encodingFmt = null;
@@ -322,8 +325,12 @@
     return 'ne';
   };
   const resetTranscript = () => {
+    transcriptPb = null;
     transcriptRenderedCount = 0;
+    transcriptSpokenCount = 0;
     transcriptActiveChunk = -1;
+    transcriptActiveBtn = null;
+    transcriptButtons.clear();
     if (transcriptCount) transcriptCount.textContent = '';
     if (transcriptList) transcriptList.textContent = '';
     if (transcriptEl) transcriptEl.hidden = true;
@@ -346,67 +353,97 @@
       btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   };
-  const syncTranscript = pb => {
+  const syncTranscript = (pb, currentChunkIndex) => {
     if (!transcriptEl || !transcriptList) return;
-    if (!pb || !Array.isArray(pb.segments)) {
+    if (!pb || !('segments' in pb)) {
       resetTranscript();
       return;
     }
-    const segs = pb.segments;
-    if (segs.length !== transcriptRenderedCount) {
-      transcriptRenderedCount = segs.length;
-      const spoken = segs.filter(s => s && typeof s.text === 'string' && s.text.trim().length > 0);
-      transcriptList.textContent = '';
-      if (!spoken.length) {
-        if (transcriptCount) transcriptCount.textContent = '';
-        transcriptEl.hidden = true;
-        transcriptActiveChunk = -1;
+    const hasBufferedCount = typeof pb.bufferedChunks === 'number';
+    if (pb !== transcriptPb || (hasBufferedCount && pb.bufferedChunks < transcriptRenderedCount)) {
+      resetTranscript();
+      transcriptPb = pb;
+    }
+    let segs = null;
+    if (hasBufferedCount) {
+      if (pb.bufferedChunks !== transcriptRenderedCount) {
+        segs = pb.segments;
+      }
+    } else {
+      segs = pb.segments;
+    }
+    if (segs !== null) {
+      if (!Array.isArray(segs)) {
+        resetTranscript();
         return;
       }
-      for (const seg of spoken) {
-        const item = el('div', 'transcript-item');
-        item.setAttribute('role', 'listitem');
-        const btn = el('button', 'transcript-seg');
-        btn.type = 'button';
-        btn.dataset.chunkIndex = String(seg.index);
-        btn.dataset.startTime = String(seg.startTime);
-        btn.lang = resolveSegmentLang(seg.text);
-        const tsEl = el('span', 'transcript-time');
-        tsEl.textContent = fmtClock(seg.startTime);
-        const textSpan = el('span', 'transcript-text');
-        textSpan.textContent = seg.text.trim();
-        btn.append(tsEl, textSpan);
-        btn.onclick = () => {
-          if (!activePb) return;
-          activePb.seek(seg.startTime);
-          renderPlayer();
-        };
-        item.appendChild(btn);
-        transcriptList.appendChild(item);
+      if (segs.length < transcriptRenderedCount) {
+        resetTranscript();
+        transcriptPb = pb;
       }
-      if (transcriptCount) {
-        transcriptCount.textContent = `${spoken.length} ${spoken.length === 1 ? 'sentence' : 'sentences'}`;
+      if (segs.length > transcriptRenderedCount) {
+        const frag = typeof document !== 'undefined' && typeof document.createDocumentFragment === 'function'
+          ? document.createDocumentFragment()
+          : null;
+        let addedSpoken = 0;
+        for (let i = transcriptRenderedCount; i < segs.length; i++) {
+          const seg = segs[i];
+          if (!seg || typeof seg.text !== 'string' || !seg.text.trim().length) continue;
+          const item = el('div', 'transcript-item');
+          item.setAttribute('role', 'listitem');
+          const btn = el('button', 'transcript-seg');
+          btn.type = 'button';
+          btn.dataset.chunkIndex = String(seg.index);
+          btn.dataset.startTime = String(seg.startTime);
+          btn.lang = resolveSegmentLang(seg.text);
+          const tsEl = el('span', 'transcript-time');
+          tsEl.textContent = fmtClock(seg.startTime);
+          const textSpan = el('span', 'transcript-text');
+          textSpan.textContent = seg.text.trim();
+          btn.append(tsEl, textSpan);
+          btn.onclick = () => {
+            if (!activePb) return;
+            activePb.seek(seg.startTime);
+            renderPlayer();
+          };
+          item.appendChild(btn);
+          if (frag) frag.appendChild(item);
+          else transcriptList.appendChild(item);
+          transcriptButtons.set(seg.index, btn);
+          addedSpoken++;
+        }
+        transcriptRenderedCount = segs.length;
+        if (addedSpoken > 0) {
+          if (frag) transcriptList.appendChild(frag);
+          transcriptSpokenCount += addedSpoken;
+          if (transcriptCount) {
+            transcriptCount.textContent = `${transcriptSpokenCount} ${transcriptSpokenCount === 1 ? 'sentence' : 'sentences'}`;
+          }
+          transcriptEl.hidden = false;
+        } else if (transcriptSpokenCount === 0) {
+          if (transcriptCount) transcriptCount.textContent = '';
+          transcriptEl.hidden = true;
+        }
+      } else if (transcriptSpokenCount === 0) {
+        if (transcriptCount) transcriptCount.textContent = '';
+        transcriptEl.hidden = true;
       }
-      transcriptEl.hidden = false;
-      transcriptActiveChunk = -1;
     }
     if (transcriptEl.hidden) return;
-    const activeIdx = pb.currentChunkIndex;
-    if (activeIdx !== transcriptActiveChunk) {
+    const activeIdx = currentChunkIndex !== undefined ? currentChunkIndex : pb.currentChunkIndex;
+    const nextBtn = transcriptButtons.get(activeIdx) || null;
+    if (activeIdx !== transcriptActiveChunk || (transcriptActiveBtn === null && nextBtn !== null)) {
       transcriptActiveChunk = activeIdx;
-      const buttons = transcriptList.querySelectorAll('.transcript-seg');
-      let activeBtn = null;
-      for (const btn of buttons) {
-        const isCurrent = Number(btn.dataset.chunkIndex) === activeIdx;
-        btn.classList.toggle('is-active', isCurrent);
-        if (isCurrent) {
-          btn.setAttribute('aria-current', 'true');
-          activeBtn = btn;
-        } else {
-          btn.removeAttribute('aria-current');
-        }
+      if (transcriptActiveBtn && transcriptActiveBtn !== nextBtn) {
+        transcriptActiveBtn.classList.toggle('is-active', false);
+        transcriptActiveBtn.removeAttribute('aria-current');
       }
-      if (activeBtn) scrollTranscriptItemIntoView(activeBtn);
+      transcriptActiveBtn = nextBtn;
+      if (nextBtn) {
+        nextBtn.classList.toggle('is-active', true);
+        nextBtn.setAttribute('aria-current', 'true');
+        scrollTranscriptItemIntoView(nextBtn);
+      }
     }
   };
   const resetActivePlayer = () => {
@@ -1648,14 +1685,15 @@
     toggleBtn.querySelector('.ms').className = playing ? 'ms i-pause' : 'ms i-play_arrow';
     toggleBtn.setAttribute('aria-label', playing ? 'Pause' : (activePb.paused ? 'Resume' : 'Play'));
     const total = activePb.totalChunks || 1;
-    const sent = Math.min(total, (activePb.currentChunkIndex || 0) + 1);
+    const currentChunkIndex = activePb.currentChunkIndex || 0;
+    const sent = Math.min(total, currentChunkIndex + 1);
     let suffix;
     if (activePb.bufferingComplete || exportState === 'ready') suffix = 'Ready to save';
     else if (activePb.synthesizing) suffix = `Buffering (${activePb.bufferedChunks}/${total})…`;
     else suffix = `Buffered (${activePb.bufferedChunks}/${total})`;
     const baseMeta = total > 1 ? `Sentence ${sent} of ${total}. ${suffix}` : suffix;
     metaEl.textContent = activeTakeMeta && activeTakeMeta.isSelection ? `Selection: ${baseMeta}` : baseMeta;
-    syncTranscript(activePb);
+    syncTranscript(activePb, currentChunkIndex);
     syncExportControl();
   };
   const startTick = () => {
