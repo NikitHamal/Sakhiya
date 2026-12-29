@@ -1108,6 +1108,11 @@ class SakhiyaWeb {
     const rawPause = opt.pause_scale == null ? 1.0 : Number(opt.pause_scale);
     const pauseScale = Math.max(0.3, Math.min(2.5, Number.isFinite(rawPause) ? rawPause : 1.0));
     const pitchRange = Math.max(0.0, Math.min(3.0, Number(opt.expression ?? opt.pitch_scale ?? c.default_pitch_range ?? 1.0)));
+    const stylePreset = (opt.style && STYLES[opt.style]) ? STYLES[opt.style] : STYLES.neutral;
+    const stylePitch = Number.isFinite(stylePreset?.pitch_shift) ? stylePreset.pitch_shift : 0.0;
+    const rawOptPitch = opt.pitch_shift == null ? 0.0 : Number(opt.pitch_shift);
+    const optPitch = Number.isFinite(rawOptPitch) ? rawOptPitch : 0.0;
+    const pitchShift = Math.max(-2.0, Math.min(2.0, stylePitch + optPitch));
     const norm = isEn
       ? (SK.normalizeEn ? SK.normalizeEn(String(text || "")) : String(text || "").trim())
       : isBi
@@ -1234,6 +1239,7 @@ class SakhiyaWeb {
           speed,
           pauseScale,
           pitchRange,
+          pitchShift,
           seed: 42 + ci * 7919,
           hidFrom: hid ? from : -1,
           hidTo: hid ? to : -1,
@@ -1252,6 +1258,7 @@ class SakhiyaWeb {
             speed: chunkSpeed,
             pauseScale,
             pitchRange,
+            pitchShift,
             seed: 42 + ci * 7919,
             hidFrom: -1,
             hidTo: -1,
@@ -1370,11 +1377,25 @@ class SakhiyaWeb {
         const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
         const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
         let f0ForVoc = decOut.f0_hz.data;
+        if (pitchShift !== 0.0 && T > 0 && f0ForVoc.length >= T) {
+          f0ForVoc = new Float32Array(f0ForVoc);
+          const f0Lo = Math.max(1.0, Number(typeof c.f0_min === "number" ? c.f0_min : 50.0));
+          const f0Hi = Number(typeof c.f0_max === "number" ? c.f0_max : 1100.0);
+          const mul = Math.exp(pitchShift);
+          for (let t = 0; t < T; t++) {
+            if (f0ForVoc[t] > 0.0) {
+              let f = f0ForVoc[t] * mul;
+              if (f < f0Lo) f = f0Lo;
+              if (f0Hi > 0.0 && f > f0Hi) f = f0Hi;
+              f0ForVoc[t] = f;
+            }
+          }
+        }
         if (commaId >= 0 && T > 0 && f0ForVoc.length >= T) {
           let hasComma = false;
           for (let ci = 1; ci < ids.length - 1; ci++) { if (ids[ci] === commaId) { hasComma = true; break; } }
           if (hasComma) {
-            f0ForVoc = new Float32Array(f0ForVoc);
+            if (f0ForVoc === decOut.f0_hz.data) f0ForVoc = new Float32Array(f0ForVoc);
             const tokStart = new Int32Array(ids.length + 1);
             for (let i = 0; i < ids.length; i++) tokStart[i + 1] = tokStart[i] + durs[i];
             const f0Lo = Math.max(1.0, Number(typeof c.f0_min === "number" ? c.f0_min : 50.0));

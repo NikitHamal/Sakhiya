@@ -21,6 +21,7 @@
         "speed",
         "pause",
         "expression",
+        "pitch",
         "energy"
       ],
       "gguf_file": "model.q8_0.gguf",
@@ -50,6 +51,7 @@
         "speed",
         "pause",
         "expression",
+        "pitch",
         "energy"
       ],
       "gguf_file": "model.q8_0.gguf",
@@ -79,6 +81,7 @@
         "speed",
         "pause",
         "expression",
+        "pitch",
         "energy"
       ],
       "gguf_file": "model.q8_0.gguf",
@@ -110,6 +113,7 @@
         "speed",
         "pause",
         "expression",
+        "pitch",
         "energy"
       ],
       "gguf_file": "model.q8_0.gguf",
@@ -139,6 +143,7 @@
         "speed",
         "pause",
         "expression",
+        "pitch",
         "energy"
       ],
       "gguf_file": "model.q8_0.gguf",
@@ -170,6 +175,7 @@
         "speed",
         "pause",
         "expression",
+        "pitch",
         "energy"
       ],
       "gguf_file": "model.q8_0.gguf",
@@ -229,6 +235,7 @@
         "speed",
         "pause",
         "expression",
+        "pitch",
         "energy"
       ],
       "gguf_file": "model.q8_0.gguf",
@@ -258,6 +265,7 @@
         "speed",
         "pause",
         "expression",
+        "pitch",
         "energy"
       ],
       "gguf_file": "model.q8_0.gguf",
@@ -333,6 +341,7 @@
           "speed",
           "pause",
           "expression",
+          "pitch",
           "energy"
         ]
       },
@@ -394,6 +403,7 @@
           "speed",
           "pause",
           "expression",
+          "pitch",
           "energy"
         ]
       },
@@ -456,6 +466,7 @@
           "speed",
           "pause",
           "expression",
+          "pitch",
           "energy"
         ]
       },
@@ -518,6 +529,7 @@
           "speed",
           "pause",
           "expression",
+          "pitch",
           "energy"
         ],
         "release_gates": {
@@ -593,6 +605,7 @@
           "speed",
           "pause",
           "expression",
+          "pitch",
           "energy"
         ]
       },
@@ -655,6 +668,7 @@
           "speed",
           "pause",
           "expression",
+          "pitch",
           "energy"
         ],
         "release_gates": {
@@ -796,6 +810,7 @@
           "speed",
           "pause",
           "expression",
+          "pitch",
           "energy"
         ]
       },
@@ -857,6 +872,7 @@
           "speed",
           "pause",
           "expression",
+          "pitch",
           "energy"
         ]
       }

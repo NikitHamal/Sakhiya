@@ -362,6 +362,7 @@
         const speed = Number.isFinite(opts.speed) ? opts.speed : 1.0;
         const pauseScale = Number.isFinite(opts.pauseScale) ? opts.pauseScale : 1.0;
         const pitchRange = Number.isFinite(opts.pitchRange) ? opts.pitchRange : 1.0;
+        const pitchShift = Number.isFinite(opts.pitchShift) ? opts.pitchShift : 0.0;
         const seed = (opts.seed >>> 0) || 42;
         const hidFrom = Number.isInteger(opts.hidFrom) ? opts.hidFrom : -1;
         const hidTo = Number.isInteger(opts.hidTo) ? opts.hidTo : -1;
@@ -376,7 +377,7 @@
           mod.HEAP32.set(str, pStr >> 2);
 
           const nSamp = mod._sl_synthesize_chunk(
-            handle, pTok, pStr, n, speed, pauseScale, pitchRange, seed, hidFrom, hidTo, hidLeast
+            handle, pTok, pStr, n, speed, pauseScale, pitchRange, seed, hidFrom, hidTo, hidLeast, pitchShift
           );
           if (nSamp < 0) throw new Error("Laya GGUF synthesis failed");
 
@@ -447,6 +448,7 @@
         assertLengthMatch("expandedHidden", eh, T * C);
         assertLengthMatch("frameFeat", ff, T * 3);
         const pr = Number.isFinite(opts.pitchRange) ? opts.pitchRange : 1.0;
+        const ps = Number.isFinite(opts.pitchShift) ? opts.pitchShift : 0.0;
         let pEh = 0, pFf = 0, pVm = 0;
         try {
           pEh = allocChecked(mod, eh.length * 4, "expandedHidden");
@@ -455,7 +457,7 @@
           mod.HEAPF32.set(eh, pEh >> 2);
           mod.HEAPF32.set(ff, pFf >> 2);
           mod.HEAPF32.set(vm, pVm >> 2);
-          const ret = mod._sl_decode(handle, pEh, pFf, pVm, T, pr);
+          const ret = mod._sl_decode(handle, pEh, pFf, pVm, T, pr, ps);
           if (ret < 0) throw new Error("Laya GGUF decode failed");
           const hw = mod._sl_get_hw(handle), nw = mod._sl_get_nw(handle);
           const hOut = new Float32Array(T * hw);

@@ -152,7 +152,7 @@ async function loadModelFromUrl(cfg, modelUrl) {
   }
   tts = engine;
   const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
-  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
+  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult") || !!(tts.laya || (tts.cfg && tts.cfg.laya_sf)), params: tts.cfg.params || 0 };
 }
 
 async function loadModel(cfg) {

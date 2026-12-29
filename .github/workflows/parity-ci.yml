@@ -80,8 +80,8 @@ jobs:
                   bad += 1
           tts_docs = pathlib.Path("tts/docs")
           if tts_docs.exists():
-              # voca_frontend.js is canonically generated in tts and synced to Sakhiya (NOT site-owned)
-              site_owned = {"app.js", "compare.js", "prosody.js", "roman.js", "tts.js"}
+              # All shared JS files (including prosody.js and voca_frontend.js) must stay in sync with tts/docs
+              site_owned = set()
               sync_script = pathlib.Path("tts/scripts/sync_shared_js.py")
               if sync_script.exists():
                   ns = {}
@@ -98,6 +98,15 @@ jobs:
                   h2 = hashlib.sha256((tts_docs / name).read_bytes()).hexdigest()
                   if h1 != h2:
                       print(f"PEER DIFF: {name} Sakhiya={h1[:12]} tts={h2[:12]}")
+                      bad += 1
+              android_bundle = pathlib.Path("tts/sakhiya-android/app/src/main/assets/frontend_bundle.js")
+              if android_bundle.exists():
+                  btxt = android_bundle.read_text(encoding="utf-8")
+                  if r"a\\.i" not in btxt:
+                      print("ANDROID BUNDLE DIFF: frontend_bundle.js missing a\\.i abbreviation guard")
+                      bad += 1
+                  if "en_lexicon.v2.bin.gz" not in btxt or '"en_lexicon.bin.gz"' in btxt:
+                      print("ANDROID BUNDLE DIFF: frontend_bundle.js has stale en_lexicon.bin.gz rewrite")
                       bad += 1
           print(f"Audit complete: {bad} diverged")
           sys.exit(1 if bad else 0)

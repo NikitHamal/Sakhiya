@@ -567,10 +567,10 @@ console.log('PASS: Nepali normalization, playback lifecycle, bounded scheduling,
       assert.equal(v2.say(w), sayDirect(w), w);
     }
     const small = await open(modern, tsvUrl), old = await open({}, tsvUrl), missing = await open(modern, tsvUrl, null), broken = await open(modern, tsvUrl, Buffer.from('not gzip'));
-    assert.deepEqual(small.urls, [packUrl], 'only the packed dictionary is downloaded');
+    assert.deepEqual(small.urls, [v2Url], 'only the packed v2 dictionary is downloaded');
     assert.deepEqual(old.urls, [tsvUrl], 'a browser that cannot unpack reads the .tsv');
-    assert.deepEqual(missing.urls, [packUrl, tsvUrl]);
-    assert.deepEqual(broken.urls, [packUrl, tsvUrl]);
+    assert.deepEqual(missing.urls, [v2Url, tsvUrl]);
+    assert.deepEqual(broken.urls, [v2Url, tsvUrl]);
     const some = ['colonel', 'example', 'fifteen', 'psychology', 'readings', 'really', 'walked', 'zzxqv'];
     for (const w of some) for (const other of [small, missing, broken]) assert.equal(other.say(w), old.say(w), w);
   }
