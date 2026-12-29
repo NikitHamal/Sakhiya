@@ -138,10 +138,12 @@ main>section.on { animation:fade var(--slow-effects); }
 .voice-menu .tx small { font-size:12px; line-height:16px; color:var(--on-surface-variant); }
 .voice-menu>.pop { left:0; }
 #tiers .tier-row { display:flex; align-items:center; gap:4px; }
+#tiers .tier-cell-voice { flex:1; min-width:0; display:flex; }
+#tiers .tier-cell-preview { flex:none; display:flex; }
 #tiers .tier-row .opt { flex:1; min-width:0; border-radius:var(--xs); }
 #tiers .tier-row:first-child .opt { border-start-start-radius:var(--md); border-start-end-radius:var(--md); }
 #tiers .tier-row:last-child .opt { border-end-start-radius:var(--md); border-end-end-radius:var(--md); }
-#tiers .tier-row .opt[aria-checked=true] { border-radius:var(--md); }
+#tiers .tier-row .opt[aria-checked=true],#tiers .tier-row .opt[aria-current=true] { border-radius:var(--md); }
 #tiers .tier-row .opt>span:not(.ms) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .voice-preview-btn { flex:none; }
 .voice-preview-btn.is-playing,.voice-preview-btn.is-loading { background:var(--primary); color:var(--on-primary); border-radius:var(--md); }

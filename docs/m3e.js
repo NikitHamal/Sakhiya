@@ -146,12 +146,27 @@
       return !o.disabled && !o.hidden && o.getAttribute("aria-disabled") !== "true";
     });
   };
+  var FOCUSABLE_SEL = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  var visibleFocusables = function (root) {
+    return Array.prototype.slice.call(root.querySelectorAll(FOCUSABLE_SEL)).filter(function (el) {
+      return !el.hidden && el.getAttribute("aria-disabled") !== "true";
+    });
+  };
   var menuFocusables = function (d) {
     var pop = d.querySelector(":scope > .pop");
     if (!pop) return [];
-    return Array.prototype.slice.call(pop.querySelectorAll('button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(function (el) {
-      return !el.hidden && el.getAttribute("aria-disabled") !== "true";
-    });
+    return visibleFocusables(pop);
+  };
+  var focusableInCol = function (row, col) {
+    var cells = Array.prototype.slice.call(row.querySelectorAll('[role="gridcell"]'));
+    if (cells.length) {
+      var cell = cells[Math.min(col, cells.length - 1)];
+      var inCell = cell ? visibleFocusables(cell) : [];
+      if (inCell.length) return inCell[0];
+      return null;
+    }
+    var ctrls = visibleFocusables(row);
+    return ctrls[col] || null;
   };
   var closeMenu = function (d, restoreFocus) {
     if (!d.open) return;
@@ -167,7 +182,9 @@
     if (!d || !d.matches || !d.matches("details.menu") || !d.open) return;
     var opts = menuOpts(d);
     if (!opts.length) return;
-    var target = opts.find(function (o) { return o.getAttribute("aria-checked") === "true"; }) || opts[0];
+    var target = opts.find(function (o) {
+      return o.getAttribute("aria-checked") === "true" || o.getAttribute("aria-current") === "true";
+    }) || opts[0];
     if (target) target.focus();
   }, true);
   document.addEventListener("click", function (e) {
@@ -190,9 +207,54 @@
       });
       return;
     }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End" || e.key === "ArrowLeft" || e.key === "ArrowRight") {
       var pop = e.target && e.target.closest && e.target.closest("details.menu[open] > .pop");
       if (!pop) return;
+      var rows = Array.prototype.slice.call(pop.querySelectorAll('[role="row"]')).filter(function (r) {
+        return !r.hidden && visibleFocusables(r).length > 0;
+      });
+      if (rows.length) {
+        var curRow = e.target.closest('[role="row"]');
+        var rowIdx = rows.indexOf(curRow);
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          if (!curRow) return;
+          var rowControls = visibleFocusables(curRow);
+          if (!rowControls.length) return;
+          e.preventDefault();
+          var curCtrl = e.target.closest ? e.target.closest(FOCUSABLE_SEL) : e.target;
+          var ctrlIdx = rowControls.indexOf(curCtrl);
+          var nextCtrlIdx;
+          if (ctrlIdx < 0) nextCtrlIdx = 0;
+          else if (e.key === "ArrowRight") nextCtrlIdx = Math.min(ctrlIdx + 1, rowControls.length - 1);
+          else nextCtrlIdx = Math.max(ctrlIdx - 1, 0);
+          if (rowControls[nextCtrlIdx]) rowControls[nextCtrlIdx].focus();
+          return;
+        }
+        e.preventDefault();
+        var colIdx = 0;
+        if (curRow) {
+          var cells = Array.prototype.slice.call(curRow.querySelectorAll('[role="gridcell"]'));
+          if (cells.length) {
+            var curCell = e.target.closest('[role="gridcell"]');
+            var foundCell = curCell ? cells.indexOf(curCell) : -1;
+            colIdx = foundCell >= 0 ? foundCell : 0;
+          } else {
+            var ctrls = visibleFocusables(curRow);
+            var foundCtrl = ctrls.indexOf(e.target.closest ? e.target.closest(FOCUSABLE_SEL) : e.target);
+            colIdx = foundCtrl >= 0 ? foundCtrl : 0;
+          }
+        }
+        var nextRowIdx;
+        if (e.key === "Home") nextRowIdx = 0;
+        else if (e.key === "End") nextRowIdx = rows.length - 1;
+        else if (e.key === "ArrowDown") nextRowIdx = rowIdx < 0 ? 0 : (rowIdx + 1) % rows.length;
+        else nextRowIdx = rowIdx < 0 ? rows.length - 1 : (rowIdx - 1 + rows.length) % rows.length;
+        var nextRow = rows[nextRowIdx];
+        var nextTarget = focusableInCol(nextRow, colIdx) || visibleFocusables(nextRow)[0];
+        if (nextTarget) nextTarget.focus();
+        return;
+      }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") return;
       var opts = menuOpts(pop.parentElement);
       if (!opts.length) return;
       e.preventDefault();

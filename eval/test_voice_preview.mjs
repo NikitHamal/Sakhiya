@@ -3,7 +3,7 @@
 // - All 9 tiers in docs/tiers.json resolve to existing Compare MP3 clips by language (greet / en_greet / bi_office).
 // - Zero upfront fetch of compare/manifest.json on initial #studio load.
 // - Clicking Preview in #tiers plays audio without closing #voiceMenu, changing st.tier, or invoking Sakhiya.load/getVoice.
-// - Selecting a voice row updates aria-checked on .opt[role="radio"] and stops active preview.
+// - Selecting a voice row updates aria-selected on [role="row"] and aria-current on .opt, and stops active preview.
 // - Single-stream coordination: starting Studio Speak, History playback, closing #voiceMenu, sknav, or another preview stops active preview;
 //   starting a preview stops Studio playback and History playback.
 // - Graceful degradation when compare/manifest.json fails or a clip errors.
@@ -130,6 +130,8 @@ class MockElement {
   matches(sel) {
     if (sel === "[data-preview]") return Boolean(this.dataset.preview || this.attributes["data-preview"]);
     if (sel === "[data-try]") return Boolean(this.dataset.try || this.attributes["data-try"]);
+    if (sel === '[role="row"]') return this.attributes.role === "row";
+    if (sel === '[role="gridcell"]') return this.attributes.role === "gridcell";
     if (sel === '.opt[role="radio"]') return this.classList.contains("opt") && this.attributes.role === "radio";
     if (sel === ".opt") return this.classList.contains("opt");
     if (sel === ".ms") return this.classList.contains("ms");
@@ -367,15 +369,21 @@ function createStudioEnv({ failManifest = false, failAudioUrlMatch = null, initi
     "compare/manifest.json must NOT be fetched on initial #studio load");
   assert.equal(env.audioInstances.length, 0, "No Audio instances should be created on initial load");
 
-  // All 9 tiers render .tier-row with sibling .opt[role=radio] and .voice-preview-btn
+  // All 9 tiers render .tier-row[role=row] with 2 [role=gridcell] children (.opt and .voice-preview-btn)
   const tiersBox = env.byId.get("#tiers");
   assert.equal(tiersBox.children.length, 9, "Expected 9 tier rows in #tiers");
-  const radios = tiersBox.querySelectorAll('.opt[role="radio"]');
+  const rows = tiersBox.querySelectorAll('[role="row"]');
+  const opts = tiersBox.querySelectorAll(".opt");
   const menuPreviews = tiersBox.querySelectorAll("[data-preview]");
-  assert.equal(radios.length, 9, "Expected 9 radio options in #tiers");
+  assert.equal(rows.length, 9, "Expected 9 grid rows in #tiers");
+  assert.equal(opts.length, 9, "Expected 9 voice options in #tiers");
   assert.equal(menuPreviews.length, 9, "Expected 9 preview buttons in #tiers");
+  assert.equal(tiersBox.querySelectorAll('.opt[role="radio"]').length, 0, "No legacy role=radio buttons in #tiers");
+  for (const row of rows) {
+    assert.equal(row.querySelectorAll('[role="gridcell"]').length, 2, "Each tier row must have 2 gridcell children");
+  }
   for (const btn of menuPreviews) {
-    assert.equal(btn.closest(".opt"), null, "Preview button must sit outside .opt[role=radio]");
+    assert.equal(btn.closest(".opt"), null, "Preview button must sit outside .opt");
   }
 
   // All 9 model cards in #modelList render Preview buttons
@@ -458,7 +466,7 @@ function createStudioEnv({ failManifest = false, failAudioUrlMatch = null, initi
   assert.equal(secondBtn.getAttribute("aria-pressed"), "false");
 }
 
-// ---- Test 3: selectTier() updates aria-checked on .opt[role="radio"] and stops active preview ----
+// ---- Test 3: selectTier() updates aria-selected on [role="row"] and aria-current on .opt, and stops active preview ----
 {
   const env = createStudioEnv();
   await flush();
@@ -467,15 +475,19 @@ function createStudioEnv({ failManifest = false, failAudioUrlMatch = null, initi
   await flush();
   assert.equal(env.audioInstances[0].paused, false);
 
-  const radioV2 = env.byId.get("#tiers").querySelectorAll('.opt[role="radio"]').find(b => b.dataset.id === "sakhiya-laya-v2");
-  radioV2.click();
+  const optV2 = env.byId.get("#tiers").querySelectorAll(".opt").find(b => b.dataset.id === "sakhiya-laya-v2");
+  optV2.click();
   await flush();
 
   assert.equal(env.getTier(), "sakhiya-laya-v2");
   assert.equal(env.audioInstances[0].paused, true, "Selecting a tier must stop active preview");
-  for (const r of env.byId.get("#tiers").querySelectorAll('.opt[role="radio"]')) {
-    assert.equal(r.getAttribute("aria-checked"), String(r.dataset.id === "sakhiya-laya-v2"),
-      `aria-checked mismatch on ${r.dataset.id}`);
+  for (const row of env.byId.get("#tiers").querySelectorAll('[role="row"]')) {
+    assert.equal(row.getAttribute("aria-selected"), String(row.dataset.id === "sakhiya-laya-v2"),
+      `aria-selected mismatch on row ${row.dataset.id}`);
+  }
+  for (const opt of env.byId.get("#tiers").querySelectorAll(".opt")) {
+    assert.equal(opt.getAttribute("aria-current"), opt.dataset.id === "sakhiya-laya-v2" ? "true" : null,
+      `aria-current mismatch on ${opt.dataset.id}`);
   }
 }
 
@@ -540,8 +552,8 @@ function createStudioEnv({ failManifest = false, failAudioUrlMatch = null, initi
     assert.match(b.getAttribute("aria-label"), /^Preview unavailable for /);
   }
   // Voice selection still works normally
-  const radioNano = env.byId.get("#tiers").querySelectorAll('.opt[role="radio"]').find(b => b.dataset.id === "sakhiya-2-nano");
-  radioNano.click();
+  const optNano = env.byId.get("#tiers").querySelectorAll(".opt").find(b => b.dataset.id === "sakhiya-2-nano");
+  optNano.click();
   assert.equal(env.getTier(), "sakhiya-2-nano");
 }
 
