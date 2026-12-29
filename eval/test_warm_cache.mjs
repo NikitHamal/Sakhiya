@@ -29,6 +29,7 @@ const DOCS = path.resolve(__dirname, "..", "docs");
 const MODELCACHE_SRC = fs.readFileSync(path.join(DOCS, "modelcache.js"), "utf-8");
 const SAKHIYA_SRC = fs.readFileSync(path.join(DOCS, "sakhiya.js"), "utf-8");
 const TTS_SRC = fs.readFileSync(path.join(DOCS, "tts.js"), "utf-8");
+const GGUF_SESSION_SRC = fs.readFileSync(path.join(DOCS, "gguf_session.js"), "utf-8");
 
 // Versioned-model path: Sakhiya 2's real single_graph config with a test model_rev.
 const V3_CONFIG = { ...JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-2", "config.json"), "utf-8")), model_rev: "r1" };
@@ -764,9 +765,41 @@ for (const failConfig of ["throw", "500", "badjson"]) {
   const assetV = vMatch ? vMatch[1] : "141";
   const wasmUrls = (fetches) => fetches.filter(f => f.abs.includes("/wasm/"));
 
-  // 11a: Laya GGUF under COI -> prefetches only sakhiya_laya_wasm_mt.{js,wasm} (exact 314,981-byte budget)
+  // 11a: Laya GGUF under COI with relaxed SIMD -> prefetches only sakhiya_laya_wasm_mt_relaxed.{js,wasm}
   {
     const env = createEnv({ crossOriginIsolated: true, relaxedSimd: true });
+    env.sandbox.Sakhiya.warm("sakhiya-laya");
+    await env.runIdle();
+    const prefetched = wasmUrls(env.fetches);
+    assert.deepEqual(
+      prefetched.map(f => f.abs),
+      [
+        `${ORIGIN}wasm/sakhiya_laya_wasm_mt_relaxed.js?v=${assetV}`,
+        `${ORIGIN}wasm/sakhiya_laya_wasm_mt_relaxed.wasm?v=${assetV}`,
+      ],
+      "Laya GGUF warming under COI with relaxed SIMD must prefetch only sakhiya_laya_wasm_mt_relaxed.{js,wasm}"
+    );
+    for (const rec of prefetched) {
+      assert.equal(rec.opts.mode, "cors");
+      assert.equal(rec.opts.priority, "low");
+    }
+    const fetchedBytes = prefetched.reduce((sum, rec) => {
+      const name = path.basename(new URL(rec.abs).pathname);
+      return sum + fs.statSync(path.join(DOCS, "wasm", name)).size;
+    }, 0);
+    const mtRelaxedDiskBytes =
+      fs.statSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_mt_relaxed.js")).size +
+      fs.statSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_mt_relaxed.wasm")).size;
+    assert.equal(
+      fetchedBytes,
+      mtRelaxedDiskBytes,
+      "Warmed WASM bytes under COI with relaxed SIMD must equal sakhiya_laya_wasm_mt_relaxed.{js,wasm} size"
+    );
+  }
+
+  // 11a2: Laya GGUF under COI without relaxed SIMD -> prefetches only sakhiya_laya_wasm_mt.{js,wasm}
+  {
+    const env = createEnv({ crossOriginIsolated: true, relaxedSimd: false });
     env.sandbox.Sakhiya.warm("sakhiya-laya");
     await env.runIdle();
     const prefetched = wasmUrls(env.fetches);
@@ -776,7 +809,7 @@ for (const failConfig of ["throw", "500", "badjson"]) {
         `${ORIGIN}wasm/sakhiya_laya_wasm_mt.js?v=${assetV}`,
         `${ORIGIN}wasm/sakhiya_laya_wasm_mt.wasm?v=${assetV}`,
       ],
-      "Laya GGUF warming under COI must prefetch only sakhiya_laya_wasm_mt.{js,wasm}"
+      "Laya GGUF warming under COI without relaxed SIMD must prefetch only sakhiya_laya_wasm_mt.{js,wasm}"
     );
     for (const rec of prefetched) {
       assert.equal(rec.opts.mode, "cors");
@@ -789,7 +822,11 @@ for (const failConfig of ["throw", "500", "badjson"]) {
     const mtDiskBytes =
       fs.statSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_mt.js")).size +
       fs.statSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm_mt.wasm")).size;
-    assert.equal(fetchedBytes, mtDiskBytes, "Warmed WASM bytes under COI must equal sakhiya_laya_wasm_mt.{js,wasm} size");
+    assert.equal(
+      fetchedBytes,
+      mtDiskBytes,
+      "Warmed WASM bytes under COI without relaxed SIMD must equal sakhiya_laya_wasm_mt.{js,wasm} size"
+    );
   }
 
   // 11b: Laya GGUF under non-COI with relaxed SIMD -> prefetches only sakhiya_laya_wasm_relaxed.{js,wasm}
@@ -870,6 +907,54 @@ for (const failConfig of ["throw", "500", "badjson"]) {
       [],
       `ONNX-only config (${label}) must not prefetch any WASM binaries`
     );
+  }
+
+  // 11g: Four-cell warmup-to-worker parity across all (crossOriginIsolated, relaxedSimd) combinations
+  for (const crossOriginIsolated of [true, false]) {
+    for (const relaxedSimd of [true, false]) {
+      const env = createEnv({ crossOriginIsolated, relaxedSimd });
+      env.sandbox.Sakhiya.warm("sakhiya-laya");
+      await env.runIdle();
+      const warmedUrls = wasmUrls(env.fetches).map(f => f.abs);
+
+      const workerRequested = [];
+      const workerSandbox = {
+        console,
+        URL,
+        Promise,
+        Uint8Array,
+        Int32Array,
+        Float32Array,
+        SharedArrayBuffer,
+        Atomics,
+        crossOriginIsolated,
+        WebAssembly: { validate: () => relaxedSimd },
+        location: { href: `${ORIGIN}sakhiya-worker.js` },
+        navigator: { hardwareConcurrency: 4 },
+        importScripts(scriptUrl) {
+          const urlStr = String(scriptUrl);
+          workerRequested.push(urlStr);
+          const stem = path.basename(new URL(urlStr).pathname, ".js");
+          workerSandbox.SakhiyaLayaWasm = async (opts) => {
+            workerRequested.push(opts.locateFile(`${stem}.wasm`));
+            return { _stub: true };
+          };
+        },
+      };
+      workerSandbox.self = workerSandbox;
+      workerSandbox.globalThis = workerSandbox;
+      vm.createContext(workerSandbox);
+      vm.runInContext(GGUF_SESSION_SRC, workerSandbox, { filename: "gguf_session.js" });
+
+      await workerSandbox.SakhiyaGGUF.getLayaModule(`${ORIGIN}wasm/`, assetV);
+
+      assert.deepEqual(
+        warmedUrls,
+        workerRequested,
+        `Sakhiya.warm("sakhiya-laya") must prefetch the exact bundle requested by getLayaModule ` +
+        `for crossOriginIsolated=${crossOriginIsolated}, relaxedSimd=${relaxedSimd}`
+      );
+    }
   }
 }
 
