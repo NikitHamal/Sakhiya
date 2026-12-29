@@ -1299,9 +1299,10 @@
             if (cfg.laya_sf) {
               var crev = cfg.model_rev ? ("?rev=" + encodeURIComponent(cfg.model_rev)) : "";
               if (cfg.gguf_file) {
+                var relaxed = hasRelaxedSimd();
                 var layaWasm = hasWasmThreads()
-                  ? "sakhiya_laya_wasm_mt"
-                  : (hasRelaxedSimd() ? "sakhiya_laya_wasm_relaxed" : "sakhiya_laya_wasm");
+                  ? (relaxed ? "sakhiya_laya_wasm_mt_relaxed" : "sakhiya_laya_wasm_mt")
+                  : (relaxed ? "sakhiya_laya_wasm_relaxed" : "sakhiya_laya_wasm");
                 lowFetch(base + "wasm/" + layaWasm + ".js" + q);
                 lowFetch(base + "wasm/" + layaWasm + ".wasm" + q);
                 weights = [modelBase + cfg.gguf_file + crev];
