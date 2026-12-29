@@ -400,6 +400,86 @@
           if (pStr) mod._free(pStr);
         }
       },
+      cancel() {
+        if (handle && typeof mod._sl_cancel === "function") {
+          mod._sl_cancel(handle);
+        }
+      },
+      startStream(opts) {
+        if (!handle) throw new Error("Laya GGUF session has been disposed");
+        if (typeof mod._sl_stream_start !== "function") {
+          throw new Error("Laya WASM module does not export _sl_stream_start");
+        }
+        if (!opts || !opts.tokens) throw new RangeError('Laya GGUF "tokens" is required');
+        const tok = toInt32(opts.tokens);
+        const n = tok.length;
+        if (n <= 0) throw new RangeError('Laya GGUF "tokens" must be non-empty');
+        const str = opts.stress ? toInt32(opts.stress) : new Int32Array(n);
+        assertLengthMatch("stress", str, n);
+
+        const speed = Number.isFinite(opts.speed) ? opts.speed : 1.0;
+        const pauseScale = Number.isFinite(opts.pauseScale) ? opts.pauseScale : 1.0;
+        const pitchRange = Number.isFinite(opts.pitchRange) ? opts.pitchRange : 1.0;
+        const seed = (opts.seed >>> 0) || 42;
+        const hidFrom = Number.isInteger(opts.hidFrom) ? opts.hidFrom : -1;
+        const hidTo = Number.isInteger(opts.hidTo) ? opts.hidTo : -1;
+        const hidLeast = Number.isInteger(opts.hidLeast) ? opts.hidLeast : 0;
+        const raw = opts.raw ? 1 : 0;
+        const clearSpeech = opts.clearSpeech ? 1 : 0;
+
+        const byteLen = n * 4;
+        let pTok = 0, pStr = 0;
+        try {
+          pTok = allocChecked(mod, byteLen, "tokens");
+          pStr = allocChecked(mod, byteLen, "stress");
+          mod.HEAP32.set(tok, pTok >> 2);
+          mod.HEAP32.set(str, pStr >> 2);
+
+          const totalSamples = mod._sl_stream_start(
+            handle, pTok, pStr, n, speed, pauseScale, pitchRange, seed,
+            hidFrom, hidTo, hidLeast, raw, clearSpeech
+          );
+          if (totalSamples < 0) throw new Error("Laya GGUF stream start failed");
+
+          const dLen = mod._sl_get_durations_len(handle);
+          const dPtr = mod._sl_get_durations_ptr(handle);
+          const durations = new Int32Array(dLen);
+          if (dLen > 0 && dPtr) durations.set(mod.HEAP32.subarray(dPtr >> 2, (dPtr >> 2) + dLen));
+
+          const hLen = mod._sl_get_hiss_len(handle);
+          const hPtr = mod._sl_get_hiss_ptr(handle);
+          const hiss = new Uint8Array(hLen);
+          if (hLen > 0 && hPtr) hiss.set(mod.HEAPU8.subarray(hPtr, hPtr + hLen));
+
+          return { totalSamples, durations, hiss };
+        } finally {
+          if (pTok) mod._free(pTok);
+          if (pStr) mod._free(pStr);
+        }
+      },
+      readPcm16(maxSamples) {
+        if (!handle) throw new Error("Laya GGUF session has been disposed");
+        if (typeof mod._sl_stream_read_pcm16 !== "function") {
+          throw new Error("Laya WASM module does not export _sl_stream_read_pcm16");
+        }
+        if (!mod.HEAP16) {
+          throw new Error("Laya WASM module does not export HEAP16");
+        }
+        if (!Number.isInteger(maxSamples) || maxSamples <= 0) {
+          throw new RangeError('Laya GGUF readPcm16 "maxSamples" must be a positive integer');
+        }
+        let pOut = 0;
+        try {
+          pOut = allocChecked(mod, maxSamples * 2, "readPcm16 output");
+          const n = mod._sl_stream_read_pcm16(handle, pOut, maxSamples);
+          if (n <= 0) return new Int16Array(0);
+          const out = new Int16Array(n);
+          out.set(mod.HEAP16.subarray(pOut >> 1, (pOut >> 1) + n));
+          return out;
+        } finally {
+          if (pOut) mod._free(pOut);
+        }
+      },
       encode(opts) {
         if (!handle) throw new Error("Laya GGUF session has been disposed");
         if (!opts || !opts.tokens) throw new RangeError('Laya GGUF "tokens" is required');

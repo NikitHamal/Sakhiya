@@ -275,16 +275,24 @@ self.onmessage = e => {
     });
   } else if (m.type === "cancel") {
     cancelledThrough = Math.max(cancelledThrough, m.group);
+    if (tts && tts.sess && tts.sess.laya_gguf && typeof tts.sess.laya_gguf.cancel === "function") {
+      try { tts.sess.laya_gguf.cancel(); } catch (_) {}
+    }
   } else if (m.type === "speak") {
     queue = queue.then(async () => {
       if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
       try {
         await ready;
+        if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
         if (!tts) throw new Error("Model is not loaded");
         const r = await render(m.text, m.opts || {});
+        if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
         const wav = r.wav;
         post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones, audio_contract: r.audio_contract }, [wav.buffer]);
-      } catch (err) { post({ type: "error", id: m.id, message: String(err && err.message || err) }); }
+      } catch (err) {
+        if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
+        post({ type: "error", id: m.id, message: String(err && err.message || err) });
+      }
     });
   }
 };

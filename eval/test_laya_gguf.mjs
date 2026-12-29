@@ -60,6 +60,7 @@ function makeSandbox(extra = {}) {
     globalThis: null,
     console,
     Uint8Array,
+    Int16Array,
     Int32Array,
     Float32Array,
     BigInt,
@@ -1390,6 +1391,223 @@ async function testMasteredGgufVsOnnxParityGate() {
   console.log(`PASS [parity gate]: All ${TIERS.length} Laya tiers mastered GGUF-vs-ONNX min_cosine=${minCos.toFixed(6)} (>=0.9999), max_air_diff=${maxAirDiff.toFixed(4)} dB (<=0.1 dB).`);
 }
 
+async function testStreamingVocoderAndCancel() {
+  // 1. Verify all 4 WASM JS wrappers export HEAP16, _sl_stream_start, _sl_stream_read_pcm16, and _sl_cancel
+  const wasmDir = path.join(DOCS, "wasm");
+  for (const name of [
+    "sakhiya_laya_wasm.js",
+    "sakhiya_laya_wasm_relaxed.js",
+    "sakhiya_laya_wasm_mt.js",
+    "sakhiya_laya_wasm_mt_relaxed.js",
+  ]) {
+    const jsSrc = fs.readFileSync(path.join(wasmDir, name), "utf-8");
+    assert.ok(jsSrc.includes("HEAP16"), `${name} must export HEAP16`);
+    assert.ok(jsSrc.includes("_sl_stream_start"), `${name} must export _sl_stream_start`);
+    assert.ok(jsSrc.includes("_sl_stream_read_pcm16"), `${name} must export _sl_stream_read_pcm16`);
+    assert.ok(jsSrc.includes("_sl_cancel"), `${name} must export _sl_cancel`);
+  }
+
+  function drainStream(sess, sliceSize) {
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const part = sess.readPcm16(sliceSize);
+      assert.ok(part instanceof Int16Array, "readPcm16 must return Int16Array");
+      if (part.length === 0) break;
+      chunks.push(part);
+      total += part.length;
+    }
+    const out = new Int16Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      out.set(c, off);
+      off += c.length;
+    }
+    return out;
+  }
+
+  // 2. All Laya GGUF tiers: streaming raw parity vs synthesizeChunk, leveled slice-size invariance, and mid-stream cancel + reuse
+  const factory = createWasmFactory();
+  const sb = makeSandbox({ SakhiyaLayaWasm: () => factory({ wasmBinary: WASM_BIN }) });
+  const mod = await sb.SakhiyaGGUF.getLayaModule();
+  assert.ok(mod.HEAP16 instanceof Int16Array, "WASM module must expose HEAP16");
+  assert.equal(typeof mod._sl_stream_start, "function");
+  assert.equal(typeof mod._sl_stream_read_pcm16, "function");
+  assert.equal(typeof mod._sl_cancel, "function");
+
+  const isolatedStreams = {};
+  for (const tier of TIERS) {
+    const sess = await sb.SakhiyaGGUF.createLayaSession(GGUF_BYTES[tier]);
+    const toks = CONFIGS[tier].lang === "en" ? EN_TOKENS : NE_TOKENS;
+    const batch = sess.synthesizeChunk({ tokens: toks, seed: 42 });
+
+    // Raw streaming parity vs batch synthesizeChunk
+    const rawInfo = sess.startStream({ tokens: toks, seed: 42, raw: true });
+    assert.equal(rawInfo.totalSamples, batch.wav.length, `${tier}: raw stream totalSamples mismatch`);
+    assert.equal(rawInfo.durations.length, toks.length, `${tier}: stream durations length mismatch`);
+    const rawPcm = drainStream(sess, 1024);
+    assert.equal(rawPcm.length, rawInfo.totalSamples, `${tier}: drained raw PCM length mismatch`);
+    assert.equal(sess.readPcm16(256).length, 0, `${tier}: readPcm16 after EOF must return empty`);
+
+    const rawF32 = new Float32Array(rawPcm.length);
+    for (let i = 0; i < rawPcm.length; i++) rawF32[i] = rawPcm[i] / 32767;
+    const cos = cosineSimilarity(batch.wav, rawF32);
+    assert.ok(cos >= 0.995, `${tier}: raw streaming vs batch cosine ${cos.toFixed(6)} < 0.995`);
+
+    // Leveled streaming slice-size invariance (240 vs 4096)
+    const lvlInfoA = sess.startStream({ tokens: toks, seed: 42, raw: false });
+    const lvlA = drainStream(sess, 240);
+    assert.equal(lvlA.length, lvlInfoA.totalSamples, `${tier}: leveled 240-slice length mismatch`);
+
+    const lvlInfoB = sess.startStream({ tokens: toks, seed: 42, raw: false });
+    const lvlB = drainStream(sess, 4096);
+    assert.equal(lvlInfoB.totalSamples, lvlInfoA.totalSamples);
+    assertArraysEqual(lvlA, lvlB, `${tier}: slice-size invariance`);
+
+    if (tier === "sakhiya-laya" || tier === "sakhiya-laya-en") isolatedStreams[tier] = lvlA;
+
+    // Mid-stream cancel stops next readPcm16 and leaves session reusable
+    const midInfo = sess.startStream({ tokens: toks, seed: 42, raw: false });
+    assert.ok(midInfo.totalSamples > 240);
+    const firstSlice = sess.readPcm16(240);
+    assert.equal(firstSlice.length, 240, `${tier}: first slice before cancel must return 240 samples`);
+    sess.cancel();
+    const afterCancel = sess.readPcm16(240);
+    assert.equal(afterCancel.length, 0, `${tier}: readPcm16 after cancel must return 0 samples`);
+
+    // Subsequent startStream and synthesizeChunk must reset cancel flag and match baseline bit-identically
+    sess.startStream({ tokens: toks, seed: 42, raw: false });
+    const reused = drainStream(sess, 2048);
+    assertArraysEqual(reused, lvlA, `${tier}: post-cancel stream reuse`);
+    const batchAfter = sess.synthesizeChunk({ tokens: toks, seed: 42 });
+    assertArraysEqual(batchAfter.wav, batch.wav, `${tier}: post-cancel synthesizeChunk reuse`);
+
+    sess.dispose();
+  }
+
+  // 3. Multi-session interleaved streaming isolation
+  const sNe = await sb.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"]);
+  const sEn = await sb.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya-en"]);
+  sNe.startStream({ tokens: NE_TOKENS, seed: 42, raw: false });
+  sEn.startStream({ tokens: EN_TOKENS, seed: 42, raw: false });
+  const neParts = [], enParts = [];
+  while (true) {
+    const a = sNe.readPcm16(600);
+    const b = sEn.readPcm16(750);
+    if (a.length > 0) neParts.push(a);
+    if (b.length > 0) enParts.push(b);
+    if (a.length === 0 && b.length === 0) break;
+  }
+  const concatI16 = (parts) => {
+    const total = parts.reduce((s, p) => s + p.length, 0);
+    const out = new Int16Array(total);
+    let off = 0;
+    for (const p of parts) { out.set(p, off); off += p.length; }
+    return out;
+  };
+  assertArraysEqual(concatI16(neParts), isolatedStreams["sakhiya-laya"], "interleaved sakhiya-laya stream");
+  assertArraysEqual(concatI16(enParts), isolatedStreams["sakhiya-laya-en"], "interleaved sakhiya-laya-en stream");
+  sNe.dispose();
+  sEn.dispose();
+
+  // 4. Validation, dispose, and OOM guards for startStream & readPcm16
+  let mallocCalls = 0, failFrom = Infinity;
+  const heapU8 = new Uint8Array(65536);
+  const heap16 = new Int16Array(heapU8.buffer);
+  const heap32 = new Int32Array(heapU8.buffer);
+  const heapF32 = new Float32Array(heapU8.buffer);
+  heap32[0] = 0x12345678;
+  const freed = [];
+  let cancelCalls = 0;
+  const mockMod = {
+    HEAPU8: heapU8,
+    HEAP16: heap16,
+    HEAP32: heap32,
+    HEAPF32: heapF32,
+    _malloc() { mallocCalls++; return mallocCalls >= failFrom ? 0 : 1024 + mallocCalls * 256; },
+    _free(p) { freed.push(p); },
+    _sl_create_from_buffer: () => 1,
+    _sl_destroy: () => {},
+    _sl_get_sample_rate: () => 24000,
+    _sl_get_channels: () => 64,
+    _sl_get_durations_len: () => 0,
+    _sl_get_durations_ptr: () => 0,
+    _sl_get_hiss_len: () => 0,
+    _sl_get_hiss_ptr: () => 0,
+    _sl_stream_start: () => 480,
+    _sl_stream_read_pcm16: () => 0,
+    _sl_cancel: () => { cancelCalls++; },
+  };
+  const sbMock = makeSandbox({ SakhiyaLayaWasm: async () => mockMod });
+  const mockSess = await sbMock.SakhiyaGGUF.createLayaSession(new Uint8Array([1, 2, 3, 4]));
+
+  mallocCalls = 0;
+  assert.throws(() => mockSess.startStream({ tokens: new Int32Array([2, 3]), stress: new Int32Array([0]) }), RangeError);
+  assert.throws(() => mockSess.readPcm16(0), RangeError);
+  assert.throws(() => mockSess.readPcm16(-10), RangeError);
+  assert.throws(() => mockSess.readPcm16(1.5), RangeError);
+  assert.equal(mallocCalls, 0, "_malloc must not be called on invalid startStream/readPcm16 inputs");
+
+  mallocCalls = 0;
+  freed.length = 0;
+  failFrom = 2;
+  assert.throws(() => mockSess.startStream({ tokens: new Int32Array([2, 3, 4]) }), /out of memory/i);
+  assert.equal(heap32[0], 0x12345678, "Heap address 0 must not be corrupted on startStream OOM");
+  assert.equal(freed.length, 1, "First allocation must be freed when second _malloc returns 0 in startStream");
+
+  mallocCalls = 0;
+  freed.length = 0;
+  failFrom = 1;
+  assert.throws(() => mockSess.readPcm16(256), /out of memory/i);
+  assert.equal(heap32[0], 0x12345678, "Heap address 0 must not be corrupted on readPcm16 OOM");
+
+  mockSess.cancel();
+  assert.equal(cancelCalls, 1, "cancel() must invoke _sl_cancel");
+  mockSess.dispose();
+  assert.throws(() => mockSess.startStream({ tokens: new Int32Array([2, 3]) }), /disposed/i);
+  assert.throws(() => mockSess.readPcm16(256), /disposed/i);
+  mockSess.cancel(); // no-op after dispose
+  assert.equal(cancelCalls, 1, "cancel() after dispose must be a no-op");
+
+  // 5. Worker cancel message forwards to laya_gguf.cancel() and cancels cooperatively
+  let workerLayaCancelCalls = 0;
+  const workerPosted = [];
+  const workerEnv = vm.createContext({
+    console, URL, Promise, Map, Set, Float32Array, Uint8Array, performance: nodePerf,
+    postMessage(msg) { workerPosted.push(msg); },
+    importScripts() {
+      workerEnv.SK = { load: () => Promise.resolve(), expand: t => t, normalizeAsync: async t => t, isLetter: () => false };
+      workerEnv.STYLES = { neutral: { pause_scale: 1, pitch_scale: 1, pitch_shift: 0, energy_scale: 1 } };
+      workerEnv.MC = { registerModel() {} };
+      workerEnv.SakhiyaWeb = class {
+        constructor() {
+          this.sess = { laya_gguf: { cancel() { workerLayaCancelCalls++; } } };
+          this.cfg = { sample_rate: 24000, default_speed: 1.0, model_rev: "r1", laya_sf: true };
+          this.laya = true;
+          this.loadMs = 1;
+        }
+        async init() {
+          this.sess = { laya_gguf: { cancel() { workerLayaCancelCalls++; } } };
+          this.laya = true;
+        }
+        async say(text) {
+          return { wav: Float32Array.of(0.1, 0.2), sr: 24000, norm: text, phones: "p", clear_speech_applied: false };
+        }
+      };
+    },
+    fetch: async () => ({ ok: true, async json() { return { sample_rate: 24000, default_speed: 1.0, model_rev: "r1", laya_sf: true }; } }),
+  });
+  workerEnv.self = workerEnv;
+  vm.runInContext(WORKER_SRC, workerEnv, { filename: "sakhiya-worker.js" });
+  workerEnv.onmessage({ data: { type: "init", id: 1, base: "https://example.org/", ort: "https://ort.test/", v: "110", modelUrl: "https://example.org/models/sakhiya-laya/" } });
+  await new Promise(r => setTimeout(r, 20));
+  workerEnv.onmessage({ data: { type: "cancel", group: 5 } });
+  assert.equal(workerLayaCancelCalls, 1, "worker cancel must forward to tts.sess.laya_gguf.cancel()");
+  workerEnv.onmessage({ data: { type: "speak", id: 2, text: "नमस्ते।", opts: {}, group: 5 } });
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(workerPosted.some(m => m.type === "cancelled" && m.id === 2), "cancelled group speak must reply with cancelled");
+}
+
 await testAllTiersAndIsolation();
 await testValidationOomAndVersioning();
 await testEngineSelection();
@@ -1402,4 +1620,5 @@ await testWasmMasteringRoutingAndWorker();
 await testMtWasmFallbackAndOrtWorkerThreads();
 await testVoiceSwitchAndMtPoolRegression();
 await testMasteredGgufVsOnnxParityGate();
-console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), binary metadata & 10s de-esser gate, mastered GGUF-vs-ONNX parity gate (>=0.9999 cos, <=0.1 dB air), routing, MT/relaxed/ST fallback, ORT worker threads, voice-switch MT pool/heap regression, and 1-thread RTF gate tests succeeded.`);
+await testStreamingVocoderAndCancel();
+console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, streaming vocoder & cancel, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), binary metadata & 10s de-esser gate, mastered GGUF-vs-ONNX parity gate (>=0.9999 cos, <=0.1 dB air), routing, MT/relaxed/ST fallback, ORT worker threads, voice-switch MT pool/heap regression, and 1-thread RTF gate tests succeeded.`);
