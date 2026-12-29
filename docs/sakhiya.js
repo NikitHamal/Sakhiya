@@ -101,6 +101,26 @@
   Object.keys(MODELS).forEach(function (id) { MODELS[id].controls = (id === "sakhiya-2" || id === "v2b" ? WITH_PITCH : CONTROLS).slice(); });
   // Studio Mini was withdrawn; pages that still ask for it get the default voice.
   function currentModel(id) { return id === "sakhiya-studio-mini" ? "sakhiya-laya" : id; }
+  var MODEL_ALIASES = {
+    v2b: "sakhiya-2",
+    "micro-am2": "sakhiya-2-lite",
+    nano: "sakhiya-2-nano",
+    femto: "sakhiya-2-femto",
+    "sakhiya-studio-mini": "sakhiya-laya"
+  };
+  var CANONICAL_MODEL_IDS = Object.keys(MODELS).filter(function (id) { return !MODEL_ALIASES[id]; });
+  function canonicalModelId(rawId) {
+    if (typeof rawId !== "string") return null;
+    var key = rawId.trim().toLowerCase();
+    if (!key) return null;
+    if (MODEL_ALIASES[key]) return MODEL_ALIASES[key];
+    return MODELS[key] ? key : null;
+  }
+  function speakerLabelFor(modelId) {
+    var canonical = canonicalModelId(modelId);
+    if (canonical && MODELS[canonical] && MODELS[canonical].label) return MODELS[canonical].label;
+    return String(modelId || "");
+  }
   var SR_DEFAULT = 24000;
 
   // a "." that ends an abbreviation (डा. प्र.म. नं. बि. सं. p.m. Dec. ...) is not a sentence end
@@ -137,12 +157,14 @@
     return sents.length ? sents : [para];
   }
 
-  // ---------- SSML <break time="..." /> parsing ----------
+  // ---------- SSML <break time="..." /> and [voice:<model_id>] parsing ----------
   var BREAK_MIN_SEC = 0.05;
   var BREAK_MAX_SEC = 3.0;
   var BREAK_TAG_RE = /<break\b[^>]*\/>/gi;
   var BREAK_TIME_ATTR_RE = /\btime\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
   var BREAK_TIME_VAL_RE = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(ms|s)\s*$/i;
+  var VOICE_TAG_RE = /\[voice\s*:\s*([^\]]+)\]/gi;
+  var INLINE_TAG_RE = /<break\b[^>]*\/>|\[voice\s*:\s*([^\]]+)\]/gi;
 
   function parseBreakTag(tag) {
     var attr = BREAK_TIME_ATTR_RE.exec(tag);
@@ -159,6 +181,35 @@
   function hasBreakTag(text) {
     BREAK_TAG_RE.lastIndex = 0;
     return BREAK_TAG_RE.test(text);
+  }
+
+  function hasVoiceTag(text) {
+    VOICE_TAG_RE.lastIndex = 0;
+    return VOICE_TAG_RE.test(text);
+  }
+
+  function findUnknownVoiceTags(text) {
+    var src = String(text || "");
+    if (!hasVoiceTag(src)) return [];
+    var unknown = [], seen = {};
+    VOICE_TAG_RE.lastIndex = 0;
+    var m;
+    while ((m = VOICE_TAG_RE.exec(src)) !== null) {
+      var raw = String(m[1] || "").trim();
+      if (!canonicalModelId(raw)) {
+        var key = raw.toLowerCase();
+        if (!seen[key]) {
+          seen[key] = true;
+          unknown.push(raw);
+        }
+      }
+    }
+    return unknown;
+  }
+
+  function formatUnknownVoiceError(unknownIds) {
+    var tags = unknownIds.map(function (id) { return "[voice:" + id + "]"; }).join(", ");
+    return "Unknown voice tag" + (unknownIds.length > 1 ? "s" : "") + ": " + tags + ". Valid voices: " + CANONICAL_MODEL_IDS.join(", ") + ".";
   }
 
   function chunkPlainText(text, isStart) {
@@ -201,19 +252,26 @@
   // ---------- text chunking (first chunk is one sentence so speech starts quickly) ----------
   function chunkText(text) {
     var src = String(text).replace(/\r/g, "");
-    if (!hasBreakTag(src)) return chunkPlainText(src, true);
+    if (!hasBreakTag(src) && !hasVoiceTag(src)) return chunkPlainText(src, true);
 
     var tokens = [], lastIdx = 0, match;
-    BREAK_TAG_RE.lastIndex = 0;
-    while ((match = BREAK_TAG_RE.exec(src)) !== null) {
+    INLINE_TAG_RE.lastIndex = 0;
+    while ((match = INLINE_TAG_RE.exec(src)) !== null) {
       if (match.index > lastIdx) {
         var seg = src.slice(lastIdx, match.index);
         if (tokens.length && tokens[tokens.length - 1].type === "text") tokens[tokens.length - 1].value += seg;
         else tokens.push({ type: "text", value: seg });
       }
-      var sec = parseBreakTag(match[0]);
-      if (sec !== null) {
-        tokens.push({ type: "break", sec: sec });
+      if (match[1] !== undefined) {
+        var resolvedModel = canonicalModelId(match[1]);
+        if (resolvedModel) {
+          tokens.push({ type: "voice", model: resolvedModel });
+        }
+      } else {
+        var sec = parseBreakTag(match[0]);
+        if (sec !== null) {
+          tokens.push({ type: "break", sec: sec });
+        }
       }
       lastIdx = match.index + match[0].length;
     }
@@ -223,17 +281,24 @@
       else tokens.push({ type: "text", value: tailSeg });
     }
 
-    var out = [];
+    var out = [], activeModel;
     for (var t = 0; t < tokens.length; t++) {
       var tok = tokens[t];
-      if (tok.type === "text") {
+      if (tok.type === "voice") {
+        activeModel = tok.model;
+      } else if (tok.type === "text") {
         var pieces = chunkPlainText(tok.value, out.length === 0);
-        for (var k = 0; k < pieces.length; k++) out.push(pieces[k]);
+        for (var k = 0; k < pieces.length; k++) {
+          if (activeModel !== undefined) pieces[k].model = activeModel;
+          out.push(pieces[k]);
+        }
       } else {
         if (out.length > 0 && out[out.length - 1].breakAfter === undefined) {
           out[out.length - 1].breakAfter = tok.sec;
         } else {
-          out.push({ text: "", para: false, breakAfter: tok.sec });
+          var brkChunk = { text: "", para: false, breakAfter: tok.sec };
+          if (activeModel !== undefined) brkChunk.model = activeModel;
+          out.push(brkChunk);
         }
       }
     }
@@ -286,7 +351,7 @@
         : (Number.isFinite(seg.duration) ? Math.max(0, seg.duration - speechDuration) : 0);
       var duration = Number.isFinite(seg.duration) ? Math.max(0, seg.duration) : (speechDuration + pause);
       var endTime = Number.isFinite(seg.endTime) ? Math.max(startTime, seg.endTime) : (startTime + speechDuration);
-      out.push({
+      var normalized = {
         index: Number.isFinite(seg.index) ? seg.index : i,
         text: typeof seg.text === "string" ? seg.text : "",
         norm: typeof seg.norm === "string" ? seg.norm : undefined,
@@ -295,7 +360,10 @@
         duration: duration,
         speechDuration: speechDuration,
         pause: pause
-      });
+      };
+      if (typeof seg.model === "string" && seg.model.trim()) normalized.model = seg.model.trim();
+      if (typeof seg.speaker === "string" && seg.speaker.trim()) normalized.speaker = seg.speaker.trim();
+      out.push(normalized);
     }
     return out;
   }
@@ -318,11 +386,26 @@
         segments: list
       }, null, 2);
     }
+    var speakerKeys = {};
+    var distinctSpeakers = 0;
+    for (var s = 0; s < list.length; s++) {
+      if (!list[s].text.trim()) continue;
+      var sk = list[s].model || list[s].speaker;
+      if (sk && !speakerKeys[sk]) {
+        speakerKeys[sk] = true;
+        distinctSpeakers++;
+      }
+    }
+    var showSpeakerPrefix = distinctSpeakers >= 2;
     var sep = fmt === "srt" ? "," : ".";
     var cues = [];
     for (var i = 0; i < list.length; i++) {
       var cueText = list[i].text.replace(/\r\n?/g, "\n").replace(/\n{2,}/g, "\n").trim();
       if (!cueText) continue;
+      if (showSpeakerPrefix) {
+        var prefix = list[i].speaker || (list[i].model ? speakerLabelFor(list[i].model) : "");
+        if (prefix) cueText = prefix + ": " + cueText;
+      }
       var ts = formatCaptionTimestamp(list[i].startTime, sep) + " --> " + formatCaptionTimestamp(list[i].endTime, sep);
       if (fmt === "srt") {
         cues.push((cues.length + 1) + "\n" + ts + "\n" + cueText);
@@ -334,6 +417,23 @@
       return cues.length ? "WEBVTT\n\n" + cues.join("\n\n") + "\n" : "WEBVTT\n";
     }
     return cues.length ? cues.join("\n\n") + "\n" : "";
+  }
+
+  function resampleFloat32(samples, fromRate, toRate) {
+    if (!samples || !samples.length || fromRate === toRate || !fromRate || !toRate) return samples;
+    var ratio = fromRate / toRate;
+    var outLen = Math.max(1, Math.round(samples.length / ratio));
+    var out = new Float32Array(outLen);
+    var last = samples.length - 1;
+    for (var i = 0; i < outLen; i++) {
+      var pos = i * ratio;
+      var idx = Math.floor(pos);
+      var frac = pos - idx;
+      var s0 = samples[idx <= last ? idx : last];
+      var s1 = samples[idx + 1 <= last ? idx + 1 : last];
+      out[i] = s0 + (s1 - s0) * frac;
+    }
+    return out;
   }
 
   function floatToPcm16(samples, gap) {
@@ -474,6 +574,8 @@
 
   function Voice(opts) {
     this.model = opts.model; this.base = opts.base; this.sampleRate = SR_DEFAULT;
+    this._modelUrl = opts.modelUrl || null;
+    this._expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0) ? opts.expectedBytes : 0;
     this.controls = controlsOf(opts.model, opts.modelUrl);
     this._pronunciations = sanitizePronunciations(opts.pronunciations);
     this._told = {}; this._pending = {}; this._group = 0; this._ctx = null; this._current = null; this._activeSynth = null;
@@ -531,8 +633,10 @@
 
   async function speakWithBreaks(voice, raw, o, given) {
     if (voice._disposed) throw new Error('Voice disposed');
+    const isTagged = hasVoiceTag(raw);
     const chunks = chunkText(raw);
     let sampleRate = voice.sampleRate || SR_DEFAULT;
+    let rateLocked = false;
     if (!chunks.length) {
       const empty = new Float32Array(0);
       let emptyUrl = null;
@@ -545,8 +649,16 @@
     const parts = [], norms = [], phoneParts = [];
     let totalSamples = 0, totalMs = 0;
     for (let i = 0; i < chunks.length; i++) {
-      const { samples, sr, gap, norm, ms, phones } = await renderChunk(voice, chunks, i, o, given.speech, -1);
-      sampleRate = sr;
+      const renderedChunk = await renderChunk(voice, chunks, i, o, given.speech, -1, isTagged);
+      let { samples, sr, gap } = renderedChunk;
+      const { norm, ms, phones } = renderedChunk;
+      if (!rateLocked) {
+        sampleRate = sr || sampleRate;
+        rateLocked = true;
+      } else if (sr && sr !== sampleRate) {
+        samples = resampleFloat32(samples, sr, sampleRate);
+        gap = Math.round(gap * (sampleRate / sr));
+      }
       if (samples.length || gap > 0) {
         parts.push({ samples, gap });
         totalSamples += samples.length + gap;
@@ -580,7 +692,11 @@
     var opts = o || {};
     var given = speechOptions(this, opts);
     var raw = String(text);
-    if (hasBreakTag(raw)) {
+    var unknown = findUnknownVoiceTags(raw);
+    if (unknown.length) {
+      return Promise.reject(new Error(formatUnknownVoiceError(unknown)));
+    }
+    if (hasBreakTag(raw) || hasVoiceTag(raw)) {
       return speakWithBreaks(this, raw, opts, given);
     }
     return this._call({ type: "speak", text: raw, opts: given.speech, group: -1 }).then(function (m) {
@@ -654,21 +770,66 @@
     return { speech: speech, ignored: ignored };
   }
 
+  function speechOptionsForModel(voice, modelId, o) {
+    var isActive = modelId === voice.model || canonicalModelId(modelId) === canonicalModelId(voice.model);
+    var ctls = controlsOf(modelId, isActive ? voice._modelUrl : null, isActive ? voice.info : null);
+    var speech = {};
+    Object.keys(o).forEach(function (name) {
+      if (o[name] === undefined) return;
+      if (name in NEUTRAL) {
+        if (ctls.indexOf(name) >= 0) speech[name] = o[name];
+      } else if (name === "eval_clean") {
+        speech[name] = o[name];
+      } else if (name === "pronunciations") {
+        var cleanRules = sanitizePronunciations(o[name]);
+        if (cleanRules.length) speech.pronunciations = cleanRules;
+      }
+    });
+    var canonical = canonicalModelId(modelId);
+    if (canonical && MODELS[canonical]) {
+      speech.lang = MODELS[canonical].lang || "ne";
+    } else if (o.lang !== undefined) {
+      speech.lang = o.lang;
+    }
+    return speech;
+  }
+
   /** One piece of the text as sound without the engine's padding, and the length in samples of the pause that follows it. */
-  async function renderChunk(voice, chunks, i, o, speech, group) {
+  async function renderChunk(voice, chunks, i, o, speech, group, isTagged) {
     const chunk = chunks[i];
     const hasBreak = typeof chunk.breakAfter === 'number' && Number.isFinite(chunk.breakAfter) && chunk.breakAfter > 0;
+    const effModel = isTagged ? (chunk.model || canonicalModelId(voice.model) || voice.model) : undefined;
     if (!chunk.text) {
       const sr = voice.sampleRate || SR_DEFAULT;
       const gap = hasBreak ? Math.round(sr * chunk.breakAfter) : 0;
-      return { samples: new Float32Array(0), sr, gap, norm: '', ms: 0, phones: '' };
+      return { samples: new Float32Array(0), sr, gap, norm: '', ms: 0, phones: '', model: effModel };
     }
-    const m = await voice._call({ type: 'speak', text: chunk.text, opts: speech, group });
+    let msg;
+    if (isTagged && effModel) {
+      const isActive = effModel === voice.model || effModel === canonicalModelId(voice.model);
+      const urls = (isActive && voice._modelUrl) ? [voice._modelUrl] : resolveModelUrls(voice.base, effModel);
+      const expectedBytes = (isActive && voice._expectedBytes)
+        ? voice._expectedBytes
+        : (MODELS[effModel] ? MODELS[effModel].bytes : 0);
+      msg = {
+        type: 'speak',
+        text: chunk.text,
+        opts: speechOptionsForModel(voice, effModel, o),
+        group,
+        model: effModel,
+        modelUrl: urls[0],
+        fallbackModelUrl: urls[1] || null,
+        expectedBytes
+      };
+    } else {
+      msg = { type: 'speak', text: chunk.text, opts: speech, group };
+    }
+    const m = await voice._call(msg);
     const pause = Number.isFinite(o.pause) ? Math.max(0, o.pause) : 1;
     const gap = hasBreak
       ? Math.round(m.sr * chunk.breakAfter)
       : (i + 1 === chunks.length ? 0 : Math.round(m.sr * (chunk.para ? 0.42 : 0.2) * pause));
-    return { samples: trimSilence(m.wav, m.sr), sr: m.sr, gap, norm: m.norm, ms: m.ms || 0, phones: m.phones };
+    return { samples: trimSilence(m.wav, m.sr), sr: m.sr, gap, norm: m.norm, ms: m.ms || 0, phones: m.phones, model: effModel };
   }
 
   function audioContext(self) {
@@ -684,9 +845,13 @@
    *  A voice says one thing at a time: a new stream() or play() ends this one, and so does cancel(). */
   Voice.prototype.stream = function (text, options) {
     if (this._disposed) throw new Error('Voice disposed');
+    const raw = String(text);
+    const unknown = findUnknownVoiceTags(raw);
+    if (unknown.length) throw new Error(formatUnknownVoiceError(unknown));
+    const isTagged = hasVoiceTag(raw);
     const o = Object.assign({}, options), voice = this, { speech, ignored } = speechOptions(this, o);
     this.cancel();
-    const group = ++this._group, chunks = chunkText(text), total = chunks.length;
+    const group = ++this._group, chunks = chunkText(raw), total = chunks.length;
     const ahead = o.lookahead === Infinity ? Infinity : Number.isFinite(o.lookahead) ? Math.max(1, Math.floor(o.lookahead)) : 2;
     const ready = [];
     let asked = 0, working = false, over = total === 0, failure = null, waiting = [];
@@ -701,12 +866,14 @@
       working = true;
       try {
         while (!over && asked < total && ready.length < ahead) {
-          const i = asked++, { samples, sr, gap, norm } = await renderChunk(voice, chunks, i, o, speech, group);
+          const i = asked++, { samples, sr, gap, norm, model } = await renderChunk(voice, chunks, i, o, speech, group, isTagged);
           if (over) return;
           if (samples.length || gap > 0) {
             const whole = new Float32Array(samples.length + gap);
             if (samples.length) whole.set(samples);
-            ready.push({ index: i, total, text: chunks[i].text, norm, samples: whole, sampleRate: sr, duration: whole.length / sr, pause: gap / sr });
+            const piece = { index: i, total, text: chunks[i].text, norm, samples: whole, sampleRate: sr, duration: whole.length / sr, pause: gap / sr };
+            if (isTagged && model) piece.model = model;
+            ready.push(piece);
             wake();
           }
         }
@@ -749,18 +916,21 @@
    *  Returns a Playback: { stop(), cancel(), pause(), resume(), seek(seconds), replay(), wavBlob(), exportAudio(format), done: Promise, on("start"|"chunk"|"state"|"end"|"error", fn) }.  */
   Voice.prototype.play = function (text, options) {
     if (this._disposed) throw new Error('Voice disposed');
+    const raw = String(text);
+    const unknown = findUnknownVoiceTags(raw);
+    const isTagged = !unknown.length && hasVoiceTag(raw);
     const o = Object.assign({}, options), output = o.destination || null;
     const ctx = (output && output.context) || o.context || audioContext(this);
     const voice = this, { speech, ignored } = speechOptions(this, o);
     this.cancel();
-    const group = ++this._group, chunks = chunkText(text), total = chunks.length;
+    const group = ++this._group, chunks = unknown.length ? [] : chunkText(raw), total = chunks.length;
     const lookahead = o.lookahead === Infinity ? Infinity
       : (Number.isFinite(o.lookahead) ? Math.max(2, Math.floor(o.lookahead)) : DEFAULT_LOOKAHEAD);
     const totalChars = chunks.reduce((sum, c) => sum + c.text.length, 0);
     const nodes = new Set(), listeners = new Map(), rendered = [], t0 = performance.now();
     let synthIndex = 0, playIndex = 0, next = 0, bufferedDuration = 0, bufferedChars = 0;
-    let totalSamples = 0, sampleRate = this.sampleRate || SR_DEFAULT;
-    let rendering = false, settled = false, started = false, cancelled = false, synthDone = total === 0;
+    let totalSamples = 0, sampleRate = this.sampleRate || SR_DEFAULT, rateLocked = false;
+    let rendering = false, settled = false, started = false, cancelled = false, synthDone = total === 0 && !unknown.length;
     let state = 'playing', playOffset = 0, playStartCtxTime = null;
     let resolve, reject;
     const done = new Promise((res, rej) => { resolve = res; reject = rej; });
@@ -947,16 +1117,21 @@
       sampleRate
     });
     const getWavBlob = () => wavFromParts(rendered.map(e => e.pcm16), totalSamples, sampleRate);
-    const getSegments = () => rendered.map(e => ({
-      index: e.index,
-      text: e.text,
-      norm: e.norm,
-      startTime: e.startTime,
-      endTime: e.endTime,
-      duration: e.duration,
-      speechDuration: e.speechDuration,
-      pause: e.pause
-    }));
+    const getSegments = () => rendered.map(e => {
+      const seg = {
+        index: e.index,
+        text: e.text,
+        norm: e.norm,
+        startTime: e.startTime,
+        endTime: e.endTime,
+        duration: e.duration,
+        speechDuration: e.speechDuration,
+        pause: e.pause
+      };
+      if (e.model) seg.model = e.model;
+      if (e.speaker) seg.speaker = e.speaker;
+      return seg;
+    });
     const exportCaptions = format => {
       const fmt = String(format || 'vtt').toLowerCase();
       const meta = CAPTION_FORMATS[fmt];
@@ -1068,9 +1243,20 @@
       try {
         while (!cancelled && synthIndex < total && (rendered.length - playIndex < lookahead)) {
           const i = synthIndex++, chunk = chunks[i];
-          const { samples, sr, gap, norm } = await renderChunk(voice, chunks, i, o, speech, group);
+          const renderedChunk = await renderChunk(voice, chunks, i, o, speech, group, isTagged);
           if (cancelled) return;
-          sampleRate = sr;
+          let { samples, sr, gap } = renderedChunk;
+          const { norm, model } = renderedChunk;
+          if (!rateLocked) {
+            sampleRate = sr || sampleRate;
+            rateLocked = true;
+          } else if (sr && sr !== sampleRate) {
+            samples = resampleFloat32(samples, sr, sampleRate);
+            gap = Math.round(gap * (sampleRate / sr));
+            sr = sampleRate;
+          } else {
+            sr = sampleRate;
+          }
           bufferedChars += chunk.text.length;
           if (!samples.length && gap <= 0) continue;
           const pcm16 = floatToPcm16(samples, gap);
@@ -1079,6 +1265,7 @@
           const chunkDuration = pcm16.length / sr;
           const startTime = bufferedDuration;
           const endTime = startTime + speechDuration;
+          const speaker = (isTagged && model) ? speakerLabelFor(model) : undefined;
           const entry = {
             index: i,
             pcm16,
@@ -1092,6 +1279,10 @@
             text: chunk.text,
             norm
           };
+          if (isTagged && model) {
+            entry.model = model;
+            entry.speaker = speaker;
+          }
           rendered.push(entry);
           totalSamples += pcm16.length;
           bufferedDuration += chunkDuration;
@@ -1120,6 +1311,10 @@
               estimatedDuration: getEstimatedDuration(),
               bufferingComplete: synthDone
             };
+            if (isTagged && model) {
+              chunkEvt.model = model;
+              chunkEvt.speaker = speaker;
+            }
             Object.defineProperty(chunkEvt, 'buffer', {
               enumerable: true,
               get() { return ensureBuffer(entry); }
@@ -1139,8 +1334,12 @@
       finally { rendering = false; }
       if (state === 'playing' && !nodes.size && playIndex >= rendered.length && (cancelled || synthDone)) endPlayback();
     };
-    Promise.resolve(ctx.state === 'suspended' && total ? ctx.resume() : undefined)
-      .then(pump, err => finish(false, err));
+    if (unknown.length) {
+      Promise.resolve().then(() => finish(false, new Error(formatUnknownVoiceError(unknown))));
+    } else {
+      Promise.resolve(ctx.state === 'suspended' && total ? ctx.resume() : undefined)
+        .then(pump, err => finish(false, err));
+    }
     return pb;
   };
   Voice.prototype.getPronunciations = function () {
@@ -1193,6 +1392,8 @@
     return this._call({ type: "switchModel", modelUrl: modelUrl, fallbackModelUrl: fallbackModelUrl, expectedBytes: expectedBytes }, [], opts.onStatus).then(
       function (m) {
         self.model = model;
+        self._modelUrl = opts.modelUrl ? modelUrl : null;
+        self._expectedBytes = (typeof opts.expectedBytes === "number" && opts.expectedBytes > 0) ? opts.expectedBytes : 0;
         self.controls = controlsOf(model, opts.modelUrl, m.info);
         self.info = m.info;
         self.sampleRate = (m.info && m.info.sampleRate) || SR_DEFAULT;

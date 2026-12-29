@@ -2,9 +2,11 @@
 // intact and adapt only the view data used by the shared size labels.
 (() => {
   const render = renderTiers;
+  let renderSpeakerPresets = () => {};
   renderTiers = () => {
     TIERS = TIERS.map(t => ({ ...t, int8_bytes: Sakhiya.models[t.id]?.bytes ?? t.int8_bytes }));
     render();
+    renderSpeakerPresets();
   };
   if (TIERS.length) renderTiers();
 
@@ -327,8 +329,14 @@
     if (!historyStatus || !message) return;
     historyStatus.textContent = message;
   };
-  const resolveSegmentLang = text => {
-    const activeLang = (activeTakeMeta && activeTakeMeta.lang) || (typeof tier === 'function' && tier() && tier().lang) || 'ne';
+  const resolveSegmentLang = (text, modelId) => {
+    let segLang = null;
+    if (modelId) {
+      const t = Array.isArray(TIERS) ? TIERS.find(x => x.id === modelId) : null;
+      if (t) segLang = t.lang || 'ne';
+      else if (window.Sakhiya && Sakhiya.models && Sakhiya.models[modelId]) segLang = Sakhiya.models[modelId].lang || 'ne';
+    }
+    const activeLang = segLang || (activeTakeMeta && activeTakeMeta.lang) || (typeof tier === 'function' && tier() && tier().lang) || 'ne';
     if (typeof htmlLangFor === 'function') return htmlLangFor(activeLang, text);
     if (activeLang === 'en') return 'en';
     if (activeLang === 'ne') return 'ne';
@@ -336,10 +344,12 @@
     if (/[A-Za-z0-9]/.test(String(text || ''))) return 'en';
     return 'ne';
   };
+  let transcriptShowSpeakerBadge = false;
   const resetTranscript = () => {
     transcriptPb = null;
     transcriptRenderedCount = 0;
     transcriptSpokenCount = 0;
+    transcriptShowSpeakerBadge = false;
     transcriptActiveChunk = -1;
     transcriptActiveBtn = null;
     transcriptButtons.clear();
@@ -389,10 +399,18 @@
         resetTranscript();
         return;
       }
-      if (segs.length < transcriptRenderedCount) {
+      const distinctSpeakers = new Set();
+      for (const seg of segs) {
+        if (!seg || typeof seg.text !== 'string' || !seg.text.trim().length) continue;
+        const key = seg.model || seg.speaker;
+        if (key) distinctSpeakers.add(key);
+      }
+      const showSpeakerBadge = distinctSpeakers.size >= 2;
+      if (segs.length < transcriptRenderedCount || (showSpeakerBadge !== transcriptShowSpeakerBadge && transcriptRenderedCount > 0)) {
         resetTranscript();
         transcriptPb = pb;
       }
+      transcriptShowSpeakerBadge = showSpeakerBadge;
       if (segs.length > transcriptRenderedCount) {
         const frag = typeof document !== 'undefined' && typeof document.createDocumentFragment === 'function'
           ? document.createDocumentFragment()
@@ -407,12 +425,19 @@
           btn.type = 'button';
           btn.dataset.chunkIndex = String(seg.index);
           btn.dataset.startTime = String(seg.startTime);
-          btn.lang = resolveSegmentLang(seg.text);
+          if (seg.model) btn.dataset.model = seg.model;
+          btn.lang = resolveSegmentLang(seg.text, seg.model);
           const tsEl = el('span', 'transcript-time');
           tsEl.textContent = fmtClock(seg.startTime);
           const textSpan = el('span', 'transcript-text');
           textSpan.textContent = seg.text.trim();
-          btn.append(tsEl, textSpan);
+          if (showSpeakerBadge && (seg.speaker || seg.model)) {
+            const spkEl = el('span', 'transcript-speaker');
+            spkEl.textContent = seg.speaker || (Sakhiya.models && Sakhiya.models[seg.model] && Sakhiya.models[seg.model].label) || seg.model;
+            btn.append(tsEl, spkEl, textSpan);
+          } else {
+            btn.append(tsEl, textSpan);
+          }
           btn.onclick = () => {
             if (!activePb) return;
             activePb.seek(seg.startTime);
@@ -1962,9 +1987,15 @@
   const insertBreakBtn = $('#insertBreak');
   const breakMenu = $('#breakMenu');
   const breakPresets = $('#breakPresets');
+  const insertSpeakerBtn = $('#insertSpeaker');
+  const speakerMenu = $('#speakerMenu');
+  const speakerPresets = $('#speakerPresets');
+  let lastInsertedSpeaker = null;
   const stripParsedBreaks = s => typeof stripBreakTags === 'function'
     ? stripBreakTags(s)
-    : String(s || '').replace(/<break\s+time\s*=\s*(?:"\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*"|'\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*')\s*\/>/gi, '');
+    : String(s || '')
+      .replace(/<break\s+time\s*=\s*(?:"\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*"|'\s*(?:\d+(?:\.\d+)?|\.\d+)\s*(?:ms|s)\s*')\s*\/>/gi, '')
+      .replace(/\[voice\s*:\s*[^\]]+\]/gi, '');
   const insertBreakTag = (dur = '1.0s') => {
     if (!ta) return;
     const tag = `<break time="${dur}" />`;
@@ -1987,6 +2018,50 @@
     if (breakMenu) breakMenu.open = false;
     ta.focus();
   };
+  const insertSpeakerTag = modelId => {
+    if (!ta) return;
+    const targetId = String(modelId || lastInsertedSpeaker || st.tier || 'sakhiya-laya').trim();
+    if (!targetId) return;
+    lastInsertedSpeaker = targetId;
+    const tag = `[voice:${targetId}]`;
+    const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+    const end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : start;
+    const before = ta.value.slice(0, start);
+    const after = ta.value.slice(end);
+    const lead = before.length > 0 && !/\n$/.test(before) ? '\n' : '';
+    const trail = after.length > 0 && /^\s/.test(after) ? '' : ' ';
+    const insertion = lead + tag + trail;
+    ta.focus();
+    if (typeof ta.setRangeText === 'function') {
+      ta.setRangeText(insertion, start, end, 'end');
+    } else {
+      ta.value = before + insertion + after;
+      const pos = start + insertion.length;
+      if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(pos, pos);
+    }
+    ta.dispatchEvent(new Event('input'));
+    if (speakerMenu) speakerMenu.open = false;
+    ta.focus();
+  };
+  renderSpeakerPresets = () => {
+    if (!speakerPresets) return;
+    speakerPresets.innerHTML = '';
+    const list = Array.isArray(TIERS) && TIERS.length
+      ? TIERS
+      : Object.keys((window.Sakhiya && Sakhiya.models) || {})
+        .filter(id => !['v2b', 'micro-am2', 'nano', 'femto'].includes(id))
+        .map(id => ({ id, label: Sakhiya.models[id].label || id, lang: Sakhiya.models[id].lang }));
+    for (const t of list) {
+      const btn = el('button', 'opt');
+      btn.type = 'button';
+      btn.setAttribute('role', 'menuitem');
+      btn.dataset.voice = t.id;
+      const metaLang = typeof langName === 'function' ? langName(t.lang) : (t.lang === 'en' ? 'English' : t.lang === 'ne-en' ? 'Nepali and English' : 'Nepali');
+      btn.innerHTML = `<span>${t.label}</span><small>${metaLang}</small>`;
+      speakerPresets.appendChild(btn);
+    }
+  };
+  renderSpeakerPresets();
   if (insertBreakBtn) {
     insertBreakBtn.onclick = () => insertBreakTag('1.0s');
   }
@@ -2005,6 +2080,28 @@
       if (e.key === 'Escape' && breakMenu.open) {
         breakMenu.open = false;
         const summary = breakMenu.querySelector('summary');
+        if (summary) summary.focus();
+      }
+    });
+  }
+  if (insertSpeakerBtn) {
+    insertSpeakerBtn.onclick = () => insertSpeakerTag(lastInsertedSpeaker || st.tier);
+  }
+  if (speakerPresets) {
+    speakerPresets.addEventListener('click', e => {
+      const btn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-voice]') : null;
+      if (!btn) return;
+      insertSpeakerTag(btn.dataset.voice || st.tier);
+    });
+  }
+  if (speakerMenu) {
+    document.addEventListener('click', e => {
+      if (!speakerMenu.contains(e.target)) speakerMenu.open = false;
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && speakerMenu.open) {
+        speakerMenu.open = false;
+        const summary = speakerMenu.querySelector('summary');
         if (summary) summary.focus();
       }
     });
@@ -2048,6 +2145,7 @@
     const currentTier = tier();
     const activeLang = (currentTier && currentTier.lang) || 'ne';
     const rawText = isSelection ? sel.text : ($('#text')?.value || '');
+    const speakText = isSelection ? (sel.speakText || sel.text) : rawText;
     const rawInput = stripParsedBreaks(rawText).trim().replace(/\s+/g, ' ');
     const genSnap = {
       text: rawText,
@@ -2060,7 +2158,7 @@
     if (previewLabel) previewLabel.textContent = (activeLang === 'en' || activeLang === 'ne-en') ? 'Normalized text' : 'Devanagari preview';
     if (previewText) previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, rawText) : (activeLang === 'en' ? 'en' : 'ne');
     syncVoicePronunciations();
-    await speak({ text: rawText, isSelection });
+    await speak({ text: speakText, isSelection });
     if (gen !== takeGen) return;
     const pb = playback;
     if (!pb) return;
@@ -2083,19 +2181,34 @@
           if (!exportUrls.has('wav')) setExportUrl('wav', URL.createObjectURL(wavBlob));
           const duration = pb.bufferedDuration || pb.duration || 0;
           if (H && !genSnap.isSelection) {
-            H.add({
+            const takeVoices = [];
+            const takeVoiceSeen = new Set();
+            if (Array.isArray(pb.segments)) {
+              for (const seg of pb.segments) {
+                if (seg && seg.text && seg.text.trim() && seg.model && !takeVoiceSeen.has(seg.model)) {
+                  takeVoiceSeen.add(seg.model);
+                  takeVoices.push(seg.model);
+                }
+              }
+            }
+            const isMultiVoice = takeVoices.length >= 2;
+            const historyModelLabel = isMultiVoice ? `Multi-voice (${takeVoices.length})` : genSnap.modelLabel;
+            const snippetSource = isMultiVoice ? stripParsedBreaks(genSnap.text) : genSnap.text;
+            const historyEntry = {
               blob: wavBlob,
               bytes: wavBlob.size,
               text: genSnap.text,
-              snippet: H.makeSnippet(genSnap.text),
+              snippet: H.makeSnippet(snippetSource),
               modelId: genSnap.modelId,
-              modelLabel: genSnap.modelLabel,
-              lang: genSnap.lang,
+              modelLabel: historyModelLabel,
+              lang: isMultiVoice ? 'ne-en' : genSnap.lang,
               settings: genSnap.settings,
               duration,
               createdAt,
               filename
-            }).then(res => {
+            };
+            if (isMultiVoice) historyEntry.voices = takeVoices;
+            H.add(historyEntry).then(res => {
               if (Array.isArray(res.evictedIds)) {
                 for (const id of res.evictedIds) {
                   if (playingTakeId === id) stopHistoryPlayback();
