@@ -126,7 +126,22 @@
       <div id="settingsPanel" role="tabpanel" aria-labelledby="tabSettings">
         <details class="menu voice-menu" id="voiceMenu">
           <summary class="state"><span class="sr-only">Voice model: </span><span class="shape" id="voiceShape" aria-hidden="true"></span><span class="tx"><b id="voiceName">Voice</b> <small id="voiceMeta"></small></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
-          <div class="pop" id="tiers" role="grid" aria-label="Voice model"></div>
+          <div class="pop voice-pop" id="voicePop">
+            <div class="voice-controls" id="voiceControls">
+              <label class="voice-search-wrap">
+                <span class="ms i-search" aria-hidden="true"></span>
+                <input type="search" id="voiceSearch" class="voice-search" placeholder="Search voices…" aria-label="Search voices" autocomplete="off">
+              </label>
+              <div class="voice-chips" role="group" aria-label="Filter voices">
+                <button type="button" class="chip" data-voice-filter="all" aria-pressed="true">All</button>
+                <button type="button" class="chip" data-voice-filter="favorites" aria-pressed="false">Favorites</button>
+                <button type="button" class="chip" data-voice-filter="ne" aria-pressed="false">Nepali</button>
+                <button type="button" class="chip" data-voice-filter="en" aria-pressed="false">English</button>
+                <button type="button" class="chip" data-voice-filter="ne-en" aria-pressed="false">Bilingual</button>
+              </div>
+            </div>
+            <div class="tiers-list" id="tiers" role="grid" aria-label="Voice model"></div>
+          </div>
         </details>
         <div id="primarySliders"></div>
         <p class="small muted" id="controlHint" aria-live="polite" hidden></p>
@@ -240,6 +255,19 @@
 
 <section id="models">
   <div class="title-row"><h1>Voice models</h1><p>Nine voices, 55 KB to 10.5 MB</p></div>
+  <div class="model-controls" id="modelControls">
+    <label class="voice-search-wrap">
+      <span class="ms i-search" aria-hidden="true"></span>
+      <input type="search" id="modelSearch" class="voice-search" placeholder="Search voices…" aria-label="Search voice models" autocomplete="off">
+    </label>
+    <div class="voice-chips" role="group" aria-label="Filter voice models">
+      <button type="button" class="chip" data-model-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="chip" data-model-filter="favorites" aria-pressed="false">Favorites</button>
+      <button type="button" class="chip" data-model-filter="ne" aria-pressed="false">Nepali</button>
+      <button type="button" class="chip" data-model-filter="en" aria-pressed="false">English</button>
+      <button type="button" class="chip" data-model-filter="ne-en" aria-pressed="false">Bilingual</button>
+    </div>
+  </div>
   <div class="gallery" id="modelList"></div>
   <div class="under">
     <details class="pane fold" id="storagecard"><summary><span class="ms i-download_done" aria-hidden="true"></span>On this device <span class="muted" id="storageTotal"></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>

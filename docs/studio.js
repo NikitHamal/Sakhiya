@@ -1950,7 +1950,8 @@
   if (ta) ta.addEventListener('input', cancelBackgroundSynth);
   const tiersEl = $('#tiers');
   if (tiersEl) tiersEl.addEventListener('click', e => {
-    if (e && e.target && typeof e.target.closest === 'function' && e.target.closest('[data-preview]')) return;
+    const tgt = e && e.target;
+    if (tgt && typeof tgt.closest === 'function' && (tgt.closest('[data-preview]') || tgt.closest('[data-fav]') || tgt.closest('[data-reset-voice-filters]'))) return;
     cancelBackgroundSynth();
   });
   const clearBtn = $('#clearText');
