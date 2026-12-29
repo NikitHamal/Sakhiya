@@ -13,15 +13,15 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   const tiersDoc = JSON.parse(source('tiers.json'));
   const expected = {
     'sakhiya-studio-mini': ['speed', 'pause', 'energy'],
-    'sakhiya-laya': ['speed', 'pause', 'expression', 'energy'],
-    'sakhiya-laya-v2': ['speed', 'pause', 'expression', 'energy'],
-    'sakhiya-laya-en': ['speed', 'pause', 'expression', 'energy'],
-    'sakhiya-laya-bi': ['speed', 'pause', 'expression', 'energy'],
+    'sakhiya-laya': ['speed', 'pause', 'expression', 'pitch', 'energy'],
+    'sakhiya-laya-v2': ['speed', 'pause', 'expression', 'pitch', 'energy'],
+    'sakhiya-laya-en': ['speed', 'pause', 'expression', 'pitch', 'energy'],
+    'sakhiya-laya-bi': ['speed', 'pause', 'expression', 'pitch', 'energy'],
     'sakhiya-2': ['speed', 'pause', 'expression', 'pitch', 'energy'],
-    'sakhiya-2-lite': ['speed', 'pause', 'expression', 'energy'],
-    'sakhiya-2-lite-bi': ['speed', 'pause', 'expression', 'energy'],
-    'sakhiya-2-nano': ['speed', 'pause', 'expression', 'energy'],
-    'sakhiya-2-femto': ['speed', 'pause', 'expression', 'energy'],
+    'sakhiya-2-lite': ['speed', 'pause', 'expression', 'pitch', 'energy'],
+    'sakhiya-2-lite-bi': ['speed', 'pause', 'expression', 'pitch', 'energy'],
+    'sakhiya-2-nano': ['speed', 'pause', 'expression', 'pitch', 'energy'],
+    'sakhiya-2-femto': ['speed', 'pause', 'expression', 'pitch', 'energy'],
   };
   for (const t of tiersDoc.tiers) {
     assert.deepEqual(t.supported_controls, expected[t.id], `tiers[].supported_controls mismatch for ${t.id}`);
@@ -276,6 +276,44 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
     (Math.round(75 * 2.5 * 24) - Math.round(75 * 1.0 * 24)) +
       (Math.round(baseLayaGap * 2.5 * 24) - Math.round(baseLayaGap * 1.0 * 24))
   );
+
+  // _sayLaya pitch_shift + STYLES preset resolution on ONNX+JS and GGUF+WASM
+  const capturedF0 = [];
+  ttsEnv.LayaSF.synthesize = (_h, _n, f0, T) => {
+    capturedF0.push(Array.from(f0.subarray(0, T)));
+    return new Float32Array(T * 256).fill(0.2);
+  };
+  laya.cfg.f0_min = 50.0;
+  laya.cfg.f0_max = 1100.0;
+  laya.sess.c_dec.run = async ({ expanded_hidden, pitch_range }) => {
+    lastPitchRange = pitch_range.data[0];
+    const T = expanded_hidden.dims[1];
+    return {
+      h_coeffs: { data: new Float32Array(T) },
+      n_coeffs: { data: new Float32Array(T) },
+      f0_hz: { data: new Float32Array(T).fill(200.0) },
+    };
+  };
+  await laya._sayLaya('क।', {});
+  await laya._sayLaya('क।', { pitch_shift: 0.2 });
+  await laya._sayLaya('क।', { style: 'expressive' });
+  await laya._sayLaya('क।', { style: 'expressive', pitch_shift: 0.1 });
+  assert.ok(Math.abs(capturedF0[0][0] - 200.0) < 1e-4, 'neutral pitch_shift=0 must leave f0 untouched');
+  assert.ok(Math.abs(capturedF0[1][0] - 200.0 * Math.exp(0.2)) < 1e-2, 'pitch_shift=0.2 must scale f0 by exp(0.2)');
+  assert.ok(Math.abs(capturedF0[2][0] - 200.0 * Math.exp(0.08)) < 1e-2, 'expressive style must apply +0.08 pitch offset');
+  assert.ok(Math.abs(capturedF0[3][0] - 200.0 * Math.exp(0.18)) < 1e-2, 'style + caller pitch_shift must combine');
+
+  const ggufShifts = [];
+  laya.sess.laya_gguf = {
+    synthesizeChunk(o) {
+      ggufShifts.push(o.pitchShift);
+      return { wav: new Float32Array(256).fill(0.1), durations: Int32Array.of(1), hiss: Uint8Array.of(0) };
+    }
+  };
+  await laya._sayLaya('क।', {});
+  await laya._sayLaya('क।', { pitch_shift: 0.2 });
+  await laya._sayLaya('क।', { style: 'news' });
+  assert.deepEqual(ggufShifts.map(v => Number(v.toFixed(4))), [0, 0.2, -0.03], 'GGUF synthesizeChunk must receive resolved pitchShift');
 }
 
 console.log('PASS: worker options, pause scaling, and manifest supported_controls tests succeeded.');

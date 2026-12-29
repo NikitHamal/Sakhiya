@@ -46,7 +46,7 @@ for (const tier of JSON.parse(source('tiers.json')).tiers) {
 }
 
 const voice = await Sakhiya.load({ model: 'sakhiya-laya' });
-assert.deepEqual([...voice.controls], ['speed', 'pause', 'expression', 'energy']);
+assert.deepEqual([...voice.controls], ['speed', 'pause', 'expression', 'pitch', 'energy']);
 
 // Every piece arrives in order with its pause inside it, and only a few are made ahead of the reader.
 const reader = voice.stream(TEXT, { pause: 2, speed: 1.1 });
@@ -109,15 +109,14 @@ own.cancel();
 // An option this voice does nothing with: said once in the console, listed on the result, not sent.
 sent.length = 0;
 const result = await voice.speak('नमस्ते।', { pitch: 0.12, emotion: 'joy', expression: 1.2 });
-assert.deepEqual([...result.ignored], ['pitch', 'emotion']);
-assert.deepEqual({ ...sent[0].opts }, { expression: 1.2 });
-assert.deepEqual([...voice.stream('नमस्ते।', { pitch: 0.12 }).ignored], ['pitch']);
+assert.deepEqual([...result.ignored], ['emotion']);
+assert.deepEqual({ ...sent[0].opts }, { pitch: 0.12, expression: 1.2 });
+assert.deepEqual([...voice.stream('नमस्ते।', { pitch: 0.12 }).ignored], []);
 const silent = voice.play('नमस्ते।', { pitch: 0 });
 assert.deepEqual([...silent.ignored], [], 'a neutral value asks for nothing');
 silent.cancel();
-assert.equal(warnings.length, 2);
-assert.match(warnings[0], /"pitch" has no effect on sakhiya-laya\. Voices that use it: sakhiya-2\./);
-assert.match(warnings[1], /"emotion".*not a speech option/);
+assert.equal(warnings.length, 1);
+assert.match(warnings[0], /"emotion".*not a speech option/);
 
 await voice.switchModel('sakhiya-2');
 assert.ok(voice.controls.includes('pitch'));

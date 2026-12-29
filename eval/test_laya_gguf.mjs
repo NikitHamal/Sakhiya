@@ -1280,7 +1280,7 @@ async function testMasteredGgufVsOnnxParityGate() {
   await sb.SK.load("data/frontend.json", FRONTEND_JSON);
   sb.SK.setEnLexicon(EN_LEX);
 
-  async function runPair(tier, cfgOverride, text, lang) {
+  async function runPair(tier, cfgOverride, text, lang, extraOpts = {}) {
     const cfg = Object.assign(structuredClone(CONFIGS[tier]), cfgOverride || {});
     if (cfgOverride && Object.prototype.hasOwnProperty.call(cfgOverride, "clear_speech") && cfgOverride.clear_speech === undefined) {
       delete cfg.clear_speech;
@@ -1333,8 +1333,8 @@ async function testMasteredGgufVsOnnxParityGate() {
         },
       };
 
-      const rG = await engGguf.say(text, { lang });
-      const rO = await engOnnx.say(text, { lang });
+      const rG = await engGguf.say(text, Object.assign({ lang }, extraOpts));
+      const rO = await engOnnx.say(text, Object.assign({ lang }, extraOpts));
       const cos = cosineSimilarity(rG.wav, rO.wav);
       const airG = computeAirDb(rG.wav, rG.sr);
       const airO = computeAirDb(rO.wav, rO.sr);
@@ -1387,6 +1387,28 @@ async function testMasteredGgufVsOnnxParityGate() {
       cosineSimilarity(omitRes.rG.wav, onRes.rG.wav) < 0.995,
       `${tier}: explicit clear_speech: true must audibly differ from default disabled state`
     );
+  }
+  // Pitch shift parity gate on sakhiya-laya: neutral matches baseline, non-zero pitch_shift and expressive style
+  // produce distinct, finite, shifted-F0 waveforms on both GGUF+WASM and ONNX+JS with close cross-backend parity.
+  {
+    const text = "नमस्ते, नेपाल सुन्दर देश हो।";
+    const base = await runPair("sakhiya-laya", null, text, "ne", {});
+    const zero = await runPair("sakhiya-laya", null, text, "ne", { pitch_shift: 0.0 });
+    const expr = await runPair("sakhiya-laya", null, text, "ne", { style: "expressive" });
+    const up20 = await runPair("sakhiya-laya", null, text, "ne", { pitch_shift: 0.2 });
+
+    assert.equal(cosineSimilarity(base.rG.wav, zero.rG.wav), 1.0, "GGUF pitch_shift=0.0 must be bit-identical to baseline");
+    assert.equal(cosineSimilarity(base.rO.wav, zero.rO.wav), 1.0, "ONNX pitch_shift=0.0 must be bit-identical to baseline");
+    for (const [label, res] of [["expressive (+0.08)", expr], ["pitch_shift (+0.20)", up20]]) {
+      assert.ok(res.rG.wav.length > 0 && res.rG.wav.every(Number.isFinite), `GGUF ${label} must be finite`);
+      assert.ok(res.rO.wav.length > 0 && res.rO.wav.every(Number.isFinite), `ONNX ${label} must be finite`);
+      const gVsBase = cosineSimilarity(base.rG.wav, res.rG.wav);
+      const oVsBase = cosineSimilarity(base.rO.wav, res.rO.wav);
+      assert.ok(gVsBase < 0.95, `GGUF ${label} must shift waveform from baseline (cos=${gVsBase.toFixed(6)})`);
+      assert.ok(oVsBase < 0.95, `ONNX ${label} must shift waveform from baseline (cos=${oVsBase.toFixed(6)})`);
+      assert.ok(res.cos >= 0.999, `GGUF vs ONNX ${label} parity failed (cos=${res.cos.toFixed(6)})`);
+    }
+    console.log(`PASS [pitch gate]: sakhiya-laya GGUF-vs-ONNX expressive cos=${expr.cos.toFixed(6)}, +0.20 cos=${up20.cos.toFixed(6)} (both >=0.999, shifted vs baseline).`);
   }
   console.log(`PASS [parity gate]: All ${TIERS.length} Laya tiers mastered GGUF-vs-ONNX min_cosine=${minCos.toFixed(6)} (>=0.9999), max_air_diff=${maxAirDiff.toFixed(4)} dB (<=0.1 dB).`);
 }

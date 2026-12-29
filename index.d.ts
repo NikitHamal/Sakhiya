@@ -127,6 +127,8 @@ export interface SpeechPiece {
   total: number;
   text: string;
   norm?: string;
+  /** Canonical voice model ID used to synthesize this piece when inline `[voice:...]` tags are present. */
+  model?: ModelId | (string & {});
   /** Mono sound with the pause that follows it at its end, so pieces play back to back. */
   samples: Float32Array;
   sampleRate: number;
@@ -181,6 +183,10 @@ export interface PlaybackSegment {
   index: number;
   text: string;
   norm?: string;
+  /** Canonical voice model ID used to synthesize this segment when inline `[voice:...]` tags are present. */
+  model?: ModelId | (string & {});
+  /** Human-readable speaker label for this segment when inline `[voice:...]` tags are present. */
+  speaker?: string;
   startTime: number;
   endTime: number;
   duration: number;
@@ -193,6 +199,8 @@ export interface PlaybackChunkEvent {
   total: number;
   text: string;
   norm?: string;
+  model?: ModelId | (string & {});
+  speaker?: string;
   buffer: AudioBuffer;
   pcm16: Int16Array;
   sampleRate: number;
@@ -309,6 +317,8 @@ export interface TextChunk {
   para: boolean;
   /** Explicit silence duration in seconds following this chunk, parsed from inline `<break time="..." />` tags (clamped to 0.05–3.0 s). */
   breakAfter?: number;
+  /** Target voice model ID parsed from an inline `[voice:<model_id>]` tag. */
+  model?: ModelId | (string & {});
 }
 
 export interface SakhiyaSDK {

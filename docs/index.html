@@ -52,10 +52,17 @@
             </div>
           </details>
         </div>
+        <div class="split-btn speaker-control">
+          <button type="button" id="insertSpeaker" class="btn xs quiet" title="Insert speaker voice tag at cursor"><span class="ms i-voice" aria-hidden="true"></span>Insert speaker</button>
+          <details class="menu speaker-menu" id="speakerMenu">
+            <summary class="btn xs quiet speaker-caret" aria-label="Choose speaker voice" title="Choose speaker voice"><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+            <div class="pop" id="speakerPresets" role="menu" aria-label="Speaker voices"></div>
+          </details>
+        </div>
         <button type="button" id="importFile" class="btn xs quiet" aria-label="Import text or Markdown file" title="Import .txt or .md file"><span class="ms i-upload_file" aria-hidden="true"></span>Import</button>
         <input type="file" id="importFileInput" class="sr-only" accept=".txt,.md,.markdown,text/plain,text/markdown" aria-label="Import local text or Markdown file" tabindex="-1">
         <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
-          <div class="pop" id="presets"></div>
+          <div class="pop" id="presets" role="menu" aria-label="Example prompts"></div>
         </details>
         <button type="button" id="clearText" class="icon-btn xs" aria-label="Clear text" title="Clear text"><span class="ms i-delete" aria-hidden="true"></span></button>
       </div>
@@ -126,7 +133,22 @@
       <div id="settingsPanel" role="tabpanel" aria-labelledby="tabSettings">
         <details class="menu voice-menu" id="voiceMenu">
           <summary class="state"><span class="sr-only">Voice model: </span><span class="shape" id="voiceShape" aria-hidden="true"></span><span class="tx"><b id="voiceName">Voice</b> <small id="voiceMeta"></small></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
-          <div class="pop" id="tiers" role="radiogroup" aria-label="Voice model"></div>
+          <div class="pop voice-pop" id="voicePop">
+            <div class="voice-controls" id="voiceControls">
+              <label class="voice-search-wrap">
+                <span class="ms i-search" aria-hidden="true"></span>
+                <input type="search" id="voiceSearch" class="voice-search" placeholder="Search voices…" aria-label="Search voices" autocomplete="off">
+              </label>
+              <div class="voice-chips" role="group" aria-label="Filter voices">
+                <button type="button" class="chip" data-voice-filter="all" aria-pressed="true">All</button>
+                <button type="button" class="chip" data-voice-filter="favorites" aria-pressed="false">Favorites</button>
+                <button type="button" class="chip" data-voice-filter="ne" aria-pressed="false">Nepali</button>
+                <button type="button" class="chip" data-voice-filter="en" aria-pressed="false">English</button>
+                <button type="button" class="chip" data-voice-filter="ne-en" aria-pressed="false">Bilingual</button>
+              </div>
+            </div>
+            <div class="tiers-list" id="tiers" role="grid" aria-label="Voice model"></div>
+          </div>
         </details>
         <div id="primarySliders"></div>
         <p class="small muted" id="controlHint" aria-live="polite" hidden></p>
@@ -192,6 +214,21 @@
       </div>
       <div id="historyPanel" role="tabpanel" aria-labelledby="tabHistory" hidden>
         <p class="small muted" id="historyNotice" role="status" aria-live="polite" hidden></p>
+        <div class="history-filters" id="historyFilters" hidden>
+          <label class="history-search-wrap">
+            <span class="sr-only">Search history takes</span>
+            <input type="search" id="historySearch" placeholder="Search takes…" aria-label="Search history takes" autocomplete="off">
+          </label>
+          <label class="history-voice-wrap">
+            <span class="sr-only">Filter history by voice</span>
+            <span class="sel">
+              <select id="historyVoiceFilter" class="select history-select" aria-label="Filter history by voice">
+                <option value="all">All voices</option>
+              </select>
+              <span class="ms i-expand_more" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
         <div class="history-toolbar" id="historyToolbar" hidden>
           <label class="history-fmt">
             <span class="sr-only">History export format</span>
@@ -225,6 +262,19 @@
 
 <section id="models">
   <div class="title-row"><h1>Voice models</h1><p>Nine voices, 55 KB to 10.5 MB</p></div>
+  <div class="model-controls" id="modelControls">
+    <label class="voice-search-wrap">
+      <span class="ms i-search" aria-hidden="true"></span>
+      <input type="search" id="modelSearch" class="voice-search" placeholder="Search voices…" aria-label="Search voice models" autocomplete="off">
+    </label>
+    <div class="voice-chips" role="group" aria-label="Filter voice models">
+      <button type="button" class="chip" data-model-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="chip" data-model-filter="favorites" aria-pressed="false">Favorites</button>
+      <button type="button" class="chip" data-model-filter="ne" aria-pressed="false">Nepali</button>
+      <button type="button" class="chip" data-model-filter="en" aria-pressed="false">English</button>
+      <button type="button" class="chip" data-model-filter="ne-en" aria-pressed="false">Bilingual</button>
+    </div>
+  </div>
   <div class="gallery" id="modelList"></div>
   <div class="under">
     <details class="pane fold" id="storagecard"><summary><span class="ms i-download_done" aria-hidden="true"></span>On this device <span class="muted" id="storageTotal"></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>

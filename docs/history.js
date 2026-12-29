@@ -281,6 +281,37 @@
     return items.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
   }
 
+  function listVoices(items) {
+    if (!Array.isArray(items)) return [];
+    const seen = new Map();
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      const modelId = String(item.modelId || "").trim();
+      if (!modelId || seen.has(modelId)) continue;
+      const modelLabel = String(item.modelLabel || modelId).trim() || modelId;
+      seen.set(modelId, { modelId, modelLabel });
+    }
+    return [...seen.values()].sort((a, b) => a.modelLabel.localeCompare(b.modelLabel));
+  }
+
+  function filterTakes(items, criteria = {}) {
+    if (!Array.isArray(items)) return [];
+    const opts = criteria && typeof criteria === "object" ? criteria : {};
+    const query = String(opts.query || "").trim().toLowerCase();
+    const rawModelId = String(opts.modelId || "all").trim();
+    const modelId = rawModelId && rawModelId.toLowerCase() !== "all" ? rawModelId : "";
+
+    return items.filter((item) => {
+      if (!item || typeof item !== "object") return false;
+      if (modelId && String(item.modelId || "").trim() !== modelId) {
+        return false;
+      }
+      if (!query) return true;
+      const fields = [item.text, item.snippet, item.modelLabel, item.modelId];
+      return fields.some((val) => String(val || "").toLowerCase().includes(query));
+    });
+  }
+
   function createStore(options = {}) {
     const maxTakes = Number(options.maxTakes) > 0 ? Number(options.maxTakes) : MAX_TAKES;
     const maxBytes = Number(options.maxBytes) > 0 ? Number(options.maxBytes) : MAX_BYTES;
@@ -643,6 +674,8 @@
     makeFilename,
     makeSnippet,
     formatBytes,
+    filterTakes,
+    listVoices,
     parseWavPcm16,
     crc32,
     buildZipBlob,
