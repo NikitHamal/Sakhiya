@@ -978,18 +978,6 @@
   if (dictExportTxtBtn) {
     dictExportTxtBtn.onclick = () => exportDictionary('txt');
   }
-  if (dictExportMenu) {
-    document.addEventListener('click', e => {
-      if (!dictExportMenu.contains(e.target)) dictExportMenu.open = false;
-    });
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && dictExportMenu.open) {
-        dictExportMenu.open = false;
-        const summary = dictExportMenu.querySelector('summary');
-        if (summary) summary.focus();
-      }
-    });
-  }
 
   if (dictForm && D) {
     dictForm.onsubmit = e => {

@@ -174,9 +174,9 @@ main:focus { outline:none; }
 .opt:last-child { border-end-start-radius:var(--md); border-end-end-radius:var(--md); }
 .opt small { margin-left:auto; font-size:12px; color:var(--on-surface-variant); white-space:nowrap; }
 .opt .ms { opacity:0; }
-.opt[aria-checked=true] { background:var(--secondary-container); color:var(--on-secondary-container); border-radius:var(--md); }
-.opt[aria-checked=true] small { color:inherit; }
-.opt[aria-checked=true] .ms { opacity:1; }
+.opt[aria-checked=true],.opt[aria-current=true] { background:var(--secondary-container); color:var(--on-secondary-container); border-radius:var(--md); }
+.opt[aria-checked=true] small,.opt[aria-current=true] small { color:inherit; }
+.opt[aria-checked=true] .ms,.opt[aria-current=true] .ms { opacity:1; }
 .menu>summary .caret,.fold>summary .caret { transition:transform var(--fast-spatial); }
 .menu[open]>summary .caret,.fold[open]>summary .caret { transform:rotate(180deg); }
 @media (max-width:599px) {

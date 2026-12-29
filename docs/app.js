@@ -367,10 +367,16 @@ function selectTier(id, opts = {}) {
   st.tier = t.id;
   const box = $("#tiers");
   if (box) {
-    const optsEls = typeof box.querySelectorAll === "function"
-      ? [...box.querySelectorAll('.opt[role="radio"]')]
-      : [...box.children];
-    optsEls.forEach(c => c.setAttribute("aria-checked", String(c.dataset.id === t.id)));
+    const hasQsa = typeof box.querySelectorAll === "function";
+    const rows = hasQsa ? [...box.querySelectorAll('[role="row"]')] : [...box.children];
+    rows.forEach(r => {
+      if (typeof r.setAttribute === "function") r.setAttribute("aria-selected", String(Boolean(r.dataset && r.dataset.id === t.id)));
+    });
+    const optsEls = hasQsa ? [...box.querySelectorAll(".opt")] : [];
+    optsEls.forEach(c => {
+      if (c.dataset && c.dataset.id === t.id) c.setAttribute("aria-current", "true");
+      else if (typeof c.removeAttribute === "function") c.removeAttribute("aria-current");
+    });
   }
   paintVoice(t);
   put("#mdl", voiceTier === t.id ? t.label + " ready" : "");
@@ -583,11 +589,20 @@ function paintVoice(t) {
 function renderTiers() {
   const box = $("#tiers"); box.innerHTML = "";
   TIERS.forEach(t => {
+    const active = st.tier === t.id;
     const row = el("div", "tier-row");
     row.dataset.id = t.id;
+    row.setAttribute("role", "row");
+    row.setAttribute("aria-selected", String(active));
+    const voiceCell = el("div", "tier-cell tier-cell-voice");
+    voiceCell.setAttribute("role", "gridcell");
     const b = el("button", "opt", `<span class="ms i-check" aria-hidden="true"></span><span>${t.label}</span><small>${fmtSize(t.int8_bytes)}</small>`);
-    b.dataset.id = t.id; b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(st.tier === t.id));
+    b.dataset.id = t.id; b.type = "button";
+    if (active) b.setAttribute("aria-current", "true");
     b.onclick = () => selectTier(t.id);
+    voiceCell.appendChild(b);
+    const previewCell = el("div", "tier-cell tier-cell-preview");
+    previewCell.setAttribute("role", "gridcell");
     const p = el("button", "icon-btn xs voice-preview-btn", '<span class="ms i-play_arrow" aria-hidden="true"></span>');
     p.type = "button";
     p.dataset.preview = t.id;
@@ -595,8 +610,9 @@ function renderTiers() {
     p.setAttribute("aria-label", `Preview ${t.label} voice`);
     p.title = "Preview voice";
     p.onclick = () => toggleVoicePreview(t.id);
-    row.appendChild(b);
-    row.appendChild(p);
+    previewCell.appendChild(p);
+    row.appendChild(voiceCell);
+    row.appendChild(previewCell);
     box.appendChild(row);
   });
   paintVoice(tier());
@@ -1015,6 +1031,7 @@ function init() {
   PRESETS.forEach(([name, text, presetLang]) => {
     const button = el('button', 'opt', name);
     button.type = 'button';
+    button.setAttribute('role', 'menuitem');
     button.onclick = () => {
       const prev = ta.value;
       if (prev && prev !== text) undoSnapshot = prev;

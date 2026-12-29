@@ -55,7 +55,7 @@
         <button type="button" id="importFile" class="btn xs quiet" aria-label="Import text or Markdown file" title="Import .txt or .md file"><span class="ms i-upload_file" aria-hidden="true"></span>Import</button>
         <input type="file" id="importFileInput" class="sr-only" accept=".txt,.md,.markdown,text/plain,text/markdown" aria-label="Import local text or Markdown file" tabindex="-1">
         <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
-          <div class="pop" id="presets"></div>
+          <div class="pop" id="presets" role="menu" aria-label="Example prompts"></div>
         </details>
         <button type="button" id="clearText" class="icon-btn xs" aria-label="Clear text" title="Clear text"><span class="ms i-delete" aria-hidden="true"></span></button>
       </div>
@@ -126,7 +126,7 @@
       <div id="settingsPanel" role="tabpanel" aria-labelledby="tabSettings">
         <details class="menu voice-menu" id="voiceMenu">
           <summary class="state"><span class="sr-only">Voice model: </span><span class="shape" id="voiceShape" aria-hidden="true"></span><span class="tx"><b id="voiceName">Voice</b> <small id="voiceMeta"></small></span><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
-          <div class="pop" id="tiers" role="radiogroup" aria-label="Voice model"></div>
+          <div class="pop" id="tiers" role="grid" aria-label="Voice model"></div>
         </details>
         <div id="primarySliders"></div>
         <p class="small muted" id="controlHint" aria-live="polite" hidden></p>
