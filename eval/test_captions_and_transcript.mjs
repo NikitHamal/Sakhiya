@@ -792,3 +792,407 @@ const rootFile = rel => readFileSync(new URL('../' + rel, import.meta.url), 'utf
 
   console.log('PASS: History audio format decoupling, ZIP/take MP3 export under caption selection, Opus fallback, and 44x44px mobile checkbox label');
 }
+
+// 6. SDK runtime: binary-search getCurrentChunkIndex boundary accuracy across many chunks and breaks
+{
+  class MockAudioContext {
+    currentTime = 0;
+    createBuffer(_, length, rate) {
+      const data = new Float32Array(length);
+      return {
+        duration: length / rate,
+        sampleRate: rate,
+        length,
+        copyToChannel(src) { data.set(src.subarray(0, length)); },
+        getChannelData() { return data; }
+      };
+    }
+    createBufferSource() {
+      return {
+        buffer: null,
+        connect() {},
+        start() {},
+        stop() {},
+        disconnect() {}
+      };
+    }
+    async close() {}
+  }
+
+  let speakIdx = 0;
+  class MockWorker {
+    postMessage(msg) {
+      if (msg.type === 'cancel') return;
+      if (msg.type === 'init') {
+        queueMicrotask(() => this.onmessage({ data: { id: msg.id, type: 'ready', info: { sampleRate: 24000 } } }));
+        return;
+      }
+      if (msg.type === 'speak') {
+        const len = 6000 + ((speakIdx++ % 5) * 3000); // 0.25s..0.75s at 24 kHz
+        const wav = new Float32Array(len).fill(0.1);
+        queueMicrotask(() => this.onmessage({
+          data: { id: msg.id, type: 'audio', sr: 24000, wav, norm: msg.text, ms: 5 }
+        }));
+      }
+    }
+    terminate() {}
+  }
+
+  const env = vm.createContext({
+    Worker: MockWorker,
+    URL,
+    Blob,
+    AudioContext: MockAudioContext,
+    performance,
+    console,
+    document: {},
+    location: new URL('https://example.org/'),
+    setTimeout: queueMicrotask
+  });
+  env.window = env;
+  vm.runInContext(rootFile('docs/sakhiya.js'), env, { filename: 'docs/sakhiya.js' });
+
+  const voice = await env.Sakhiya.load();
+  const sentences = ['<break time="400ms" />'];
+  for (let i = 0; i < 60; i++) {
+    sentences.push(`Sentence ${i + 1} with enough content to form a distinct playback segment. <break time="200ms" />`);
+  }
+  const pb = voice.play(sentences.join(' '), { lookahead: 100 });
+  for (let k = 0; k < 200 && !pb.bufferingComplete; k++) await flush();
+  assert.equal(pb.bufferingComplete, true, 'All 60+ chunks should finish buffering');
+  pb.pause();
+
+  const segs = pb.segments;
+  assert.ok(segs.length >= 60, `Expected at least 60 segments, got ${segs.length}`);
+
+  const linearExpected = t => {
+    const clamped = Math.max(0, Math.min(pb.bufferedDuration, t));
+    for (let k = 0; k < segs.length; k++) {
+      if (clamped < segs[k].startTime + segs[k].duration) return segs[k].index;
+    }
+    return segs[segs.length - 1].index;
+  };
+
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const probes = [
+      s.startTime,
+      s.startTime + s.duration * 0.5,
+      Math.max(0, s.startTime + s.duration - 1e-4),
+      s.startTime + s.duration
+    ];
+    for (const t of probes) {
+      pb.seek(t);
+      assert.equal(
+        pb.currentChunkIndex,
+        linearExpected(t),
+        `Binary-search getCurrentChunkIndex mismatch at seg ${i}, t=${t}`
+      );
+    }
+  }
+  pb.seek(0);
+  assert.equal(pb.currentChunkIndex, segs[0].index, 't=0 must map to first segment index');
+  pb.seek(pb.bufferedDuration + 5);
+  assert.equal(pb.currentChunkIndex, segs[segs.length - 1].index, 't >= bufferedDuration must map to last segment index');
+
+  // Single-chunk playback edge case
+  const pbSingle = voice.play('Single sentence.');
+  for (let k = 0; k < 20 && !pbSingle.bufferingComplete; k++) await flush();
+  pbSingle.pause();
+  assert.equal(pbSingle.segments.length, 1);
+  pbSingle.seek(0);
+  assert.equal(pbSingle.currentChunkIndex, 0);
+  pbSingle.seek(pbSingle.bufferedDuration);
+  assert.equal(pbSingle.currentChunkIndex, 0);
+
+  pb.stop();
+  pbSingle.stop();
+  await Promise.all([pb.done, pbSingle.done]);
+  voice.dispose();
+  console.log('PASS: binary-search getCurrentChunkIndex matches boundary timestamps across 60+ chunks and single-chunk edge cases');
+}
+
+// 5. Studio incremental transcript DOM reuse, zero steady-state pb.segments reads, and break-only highlight transitions
+{
+  class MockClassList {
+    constructor() { this._set = new Set(); }
+    add(...c) { c.forEach(x => this._set.add(x)); }
+    remove(...c) { c.forEach(x => this._set.delete(x)); }
+    toggle(c, force) {
+      if (force === undefined) { if (this._set.has(c)) { this._set.delete(c); return false; } this._set.add(c); return true; }
+      if (force) this._set.add(c); else this._set.delete(c);
+      return !!force;
+    }
+    contains(c) { return this._set.has(c); }
+  }
+
+  let scrollIntoViewCalls = [];
+  let fragmentCount = 0;
+
+  class MockEl {
+    constructor(tag, id = '') {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.className = '';
+      this.classList = new MockClassList();
+      this.dataset = {};
+      this.attrs = {};
+      this.children = [];
+      this.hidden = false;
+      this.disabled = false;
+      this.open = true;
+      this.value = '';
+      this.title = '';
+      this.lang = '';
+      this.type = '';
+      this.href = '';
+      this.download = '';
+      this._textContent = '';
+      this.listeners = new Map();
+      this.scrollTop = 0;
+      this.scrollHeight = 0;
+      this.clientHeight = 0;
+    }
+    get textContent() { return this._textContent; }
+    set textContent(v) {
+      this._textContent = String(v);
+      if (v === '') this.children = [];
+    }
+    get lastElementChild() { return this.children[this.children.length - 1] || null; }
+    appendChild(child) {
+      if (child && child._isFragment) {
+        for (const c of child.children) this.children.push(c);
+        child.children = [];
+        return child;
+      }
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) { nodes.forEach(n => this.appendChild(n)); }
+    remove() {}
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = node => {
+        for (const c of node.children) {
+          if (sel.startsWith('.') && c.className.split(/\s+/).includes(sel.slice(1))) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    scrollIntoView(opts) { scrollIntoViewCalls.push({ el: this, opts }); }
+  }
+
+  const els = new Map();
+  const reg = (sel, tag, id = '') => { const n = new MockEl(tag, id); els.set(sel, n); return n; };
+
+  const goBtn = reg('#go', 'button', 'go');
+  const goIcon = new MockEl('span'); goIcon.className = 'ms'; goBtn.appendChild(goIcon); els.set('#go .ms', goIcon);
+  const dlBtn = reg('#dl', 'button', 'dl');
+  dlBtn.appendChild(reg('#dlLbl', 'span', 'dlLbl'));
+  reg('#exportSplit', 'div', 'exportSplit');
+  const exportFmt = reg('#exportFmt', 'select', 'exportFmt'); exportFmt.value = 'wav';
+  reg('#player', 'div', 'player');
+  const toggleBtn = reg('#playerToggle', 'button', 'playerToggle');
+  toggleBtn.appendChild(Object.assign(new MockEl('span'), { className: 'ms' }));
+  reg('#playerReplay', 'button', 'playerReplay');
+  reg('#playerWave', 'm3-wave', 'playerWave');
+  reg('#playerScrub', 'input', 'playerScrub');
+  reg('#playerTime', 'span', 'playerTime');
+  reg('#playerMeta', 'p', 'playerMeta');
+  const transcriptEl = reg('#transcript', 'details', 'transcript'); transcriptEl.hidden = true;
+  const transcriptCount = reg('#transcriptCount', 'span', 'transcriptCount');
+  const transcriptList = reg('#transcriptList', 'div', 'transcriptList');
+  const textEl = reg('#text', 'textarea', 'text'); textEl.value = 'One. Two. Three.';
+  reg('#msg', 'p', 'msg');
+
+  let rafCb = null;
+  let nextPb = null;
+  const studioEnv = vm.createContext({
+    console, Map, Set, Date, Math, Number, String, Array, Promise, Blob,
+    URL: { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} },
+    Event: class { constructor(type) { this.type = type; } },
+    requestAnimationFrame: cb => { rafCb = cb; return 1; },
+    cancelAnimationFrame: () => { rafCb = null; },
+    document: {
+      createElement: tag => new MockEl(tag),
+      createDocumentFragment: () => {
+        fragmentCount++;
+        return { _isFragment: true, children: [], appendChild(c) { this.children.push(c); return c; } };
+      },
+      body: { appendChild() {} },
+      addEventListener() {}
+    },
+    window: null,
+    $: sel => els.get(sel) || null,
+    el: (tag, cls, txt) => { const n = new MockEl(tag); n.className = cls || ''; if (txt !== undefined) n.textContent = txt; return n; },
+    TIERS: [{ id: 'sakhiya-laya-bi', label: 'Sakhiya Laya Bilingual', lang: 'ne-en', int8_bytes: 1000 }],
+    st: { tier: 'sakhiya-laya-bi' },
+    playback: null,
+    renderTiers: () => {},
+    tier: () => studioEnv.TIERS[0],
+    htmlLangFor: () => 'en',
+    sliderValues: () => ({ speed: 1 }),
+    setBusy: () => {},
+    stopPlayback: () => {},
+    speak: async () => { studioEnv.playback = nextPb; },
+    Sakhiya: {
+      models: { 'sakhiya-laya-bi': { label: 'Sakhiya Laya Bilingual', bytes: 1000 } },
+      supportedExportFormats: () => ({ wav: true, mp3: true, opus: true })
+    },
+    SakhiyaHistory: null,
+    fmtBytes: b => `${b} B`,
+    makeWavFilename: (m, ts) => `sakhiya-${m}-${ts}.wav`
+  });
+  studioEnv.window = studioEnv;
+  studioEnv.addEventListener = () => {};
+  vm.runInContext(rootFile('docs/studio.js'), studioEnv, { filename: 'docs/studio.js' });
+
+  let segReads = 0;
+  let chunkIdxReads = 0;
+  const makeStreamingPb = ({ omitBufferedChunks = false } = {}) => {
+    const handlers = new Map();
+    let _curIdx = 0;
+    const pb = {
+      playing: true,
+      paused: false,
+      currentTime: 0,
+      duration: 0,
+      bufferedDuration: 0,
+      estimatedDuration: 10,
+      totalChunks: 5,
+      bufferingComplete: false,
+      synthesizing: true,
+      _segs: [],
+      get currentChunkIndex() { chunkIdxReads++; return _curIdx; },
+      set currentChunkIndex(v) { _curIdx = v; },
+      get segments() { segReads++; return pb._segs.map(s => ({ ...s })); },
+      on(name, fn) { if (!handlers.has(name)) handlers.set(name, []); handlers.get(name).push(fn); return pb; },
+      emit(name, payload) { for (const fn of handlers.get(name) || []) fn(payload); },
+      stop() { pb.playing = false; },
+      cancel() { pb.playing = false; pb.synthesizing = false; },
+      pause() { pb.playing = false; pb.paused = true; },
+      resume() { pb.playing = true; pb.paused = false; },
+      seek(sec) { pb.currentTime = sec; },
+      replay() {},
+      wavBlob() { return new Blob([''], { type: 'audio/wav' }); }
+    };
+    if (!omitBufferedChunks) pb.bufferedChunks = 0;
+    return pb;
+  };
+
+  const pb = makeStreamingPb();
+  nextPb = pb;
+  await goBtn.onclick();
+
+  // Chunk 0: leading break-only chunk
+  pb._segs.push({ index: 0, text: '', norm: '', startTime: 0, endTime: 0, duration: 0.5, speechDuration: 0, pause: 0.5 });
+  pb.bufferedChunks = 1;
+  pb.bufferedDuration = 0.5;
+  pb.currentChunkIndex = 0;
+  pb.emit('chunk', { index: 0, total: 5, norm: '', bufferingComplete: false });
+  assert.equal(transcriptEl.hidden, true, 'Transcript stays hidden when only break-only chunks have arrived');
+
+  // Chunk 1: first spoken sentence
+  pb._segs.push({ index: 1, text: 'First sentence.', norm: 'First sentence.', startTime: 0.5, endTime: 1.5, duration: 1.5, speechDuration: 1.0, pause: 0.5 });
+  pb.bufferedChunks = 2;
+  pb.bufferedDuration = 2.0;
+  pb.currentChunkIndex = 1;
+  pb.emit('chunk', { index: 1, total: 5, norm: 'First sentence.', bufferingComplete: false });
+  pb.emit('state', { state: 'playing', bufferingComplete: false });
+
+  assert.equal(transcriptEl.hidden, false);
+  assert.equal(transcriptCount.textContent, '1 sentence');
+  assert.ok(fragmentCount >= 1, 'Should batch appended rows via DocumentFragment when available');
+  const btn1 = transcriptList.querySelectorAll('.transcript-seg')[0];
+  assert.equal(btn1.getAttribute('aria-current'), 'true');
+  assert.equal(btn1.classList.contains('is-active'), true);
+  const scrollsAfterChunk1 = scrollIntoViewCalls.length;
+  assert.equal(scrollsAfterChunk1, 1);
+
+  // Chunk 2 (break-only) and Chunk 3 (spoken) arrive while currentChunkIndex stays 1
+  pb._segs.push({ index: 2, text: '', norm: '', startTime: 2.0, endTime: 2.0, duration: 0.6, speechDuration: 0, pause: 0.6 });
+  pb.bufferedChunks = 3;
+  pb.bufferedDuration = 2.6;
+  pb.emit('chunk', { index: 2, total: 5, norm: '', bufferingComplete: false });
+
+  pb._segs.push({ index: 3, text: 'Second sentence.', norm: 'Second sentence.', startTime: 2.6, endTime: 4.0, duration: 1.6, speechDuration: 1.4, pause: 0.2 });
+  pb.bufferedChunks = 4;
+  pb.bufferedDuration = 4.2;
+  pb.emit('chunk', { index: 3, total: 5, norm: 'Second sentence.', bufferingComplete: false });
+
+  const buttonsAfterChunk3 = transcriptList.querySelectorAll('.transcript-seg');
+  assert.equal(buttonsAfterChunk3.length, 2);
+  assert.strictEqual(buttonsAfterChunk3[0], btn1, 'Existing transcript button DOM node must be reused across streaming arrivals');
+  assert.equal(transcriptCount.textContent, '2 sentences');
+  assert.equal(btn1.getAttribute('aria-current'), 'true');
+  assert.equal(scrollIntoViewCalls.length, scrollsAfterChunk1, 'Arriving chunks must not trigger redundant scrollIntoView when active chunk is unchanged');
+  const btn3 = buttonsAfterChunk3[1];
+
+  // Steady-state rAF frames must NOT read pb.segments and must read currentChunkIndex only once per frame
+  segReads = 0;
+  chunkIdxReads = 0;
+  assert.equal(typeof rafCb, 'function', 'startTick should register a requestAnimationFrame callback');
+  for (let f = 0; f < 10; f++) {
+    pb.currentTime = 0.6 + f * 0.05;
+    rafCb();
+  }
+  assert.equal(segReads, 0, 'Steady-state renderPlayer frames must not read pb.segments');
+  assert.equal(chunkIdxReads, 10, 'renderPlayer must read pb.currentChunkIndex only once per frame');
+
+  // Move active chunk onto break-only chunk 2 -> clears previous highlight without throwing
+  pb.currentChunkIndex = 2;
+  rafCb();
+  assert.equal(btn1.getAttribute('aria-current'), null, 'Moving to break-only chunk must clear aria-current from previous button');
+  assert.equal(btn1.classList.contains('is-active'), false, 'Moving to break-only chunk must clear is-active from previous button');
+  assert.equal(btn3.getAttribute('aria-current'), null);
+  assert.equal(scrollIntoViewCalls.length, scrollsAfterChunk1, 'Break-only chunk must not call scrollIntoView');
+
+  // Move active chunk onto spoken chunk 3 -> highlights btn3 and scrolls once
+  pb.currentChunkIndex = 3;
+  rafCb();
+  assert.equal(btn3.getAttribute('aria-current'), 'true');
+  assert.equal(btn3.classList.contains('is-active'), true);
+  assert.equal(scrollIntoViewCalls.length, scrollsAfterChunk1 + 1);
+  assert.strictEqual(scrollIntoViewCalls[scrollIntoViewCalls.length - 1].el, btn3);
+
+  // Active chunk advances to unbuffered chunk 4 before chunk 4 arrives, then chunk 4 arrives
+  pb.currentChunkIndex = 4;
+  rafCb();
+  assert.equal(btn3.getAttribute('aria-current'), null);
+  assert.equal(btn3.classList.contains('is-active'), false);
+
+  pb._segs.push({ index: 4, text: 'Third sentence.', norm: 'Third sentence.', startTime: 4.2, endTime: 5.5, duration: 1.5, speechDuration: 1.3, pause: 0.2 });
+  pb.bufferedChunks = 5;
+  pb.bufferedDuration = 5.7;
+  pb.bufferingComplete = true;
+  pb.synthesizing = false;
+  pb.emit('chunk', { index: 4, total: 5, norm: 'Third sentence.', bufferingComplete: true });
+  const btn4 = transcriptList.querySelectorAll('.transcript-seg')[2];
+  assert.equal(btn4.getAttribute('aria-current'), 'true', 'Newly arrived button matching currentChunkIndex must be highlighted immediately');
+  assert.equal(btn4.classList.contains('is-active'), true);
+
+  // Fallback when mock pb omits bufferedChunks
+  pb.playing = false;
+  studioEnv.playback = null;
+  const pbNoCount = makeStreamingPb({ omitBufferedChunks: true });
+  nextPb = pbNoCount;
+  await goBtn.onclick();
+  pbNoCount._segs.push({ index: 0, text: 'Mock without bufferedChunks.', norm: 'Mock without bufferedChunks.', startTime: 0, endTime: 1, duration: 1.2, speechDuration: 1, pause: 0.2 });
+  pbNoCount.currentChunkIndex = 0;
+  pbNoCount.emit('chunk', { index: 0, total: 1, norm: '', bufferingComplete: true });
+  const fallbackBtns = transcriptList.querySelectorAll('.transcript-seg');
+  assert.equal(fallbackBtns.length, 1, 'Mock pb omitting bufferedChunks must fall back to reading pb.segments');
+  assert.equal(fallbackBtns[0].getAttribute('aria-current'), 'true');
+
+  console.log('PASS: incremental transcript DOM reuse, zero steady-state pb.segments reads, break-only highlight transitions, and mock fallbacks');
+}

@@ -790,10 +790,13 @@
     const getCurrentChunkIndex = () => {
       if (!rendered.length) return 0;
       const t = getCurrentTime();
-      for (let k = 0; k < rendered.length; k++) {
-        if (t < rendered[k].startTime + rendered[k].duration) return rendered[k].index;
+      let lo = 0, hi = rendered.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (t < rendered[mid].startTime + rendered[mid].duration) hi = mid;
+        else lo = mid + 1;
       }
-      return rendered[rendered.length - 1].index;
+      return rendered[lo].index;
     };
     const emitState = () => emit('state', {
       state,
