@@ -82,7 +82,7 @@
   }
 
   // What a voice follows. Anything else it is given has no effect; docs/tiers.json keeps the same lists as supported_controls.
-  var CONTROLS = ["speed", "pause", "expression", "energy"], WITH_PITCH = CONTROLS.concat("pitch");
+  var CONTROLS = ["speed", "pause", "expression", "energy"], WITH_PITCH = ["speed", "pause", "expression", "pitch", "energy"];
   var MODELS = {
     "sakhiya-laya": { label: "Sakhiya Laya", bytes: 4715712, note: "Default. Clean, natural and expressive 4.5M source-filter voice." },
     "sakhiya-laya-v2": { label: "Sakhiya Laya v2", bytes: 4840416, note: "Updated 4.5M Nepali source-filter voice (4.8 MB)." },
@@ -98,7 +98,7 @@
     nano: { label: "Sakhiya Nano", bytes: 210624, note: "211 KB." },
     femto: { label: "Sakhiya Femto", bytes: 55200, note: "55 KB." }
   };
-  Object.keys(MODELS).forEach(function (id) { MODELS[id].controls = (id === "sakhiya-2" || id === "v2b" ? WITH_PITCH : CONTROLS).slice(); });
+  Object.keys(MODELS).forEach(function (id) { MODELS[id].controls = WITH_PITCH.slice(); });
   // Studio Mini was withdrawn; pages that still ask for it get the default voice.
   function currentModel(id) { return id === "sakhiya-studio-mini" ? "sakhiya-laya" : id; }
   var MODEL_ALIASES = {

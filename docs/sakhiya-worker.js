@@ -249,7 +249,7 @@ async function loadModelFromUrl(cfg, modelUrl, requestedUrl) {
       throw err;
     }
     const single = engine.sess && engine.sess.single, names = (single && single.inputNames) || [];
-    const info = { sampleRate: engine.cfg.sample_rate, loadMs: engine.loadMs || 0, controls: names.includes("dur_mult"), params: engine.cfg.params || 0 };
+    const info = { sampleRate: engine.cfg.sample_rate, loadMs: engine.loadMs || 0, controls: names.includes("dur_mult") || !!(engine.laya || (engine.cfg && engine.cfg.laya_sf)), params: engine.cfg.params || 0 };
     await putCachedModel(modelUrl, { engine, info, url: modelUrl }, requestedUrl || modelUrl);
     tts = engine;
     return info;

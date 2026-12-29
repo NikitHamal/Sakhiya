@@ -980,7 +980,7 @@
       return true;
     });
     const urlStr = String(url);
-    const packed = urlStr.replace(/en_lexicon\.tsv(?=$|[?#])/, "en_lexicon.bin.gz");
+    const packed = urlStr.replace(/en_lexicon\.tsv(?=$|[?#])/, "en_lexicon.v2.bin.gz");
     const canUpgrade = packed !== urlStr && typeof DecompressionStream === "function" && typeof Response === "function";
     const work = canUpgrade
       ? fetchRaw(packed).then(decodePacked).catch(() => fetchText(urlStr).then(txt => { setEnLexicon(txt); return true; }))
