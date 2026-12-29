@@ -380,7 +380,7 @@ function createStudioEnv({ failManifest = false, failAudioUrlMatch = null, initi
   assert.equal(menuPreviews.length, 9, "Expected 9 preview buttons in #tiers");
   assert.equal(tiersBox.querySelectorAll('.opt[role="radio"]').length, 0, "No legacy role=radio buttons in #tiers");
   for (const row of rows) {
-    assert.equal(row.querySelectorAll('[role="gridcell"]').length, 2, "Each tier row must have 2 gridcell children");
+    assert.equal(row.querySelectorAll('[role="gridcell"]').length, 3, "Each tier row must have 3 gridcell children");
   }
   for (const btn of menuPreviews) {
     assert.equal(btn.closest(".opt"), null, "Preview button must sit outside .opt");

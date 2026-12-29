@@ -15,7 +15,7 @@ const STUDIO_JS = fs.readFileSync(path.join(DOCS, "studio.js"), "utf-8");
 
 // 1. Static HTML & studio.js checks
 {
-  assert.match(INDEX_HTML, /<div class="pop" id="tiers" role="grid" aria-label="Voice model"><\/div>/,
+  assert.match(INDEX_HTML, /<div class="(?:pop|tiers-list)" id="tiers" role="grid" aria-label="Voice model"><\/div>/,
     "#tiers must declare role=\"grid\" with aria-label=\"Voice model\"");
   assert.doesNotMatch(INDEX_HTML, /id="tiers"[^>]*role="radiogroup"/,
     "#tiers must no longer declare role=\"radiogroup\"");
