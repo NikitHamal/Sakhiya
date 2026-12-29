@@ -156,6 +156,14 @@ main>section.on { animation:fade var(--slow-effects); }
 #controlHint { padding:6px 4px; }
 #reset { justify-self:start; }
 #historyPanel { display:grid; gap:10px; }
+.history-filters { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.history-search-wrap { flex:1 1 150px; min-width:0; }
+.history-voice-wrap { flex:1 1 120px; min-width:0; }
+.history-voice-wrap .sel { width:100%; }
+.history-voice-wrap .sel>.ms { top:50%; right:8px; transform:translateY(-50%); }
+#historySearch { width:100%; height:36px; padding:0 12px; border:1px solid var(--outline-variant); border-radius:var(--md); background:var(--sc-low); color:var(--on-surface); font-size:13px; outline:2px solid transparent; outline-offset:-1px; transition:outline-color var(--fast-effects),border-color var(--fast-effects); }
+#historySearch:focus { border-color:var(--primary); outline-color:var(--primary); }
+#historySearch::placeholder { color:var(--on-surface-variant); opacity:.75; }
 .history-toolbar { display:flex; align-items:center; gap:8px; }
 .history-fmt { flex:0 1 auto; min-width:96px; }
 .history-fmt .sel { width:100%; }
@@ -164,6 +172,7 @@ main>section.on { animation:fade var(--slow-effects); }
 #downloadHistoryZip { margin-left:auto; }
 #downloadHistoryZip[aria-busy=true],.history-actions [data-action=download][aria-busy=true] { cursor:progress; opacity:.72; }
 .history-empty { padding:20px 16px; border-radius:var(--lgi)!important; background:var(--surface)!important; font-size:13px; color:var(--on-surface-variant); }
+.history-empty.is-filtered { display:grid; justify-items:start; gap:10px; }
 #historyList { max-height:420px; overflow:auto; scrollbar-width:thin; border-radius:var(--lgi); }
 .history-item { display:grid; gap:4px; padding:10px 8px 6px 12px; background:var(--surface)!important; transition:background-color var(--default-effects); }
 .history-item.is-selected { background:var(--sc-low)!important; }
@@ -180,6 +189,7 @@ main>section.on { animation:fade var(--slow-effects); }
 .history-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; width:100%; }
 .history-confirm .small { margin-right:auto; }
 @media (max-width:839px),(pointer:coarse) {
+  #historySearch { min-height:44px; height:44px; font-size:14px; }
   .history-select { min-height:44px; height:44px; font-size:14px; }
   .history-head-main { min-width:44px; min-height:44px; }
   .history-check { width:18px; height:18px; }

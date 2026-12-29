@@ -28,6 +28,7 @@
   const clearDictConfirm = $('#clearDictConfirm'), clearDictPrompt = $('#clearDictPrompt');
   const confirmClearDictBtn = $('#confirmClearDict'), cancelClearDictBtn = $('#cancelClearDict');
   const historyCount = $('#historyCount'), historyNotice = $('#historyNotice'), historyStatus = $('#historyStatus');
+  const historyFilters = $('#historyFilters'), historySearch = $('#historySearch'), historyVoiceFilterEl = $('#historyVoiceFilter');
   const historyToolbar = $('#historyToolbar'), historyExportFmt = $('#historyExportFmt');
   const downloadHistoryZipBtn = $('#downloadHistoryZip'), downloadHistoryZipLbl = $('#downloadHistoryZipLbl');
   const historyList = $('#historyList'), historyUsage = $('#historyUsage'), clearHistoryBtn = $('#clearHistory');
@@ -52,6 +53,8 @@
   const MAX_DICT_IMPORT_BYTES = (D && D.MAX_IMPORT_BYTES) || (1024 * 1024);
   const DICT_IMPORT_EXT_RE = /\.(json|txt)$/i;
   let historyItems = [];
+  let historyQuery = '';
+  let historyVoiceFilter = 'all';
   let historyAudio = null;
   let playingTakeId = null;
   let confirmingClear = false;
@@ -1418,6 +1421,66 @@
     }
   };
 
+  const hasActiveHistoryFilters = () =>
+    String(historyQuery || '').trim().length > 0 || (historyVoiceFilter && historyVoiceFilter !== 'all');
+
+  const getFilteredHistoryItems = (items) => {
+    const list = Array.isArray(items) ? items : [];
+    if (H && typeof H.filterTakes === 'function') {
+      return H.filterTakes(list, { query: historyQuery, modelId: historyVoiceFilter });
+    }
+    const q = String(historyQuery || '').trim().toLowerCase();
+    const voice = String(historyVoiceFilter || 'all').trim();
+    return list.filter(item => {
+      if (!item || typeof item !== 'object') return false;
+      if (voice && voice !== 'all' && String(item.modelId || '').trim() !== voice) return false;
+      if (!q) return true;
+      return [item.text, item.snippet, item.modelLabel, item.modelId].some(v => String(v || '').toLowerCase().includes(q));
+    });
+  };
+
+  const syncHistoryVoiceOptions = (items) => {
+    const voices = H && typeof H.listVoices === 'function'
+      ? H.listVoices(items)
+      : [...new Map((items || []).filter(t => t && t.modelId).map(t => [t.modelId, { modelId: t.modelId, modelLabel: t.modelLabel || t.modelId }])).values()]
+          .sort((a, b) => a.modelLabel.localeCompare(b.modelLabel));
+    if (historyVoiceFilter !== 'all' && !voices.some(v => v.modelId === historyVoiceFilter)) {
+      historyVoiceFilter = 'all';
+    }
+    if (!historyVoiceFilterEl) return;
+    const expected = [{ modelId: 'all', modelLabel: 'All voices' }, ...voices];
+    const currentOpts = historyVoiceFilterEl.options ? [...historyVoiceFilterEl.options] : [];
+    const same =
+      currentOpts.length === expected.length &&
+      currentOpts.every((opt, idx) => opt.value === expected[idx].modelId && opt.textContent === expected[idx].modelLabel);
+    if (!same) {
+      historyVoiceFilterEl.innerHTML = '';
+      for (const v of expected) {
+        const opt = document.createElement('option');
+        opt.value = v.modelId;
+        opt.textContent = v.modelLabel;
+        historyVoiceFilterEl.appendChild(opt);
+      }
+    }
+    if (historyVoiceFilterEl.value !== historyVoiceFilter) {
+      historyVoiceFilterEl.value = historyVoiceFilter;
+    }
+  };
+
+  const resetHistoryFilters = (announce = true, focusSearch = false) => {
+    historyQuery = '';
+    historyVoiceFilter = 'all';
+    if (historySearch && historySearch.value !== '') historySearch.value = '';
+    if (historyVoiceFilterEl && historyVoiceFilterEl.value !== 'all') historyVoiceFilterEl.value = 'all';
+    renderHistory(historyItems);
+    if (focusSearch && historySearch && !historyFilters?.hidden) {
+      historySearch.focus();
+    }
+    if (announce) {
+      announceHistoryStatus('History filters cleared.');
+    }
+  };
+
   const renderHistory = (items, modeInfo) => {
     historyItems = Array.isArray(items) ? items : [];
     const validIds = new Set(historyItems.map(t => t.id));
@@ -1427,12 +1490,23 @@
     const totalBytes = historyItems.reduce((sum, t) => sum + (Number(t.bytes) || 0), 0);
     const count = historyItems.length;
 
+    if (historyFilters) {
+      historyFilters.hidden = count === 0;
+    }
+    syncHistoryVoiceOptions(historyItems);
+    const visibleItems = count > 0 ? getFilteredHistoryItems(historyItems) : [];
+    const filtersActive = hasActiveHistoryFilters();
+
     if (historyCount) {
       historyCount.textContent = String(count);
       historyCount.hidden = count === 0;
     }
     if (historyUsage) {
-      historyUsage.textContent = `${count} ${count === 1 ? 'take' : 'takes'}, ${fmtStorage(totalBytes)}`;
+      const sizeStr = fmtStorage(totalBytes);
+      historyUsage.textContent =
+        filtersActive && count > 0
+          ? `${visibleItems.length} of ${count} ${count === 1 ? 'take' : 'takes'}, ${sizeStr}`
+          : `${count} ${count === 1 ? 'take' : 'takes'}, ${sizeStr}`;
     }
     if (count === 0 && confirmingClear) {
       cancelClearConfirm(false);
@@ -1456,11 +1530,23 @@
       syncHistoryExportUi();
       return;
     }
+    if (!visibleItems.length) {
+      const empty = el('div', 'history-empty is-filtered');
+      const msg = el('p', '', 'No takes match your search or voice filter.');
+      const resetBtn = el('button', 'btn xs tonal', 'Clear filters');
+      resetBtn.type = 'button';
+      resetBtn.id = 'resetHistoryFilters';
+      resetBtn.onclick = () => resetHistoryFilters(true, true);
+      empty.append(msg, resetBtn);
+      historyList.appendChild(empty);
+      syncHistoryExportUi();
+      return;
+    }
 
     const fmt = selectedAudioFormat();
     const label = fmtLabel(fmt);
 
-    for (const take of historyItems) {
+    for (const take of visibleItems) {
       const isPlaying = take.id === playingTakeId && historyAudio && !historyAudio.paused;
       const isSelected = selectedTakeIds.has(take.id);
       const card = el('article', 'history-item' + (isPlaying ? ' is-playing' : '') + (isSelected ? ' is-selected' : ''));
@@ -1537,7 +1623,7 @@
       delBtn.title = 'Delete take';
       delBtn.innerHTML = '<span class="ms i-delete" aria-hidden="true"></span>';
       delBtn.onclick = async () => {
-        const deletedIndex = historyItems.findIndex(x => x.id === take.id);
+        const deletedIndex = visibleItems.findIndex(x => x.id === take.id);
         cancelClearConfirm(false);
         if (playingTakeId === take.id) stopHistoryPlayback();
         selectedTakeIds.delete(take.id);
@@ -1561,6 +1647,28 @@
     syncHistoryExportUi();
   };
 
+  if (historySearch) {
+    historySearch.oninput = () => {
+      historyQuery = historySearch.value;
+      renderHistory(historyItems);
+    };
+    historySearch.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && historySearch.value) {
+        e.preventDefault();
+        e.stopPropagation();
+        historySearch.value = '';
+        historyQuery = '';
+        renderHistory(historyItems);
+        announceHistoryStatus('Search cleared.');
+      }
+    });
+  }
+  if (historyVoiceFilterEl) {
+    historyVoiceFilterEl.onchange = () => {
+      historyVoiceFilter = historyVoiceFilterEl.value || 'all';
+      renderHistory(historyItems);
+    };
+  }
   if (historyExportFmt) {
     historyExportFmt.onchange = () => {
       if (exportFmt && isAudioFormat(historyExportFmt.value) && exportFmt.value !== historyExportFmt.value) {
@@ -1584,6 +1692,10 @@
     confirmClearHistoryBtn.onclick = async () => {
       const clearedCount = historyItems.length;
       historyGen++;
+      historyQuery = '';
+      historyVoiceFilter = 'all';
+      if (historySearch) historySearch.value = '';
+      if (historyVoiceFilterEl) historyVoiceFilterEl.value = 'all';
       selectedTakeIds.clear();
       encodingTakeIds.clear();
       historyExportNotice = '';
