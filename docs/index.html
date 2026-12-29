@@ -52,6 +52,13 @@
             </div>
           </details>
         </div>
+        <div class="split-btn speaker-control">
+          <button type="button" id="insertSpeaker" class="btn xs quiet" title="Insert speaker voice tag at cursor"><span class="ms i-voice" aria-hidden="true"></span>Insert speaker</button>
+          <details class="menu speaker-menu" id="speakerMenu">
+            <summary class="btn xs quiet speaker-caret" aria-label="Choose speaker voice" title="Choose speaker voice"><span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
+            <div class="pop" id="speakerPresets" role="menu" aria-label="Speaker voices"></div>
+          </details>
+        </div>
         <button type="button" id="importFile" class="btn xs quiet" aria-label="Import text or Markdown file" title="Import .txt or .md file"><span class="ms i-upload_file" aria-hidden="true"></span>Import</button>
         <input type="file" id="importFileInput" class="sr-only" accept=".txt,.md,.markdown,text/plain,text/markdown" aria-label="Import local text or Markdown file" tabindex="-1">
         <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>

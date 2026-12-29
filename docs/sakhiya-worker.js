@@ -9,7 +9,109 @@ let tts = null, ready = null, queue = Promise.resolve();
 let workerPronunciations = [];
 let cancelledThrough = 0;
 let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false, layaGgufPreloaded = false;
+const DEFAULT_MODEL_CACHE_CAPACITY = 4;
+const modelCache = new Map();
+const modelUrlAliases = new Map();
 const post = (m, t) => self.postMessage(m, t || []);
+
+function modelCacheCapacity() {
+  const cap = Number(self.SAKHIYA_MODEL_CACHE_CAPACITY);
+  return Number.isFinite(cap) && cap >= 1 ? Math.floor(cap) : DEFAULT_MODEL_CACHE_CAPACITY;
+}
+
+function workerModelFolder(id) {
+  switch (String(id || "").trim().toLowerCase()) {
+    case "sakhiya-2-lite": return "micro-am2";
+    case "sakhiya-2-nano": return "nano";
+    case "sakhiya-2-femto": return "femto";
+    case "v2b": return "sakhiya-2";
+    case "sakhiya-studio-mini": return "sakhiya-laya";
+    default: return String(id || "").trim();
+  }
+}
+
+function isMemoryError(err) {
+  if (!err) return false;
+  if (err instanceof RangeError) return true;
+  const msg = String(err.message || err);
+  return /\b(?:out of memory|oom|memory access out of bounds|cannot allocate|allocation failed|failed to allocate|insufficient memory|wasm.*memory|buffer.*alloc)\b/i.test(msg);
+}
+
+async function disposeEngine(engine) {
+  if (!engine) return;
+  if (typeof engine.disposeSessions === "function") {
+    try { await engine.disposeSessions(); } catch (_) {}
+  } else if (engine.sess) {
+    await releaseSessions(engine.sess);
+    engine.sess = {};
+  }
+}
+
+function removeAliasesFor(resolvedUrl) {
+  for (const [alias, target] of modelUrlAliases.entries()) {
+    if (target === resolvedUrl) modelUrlAliases.delete(alias);
+  }
+}
+
+function getCachedModel(modelUrl, fallbackModelUrl) {
+  let key = null;
+  if (modelUrl && modelCache.has(modelUrl)) key = modelUrl;
+  else if (modelUrl && modelUrlAliases.has(modelUrl)) {
+    const mapped = modelUrlAliases.get(modelUrl);
+    if (modelCache.has(mapped)) key = mapped;
+    else modelUrlAliases.delete(modelUrl);
+  }
+  if (!key && fallbackModelUrl && modelCache.has(fallbackModelUrl)) key = fallbackModelUrl;
+  if (!key) return null;
+  const entry = modelCache.get(key);
+  // Touch LRU order (delete + re-insert moves key to most-recently-used end).
+  modelCache.delete(key);
+  modelCache.set(key, entry);
+  return entry;
+}
+
+async function evictLruModel(keepUrl) {
+  for (const key of modelCache.keys()) {
+    if (keepUrl && key === keepUrl) continue;
+    const evicted = modelCache.get(key);
+    modelCache.delete(key);
+    removeAliasesFor(key);
+    if (evicted && evicted.engine) {
+      if (tts === evicted.engine) tts = null;
+      await disposeEngine(evicted.engine);
+    }
+    return true;
+  }
+  return false;
+}
+
+async function putCachedModel(resolvedUrl, entry, requestedUrl) {
+  if (modelCache.has(resolvedUrl)) {
+    modelCache.delete(resolvedUrl);
+  } else {
+    const cap = modelCacheCapacity();
+    while (modelCache.size >= cap) {
+      const evicted = await evictLruModel(resolvedUrl);
+      if (!evicted) break;
+    }
+  }
+  modelCache.set(resolvedUrl, entry);
+  if (requestedUrl && requestedUrl !== resolvedUrl) {
+    modelUrlAliases.set(requestedUrl, resolvedUrl);
+  }
+}
+
+async function evictModelByEngine(engine) {
+  if (!engine) return;
+  for (const [key, entry] of modelCache.entries()) {
+    if (entry && entry.engine === engine) {
+      modelCache.delete(key);
+      removeAliasesFor(key);
+      break;
+    }
+  }
+  await disposeEngine(engine);
+}
 
 function sanitizeWorkerPronunciations(rules) {
   if (self.SakhiyaPronunciations && typeof self.SakhiyaPronunciations.sanitize === "function") {
@@ -99,72 +201,112 @@ async function releaseSessions(sess) {
   }
 }
 
-async function loadModelFromUrl(cfg, modelUrl) {
-  const engine = tts || new self.SakhiyaWeb();
-  // Seed the shared engine with the same config used to version its cache keys.
-  const config = await fetch(modelUrl + 'config.json', { cache: 'no-cache' });
-  if (!config.ok) throw new Error('Model config HTTP ' + config.status);
-  const parsed = await config.json();
-  engine.base = modelUrl;
-  engine.cfg = parsed;
-  engine.variant = null;
-  engine.sess = {};
-  engine._vocoderUrl = null;
-  self.MC.registerModel(engine.base, engine.cfg.model_rev);
-  let wasmP = Promise.resolve();
-  if (!ggufPreloaded && parsed && parsed.single_graph && !parsed.studio_flow && !parsed.laya_sf && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function") {
-    ggufPreloaded = true;
-    const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
-    wasmP = self.SakhiyaGGUF.preload(wasmBase).catch(() => { ggufPreloaded = false; return null; });
-  } else if (!layaGgufPreloaded && parsed && parsed.laya_sf && parsed.gguf_file && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preloadLaya === "function") {
-    layaGgufPreloaded = true;
-    const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
-    wasmP = self.SakhiyaGGUF.preloadLaya(wasmBase).catch(() => { layaGgufPreloaded = false; return null; });
-  }
-  let lastModelPost = 0;
-  try {
-    const expectedBytes = Number(cfg.expectedBytes) || 0;
-    await Promise.all([
-      wasmP,
-      engine.init('tiny', modelUrl, p => {
-        const now = performance.now();
-        const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
-        if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
-        lastModelPost = now;
-        const msg = {
-          type: "status", id: cfg.id, stage: "model",
-          loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
-        };
-        if (p.phase) msg.phase = p.phase;
-        if (typeof p.part === "number") msg.part = p.part;
-        if (typeof p.parts === "number") msg.parts = p.parts;
-        post(msg);
-      }, expectedBytes),
-    ]);
-  } catch (err) {
-    if (typeof engine.disposeSessions === "function") {
-      try { await engine.disposeSessions(); } catch (_) {}
-    } else {
-      await releaseSessions(engine.sess);
-      engine.sess = {};
+async function loadModelFromUrl(cfg, modelUrl, requestedUrl) {
+  const attemptLoad = async () => {
+    const engine = new self.SakhiyaWeb();
+    // Seed the engine with the same config used to version its cache keys.
+    const config = await fetch(modelUrl + 'config.json', { cache: 'no-cache' });
+    if (!config.ok) throw new Error('Model config HTTP ' + config.status);
+    const parsed = await config.json();
+    engine.base = modelUrl;
+    engine.cfg = parsed;
+    engine.variant = null;
+    engine.sess = {};
+    engine._vocoderUrl = null;
+    self.MC.registerModel(engine.base, engine.cfg.model_rev);
+    let wasmP = Promise.resolve();
+    if (!ggufPreloaded && parsed && parsed.single_graph && !parsed.studio_flow && !parsed.laya_sf && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preload === "function") {
+      ggufPreloaded = true;
+      const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
+      wasmP = self.SakhiyaGGUF.preload(wasmBase).catch(() => { ggufPreloaded = false; return null; });
+    } else if (!layaGgufPreloaded && parsed && parsed.laya_sf && parsed.gguf_file && self.SakhiyaGGUF && typeof self.SakhiyaGGUF.preloadLaya === "function") {
+      layaGgufPreloaded = true;
+      const wasmBase = (cfg.base || self.SAKHIYA_BASE || "") + "wasm/";
+      wasmP = self.SakhiyaGGUF.preloadLaya(wasmBase).catch(() => { layaGgufPreloaded = false; return null; });
     }
-    throw err;
+    let lastModelPost = 0;
+    try {
+      const expectedBytes = Number(cfg.expectedBytes) || 0;
+      await Promise.all([
+        wasmP,
+        engine.init('tiny', modelUrl, p => {
+          const now = performance.now();
+          const done = p.phase === "initializing" || p.cached || (p.total > 0 && p.loaded >= p.total);
+          if (!done && p.loaded > 0 && now - lastModelPost < 80) return;
+          lastModelPost = now;
+          const msg = {
+            type: "status", id: cfg.id, stage: "model",
+            loaded: p.loaded || 0, total: p.total || 0, cached: !!p.cached
+          };
+          if (p.phase) msg.phase = p.phase;
+          if (typeof p.part === "number") msg.part = p.part;
+          if (typeof p.parts === "number") msg.parts = p.parts;
+          post(msg);
+        }, expectedBytes),
+      ]);
+    } catch (err) {
+      await disposeEngine(engine);
+      throw err;
+    }
+    const single = engine.sess && engine.sess.single, names = (single && single.inputNames) || [];
+    const info = { sampleRate: engine.cfg.sample_rate, loadMs: engine.loadMs || 0, controls: names.includes("dur_mult"), params: engine.cfg.params || 0 };
+    await putCachedModel(modelUrl, { engine, info, url: modelUrl }, requestedUrl || modelUrl);
+    tts = engine;
+    return info;
+  };
+
+  for (;;) {
+    try {
+      return await attemptLoad();
+    } catch (err) {
+      if (isMemoryError(err) && modelCache.size > 0) {
+        const evicted = await evictLruModel(null);
+        if (evicted) continue;
+      }
+      throw err;
+    }
   }
-  tts = engine;
-  const single = tts.sess && tts.sess.single, names = (single && single.inputNames) || [];
-  return { sampleRate: tts.cfg.sample_rate, loadMs: tts.loadMs || 0, controls: names.includes("dur_mult"), params: tts.cfg.params || 0 };
 }
 
 async function loadModel(cfg) {
   const expectedBytes = Number(cfg.expectedBytes) || 0;
   post({ type: "status", id: cfg.id, stage: "model", loaded: 0, total: expectedBytes, cached: false, phase: "downloading" });
   try {
-    return await loadModelFromUrl(cfg, cfg.modelUrl);
+    return await loadModelFromUrl(cfg, cfg.modelUrl, cfg.modelUrl);
   } catch (err) {
     if (!cfg.fallbackModelUrl || cfg.fallbackModelUrl === cfg.modelUrl) throw err;
     console.warn(`Primary model load failed (${cfg.modelUrl}); falling back to ${cfg.fallbackModelUrl}:`, err && err.message ? err.message : err);
-    return await loadModelFromUrl(cfg, cfg.fallbackModelUrl);
+    return await loadModelFromUrl(cfg, cfg.fallbackModelUrl, cfg.modelUrl);
   }
+}
+
+function resolveSpeakModelUrls(m) {
+  if (m.modelUrl) {
+    return { modelUrl: m.modelUrl, fallbackModelUrl: m.fallbackModelUrl || null };
+  }
+  if (m.model) {
+    const base = (self.SAKHIYA_BASE || "").replace(/\/?$/, "/");
+    return { modelUrl: base + "models/" + workerModelFolder(m.model) + "/", fallbackModelUrl: null };
+  }
+  return null;
+}
+
+async function ensureSpeakModel(m) {
+  const resolved = resolveSpeakModelUrls(m);
+  if (!resolved) return tts;
+  const cached = getCachedModel(resolved.modelUrl, resolved.fallbackModelUrl);
+  if (cached && cached.engine) {
+    tts = cached.engine;
+    return tts;
+  }
+  await loadModel({
+    id: m.id,
+    base: self.SAKHIYA_BASE,
+    modelUrl: resolved.modelUrl,
+    fallbackModelUrl: resolved.fallbackModelUrl,
+    expectedBytes: m.expectedBytes
+  });
+  return tts;
 }
 
 async function init(cfg) {
@@ -249,11 +391,8 @@ self.onmessage = e => {
   } else if (m.type === "switchModel") {
     queue = queue.then(async () => {
       if (ready) { try { await ready; } catch (_) {} }
-      if (tts && typeof tts.disposeSessions === "function") {
-        try { await tts.disposeSessions(); } catch (_) {}
-      } else if (tts && tts.sess) {
-        await releaseSessions(tts.sess);
-        tts.sess = {};
+      if (tts) {
+        await evictModelByEngine(tts);
       }
       tts = null;
       ready = null;
@@ -280,8 +419,25 @@ self.onmessage = e => {
       if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
       try {
         await ready;
+        if (m.modelUrl || m.model) {
+          await ensureSpeakModel(m);
+        }
         if (!tts) throw new Error("Model is not loaded");
-        const r = await render(m.text, m.opts || {});
+        let r;
+        try {
+          r = await render(m.text, m.opts || {});
+        } catch (err) {
+          if (isMemoryError(err) && modelCache.size > 1) {
+            const activeUrl = tts.base;
+            while (modelCache.size > 1) {
+              const evicted = await evictLruModel(activeUrl);
+              if (!evicted) break;
+            }
+            r = await render(m.text, m.opts || {});
+          } else {
+            throw err;
+          }
+        }
         const wav = r.wav;
         post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones, audio_contract: r.audio_contract }, [wav.buffer]);
       } catch (err) { post({ type: "error", id: m.id, message: String(err && err.message || err) }); }
