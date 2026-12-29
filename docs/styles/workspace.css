@@ -167,7 +167,7 @@ main>section.on { animation:fade var(--slow-effects); }
 .history-item.is-selected { background:var(--sc-low)!important; }
 .history-item.is-playing { background:var(--tint)!important; }
 .history-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-right:6px; font-size:13px; }
-.history-head-main { display:inline-flex; align-items:center; gap:8px; min-width:0; }
+.history-head-main { display:inline-flex; align-items:center; gap:8px; min-width:0; cursor:pointer; }
 .history-check { accent-color:var(--primary); width:15px; height:15px; margin:0; flex:none; cursor:pointer; }
 .history-model { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .history-meta { font-size:12px; color:var(--on-surface-variant); white-space:nowrap; }
@@ -179,6 +179,7 @@ main>section.on { animation:fade var(--slow-effects); }
 .history-confirm .small { margin-right:auto; }
 @media (max-width:839px),(pointer:coarse) {
   .history-select { min-height:44px; height:44px; font-size:14px; }
+  .history-head-main { min-width:44px; min-height:44px; }
   .history-check { width:18px; height:18px; }
 }
 
