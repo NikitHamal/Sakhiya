@@ -47,6 +47,222 @@ function isBilingualConfig(c) {
   if (Array.isArray(c.symbols) && c.symbols.length >= 79 && c.symbols[1] === "|") return true;
   return false;
 }
+const LAYA_NE_MAX_WORDS = 14;
+const LAYA_MAX_FRAMES = 750;
+const LAYA_CROSSFADE_MS = 15;
+const NEPALI_CLAUSE_MARKERS = new Set([
+  "र", "तर", "अनि", "वा", "अथवा", "कि", "किनभने", "किनकि", "तथा", "एवं",
+  "पनि", "भने", "तैपनि", "यद्यपि", "जब", "जसले", "जसको", "जसबाट", "जसमा",
+  "जहाँ", "त्यसैले", "त्यसकारण", "अतः", "साथै", "बरु", "नत्र", "नत्रभने",
+  "यदि", "ताकि", "जबकि", "जसरी", "त्यसपछि", "यसैले", "यसकारण", "अर्थात्",
+]);
+const NON_NUMERIC_COMMA_RE = /(?<![0-9०-९])\s*,\s*|\s*,\s*(?![0-9०-९])/;
+
+function splitNepaliClause(text, maxWords = LAYA_NE_MAX_WORDS) {
+  const ws = String(text || "").trim().split(/\s+/).filter(Boolean);
+  if (ws.length <= maxWords) return ws.length ? [ws.join(" ")] : [];
+  const out = [];
+  let pos = 0;
+  while (pos < ws.length) {
+    const rem = ws.length - pos;
+    if (rem <= maxWords) {
+      out.push(ws.slice(pos).join(" "));
+      break;
+    }
+    const k = Math.ceil(rem / maxWords);
+    const ideal = Math.round(rem / k);
+    const minTail = rem >= 8 ? 4 : 1;
+    const maxIdx = Math.min(maxWords, rem - minTail);
+    const minIdx = Math.min(maxIdx, Math.max(minTail, rem - (k - 1) * maxWords));
+    let bestIdx = Math.max(minIdx, Math.min(maxIdx, ideal));
+    let bestRank = 3; // 1 = comma/clause punctuation, 2 = Nepali conjunction/marker, 3 = midpoint
+    let bestDist = Infinity;
+    for (let idx = minIdx; idx <= maxIdx; idx++) {
+      const prevWord = ws[pos + idx - 1];
+      const nextWord = ws[pos + idx];
+      const prevClean = prevWord.replace(/^["'“‘(\[]+|["'”’)\]]+$/g, "");
+      const nextClean = nextWord.replace(/^["'“‘(\[]+|["'”’)\],;—–:]+$/g, "");
+      let rank = 3;
+      if (/[,;—–:]$/.test(prevClean) && !/[0-9०-९],[0-9०-९]/.test(prevClean)) {
+        rank = 1;
+      } else if (NEPALI_CLAUSE_MARKERS.has(nextClean)) {
+        rank = 2;
+      }
+      const dist = Math.abs(idx - ideal);
+      if (rank < bestRank || (rank === bestRank && dist < bestDist)) {
+        bestRank = rank;
+        bestDist = dist;
+        bestIdx = idx;
+      }
+    }
+    out.push(ws.slice(pos, pos + bestIdx).join(" "));
+    pos += bestIdx;
+  }
+  return out;
+}
+
+function planNepaliLayaChunks(sentChunks, { isBi = false, evalClean = false, disableCap = false, maxWords = LAYA_NE_MAX_WORDS } = {}) {
+  const clauseRe = isBi ? /[A-Za-z0-9\u0900-\u097F]/ : /[\u0900-\u097F]/;
+  const chunks = [];
+  for (const sc of sentChunks) {
+    const scWords = sc.text.trim().split(/\s+/).filter(Boolean);
+    const skipCommaSplit = isBi && evalClean && (disableCap || scWords.length <= maxWords);
+    const commaParts = skipCommaSplit
+      ? [sc.text]
+      : sc.text.split(NON_NUMERIC_COMMA_RE).map(s => s.trim()).filter(s => clauseRe.test(s));
+    const clauses = commaParts.length ? commaParts : [sc.text];
+    for (let pi = 0; pi < clauses.length; pi++) {
+      const clause = clauses[pi];
+      const clauseGapMs = pi < clauses.length - 1 ? 75 : sc.gapMs;
+      const sub = disableCap ? [clause] : splitNepaliClause(clause, maxWords);
+      if (sub.length <= 1) {
+        chunks.push({
+          text: sub[0] || clause,
+          gapMs: clauseGapMs,
+          rateMult: sc.rateMult,
+          forcedSplit: false,
+        });
+      } else {
+        for (let si = 0; si < sub.length; si++) {
+          const isLastSub = si === sub.length - 1;
+          chunks.push({
+            text: sub[si],
+            gapMs: isLastSub ? clauseGapMs : 0,
+            rateMult: sc.rateMult,
+            forcedSplit: !isLastSub,
+          });
+        }
+      }
+    }
+  }
+  return chunks;
+}
+
+function predictLayaDurs(ids, durLog, pauseLogit, speed, { phoneSet, edgeSet, commaId, commaMin, maxLog, symMap, c, hid, from, to, chunkSpeed, vowelSet }) {
+  const durs = new Array(ids.length);
+  let T = 0;
+  for (let i = 0; i < ids.length; i++) {
+    const clamped = Math.max(0, Math.min(maxLog, durLog[i]));
+    let fr = Math.max(1, Math.round(Math.expm1(clamped) / speed));
+    const present = phoneSet.has(ids[i]) || edgeSet.has(ids[i]) || (pauseLogit[i] > 0);
+    if (!present) fr = 0;
+    if (commaId >= 0 && ids[i] === commaId && i > 0 && i < ids.length - 2) fr = Math.max(fr, commaMin);
+    durs[i] = fr;
+    T += fr;
+  }
+  if (!hid) {   // a word-ending छ was recorded about 14% longer than other word endings, and it is in most Nepali sentences
+    const chh = symMap.get("tsʰ"), short = symMap.get("ʌ"), by = Number(typeof c.final_chha === "number" ? c.final_chha : 0.86);
+    for (let i = 0; i + 1 < ids.length; i++) {
+      if (ids[i] !== chh || ids[i + 1] !== short || phoneSet.has(ids[i + 2])) continue;
+      for (const k of [i, i + 1]) { const d = Math.max(1, Math.round(durs[k] * by)); T += d - durs[k]; durs[k] = d; }
+    }
+  }
+  if (hid && hid.least) {   // hold the vowels of a letter until it is long enough to be heard
+    const least = Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed)));
+    const isV = i => vowelSet.has(ids[i]);
+    let all = 0, vowels = 0;
+    for (let i = from; i < to; i++) { all += durs[i]; if (isV(i)) vowels += durs[i]; }
+    const by = vowels ? Math.min(3, (vowels + Math.max(0, least - all)) / vowels) : 1;
+    for (let i = from; i < to; i++) if (isV(i)) { const d = Math.round(durs[i] * by); T += d - durs[i]; durs[i] = d; }
+  }
+  return { durs, T };
+}
+
+function partitionTokenRangesByFrames(ids, durs, maxFrames, wordSepId, phoneSet, edgeSet) {
+  const n = ids.length;
+  let totalT = 0;
+  for (let i = 0; i < n; i++) totalT += durs[i];
+  if (totalT <= maxFrames || n <= 2) return [[0, n]];
+  const pref = new Int32Array(n + 1);
+  for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + durs[i];
+  const isWordBoundaryAfter = (idx) => {
+    if (idx <= 0 || idx >= n) return false;
+    const prev = ids[idx - 1];
+    if (edgeSet && edgeSet.has(prev)) return false;
+    if (wordSepId >= 0 && prev === wordSepId) return true;
+    if (phoneSet && !phoneSet.has(prev)) return true;
+    return false;
+  };
+  const ranges = [];
+  let start = 0;
+  while (start < n) {
+    const remT = pref[n] - pref[start];
+    if (remT <= maxFrames) {
+      ranges.push([start, n]);
+      break;
+    }
+    const k = Math.ceil(remT / maxFrames);
+    const targetT = remT / k;
+    let maxEnd = start + 1;
+    while (maxEnd < n && (pref[maxEnd + 1] - pref[start]) <= maxFrames) maxEnd++;
+    if (maxEnd <= start) maxEnd = start + 1;
+    let bestWordEnd = -1, bestWordDist = Infinity;
+    let bestAnyEnd = maxEnd, bestAnyDist = Infinity;
+    for (let idx = start + 1; idx <= maxEnd; idx++) {
+      const segT = pref[idx] - pref[start];
+      if (segT <= 0) continue;
+      const dist = Math.abs(segT - targetT);
+      if (isWordBoundaryAfter(idx) && dist < bestWordDist) {
+        bestWordDist = dist;
+        bestWordEnd = idx;
+      }
+      if (dist < bestAnyDist) {
+        bestAnyDist = dist;
+        bestAnyEnd = idx;
+      }
+    }
+    const chosen = bestWordEnd > start ? bestWordEnd : bestAnyEnd;
+    ranges.push([start, chosen]);
+    start = chosen;
+  }
+  return ranges;
+}
+
+function concatLayaSegments(segments, sr, xfMs = LAYA_CROSSFADE_MS) {
+  if (!segments.length) return new Float32Array(0);
+  const xfLen = Math.round((xfMs * sr) / 1000);
+  let total = 0;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    let overlap = 0;
+    if (i > 0) {
+      const prev = segments[i - 1];
+      if (prev.crossfadeAfter && prev.gap === 0) {
+        const m = Math.min(xfLen, prev.wav.length, seg.wav.length);
+        if (m >= 8) overlap = m;
+      }
+    }
+    total += seg.wav.length - overlap + seg.gap;
+  }
+  const wav = new Float32Array(Math.max(0, total));
+  let off = 0;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    let overlap = 0;
+    if (i > 0) {
+      const prev = segments[i - 1];
+      if (prev.crossfadeAfter && prev.gap === 0) {
+        const m = Math.min(xfLen, prev.wav.length, seg.wav.length);
+        if (m >= 8) overlap = m;
+      }
+    }
+    if (overlap > 0) {
+      const base = off - overlap;
+      const denom = overlap - 1;
+      for (let k = 0; k < overlap; k++) {
+        const t = (Math.PI * 0.5 * k) / denom;
+        wav[base + k] = wav[base + k] * Math.cos(t) + seg.wav[k] * Math.sin(t);
+      }
+      wav.set(seg.wav.subarray(overlap), off);
+      off += seg.wav.length - overlap;
+    } else {
+      wav.set(seg.wav, off);
+      off += seg.wav.length;
+    }
+    off += seg.gap;
+  }
+  return wav;
+}
 const STYLES = {
   neutral: { style_id: 0, rate: 0.96, pitch_shift: 0.0, pitch_scale: 1.12, energy_scale: 1.0, pause_scale: 1.0 },
   news: { style_id: 0, rate: 0.96, pitch_shift: -0.03, pitch_scale: 1.12, energy_scale: 1.06, pause_scale: 1.0 },
@@ -1130,6 +1346,7 @@ class SakhiyaWeb {
       const ms = performance.now() - t0;
       return { wav: new Float32Array(0), sr, ms, rtf: 0, norm, phones: "", mel: [], audio_contract: this.audioContract(sr, evalClean, scope) };
     }
+    const disableChunkCap = !!opt.disable_chunk_cap;
     const chunks = [];
     if (isEn) {
       for (const sc of sentChunks) {
@@ -1157,29 +1374,15 @@ class SakhiyaWeb {
         }
       }
     } else {
-      const clauseRe = isBi ? /[A-Za-z0-9\u0900-\u097F]/ : /[\u0900-\u097F]/;
-      for (const sc of sentChunks) {
-        const parts = isBi
-          ? (evalClean ? [sc.text] : sc.text.split(/(?<![0-9०-९])\s*,\s*|\s*,\s*(?![0-9०-९])/).map(s => s.trim()).filter(s => clauseRe.test(s)))
-          : sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));
-        if (parts.length <= 1) {
-          chunks.push(sc);
-        } else {
-          for (let pi = 0; pi < parts.length; pi++) {
-            chunks.push({
-              text: parts[pi],
-              gapMs: pi < parts.length - 1 ? 75 : sc.gapMs,
-              rateMult: sc.rateMult,
-            });
-          }
-        }
-      }
+      const neChunks = planNepaliLayaChunks(sentChunks, { isBi, evalClean, disableCap: disableChunkCap });
+      for (const nc of neChunks) chunks.push(nc);
     }
     const symMap = new Map(c.symbols.map((s, i) => [s, i]));
     const phoneSet = new Set(c.phone_ids || []);
     const edgeSet = new Set(c.edge_ids || [2, 3]);
     const vowelSet = new Set(c.vowel_ids || []);
     const commaId = Number.isInteger(c.comma_id) ? c.comma_id : -1;
+    const wordSepId = symMap.has("|") ? symMap.get("|") : -1;
     const commaMin = Math.max(1, Math.round(Math.max(14, Number(c.comma_min_frames || 12)) * pauseScale));
     const encHasStress = !!(this.sess.c_enc && this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const useLayaGGUF = !!(this.sess.laya_gguf && typeof this.sess.laya_gguf.synthesizeChunk === "function");
@@ -1187,10 +1390,55 @@ class SakhiyaWeb {
     const hissSet = new Set(["s", "ʃ", "ts", "tsʰ", "tʃ"].map(s => symMap.get(s)).filter(i => i !== undefined));
     const hisses = [];
     let madeSamples = 0;
-    const pieces = [], phs = [];
+    const segments = [], phs = [];
     let gPrev = null, enWordCount = 0;
+    let hasForcedSplit = chunks.some(ch => !!ch.forcedSplit);
+    const xfLen = Math.round((LAYA_CROSSFADE_MS * sr) / 1000);
+    const pushSegment = (segWav, segHiss, segT, segGapMs, segForcedSplit) => {
+      const prevSeg = segments.length ? segments[segments.length - 1] : null;
+      let overlap = 0;
+      if (prevSeg && prevSeg.crossfadeAfter && prevSeg.gap === 0) {
+        const m = Math.min(xfLen, prevSeg.wav.length, segWav.length);
+        if (m >= 8) overlap = m;
+      }
+      const baseSample = Math.max(0, madeSamples - overlap);
+      if (segT > 0 && segHiss && segWav.length > 0) {
+        const hopLen = segWav.length / segT;
+        for (let t = 0; t < segT; t++) {
+          if (segHiss[t]) hisses.push([baseSample + Math.round(t * hopLen), baseSample + Math.round((t + 1) * hopLen)]);
+        }
+      }
+      if (!evalClean && (isLong || hasForcedSplit) && segWav.length > 0) {
+        let e = 0; for (let i = 0; i < segWav.length; i++) e += segWav[i] * segWav[i];
+        const rms = Math.sqrt(e / Math.max(1, segWav.length)) + 1e-9;
+        const g = Math.min(1.6, Math.max(0.6, 0.085 / rms));
+        gPrev = gPrev === null ? g : 0.45 * gPrev + 0.55 * g;
+        for (let i = 0; i < segWav.length; i++) segWav[i] *= gPrev;
+      }
+      const effGap = Math.max(0, Math.round(segGapMs * pauseScale * sr / 1000));
+      segments.push({ wav: segWav, gap: effGap, crossfadeAfter: !!segForcedSplit && effGap === 0 });
+      madeSamples = baseSample + segWav.length + effGap;
+    };
+    const buildSubTokenSlice = (ids, st, tokStart, tokEnd) => {
+      let a = tokStart, b = tokEnd;
+      while (a < b && wordSepId >= 0 && ids[a] === wordSepId) a++;
+      while (b > a && wordSepId >= 0 && ids[b - 1] === wordSepId) b--;
+      if (a >= b) { a = tokStart; b = tokEnd; }
+      const subIds = ids.slice(a, b);
+      const subSt = st.slice(a, b);
+      if (ids.length > 0 && edgeSet.has(ids[0]) && subIds[0] !== ids[0]) {
+        subIds.unshift(ids[0]);
+        subSt.unshift(0);
+      }
+      const lastTok = ids[ids.length - 1];
+      if (ids.length > 1 && edgeSet.has(lastTok) && subIds[subIds.length - 1] !== lastTok) {
+        subIds.push(lastTok);
+        subSt.push(0);
+      }
+      return { subIds, subSt };
+    };
     for (let ci = 0; ci < chunks.length; ci++) {
-      const { text: chunk, gapMs, rateMult } = chunks[ci];
+      const { text: chunk, gapMs, rateMult, forcedSplit } = chunks[ci];
       const chunkSpeed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
       const vo = isEn
         ? SK.vocaSymbolsEn(chunk, c.symbols)
@@ -1230,8 +1478,53 @@ class SakhiyaWeb {
       let outSym = sym;
       const ids = sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = stress || new Array(ids.length).fill(0);
-      let durs, T, hiss, w;
       if (useLayaGGUF) {
+        // Post-encoder frame-budget guard for GGUF: when a chunk may exceed LAYA_MAX_FRAMES
+        // (e.g. slow speaking rate or long compound words), predict durations via encode()
+        // and split at word-boundary tokens before calling synthesizeChunk().
+        if (!disableChunkCap && !hid) {
+          let guardRanges = null;
+          if (typeof this.sess.laya_gguf.encode === "function" && (ids.length / speed > 50)) {
+            const encG = this.sess.laya_gguf.encode({ tokens: ids, stress: st });
+            const predG = predictLayaDurs(ids, encG.dur_log, encG.pause_logit, speed, {
+              phoneSet, edgeSet, commaId, commaMin, maxLog, symMap, c, hid: null, from: 0, to: 0, chunkSpeed, vowelSet,
+            });
+            if (predG.T > LAYA_MAX_FRAMES) {
+              guardRanges = partitionTokenRangesByFrames(ids, predG.durs, LAYA_MAX_FRAMES - 20, wordSepId, phoneSet, edgeSet);
+            }
+          } else if (typeof this.sess.laya_gguf.encode !== "function" && (ids.length / speed > 90)) {
+            const estDurs = ids.map(id => (phoneSet.has(id) ? Math.max(1, Math.round(8 / speed)) : 2));
+            const estT = estDurs.reduce((a, b) => a + b, 0);
+            if (estT > LAYA_MAX_FRAMES) {
+              guardRanges = partitionTokenRangesByFrames(ids, estDurs, LAYA_MAX_FRAMES - 20, wordSepId, phoneSet, edgeSet);
+            }
+          }
+          if (guardRanges && guardRanges.length > 1) {
+            hasForcedSplit = true;
+            phs.push(outSym.join(" "));
+            for (let ri = 0; ri < guardRanges.length; ri++) {
+              const [tokStart, tokEnd] = guardRanges[ri];
+              const { subIds, subSt } = buildSubTokenSlice(ids, st, tokStart, tokEnd);
+              const outSub = this.sess.laya_gguf.synthesizeChunk({
+                tokens: subIds,
+                stress: subSt,
+                speed,
+                pauseScale,
+                pitchRange,
+                pitchShift,
+                seed: 42 + ci * 7919 + ri * 131,
+                hidFrom: -1,
+                hidTo: -1,
+                hidLeast: 0,
+              });
+              const subT = outSub.hiss ? outSub.hiss.length : 0;
+              if (subT < 1 || !outSub.wav || outSub.wav.length === 0) continue;
+              const isLastSub = ri === guardRanges.length - 1;
+              pushSegment(outSub.wav, outSub.hiss, subT, isLastSub ? gapMs : 0, isLastSub ? forcedSplit : true);
+            }
+            continue;
+          }
+        }
         const hidLeast = (hid && hid.least) ? Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed))) : 0;
         let outG = this.sess.laya_gguf.synthesizeChunk({
           tokens: ids,
@@ -1245,10 +1538,10 @@ class SakhiyaWeb {
           hidTo: hid ? to : -1,
           hidLeast,
         });
-        durs = Array.from(outG.durations);
-        hiss = outG.hiss;
-        T = hiss.length;
-        w = outG.wav;
+        let durs = Array.from(outG.durations);
+        let hiss = outG.hiss;
+        let T = hiss.length;
+        let w = outG.wav;
         if (hid && (T < 1 || !w || w.length === 0)) {
           const baseIds = baseSym.map(s => symMap.has(s) ? symMap.get(s) : 0);
           const baseSt = baseStress || new Array(baseIds.length).fill(0);
@@ -1273,6 +1566,20 @@ class SakhiyaWeb {
         }
         phs.push(outSym.join(" "));
         if (T < 1 || !w || w.length === 0) continue;
+        if (hid) {
+          const hopLen = w.length / T;
+          let a = 0, b = 0;
+          for (let i = 0; i < to; i++) { if (i < from) a += durs[i]; b += durs[i]; }
+          a -= from > 1 ? Math.min(1, durs[from - 1]) : durs[0];
+          b += hid.after.length ? Math.min(3, durs[to]) : durs[to];
+          w = w.slice(Math.round(a * hopLen), Math.round(b * hopLen));
+          const fadeIn = from > 1 ? Math.min(120, w.length >> 1) : 0, fadeOut = Math.min(480, w.length >> 1);
+          for (let i = 0; i < fadeIn; i++) w[i] *= i / fadeIn;
+          for (let i = 0; i < fadeOut; i++) w[w.length - 1 - i] *= i / fadeOut;
+          hiss.copyWithin(0, a, b);
+          T = b - a;
+        }
+        pushSegment(w, hiss, T, gapMs, forcedSplit);
       } else {
         phs.push(outSym.join(" "));
         const encFeeds = {
@@ -1284,191 +1591,166 @@ class SakhiyaWeb {
         const encOut = await this.sess.c_enc.run(encFeeds);
         const hidden = encOut.hidden.data, C = encOut.hidden.dims[2];
         const durLog = encOut.dur_log.data, pauseLogit = encOut.pause_logit.data;
-        durs = new Array(ids.length);
-        T = 0;
-        for (let i = 0; i < ids.length; i++) {
-          const clamped = Math.max(0, Math.min(maxLog, durLog[i]));
-          let fr = Math.max(1, Math.round(Math.expm1(clamped) / speed));
-          const present = phoneSet.has(ids[i]) || edgeSet.has(ids[i]) || (pauseLogit[i] > 0);
-          if (!present) fr = 0;
-          if (commaId >= 0 && ids[i] === commaId && i > 0 && i < ids.length - 2) fr = Math.max(fr, commaMin);
-          durs[i] = fr;
-          T += fr;
-        }
-        if (!hid) {   // a word-ending छ was recorded about 14% longer than other word endings, and it is in most Nepali sentences
-          const chh = symMap.get("tsʰ"), short = symMap.get("ʌ"), by = Number(typeof c.final_chha === "number" ? c.final_chha : 0.86);
-          for (let i = 0; i + 1 < ids.length; i++) {
-            if (ids[i] !== chh || ids[i + 1] !== short || phoneSet.has(ids[i + 2])) continue;
-            for (const k of [i, i + 1]) { const d = Math.max(1, Math.round(durs[k] * by)); T += d - durs[k]; durs[k] = d; }
-          }
-        }
-        if (hid && hid.least) {   // hold the vowels of a letter until it is long enough to be heard
-          const least = Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed)));
-          const isV = i => vowelSet.has(ids[i]);
-          let all = 0, vowels = 0;
-          for (let i = from; i < to; i++) { all += durs[i]; if (isV(i)) vowels += durs[i]; }
-          const by = vowels ? Math.min(3, (vowels + Math.max(0, least - all)) / vowels) : 1;
-          for (let i = from; i < to; i++) if (isV(i)) { const d = Math.round(durs[i] * by); T += d - durs[i]; durs[i] = d; }
-        }
+        const { durs, T } = predictLayaDurs(ids, durLog, pauseLogit, speed, {
+          phoneSet, edgeSet, commaId, commaMin, maxLog, symMap, c, hid, from, to, chunkSpeed, vowelSet,
+        });
         if (T < 1) continue;
         const soundKinds = Array.isArray(c.sound_kind) ? c.sound_kind
           : (Array.isArray(c.sound_kinds) ? c.sound_kinds : null);
         const useSplit = !!(soundKinds && soundKinds.length > 0 && c.split_band !== false);
         const openLim = Number(typeof c.open_limit === "number" ? c.open_limit : 7800.0);
         const consLim = Number(typeof c.consonant_limit === "number" ? c.consonant_limit : 2600.0);
-        const expH = new Float32Array(T * C);
-        const ff = new Float32Array(T * 3);
-        const vm = new Float32Array(T);
-        hiss = new Uint8Array(T);
-        const frameKind = useSplit ? new Uint8Array(T) : null;
-        let pos = 0;
-        for (let i = 0; i < ids.length; i++) {
-          const d = durs[i]; if (d <= 0) continue;
-          const logd = Math.log1p(d) / 4.0;
-          const isV = vowelSet.has(ids[i]) ? 1.0 : 0.0;
-          const kind = useSplit ? (soundKinds[ids[i]] || 0) : 0;
-          const hOff = i * C;
-          for (let o = 0; o < d; o++) {
-            const rel = (o + 0.5) / d;
-            const dOff = pos * C;
-            for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
-            ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
-            vm[pos] = isV;
-            hiss[pos] = hissSet.has(ids[i]) ? 1 : 0;
-            if (frameKind) frameKind[pos] = kind;
-            pos++;
-          }
-        }
-        const decOut = await this.sess.c_dec.run({
-          expanded_hidden: new ort.Tensor("float32", expH, [1, T, C]),
-          frame_feat: new ort.Tensor("float32", ff, [1, T, 3]),
-          vowel_mask: new ort.Tensor("float32", vm, [1, T]),
-          pitch_range: new ort.Tensor("float32", Float32Array.of(pitchRange), []),
-        });
-        let mvf = null;
-        if (useSplit) {
-          const voicedF = decOut.voiced_f ? decOut.voiced_f.data : null;
-          mvf = new Float32Array(T);
-          for (let t = 0; t < T; t++) {
-            const kind = frameKind[t];
-            if (kind === 0 || kind === 3) {
-              mvf[t] = 0.0;
-            } else if (kind === 1) {
-              const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
-              mvf[t] = isVoiced ? openLim : 0.0;
-            } else if (kind === 2 || kind === 4) {
-              const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
-              mvf[t] = isVoiced ? consLim : 0.0;
-            } else {
-              mvf[t] = 12000.0;
+        const ranges = (!disableChunkCap && !hid && T > LAYA_MAX_FRAMES)
+          ? partitionTokenRangesByFrames(ids, durs, LAYA_MAX_FRAMES, wordSepId, phoneSet, edgeSet)
+          : [[0, ids.length]];
+        if (ranges.length > 1) hasForcedSplit = true;
+        for (let ri = 0; ri < ranges.length; ri++) {
+          const [tokStart, tokEnd] = ranges[ri];
+          let subT = 0;
+          for (let i = tokStart; i < tokEnd; i++) subT += durs[i];
+          if (subT < 1) continue;
+          const expH = new Float32Array(subT * C);
+          const ff = new Float32Array(subT * 3);
+          const vm = new Float32Array(subT);
+          const hiss = new Uint8Array(subT);
+          const frameKind = useSplit ? new Uint8Array(subT) : null;
+          let pos = 0;
+          for (let i = tokStart; i < tokEnd; i++) {
+            const d = durs[i]; if (d <= 0) continue;
+            const logd = Math.log1p(d) / 4.0;
+            const isV = vowelSet.has(ids[i]) ? 1.0 : 0.0;
+            const kind = useSplit ? (soundKinds[ids[i]] || 0) : 0;
+            const hOff = i * C;
+            for (let o = 0; o < d; o++) {
+              const rel = (o + 0.5) / d;
+              const dOff = pos * C;
+              for (let k = 0; k < C; k++) expH[dOff + k] = hidden[hOff + k];
+              ff[pos * 3] = rel; ff[pos * 3 + 1] = 1.0 - rel; ff[pos * 3 + 2] = logd;
+              vm[pos] = isV;
+              hiss[pos] = hissSet.has(ids[i]) ? 1 : 0;
+              if (frameKind) frameKind[pos] = kind;
+              pos++;
             }
           }
-          // A vowel that ends a word turns breathy in real speech, so its buzz closes over the last frames.
-          const endN = Number(typeof c.word_end_frames === "number" ? c.word_end_frames : 8);
-          const endLim = Number(typeof c.word_end_limit === "number" ? c.word_end_limit : 2000.0), top = Math.min(openLim, 7800.0);
-          for (let i = 0, end = 0; i < ids.length; i++) {
-            end += durs[i];
-            if (!vowelSet.has(ids[i]) || phoneSet.has(ids[i + 1])) continue;
-            for (let left = Math.min(endN, durs[i]); left >= 1; left--) {
-              mvf[end - left] = Math.min(mvf[end - left], top + (endLim - top) * (1.0 - (left - 1) / endN));
+          const decOut = await this.sess.c_dec.run({
+            expanded_hidden: new ort.Tensor("float32", expH, [1, subT, C]),
+            frame_feat: new ort.Tensor("float32", ff, [1, subT, 3]),
+            vowel_mask: new ort.Tensor("float32", vm, [1, subT]),
+            pitch_range: new ort.Tensor("float32", Float32Array.of(pitchRange), []),
+          });
+          let mvf = null;
+          if (useSplit) {
+            const voicedF = decOut.voiced_f ? decOut.voiced_f.data : null;
+            mvf = new Float32Array(subT);
+            for (let t = 0; t < subT; t++) {
+              const kind = frameKind[t];
+              if (kind === 0 || kind === 3) {
+                mvf[t] = 0.0;
+              } else if (kind === 1) {
+                const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
+                mvf[t] = isVoiced ? openLim : 0.0;
+              } else if (kind === 2 || kind === 4) {
+                const isVoiced = voicedF ? (voicedF[t] > 0.5) : true;
+                mvf[t] = isVoiced ? consLim : 0.0;
+              } else {
+                mvf[t] = 12000.0;
+              }
+            }
+            // A vowel that ends a word turns breathy in real speech, so its buzz closes over the last frames.
+            const endN = Number(typeof c.word_end_frames === "number" ? c.word_end_frames : 8);
+            const endLim = Number(typeof c.word_end_limit === "number" ? c.word_end_limit : 2000.0), top = Math.min(openLim, 7800.0);
+            for (let i = tokStart, end = 0; i < tokEnd; i++) {
+              end += durs[i];
+              if (!vowelSet.has(ids[i]) || phoneSet.has(ids[i + 1])) continue;
+              for (let left = Math.min(endN, durs[i]); left >= 1; left--) {
+                mvf[end - left] = Math.min(mvf[end - left], top + (endLim - top) * (1.0 - (left - 1) / endN));
+              }
             }
           }
-        }
-        const lead = edgeSet.has(ids[0]) ? durs[0] : 0;
-        const trail = edgeSet.has(ids[ids.length - 1]) ? durs[ids.length - 1] : 0;
-        let f0ForVoc = decOut.f0_hz.data;
-        if (pitchShift !== 0.0 && T > 0 && f0ForVoc.length >= T) {
-          f0ForVoc = new Float32Array(f0ForVoc);
-          const f0Lo = Math.max(1.0, Number(typeof c.f0_min === "number" ? c.f0_min : 50.0));
-          const f0Hi = Number(typeof c.f0_max === "number" ? c.f0_max : 1100.0);
-          const mul = Math.exp(pitchShift);
-          for (let t = 0; t < T; t++) {
-            if (f0ForVoc[t] > 0.0) {
-              let f = f0ForVoc[t] * mul;
-              if (f < f0Lo) f = f0Lo;
-              if (f0Hi > 0.0 && f > f0Hi) f = f0Hi;
-              f0ForVoc[t] = f;
-            }
-          }
-        }
-        if (commaId >= 0 && T > 0 && f0ForVoc.length >= T) {
-          let hasComma = false;
-          for (let ci = 1; ci < ids.length - 1; ci++) { if (ids[ci] === commaId) { hasComma = true; break; } }
-          if (hasComma) {
-            if (f0ForVoc === decOut.f0_hz.data) f0ForVoc = new Float32Array(f0ForVoc);
-            const tokStart = new Int32Array(ids.length + 1);
-            for (let i = 0; i < ids.length; i++) tokStart[i + 1] = tokStart[i] + durs[i];
+          const lead = (ri === 0 && edgeSet.has(ids[tokStart])) ? durs[tokStart] : 0;
+          const trail = (ri === ranges.length - 1 && edgeSet.has(ids[tokEnd - 1])) ? durs[tokEnd - 1] : 0;
+          let f0ForVoc = decOut.f0_hz.data;
+          if (pitchShift !== 0.0 && subT > 0 && f0ForVoc.length >= subT) {
+            f0ForVoc = new Float32Array(f0ForVoc);
             const f0Lo = Math.max(1.0, Number(typeof c.f0_min === "number" ? c.f0_min : 50.0));
-            const f0Hi = Number(typeof c.f0_max === "number" ? c.f0_max : 0.0);
-            const maxUp = 0.085, maxDn = 0.12;
-            for (let ci = 1; ci < ids.length - 1; ci++) {
-              if (ids[ci] !== commaId) continue;
-              let vi = ci - 1, steps = 0;
-              while (vi > 0 && steps < 5 && !vowelSet.has(ids[vi])) {
-                if (!phoneSet.has(ids[vi])) { vi = -1; break; }
-                vi--;
-                steps++;
-              }
-              if (vi <= 0 || !vowelSet.has(ids[vi])) continue;
-              const sylStart = tokStart[vi], sylEnd = tokStart[ci], commaEnd = Math.min(T, tokStart[ci + 1]);
-              if (sylStart >= sylEnd || sylStart >= T) continue;
-              const ref = Math.log(Math.max(f0Lo, f0ForVoc[sylStart]));
-              for (let t = sylStart; t < commaEnd; t++) {
-                const wt = (t >= sylEnd && commaEnd > sylEnd) ? 1.0 - (t - sylEnd) / (commaEnd - sylEnd) : 1.0;
-                const dLf = Math.log(Math.max(f0Lo, f0ForVoc[t])) - ref;
-                let dNew = 0.0;
-                if (dLf > 0.0) dNew = maxUp * Math.tanh(dLf / (maxUp * 2.2));
-                else if (dLf < 0.0) dNew = -maxDn * Math.tanh((-dLf) / (maxDn * 2.0));
-                let val = Math.exp(ref + (1.0 - wt) * dLf + wt * dNew);
-                if (val < f0Lo) val = f0Lo;
-                if (f0Hi > 0.0 && val > f0Hi) val = f0Hi;
-                f0ForVoc[t] = val;
+            const f0Hi = Number(typeof c.f0_max === "number" ? c.f0_max : 1100.0);
+            const mul = Math.exp(pitchShift);
+            for (let t = 0; t < subT; t++) {
+              if (f0ForVoc[t] > 0.0) {
+                let f = f0ForVoc[t] * mul;
+                if (f < f0Lo) f = f0Lo;
+                if (f0Hi > 0.0 && f > f0Hi) f = f0Hi;
+                f0ForVoc[t] = f;
               }
             }
           }
+          if (commaId >= 0 && subT > 0 && f0ForVoc.length >= subT) {
+            let hasComma = false;
+            const cLo = Math.max(1, tokStart), cHi = Math.min(ids.length - 1, tokEnd);
+            for (let ci2 = cLo; ci2 < cHi; ci2++) { if (ids[ci2] === commaId) { hasComma = true; break; } }
+            if (hasComma) {
+              if (f0ForVoc === decOut.f0_hz.data) f0ForVoc = new Float32Array(f0ForVoc);
+              const subLen = tokEnd - tokStart;
+              const tokFrameStart = new Int32Array(subLen + 1);
+              for (let i = 0; i < subLen; i++) tokFrameStart[i + 1] = tokFrameStart[i] + durs[tokStart + i];
+              const f0Lo = Math.max(1.0, Number(typeof c.f0_min === "number" ? c.f0_min : 50.0));
+              const f0Hi = Number(typeof c.f0_max === "number" ? c.f0_max : 0.0);
+              const maxUp = 0.085, maxDn = 0.12;
+              for (let ci2 = cLo; ci2 < cHi; ci2++) {
+                if (ids[ci2] !== commaId) continue;
+                let vi = ci2 - 1, steps = 0;
+                while (vi >= tokStart && steps < 5 && !vowelSet.has(ids[vi])) {
+                  if (!phoneSet.has(ids[vi])) { vi = -1; break; }
+                  vi--;
+                  steps++;
+                }
+                if (vi < tokStart || !vowelSet.has(ids[vi])) continue;
+                const sylStart = tokFrameStart[vi - tokStart], sylEnd = tokFrameStart[ci2 - tokStart], commaEnd = Math.min(subT, tokFrameStart[ci2 - tokStart + 1]);
+                if (sylStart >= sylEnd || sylStart >= subT) continue;
+                const ref = Math.log(Math.max(f0Lo, f0ForVoc[sylStart]));
+                for (let t = sylStart; t < commaEnd; t++) {
+                  const wt = (t >= sylEnd && commaEnd > sylEnd) ? 1.0 - (t - sylEnd) / (commaEnd - sylEnd) : 1.0;
+                  const dLf = Math.log(Math.max(f0Lo, f0ForVoc[t])) - ref;
+                  let dNew = 0.0;
+                  if (dLf > 0.0) dNew = maxUp * Math.tanh(dLf / (maxUp * 2.2));
+                  else if (dLf < 0.0) dNew = -maxDn * Math.tanh((-dLf) / (maxDn * 2.0));
+                  let val = Math.exp(ref + (1.0 - wt) * dLf + wt * dNew);
+                  if (val < f0Lo) val = f0Lo;
+                  if (f0Hi > 0.0 && val > f0Hi) val = f0Hi;
+                  f0ForVoc[t] = val;
+                }
+              }
+            }
+          }
+          let w = self.LayaSF.synthesize(
+            decOut.h_coeffs.data, decOut.n_coeffs.data, f0ForVoc,
+            subT, lead, trail, c, 42 + ci * 7919 + ri * 131, vm, mvf, hiss
+          );
+          let effT = subT;
+          if (hid) {
+            const hopLen = w.length / effT;
+            let a = 0, b = 0;
+            for (let i = 0; i < to; i++) { if (i < from) a += durs[i]; b += durs[i]; }
+            a -= from > 1 ? Math.min(1, durs[from - 1]) : durs[0];
+            b += hid.after.length ? Math.min(3, durs[to]) : durs[to];
+            w = w.slice(Math.round(a * hopLen), Math.round(b * hopLen));
+            const fadeIn = from > 1 ? Math.min(120, w.length >> 1) : 0, fadeOut = Math.min(480, w.length >> 1);
+            for (let i = 0; i < fadeIn; i++) w[i] *= i / fadeIn;
+            for (let i = 0; i < fadeOut; i++) w[w.length - 1 - i] *= i / fadeOut;
+            hiss.copyWithin(0, a, b);
+            effT = b - a;
+          }
+          const isLastSub = ri === ranges.length - 1;
+          pushSegment(w, hiss, effT, isLastSub ? gapMs : 0, isLastSub ? forcedSplit : true);
         }
-        w = self.LayaSF.synthesize(
-          decOut.h_coeffs.data, decOut.n_coeffs.data, f0ForVoc,
-          T, lead, trail, c, 42 + ci * 7919, vm, mvf, hiss
-        );
       }
-      const hopLen = w.length / T;
-      if (hid) {
-        let a = 0, b = 0;
-        for (let i = 0; i < to; i++) { if (i < from) a += durs[i]; b += durs[i]; }
-        a -= from > 1 ? Math.min(1, durs[from - 1]) : durs[0];
-        b += hid.after.length ? Math.min(3, durs[to]) : durs[to];
-        w = w.slice(Math.round(a * hopLen), Math.round(b * hopLen));
-        const fadeIn = from > 1 ? Math.min(120, w.length >> 1) : 0, fadeOut = Math.min(480, w.length >> 1);
-        for (let i = 0; i < fadeIn; i++) w[i] *= i / fadeIn;
-        for (let i = 0; i < fadeOut; i++) w[w.length - 1 - i] *= i / fadeOut;
-        hiss.copyWithin(0, a, b);
-        T = b - a;
-      }
-      for (let t = 0; t < T; t++) {
-        if (hiss[t]) hisses.push([madeSamples + Math.round(t * hopLen), madeSamples + Math.round((t + 1) * hopLen)]);
-      }
-      if (!evalClean && isLong && w.length > 0) {
-        let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
-        const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9;
-        const g = Math.min(1.6, Math.max(0.6, 0.085 / rms));
-        gPrev = gPrev === null ? g : 0.45 * gPrev + 0.55 * g;
-        for (let i = 0; i < w.length; i++) w[i] *= gPrev;
-      }
-      pieces.push(w);
-      const effGap = Math.round(gapMs * pauseScale * sr / 1000);
-      if (effGap > 0) pieces.push(new Float32Array(effGap));
-      madeSamples += w.length + Math.max(0, effGap);
     }
     if (isEn && enWordCount === 0) {
       const err = new Error("Sakhiya Laya EN speaks English text. Switch to a Nepali voice or enter English text.");
       err.code = "NO_SPEAKABLE_ENGLISH";
       throw err;
     }
-    let total = 0; for (const p of pieces) total += p.length;
-    const wav = new Float32Array(total);
-    let off = 0;
-    for (const p of pieces) { wav.set(p, off); off += p.length; }
+    const wav = concatLayaSegments(segments, sr, LAYA_CROSSFADE_MS);
     let clearSpeechApplied = false;
     if (!evalClean) {
       const doClear = !!(c.clear_speech === true && opt.clear_speech !== false && !(window.SK && window.SK.isLetter && window.SK.isLetter(text)));
@@ -1723,6 +2005,16 @@ function applyPronunciations(text, rules, scopeLang = "all") {
   return out;
 }
 
+SakhiyaWeb._layaChunkHelpers = {
+  LAYA_NE_MAX_WORDS,
+  LAYA_MAX_FRAMES,
+  LAYA_CROSSFADE_MS,
+  NEPALI_CLAUSE_MARKERS,
+  splitNepaliClause,
+  planNepaliLayaChunks,
+  partitionTokenRangesByFrames,
+  concatLayaSegments,
+};
 window.SakhiyaWeb = SakhiyaWeb; window.wavBlob = wavBlob; window.STYLES = STYLES;
 window.SakhiyaPronunciations = {
   sanitizeRule: sanitizePronunciationRule,
