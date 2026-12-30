@@ -15,6 +15,8 @@
   const preview = $('#devaPreview'), previewText = $('#devaPreviewText');
   const previewLabel = $('#devaPreviewLabel') || (preview && preview.querySelector('.deva-preview-lbl'));
   const player = $('#player'), toggleBtn = $('#playerToggle'), replayBtn = $('#playerReplay');
+  const skipBackBtn = $('#playerSkipBack'), skipFwdBtn = $('#playerSkipFwd');
+  const shortcutHelpBtn = $('#shortcutHelpBtn'), shortcutHelp = $('#shortcutHelp'), shortcutHelpClose = $('#shortcutHelpClose');
   const wave = $('#playerWave'), scrub = $('#playerScrub'), timeEl = $('#playerTime'), metaEl = $('#playerMeta');
   const transcriptEl = $('#transcript'), transcriptCount = $('#transcriptCount'), transcriptList = $('#transcriptList');
   const exportUrls = new Map();
@@ -507,6 +509,7 @@
       }
     }
     if (player) player.hidden = true;
+    syncSkipButtons();
     syncGoButton(false);
   };
   const openClearConfirm = () => {
@@ -1801,7 +1804,15 @@
 
   const computeScrubStep = (dur) => (isFinite(dur) && dur > 0 ? Math.min(1000, Math.max(50, Math.ceil(1000 / dur))) : 50);
 
+  const syncSkipButtons = () => {
+    const disabled = !activePb;
+    if (skipBackBtn) skipBackBtn.disabled = disabled;
+    if (skipFwdBtn) skipFwdBtn.disabled = disabled;
+  };
+  syncSkipButtons();
+
   const renderPlayer = () => {
+    syncSkipButtons();
     if (!activePb) return;
     const playing = activePb.playing;
     if (wave) wave.playing = playing;
@@ -1850,6 +1861,33 @@
     }
   };
 
+  const skipPlayback = (deltaSec) => {
+    if (!activePb || typeof activePb.seek !== 'function') return;
+    const bufDur = activePb.bufferedDuration || activePb.duration || 0;
+    const estDur = activePb.estimatedDuration || bufDur;
+    const baseTime = scrubbing
+      ? (Number(scrub.value) / 1000) * estDur
+      : (Number(activePb.currentTime) || 0);
+    const target = Math.max(0, Math.min(bufDur, baseTime + (Number(deltaSec) || 0)));
+    scrubbing = false;
+    activePb.seek(target);
+    renderPlayer();
+  };
+
+  const setShortcutHelpOpen = (open, restoreFocus = false) => {
+    if (!shortcutHelp) return;
+    const next = Boolean(open);
+    const wasOpen = !shortcutHelp.hidden;
+    shortcutHelp.hidden = !next;
+    if (shortcutHelpBtn) shortcutHelpBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (next && !wasOpen) {
+      if (shortcutHelpClose && typeof shortcutHelpClose.focus === 'function') shortcutHelpClose.focus();
+      else if (typeof shortcutHelp.focus === 'function') shortcutHelp.focus();
+    } else if (!next && wasOpen && restoreFocus) {
+      if (shortcutHelpBtn && typeof shortcutHelpBtn.focus === 'function') shortcutHelpBtn.focus();
+    }
+  };
+
   toggleBtn.onclick = () => {
     if (!activePb) return;
     if (activePb.playing) activePb.pause();
@@ -1861,6 +1899,19 @@
       else activePb.replay();
     }
   };
+  if (skipBackBtn) skipBackBtn.onclick = () => skipPlayback(-5);
+  if (skipFwdBtn) skipFwdBtn.onclick = () => skipPlayback(5);
+  if (shortcutHelpBtn) {
+    shortcutHelpBtn.onclick = () => setShortcutHelpOpen(shortcutHelp ? shortcutHelp.hidden : false);
+  }
+  if (shortcutHelpClose) {
+    shortcutHelpClose.onclick = () => setShortcutHelpOpen(false, true);
+  }
+  if (shortcutHelp && typeof shortcutHelp.addEventListener === 'function') {
+    shortcutHelp.addEventListener('click', e => {
+      if (e.target === shortcutHelp) setShortcutHelpOpen(false, true);
+    });
+  }
   replayBtn.onclick = () => {
     if (activePb) {
       stopDictPreview();
@@ -2107,6 +2158,64 @@
     });
   }
 
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('keydown', e => {
+    const studioEl = $('#studio');
+    if (!studioEl || !studioEl.classList.contains('on')) return;
+    if (e.key === 'Escape' && shortcutHelp && !shortcutHelp.hidden) {
+      e.preventDefault();
+      setShortcutHelpOpen(false, true);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const active = document.activeElement;
+    const target = e.target || active;
+    const isEditable = (el) => {
+      if (!el) return false;
+      const tag = String(el.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (el.isContentEditable) return true;
+      if (typeof el.getAttribute === 'function') {
+        const ce = el.getAttribute('contenteditable');
+        if (ce !== null && ce !== 'false') return true;
+      }
+      if (typeof el.closest === 'function' && el.closest('[contenteditable]:not([contenteditable="false"])')) return true;
+      return false;
+    };
+    if (isEditable(active) || isEditable(target)) return;
+    const matchesClosest = (el, sel) => Boolean(el && typeof el.closest === 'function' && el.closest(sel));
+    const inTablist = matchesClosest(active, '[role="tablist"]') || matchesClosest(target, '[role="tablist"]');
+    const inSlider = matchesClosest(active, '[role="slider"]') || matchesClosest(target, '[role="slider"]');
+    const isSpace = e.code === 'Space' || e.key === ' ';
+    if (isSpace) {
+      const inBtnOrSummary = matchesClosest(active, 'button,summary')
+        || matchesClosest(target, 'button,summary')
+        || ['BUTTON', 'SUMMARY'].includes(String(active?.tagName || '').toUpperCase())
+        || ['BUTTON', 'SUMMARY'].includes(String(target?.tagName || '').toUpperCase());
+      if (inBtnOrSummary || inTablist || inSlider) return;
+      if (!activePb || !player || player.hidden) return;
+      if (shortcutHelp && !shortcutHelp.hidden) return;
+      e.preventDefault();
+      toggleBtn.click();
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (inTablist || inSlider) return;
+      if (!activePb || !player || player.hidden) return;
+      if (shortcutHelp && !shortcutHelp.hidden) return;
+      e.preventDefault();
+      skipPlayback(e.key === 'ArrowLeft' ? -5 : 5);
+      return;
+    }
+    if (e.key === '?') {
+      if (inTablist || inSlider) return;
+      if (!shortcutHelp) return;
+      e.preventDefault();
+      setShortcutHelpOpen(shortcutHelp.hidden, !shortcutHelp.hidden);
+    }
+  });
+  }
+
   go.onclick = async () => {
     const forceFull = typeof consumeForceFull === 'function' ? consumeForceFull() : false;
     stopDictPreview();
@@ -2142,6 +2251,7 @@
     syncExportControl();
     if (preview) { preview.hidden = true; previewText.textContent = ''; previewText.removeAttribute('title'); }
     if (player) player.hidden = true;
+    syncSkipButtons();
     const currentTier = tier();
     const activeLang = (currentTier && currentTier.lang) || 'ne';
     const rawText = isSelection ? sel.text : ($('#text')?.value || '');
@@ -2279,6 +2389,7 @@
         clearExportUrls();
         resetTranscript();
         exportState = 'idle';
+        syncSkipButtons();
         syncExportControl();
       }
     });
