@@ -262,6 +262,260 @@ function encodeMp3(pcm16, sampleRate, bitrate, mp3EncoderUrl) {
   return { buffer: bytes.buffer, mimeType: "audio/mpeg", ext: "mp3" };
 }
 
+// ---------- PKZIP STORE packaging + slice-by-8 IEEE 802.3 CRC-32 ----------
+var ZIP_CHUNK_SIZE = 1024 * 1024; // 1 MB
+var IS_LITTLE_ENDIAN = (new Uint8Array(new Uint32Array([1]).buffer)[0] === 1);
+var zipCrcTable = null;
+
+function getZipCrcTable() {
+  if (zipCrcTable) return zipCrcTable;
+  var flat = new Int32Array(2048);
+  for (var i = 0; i < 256; i++) {
+    var c = i;
+    for (var k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    flat[i] = c | 0;
+  }
+  for (var s = 1; s < 8; s++) {
+    var prevOff = (s - 1) * 256;
+    var currOff = s * 256;
+    for (var j = 0; j < 256; j++) {
+      var p = flat[prevOff + j];
+      flat[currOff + j] = ((p >>> 8) ^ flat[p & 0xff]) | 0;
+    }
+  }
+  zipCrcTable = flat;
+  return zipCrcTable;
+}
+
+function crc32Update(crc, bytes) {
+  var t = getZipCrcTable();
+  var c = crc | 0;
+  var i = 0;
+  var len = bytes.length;
+  if (IS_LITTLE_ENDIAN && bytes instanceof Uint8Array && len >= 16) {
+    var align = (4 - (bytes.byteOffset & 3)) & 3;
+    while (i < align) {
+      c = t[(c ^ bytes[i++]) & 0xff] ^ (c >>> 8);
+    }
+    var rem = len - i;
+    if (rem >= 8) {
+      var u32 = new Uint32Array(bytes.buffer, bytes.byteOffset + i, rem >>> 2);
+      var u32Limit = u32.length - 1;
+      var w = 0;
+      while (w < u32Limit) {
+        var lo = c ^ u32[w];
+        var hi = u32[w + 1];
+        c =
+          t[1792 + (lo & 0xff)] ^
+          t[1536 + ((lo >>> 8) & 0xff)] ^
+          t[1280 + ((lo >>> 16) & 0xff)] ^
+          t[1024 + (lo >>> 24)] ^
+          t[768 + (hi & 0xff)] ^
+          t[512 + ((hi >>> 8) & 0xff)] ^
+          t[256 + ((hi >>> 16) & 0xff)] ^
+          t[hi >>> 24];
+        w += 2;
+      }
+      i += w << 2;
+    }
+  } else {
+    var limit = len - 7;
+    while (i < limit) {
+      c ^= bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24);
+      c =
+        t[1792 + (c & 0xff)] ^
+        t[1536 + ((c >>> 8) & 0xff)] ^
+        t[1280 + ((c >>> 16) & 0xff)] ^
+        t[1024 + (c >>> 24)] ^
+        t[768 + bytes[i + 4]] ^
+        t[512 + bytes[i + 5]] ^
+        t[256 + bytes[i + 6]] ^
+        t[bytes[i + 7]];
+      i += 8;
+    }
+  }
+  while (i < len) {
+    c = t[(c ^ bytes[i++]) & 0xff] ^ (c >>> 8);
+  }
+  return c >>> 0;
+}
+
+function crc32(bytes) {
+  return (crc32Update(0xffffffff, bytes) ^ 0xffffffff) >>> 0;
+}
+
+function encodeUtf8(str) {
+  var s = String(str || "");
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(s);
+  }
+  var out = [];
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c < 0x80) {
+      out.push(c);
+    } else if (c < 0x800) {
+      out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      var c2 = s.charCodeAt(++i);
+      var cp = 0x10000 + (((c & 0x3ff) << 10) | (c2 & 0x3ff));
+      out.push(
+        0xf0 | (cp >> 18),
+        0x80 | ((cp >> 12) & 0x3f),
+        0x80 | ((cp >> 6) & 0x3f),
+        0x80 | (cp & 0x3f)
+      );
+    } else {
+      out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function dosDateTime(ts) {
+  var d = ts instanceof Date ? ts : new Date(Number(ts) || Date.now());
+  var valid = Number.isFinite(d.getTime()) ? d : new Date();
+  var year = Math.max(1980, Math.min(2107, valid.getFullYear()));
+  var dosTime =
+    ((valid.getHours() & 0x1f) << 11) |
+    ((valid.getMinutes() & 0x3f) << 5) |
+    ((valid.getSeconds() >> 1) & 0x1f);
+  var dosDate =
+    (((year - 1980) & 0x7f) << 9) |
+    (((valid.getMonth() + 1) & 0x0f) << 5) |
+    (valid.getDate() & 0x1f);
+  return { dosTime: dosTime, dosDate: dosDate };
+}
+
+function isBlobLike(input) {
+  return !!(
+    input &&
+    typeof input === "object" &&
+    typeof input.slice === "function" &&
+    typeof input.arrayBuffer === "function" &&
+    typeof input.size === "number"
+  );
+}
+
+async function toUint8Array(input) {
+  if (input instanceof Uint8Array) return input;
+  if (input instanceof ArrayBuffer) return new Uint8Array(input);
+  if (ArrayBuffer.isView(input)) {
+    return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  }
+  if (input && typeof input.arrayBuffer === "function") {
+    return new Uint8Array(await input.arrayBuffer());
+  }
+  if (typeof input === "string") {
+    return encodeUtf8(input);
+  }
+  throw new Error("Unsupported binary input");
+}
+
+async function buildZipBlob(entries, onProgress) {
+  var rawList = Array.isArray(entries) ? entries : [];
+  var list = [];
+  for (var idx = 0; idx < rawList.length; idx++) {
+    if (rawList[idx] && rawList[idx].name) list.push(rawList[idx]);
+  }
+  var total = list.length;
+  var localParts = [];
+  var centralParts = [];
+  var offset = 0;
+  var centralSize = 0;
+
+  for (var i = 0; i < total; i++) {
+    var entry = list[i];
+    var nameBytes = encodeUtf8(entry.name);
+    var rawData = entry.data !== undefined ? entry.data : entry.blob;
+    var crc;
+    var size;
+    var payloadPart;
+
+    if (rawData === undefined || rawData === null) {
+      payloadPart = new Uint8Array(0);
+      size = 0;
+      crc = 0;
+    } else if (isBlobLike(rawData)) {
+      size = rawData.size;
+      var running = 0xffffffff;
+      for (var pos = 0; pos < size; pos += ZIP_CHUNK_SIZE) {
+        var slice = rawData.slice(pos, Math.min(size, pos + ZIP_CHUNK_SIZE));
+        var chunkBytes = new Uint8Array(await slice.arrayBuffer());
+        running = crc32Update(running, chunkBytes);
+      }
+      crc = (running ^ 0xffffffff) >>> 0;
+      payloadPart = rawData;
+    } else {
+      var dataBytes = await toUint8Array(rawData);
+      size = dataBytes.byteLength;
+      crc = crc32(dataBytes);
+      payloadPart = dataBytes;
+    }
+
+    var dt = dosDateTime(entry.lastModified);
+    var localHeader = new ArrayBuffer(30 + nameBytes.length);
+    var lv = new DataView(localHeader);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint16(10, dt.dosTime, true);
+    lv.setUint16(12, dt.dosDate, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, size, true);
+    lv.setUint32(22, size, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    new Uint8Array(localHeader, 30).set(nameBytes);
+
+    var centralHeader = new ArrayBuffer(46 + nameBytes.length);
+    var cv = new DataView(centralHeader);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, dt.dosTime, true);
+    cv.setUint16(14, dt.dosDate, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, size, true);
+    cv.setUint32(24, size, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    new Uint8Array(centralHeader, 46).set(nameBytes);
+
+    localParts.push(localHeader, payloadPart);
+    centralParts.push(centralHeader);
+    offset += localHeader.byteLength + size;
+    centralSize += centralHeader.byteLength;
+
+    if (typeof onProgress === "function") {
+      onProgress({ completed: i + 1, total: total });
+    }
+  }
+
+  var eocd = new ArrayBuffer(22);
+  var ev = new DataView(eocd);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, centralParts.length, true);
+  ev.setUint16(10, centralParts.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  return new Blob(localParts.concat(centralParts, [eocd]), { type: "application/zip" });
+}
+
 self.SakhiyaAudioEncoder = {
   oggCrc: oggCrc,
   makeOpusHead: makeOpusHead,
@@ -269,25 +523,45 @@ self.SakhiyaAudioEncoder = {
   muxOggOpus: muxOggOpus,
   resampleLinear: resampleLinear,
   encodeOpus: encodeOpus,
-  encodeMp3: encodeMp3
+  encodeMp3: encodeMp3,
+  crc32: crc32,
+  buildZipBlob: buildZipBlob
 };
 
 self.onmessage = async function (e) {
   var m = e.data;
-  if (!m || m.type !== "encode") return;
-  try {
-    var pcm16 = m.pcm16 instanceof Int16Array ? m.pcm16 : new Int16Array(m.pcm16);
-    var sampleRate = Number(m.sampleRate) || 24000;
-    var res;
-    if (m.format === "opus") {
-      res = await encodeOpus(pcm16, sampleRate, m.bitrate);
-    } else if (m.format === "mp3") {
-      res = encodeMp3(pcm16, sampleRate, m.bitrate, m.mp3EncoderUrl);
-    } else {
-      throw new Error("Unsupported export format: " + m.format);
+  if (!m) return;
+  if (m.type === "encode") {
+    try {
+      var pcm16 = m.pcm16 instanceof Int16Array ? m.pcm16 : new Int16Array(m.pcm16);
+      var sampleRate = Number(m.sampleRate) || 24000;
+      var res;
+      if (m.format === "opus") {
+        res = await encodeOpus(pcm16, sampleRate, m.bitrate);
+      } else if (m.format === "mp3") {
+        res = encodeMp3(pcm16, sampleRate, m.bitrate, m.mp3EncoderUrl);
+      } else {
+        throw new Error("Unsupported export format: " + m.format);
+      }
+      self.postMessage({ id: m.id, type: "encoded", buffer: res.buffer, mimeType: res.mimeType, ext: res.ext }, [res.buffer]);
+    } catch (err) {
+      self.postMessage({ id: m.id, type: "error", message: String((err && err.message) || err) });
     }
-    self.postMessage({ id: m.id, type: "encoded", buffer: res.buffer, mimeType: res.mimeType, ext: res.ext }, [res.buffer]);
-  } catch (err) {
-    self.postMessage({ id: m.id, type: "error", message: String((err && err.message) || err) });
+    return;
+  }
+  if (m.type === "zip") {
+    try {
+      var blob = await buildZipBlob(m.entries, function (progress) {
+        self.postMessage({
+          id: m.id,
+          type: "zip-progress",
+          completed: progress.completed,
+          total: progress.total
+        });
+      });
+      self.postMessage({ id: m.id, type: "zipped", blob: blob });
+    } catch (err) {
+      self.postMessage({ id: m.id, type: "error", message: String((err && err.message) || err) });
+    }
   }
 };
