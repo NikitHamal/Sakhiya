@@ -162,8 +162,11 @@ main>section.on { animation:fade var(--slow-effects); }
 #voiceControls .chip { height:28px; padding:0 9px; font-size:12px; }
 #tiers { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; padding:4px; display:grid; grid-template-columns:minmax(0,1fr); gap:2px; align-content:start; }
 #tiers .tier-row { display:flex; align-items:center; gap:2px; min-width:0; max-width:100%; }
+#tiers .tier-cell-voice { flex:1 1 0; min-width:0; display:flex; }
+#tiers .tier-cell-fav,#tiers .tier-cell-preview { flex:none; display:flex; }
 #tiers .tier-row .opt { flex:1 1 0; width:auto; min-width:0; gap:6px; padding:8px 8px; border-radius:var(--xs); }
 #tiers .tier-row .opt>.ms { flex:none; width:18px; height:18px; }
+#tiers .tier-row .opt>small { flex:none; }
 #tiers .tier-row:first-child .opt { border-start-start-radius:var(--md); border-start-end-radius:var(--md); }
 #tiers .tier-row:last-child .opt { border-end-start-radius:var(--md); border-end-end-radius:var(--md); }
 #tiers .tier-row .opt[aria-checked=true],#tiers .tier-row .opt[aria-current=true] { border-radius:var(--md); }
@@ -181,7 +184,7 @@ main>section.on { animation:fade var(--slow-effects); }
 @media (max-width:839px),(pointer:coarse) {
   .voice-search { min-height:44px; height:44px; font-size:14px; }
   #voiceControls .chip { min-height:44px; height:44px; padding:0 12px; font-size:13px; }
-  .voice-fav-btn { min-width:44px; min-height:44px; width:44px; height:44px; }
+  .voice-fav-btn,#tiers .voice-preview-btn { min-width:44px; min-height:44px; width:44px; height:44px; }
 }
 @media (max-width:599px) {
   .voice-menu>.pop { padding:24px 0 calc(44px + env(safe-area-inset-bottom)); max-height:calc(78dvh + 32px); }
