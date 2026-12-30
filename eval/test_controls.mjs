@@ -270,10 +270,13 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
   const cDefault = await laya._sayLaya('क, ख। ग।', {});
   assert.equal(cDefault.wav.length, c1.wav.length, '_sayLaya default pause_scale must equal 1.0');
   assert.equal(cClampedHigh.wav.length, c25.wav.length, '_sayLaya pause_scale must clamp at 2.5');
-  // Comma-split clause adds a 75ms gap scaled by pause_scale, plus the scaled inter-sentence gap
+  // Inline comma stays in one chunk and scales commaMin (max(14, comma_min_frames) * pause_scale frames * 256 samples),
+  // plus the scaled inter-sentence gap (no 75ms digital-zero comma split)
+  const commaMin1 = Math.max(1, Math.round(Math.max(14, laya.cfg.comma_min_frames) * 1.0));
+  const commaMin25 = Math.max(1, Math.round(Math.max(14, laya.cfg.comma_min_frames) * 2.5));
   assert.equal(
     c25.wav.length - c1.wav.length,
-    (Math.round(75 * 2.5 * 24) - Math.round(75 * 1.0 * 24)) +
+    (commaMin25 - commaMin1) * 256 +
       (Math.round(baseLayaGap * 2.5 * 24) - Math.round(baseLayaGap * 1.0 * 24))
   );
 
