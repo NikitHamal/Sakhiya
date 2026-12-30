@@ -199,6 +199,264 @@ const TIERS_JSON = JSON.parse(readDoc("tiers.json"));
 }
 
 // =============================================================================
+// 1b. Inline voice boundary pauses, trimSilence edge fades, and RMS loudness
+// =============================================================================
+{
+  const activeNodes = new Set();
+  class MockClock {
+    currentTime = 0;
+    createBuffer(_, length, rate) {
+      return { length, sampleRate: rate, duration: length / rate, copyToChannel() {} };
+    }
+    createBufferSource() {
+      return {
+        connect() {},
+        start() { activeNodes.add(this); },
+        stop() { activeNodes.delete(this); },
+        disconnect() { activeNodes.delete(this); }
+      };
+    }
+    async close() {}
+  }
+
+  let nextWavFactory = null;
+  const workerBuffers = [];
+  class WaveWorker {
+    postMessage(msg) {
+      if (msg.type === "cancel") return;
+      if (msg.type === "init") {
+        queueMicrotask(() => this.onmessage({ data: { id: msg.id, type: "ready", info: { sampleRate: 24000 } } }));
+        return;
+      }
+      if (msg.type === "speak") {
+        const sr = 24000;
+        const wav = nextWavFactory
+          ? nextWavFactory(msg, sr)
+          : new Float32Array(Math.round(sr * 0.1)).fill(0.35);
+        workerBuffers.push({ msg, wav, snapshot: wav.slice() });
+        queueMicrotask(() => this.onmessage({
+          data: { id: msg.id, type: "audio", sr, wav, norm: msg.text, phones: "p", ms: 4 }
+        }));
+      }
+    }
+    terminate() {}
+  }
+
+  const env = vm.createContext({
+    Worker: WaveWorker,
+    URL,
+    Blob,
+    AudioContext: MockClock,
+    performance,
+    console,
+    document: {},
+    location: new URL("https://example.org/"),
+    setTimeout: queueMicrotask,
+  });
+  env.window = env;
+  vm.runInContext(readDoc("sakhiya.js"), env, { filename: "docs/sakhiya.js" });
+  const { Sakhiya } = env;
+
+  const activeRms = samples => {
+    let peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const a = Math.abs(samples[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak < 1e-3) return 0;
+    const th = peak * 0.05;
+    let sumSq = 0, count = 0;
+    for (let i = 0; i < samples.length; i++) {
+      if (Math.abs(samples[i]) >= th) {
+        sumSq += samples[i] * samples[i];
+        count++;
+      }
+    }
+    return count ? Math.sqrt(sumSq / count) : 0;
+  };
+
+  // A. Boundary classification in chunkText: mid-sentence, sentence, paragraph, abbreviation, explicit <break>
+  const midSentChunks = Sakhiya.chunkText(
+    "आजको मौसम [voice:sakhiya-laya-en] very nice [voice:sakhiya-laya] छ र [voice:sakhiya-2] रमाइलो छ।"
+  );
+  assert.equal(midSentChunks.length, 4);
+  assert.equal(midSentChunks[0].para, false);
+  assert.equal(midSentChunks[0].inline, true, "Mid-sentence switch 1 must be marked inline");
+  assert.equal(midSentChunks[1].para, false);
+  assert.equal(midSentChunks[1].inline, true, "Mid-sentence switch 2 must be marked inline");
+  assert.equal(midSentChunks[2].para, false);
+  assert.equal(midSentChunks[2].inline, true, "Mid-sentence switch 3 must be marked inline");
+  assert.equal(midSentChunks[3].para, false);
+  assert.equal(Boolean(midSentChunks[3].inline), false, "Final chunk must not be marked inline");
+
+  // Abbreviations before [voice:...] stay mid-sentence
+  const abbrChunks = Sakhiya.chunkText("Dr. [voice:sakhiya-laya-en] Smith met डा. [voice:sakhiya-laya] राम।");
+  assert.equal(abbrChunks[0].inline, true, "Abbreviation 'Dr.' before [voice:...] must stay mid-sentence");
+  assert.equal(abbrChunks[1].inline, true, "Abbreviation 'डा.' before [voice:...] must stay mid-sentence");
+
+  // Same-line sentence boundary vs newline paragraph boundaries (before, after, and between tags)
+  const boundaryChunks = Sakhiya.chunkText(
+    "[voice:sakhiya-laya] पहिलो वाक्य। [voice:sakhiya-laya-en] Second sentence.\n[voice:sakhiya-2] तेस्रो अनुच्छेद।[voice:sakhiya-laya]\nचौथो अनुच्छेद। [voice:sakhiya-2]\n[voice:sakhiya-laya-en] Fifth."
+  );
+  assert.equal(boundaryChunks.length, 5);
+  assert.equal(boundaryChunks[0].para, false, "Same-line sentence switch must not set para=true");
+  assert.equal(Boolean(boundaryChunks[0].inline), false, "Same-line sentence switch must not set inline=true");
+  assert.equal(boundaryChunks[1].para, true, "Newline before [voice:...] must set para=true");
+  assert.equal(Boolean(boundaryChunks[1].inline), false);
+  assert.equal(boundaryChunks[2].para, true, "Newline after [voice:...] must set para=true");
+  assert.equal(Boolean(boundaryChunks[2].inline), false);
+  assert.equal(boundaryChunks[3].para, true, "Newline between consecutive [voice:...] tags must set para=true");
+  assert.equal(Boolean(boundaryChunks[3].inline), false);
+  assert.equal(boundaryChunks[4].para, false);
+
+  const voice = await Sakhiya.load({ model: "sakhiya-laya" });
+
+  // B. Mid-sentence gap duration (20 ms = 480 samples) across speak, play, and stream
+  const CHUNK_LEN = 2400; // 100 ms at 24 kHz
+  const INLINE_GAP = Math.round(24000 * 0.02); // 480 samples (20 ms)
+  const SENT_GAP = Math.round(24000 * 0.2);    // 4800 samples (200 ms)
+  const PARA_GAP = Math.round(24000 * 0.42);   // 10080 samples (420 ms)
+  const midScript = "आजको मौसम [voice:sakhiya-laya-en] very nice [voice:sakhiya-laya] छ र [voice:sakhiya-2] रमाइलो छ।";
+
+  const midSpeak = await voice.speak(midScript);
+  assert.equal(
+    midSpeak.samples.length,
+    CHUNK_LEN * 4 + INLINE_GAP * 3,
+    "3 mid-sentence voice switches must add 3 * 20 ms (60 ms), not 3 * 420 ms (1,260 ms)"
+  );
+
+  const midPb = voice.play(midScript);
+  for (let i = 0; i < 15 && !midPb.bufferingComplete; i++) await flush();
+  assert.equal(midPb.getPcm16().totalSamples, CHUNK_LEN * 4 + INLINE_GAP * 3);
+  assert.ok(Math.abs(midPb.segments[0].pause - 0.02) < 1e-6);
+  assert.ok(Math.abs(midPb.segments[1].pause - 0.02) < 1e-6);
+  assert.ok(Math.abs(midPb.segments[2].pause - 0.02) < 1e-6);
+  assert.equal(midPb.segments[3].pause, 0);
+  midPb.cancel();
+  await midPb.done;
+
+  const midStreamPieces = [];
+  for await (const p of voice.stream(midScript)) midStreamPieces.push(p);
+  assert.equal(midStreamPieces.length, 4);
+  assert.ok(Math.abs(midStreamPieces[0].pause - 0.02) < 1e-6);
+  assert.ok(Math.abs(midStreamPieces[1].pause - 0.02) < 1e-6);
+  assert.ok(Math.abs(midStreamPieces[2].pause - 0.02) < 1e-6);
+  assert.equal(midStreamPieces[3].pause, 0);
+
+  // Sentence-boundary (200 ms), paragraph-boundary (420 ms), and explicit <break> precedence (600 ms)
+  const mixedScript = "[voice:sakhiya-laya] पहिलो। [voice:sakhiya-laya-en] Second.\n[voice:sakhiya-2] तेस्रो <break time=\"600ms\" /> [voice:sakhiya-laya] चौथो।";
+  const mixedSpeak = await voice.speak(mixedScript);
+  assert.equal(
+    mixedSpeak.samples.length,
+    CHUNK_LEN * 4 + SENT_GAP + PARA_GAP + Math.round(24000 * 0.6),
+    "Sentence (200 ms), paragraph (420 ms), and explicit <break> (600 ms) gaps must all be preserved"
+  );
+
+  // C. trimSilence edge fades: zero-amplitude edges, no input mutation, and short-chunk clamping
+  workerBuffers.length = 0;
+  nextWavFactory = (msg, sr) => {
+    // Non-zero constant/sine signal with abrupt non-zero edges (0.4 amplitude)
+    const len = msg.text === "short" ? 120 : Math.round(sr * 0.1); // 5 ms (< 2 * 8 ms) vs 100 ms
+    const buf = new Float32Array(len);
+    for (let i = 0; i < len; i++) buf[i] = 0.4 * (i % 2 === 0 ? 1 : 0.8);
+    return buf;
+  };
+
+  const fadePieces = [];
+  for await (const p of voice.stream("[voice:sakhiya-laya] normal [voice:sakhiya-laya-en] short")) {
+    fadePieces.push(p);
+  }
+  // Normal chunk: 2400 speech + 480 inline gap
+  const normalSpeech = fadePieces[0].samples.subarray(0, 2400);
+  assert.equal(normalSpeech[0], 0, "Trimmed normal chunk must fade in from 0");
+  assert.equal(normalSpeech[normalSpeech.length - 1], 0, "Trimmed normal chunk must fade out to 0");
+  assert.ok(normalSpeech[10] > 0 && normalSpeech[10] < normalSpeech[100], "Fade-in ramp must rise smoothly");
+  assert.ok(normalSpeech[1200] > 0.3, "Interior samples must remain full amplitude");
+
+  // Short chunk (120 samples < 2 * 192): fade clamped to 60 samples, no NaN, edges at 0
+  const shortSpeech = fadePieces[1].samples;
+  assert.equal(shortSpeech.length, 120);
+  assert.equal(shortSpeech[0], 0, "Short chunk must fade in from 0");
+  assert.equal(shortSpeech[shortSpeech.length - 1], 0, "Short chunk must fade out to 0");
+  assert.ok(Number.isFinite(shortSpeech[60]) && shortSpeech[60] > 0.2, "Short chunk midpoint must remain finite and audible");
+
+  // Original worker buffers must not be mutated by trimSilence
+  assert.deepEqual(workerBuffers[0].wav, workerBuffers[0].snapshot, "trimSilence must copy into a new Float32Array");
+  assert.deepEqual(workerBuffers[1].wav, workerBuffers[1].snapshot, "trimSilence must not mutate short input buffer");
+
+  // D. Cross-voice RMS normalization across speak(), play(), and stream()
+  const makeSine = (len, amp) => {
+    const out = new Float32Array(len);
+    for (let i = 0; i < len; i++) out[i] = amp * Math.sin(2 * Math.PI * 220 * i / 24000);
+    return out;
+  };
+  nextWavFactory = (msg, sr) => {
+    const len = Math.round(sr * 0.1);
+    if (msg.model === "sakhiya-laya") return makeSine(len, 0.30);
+    if (msg.model === "sakhiya-2") return makeSine(len, 0.18);       // ~4.4 dB quieter -> should align to ~0.30
+    if (msg.model === "sakhiya-2-nano") return makeSine(len, 0.04);  // ~17.5 dB quieter -> clamped to +6 dB
+    if (msg.model === "sakhiya-laya-en") {
+      // High crest factor: moderate RMS (~0.15) with a 0.85 peak spike -> must peak-limit <= 0.95
+      const buf = makeSine(len, 0.20);
+      buf[Math.floor(len / 2)] = 0.85;
+      return buf;
+    }
+    if (msg.model === "sakhiya-2-femto") return new Float32Array(len).fill(1e-4); // near-silent -> must skip scaling
+    return makeSine(len, 0.30);
+  };
+
+  const rmsScript = "[voice:sakhiya-laya] एक [voice:sakhiya-2] दुई [voice:sakhiya-2-nano] तीन [voice:sakhiya-laya-en] four [voice:sakhiya-2-femto] पाँच";
+  const rmsPieces = [];
+  for await (const p of voice.stream(rmsScript)) rmsPieces.push(p);
+  assert.equal(rmsPieces.length, 5);
+
+  const refRms = activeRms(rmsPieces[0].samples.subarray(0, CHUNK_LEN));
+  const alignedRms = activeRms(rmsPieces[1].samples.subarray(0, CHUNK_LEN));
+  const diffDb = Math.abs(20 * Math.log10(alignedRms / refRms));
+  assert.ok(diffDb < 0.15, `Aligned voice RMS must match reference within 0.15 dB (got ${diffDb.toFixed(3)} dB)`);
+
+  // Gain clamping (+6 dB max -> ~2x on 0.04 sine => active RMS near 2x of raw 0.04 sine, well below refRms)
+  const rawQuietRms = activeRms(makeSine(CHUNK_LEN, 0.04));
+  const clampedRms = activeRms(rmsPieces[2].samples.subarray(0, CHUNK_LEN));
+  const appliedGainDb = 20 * Math.log10(clampedRms / rawQuietRms);
+  assert.ok(appliedGainDb > 5.5 && appliedGainDb <= 6.2, `Quiet voice gain must clamp near +6 dB (got ${appliedGainDb.toFixed(2)} dB)`);
+
+  // Peak limiting below 0.95
+  const spikySamples = rmsPieces[3].samples.subarray(0, CHUNK_LEN);
+  let spikyPeak = 0;
+  for (let i = 0; i < spikySamples.length; i++) spikyPeak = Math.max(spikyPeak, Math.abs(spikySamples[i]));
+  assert.ok(spikyPeak <= 0.9501, `Peak-limited chunk must stay <= 0.95 (got ${spikyPeak.toFixed(4)})`);
+
+  // Silent / near-silent chunk skipped (no noise amplification)
+  const silentSamples = rmsPieces[4].samples;
+  let silentPeak = 0;
+  for (let i = 0; i < silentSamples.length; i++) silentPeak = Math.max(silentPeak, Math.abs(silentSamples[i]));
+  assert.ok(silentPeak <= 1.01e-4, `Near-silent chunk must not be amplified (got peak ${silentPeak})`);
+
+  // Consistency check: speak() and play() apply the same RMS alignment
+  const rmsSpeak = await voice.speak("[voice:sakhiya-laya] एक [voice:sakhiya-2] दुई");
+  const speakRefRms = activeRms(rmsSpeak.samples.subarray(0, CHUNK_LEN));
+  const speakAlignedRms = activeRms(rmsSpeak.samples.subarray(CHUNK_LEN + INLINE_GAP, CHUNK_LEN * 2 + INLINE_GAP));
+  const speakDiffDb = Math.abs(20 * Math.log10(speakAlignedRms / speakRefRms));
+  assert.ok(speakDiffDb < 0.15, `speak() must align inline voice RMS within 0.15 dB (got ${speakDiffDb.toFixed(3)} dB)`);
+
+  const rmsPb = voice.play("[voice:sakhiya-laya] एक [voice:sakhiya-2] दुई");
+  for (let i = 0; i < 15 && !rmsPb.bufferingComplete; i++) await flush();
+  const pbPcm = rmsPb.getPcm16().pcm16;
+  const pbFloat = Float32Array.from(pbPcm, v => v / 32768);
+  const pbRefRms = activeRms(pbFloat.subarray(0, CHUNK_LEN));
+  const pbAlignedRms = activeRms(pbFloat.subarray(CHUNK_LEN + INLINE_GAP, CHUNK_LEN * 2 + INLINE_GAP));
+  const pbDiffDb = Math.abs(20 * Math.log10(pbAlignedRms / pbRefRms));
+  assert.ok(pbDiffDb < 0.15, `play() must align inline voice RMS within 0.15 dB (got ${pbDiffDb.toFixed(3)} dB)`);
+  rmsPb.cancel();
+  await rmsPb.done;
+
+  nextWavFactory = null;
+  voice.dispose();
+  console.log("PASS: Inline voice boundary pauses, trimSilence edge fades, and cross-voice RMS normalization");
+}
+
+// =============================================================================
 // 2. Worker LRU Model Cache (docs/sakhiya-worker.js):
 //    - 6 alternating turns across 2 voices: 0 redundant downloads or disposals
 //    - Eviction & disposal at capacity 4 when loading a 5th model
