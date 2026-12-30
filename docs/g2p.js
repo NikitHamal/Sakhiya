@@ -93,7 +93,18 @@ function expandNumbersOnly(text) {
   // ranges: २८-३० -> अट्ठाइस देखि तिस; but not in a score (३-१), a year (२०३५-३६) or a guess (१५-१६ जना)
   t = t.replace(new RegExp(`(^|[^\\d/\\-.,:])((?=[1-9])${NUM})\\s*[-–]\\s*((?=[1-9])${NUM})(?![\\d/\\-–])`, "g"), (m, p, a, b) => p + numTok(a) + (+b.replace(/,/g, "") > +a.replace(/,/g, "") + 1 ? " देखि " : " ") + numTok(b));
   t = t.replace(/(\d)\s*\+\s*(?=\d)/g, "$1 प्लस ").replace(/(\d)\s*=\s*(?=\d)/g, "$1 बराबर ");
-  // नेपाल-कोरिया and १/२ are two words
+  // fractions: १/२ -> आधा, ३/४ -> तीन चौथाइ, २/५ -> दुई बटा पाँच (not dates, fiscal years, or URL paths)
+  const FRACTIONS = { "1/2": "आधा", "1/4": "एक चौथाइ", "3/4": "तीन चौथाइ", "1/3": "एक तिहाइ", "2/3": "दुई तिहाइ" };
+  t = t.replace(/(^|[^\d/.A-Za-z])([1-9]\d?)\/([1-9]\d{0,2})(?![\d/.A-Za-z])/g, (m, p, a, b) => {
+    const key = `${a}/${b}`;
+    if (key in FRACTIONS) return p + FRACTIONS[key];
+    const av = +a, bv = +b;
+    if (bv >= 2 && bv <= 100 && !(av >= 50 && bv === av + 1) && (av < bv || (av <= 20 && bv <= 20))) {
+      return `${p}${numTok(a)} बटा ${numTok(b)}`;
+    }
+    return m;
+  });
+  // नेपाल-कोरिया and २०८१/८२ are two words
   return t.replace(new RegExp(NUM, "g"), m => numTok(m)).replace(/([\u0900-\u0963\u0971-\u097F])[-\/:()\[\]"“”]+(?=[\u0900-\u0963\u0971-\u097F])/g, "$1 ");
 }
 function expandNumbers(text) {

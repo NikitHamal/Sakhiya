@@ -64,6 +64,7 @@
         <details class="menu examples"><summary class="btn xs quiet">Examples<span class="ms i-expand_more caret" aria-hidden="true"></span></summary>
           <div class="pop" id="presets" role="menu" aria-label="Example prompts"></div>
         </details>
+        <button type="button" id="shortcutHelpBtn" class="icon-btn xs" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-haspopup="dialog" aria-expanded="false" aria-controls="shortcutHelp"><span class="ms i-keyboard" aria-hidden="true"></span></button>
         <button type="button" id="clearText" class="icon-btn xs" aria-label="Clear text" title="Clear text"><span class="ms i-delete" aria-hidden="true"></span></button>
       </div>
       <textarea id="text" lang="ne" rows="5" spellcheck="false" placeholder="यहाँ नेपाली लेख्नुहोस्…" aria-label="Text to speak"></textarea>
@@ -87,8 +88,10 @@
         <span class="time count" title="Characters"><span id="count">0</span><span class="sr-only"> characters</span></span>
       </div>
       <div class="player" id="player" hidden>
-        <div class="player-row">
-          <button class="icon-btn filled" id="playerToggle" type="button" aria-label="Pause"><span class="ms i-pause" aria-hidden="true"></span></button>
+        <div class="player-row player-controls">
+          <button class="icon-btn filled" id="playerToggle" type="button" aria-label="Pause" title="Play / Pause (Space)"><span class="ms i-pause" aria-hidden="true"></span></button>
+          <button class="icon-btn tonal" id="playerSkipBack" type="button" aria-label="Skip back 5 seconds" title="Skip back 5s (←)" disabled><span class="ms i-replay_5" aria-hidden="true"></span></button>
+          <button class="icon-btn tonal" id="playerSkipFwd" type="button" aria-label="Skip forward 5 seconds" title="Skip forward 5s (→)" disabled><span class="ms i-forward_5" aria-hidden="true"></span></button>
           <button class="icon-btn tonal" id="playerReplay" type="button" aria-label="Replay" title="Replay"><span class="ms i-restart_alt" aria-hidden="true"></span></button>
           <div class="seek">
             <m3-wave id="playerWave" seek></m3-wave>
@@ -96,18 +99,36 @@
           </div>
           <span class="time" id="playerTime">0:00 / 0:00</span>
         </div>
-        <div class="player-row">
+        <div class="player-row player-export-row">
           <p class="small muted" id="playerMeta"></p>
-          <div class="split-btn" id="exportSplit" hidden>
-            <button type="button" class="btn tonal" id="dl" disabled><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></button>
-            <span class="split-end"><select id="exportFmt" aria-label="Export format">
-              <option value="wav">WAV</option>
-              <option value="mp3">MP3</option>
-              <option value="opus">Opus</option>
-              <option value="srt">SRT</option>
-              <option value="vtt">VTT</option>
-              <option value="json">JSON</option>
-            </select><span class="ms i-expand_more" aria-hidden="true"></span></span>
+          <div class="export-controls" id="exportControls">
+            <label class="export-bitrate" id="exportBitrateWrap" hidden>
+              <span class="sr-only">Export bitrate</span>
+              <span class="sel">
+                <select id="exportBitrate" class="select export-select" aria-label="Export bitrate">
+                  <option value="64000">64 kbps</option>
+                  <option value="128000" selected>128 kbps</option>
+                  <option value="192000">192 kbps</option>
+                  <option value="256000">256 kbps</option>
+                </select>
+                <span class="ms i-expand_more" aria-hidden="true"></span>
+              </span>
+            </label>
+            <label class="export-norm" id="exportNormalizeWrap" hidden title="Normalize peak volume to -1 dBFS">
+              <input type="checkbox" id="exportNormalize" aria-label="Normalize volume">
+              <span>Normalize</span>
+            </label>
+            <div class="split-btn" id="exportSplit" hidden>
+              <button type="button" class="btn tonal" id="dl" disabled><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></button>
+              <span class="split-end"><select id="exportFmt" aria-label="Export format">
+                <option value="wav">WAV</option>
+                <option value="mp3">MP3</option>
+                <option value="opus">Opus</option>
+                <option value="srt">SRT</option>
+                <option value="vtt">VTT</option>
+                <option value="json">JSON</option>
+              </select><span class="ms i-expand_more" aria-hidden="true"></span></span>
+            </div>
           </div>
         </div>
         <details class="transcript" id="transcript" open hidden>
@@ -122,6 +143,11 @@
           <span class="small" id="devaPreviewLabel">Devanagari preview</span>
           <p id="devaPreviewText" lang="ne"></p>
         </div>
+      </div>
+      <div class="kbd-hint small muted" id="studioKbdHint">
+        <span><kbd>Space</kbd> Play or pause</span>
+        <span><kbd>←</kbd> <kbd>→</kbd> Skip 5s</span>
+        <span><kbd>?</kbd> Shortcuts</span>
       </div>
     </div>
     <aside class="pane settings">
@@ -241,6 +267,22 @@
               <span class="ms i-expand_more" aria-hidden="true"></span>
             </span>
           </label>
+          <label class="history-bitrate" id="historyExportBitrateWrap" hidden>
+            <span class="sr-only">History export bitrate</span>
+            <span class="sel">
+              <select id="historyExportBitrate" class="select history-select" aria-label="History export bitrate">
+                <option value="64000">64 kbps</option>
+                <option value="128000" selected>128 kbps</option>
+                <option value="192000">192 kbps</option>
+                <option value="256000">256 kbps</option>
+              </select>
+              <span class="ms i-expand_more" aria-hidden="true"></span>
+            </span>
+          </label>
+          <label class="history-norm" id="historyExportNormalizeWrap" title="Normalize peak volume to -1 dBFS">
+            <input type="checkbox" id="historyExportNormalize" aria-label="Normalize history export volume">
+            <span>Normalize</span>
+          </label>
           <button type="button" class="btn xs tonal" id="downloadHistoryZip" disabled><span class="ms i-download" aria-hidden="true"></span><span id="downloadHistoryZipLbl">Download ZIP</span></button>
         </div>
         <div id="historyList" class="joined"></div>
@@ -257,6 +299,23 @@
       <div id="dictStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
       <div id="historyStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     </aside>
+  </div>
+  <div class="shortcut-backdrop" id="shortcutHelp" role="dialog" aria-modal="true" aria-labelledby="shortcutHelpTitle" hidden>
+    <div class="shortcut-dialog">
+      <div class="shortcut-head">
+        <h2 id="shortcutHelpTitle">Keyboard shortcuts</h2>
+        <button type="button" class="icon-btn xs" id="shortcutHelpClose" aria-label="Close keyboard shortcuts"><span class="ms i-close" aria-hidden="true"></span></button>
+      </div>
+      <dl class="shortcut-list">
+        <div class="shortcut-row"><dt><kbd>Space</kbd></dt><dd>Play or pause audio</dd></div>
+        <div class="shortcut-row"><dt><kbd>←</kbd></dt><dd>Skip back 5 seconds</dd></div>
+        <div class="shortcut-row"><dt><kbd>→</kbd></dt><dd>Skip forward 5 seconds</dd></div>
+        <div class="shortcut-row"><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd></dt><dd>Speak (or speak selection)</dd></div>
+        <div class="shortcut-row"><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd></dt><dd>Speak full text</dd></div>
+        <div class="shortcut-row"><dt><kbd>?</kbd></dt><dd>Toggle keyboard shortcuts</dd></div>
+        <div class="shortcut-row"><dt><kbd>Esc</kbd></dt><dd>Close shortcuts or open menus</dd></div>
+      </dl>
+    </div>
   </div>
 </section>
 

@@ -650,3 +650,384 @@ const source = name => readFileSync(new URL('../docs/' + name, import.meta.url),
 
   console.log('PASS: Studio export button markup, CSS cursor rules, generation-guarded state machine, URL revocation, and partial-cancel transitions');
 }
+
+// 4. PCM16 peak normalization (-1 dBFS), worker bitrate/normalize forwarding, and SDK WAV normalization
+{
+  const capturedMp3Calls = [];
+  const encPosted = [];
+  const encEnv = vm.createContext({
+    console, Uint8Array, Int16Array, Float32Array, Uint32Array, DataView, ArrayBuffer, TextEncoder, Math, Number, String, Error, isFinite,
+    postMessage(msg) { encPosted.push(msg); },
+    importScripts() {
+      encEnv.lamejs = {
+        Mp3Encoder: class {
+          constructor(ch, sr, kbps) {
+            this.ch = ch; this.sr = sr; this.kbps = kbps;
+            this.maxSample = 0;
+            capturedMp3Calls.push(this);
+          }
+          encodeBuffer(samples) {
+            for (let i = 0; i < samples.length; i++) {
+              const a = Math.abs(samples[i]);
+              if (a > this.maxSample) this.maxSample = a;
+            }
+            return new Uint8Array([0xff, 0xfb, 0x90, 0x00]);
+          }
+          flush() { return new Uint8Array([0xff, 0xfb, 0x90, 0x00]); }
+        }
+      };
+    }
+  });
+  encEnv.self = encEnv;
+  vm.runInContext(source('audio-encoder-worker.js'), encEnv, { filename: 'audio-encoder-worker.js' });
+
+  const { normalizePcm16 } = encEnv.SakhiyaAudioEncoder;
+  assert.equal(typeof normalizePcm16, 'function', 'audio-encoder-worker.js must expose normalizePcm16');
+
+  const expectedPeak = Math.round(32767 * Math.pow(10, -1 / 20)); // ~29204 (-1 dBFS)
+
+  // Quiet signal scales up to -1 dBFS without mutating input
+  const quiet = Int16Array.of(0, 3276, -1638, 819);
+  const quietSnap = Array.from(quiet);
+  const normQuiet = normalizePcm16(quiet);
+  assert.deepEqual(Array.from(quiet), quietSnap, 'normalizePcm16 must not mutate input buffer');
+  assert.ok(Math.abs(Math.max(...Array.from(normQuiet, Math.abs)) - expectedPeak) <= 1, 'Quiet buffer must peak at -1 dBFS');
+  assert.equal(Math.sign(normQuiet[2]), -1, 'Normalization must preserve sample polarity');
+
+  // Loud signal (0 dBFS) scales down to -1 dBFS
+  const loud = Int16Array.of(32767, -32768, 16384);
+  const normLoud = normalizePcm16(loud);
+  assert.ok(Math.abs(Math.max(...Array.from(normLoud, Math.abs)) - expectedPeak) <= 1, 'Full-scale buffer must scale down to -1 dBFS');
+
+  // Silent and near-zero buffers skip gain scaling (no divide-by-zero or noise amplification)
+  const silence = new Int16Array(64);
+  assert.deepEqual(Array.from(normalizePcm16(silence)), Array.from(silence), 'Silence must remain silent');
+  const noiseFloor = Int16Array.of(0, 5, -10, 12, -3);
+  assert.deepEqual(Array.from(normalizePcm16(noiseFloor)), Array.from(noiseFloor), 'Near-zero buffer must not amplify noise floor');
+  assert.equal(normalizePcm16(new Int16Array(0)).length, 0, 'Empty buffer must return empty Int16Array');
+
+  // Worker forwards bitrate & normalize to encodeMp3
+  const quietPcm = new Int16Array(1200);
+  quietPcm[100] = 3000;
+  await encEnv.onmessage({ data: { id: 1, type: 'encode', format: 'mp3', pcm16: quietPcm, sampleRate: 24000, bitrate: 256000, normalize: false } });
+  await encEnv.onmessage({ data: { id: 2, type: 'encode', format: 'mp3', pcm16: quietPcm, sampleRate: 24000, bitrate: 192000, normalize: true } });
+  assert.equal(capturedMp3Calls.length, 2);
+  assert.equal(capturedMp3Calls[0].kbps, 256);
+  assert.equal(capturedMp3Calls[0].maxSample, 3000, 'Unnormalized MP3 must preserve original peak');
+  assert.equal(capturedMp3Calls[1].kbps, 192);
+  assert.ok(Math.abs(capturedMp3Calls[1].maxSample - expectedPeak) <= 1, 'Normalized MP3 must peak at -1 dBFS');
+
+  // SDK Sakhiya.encodeAudio WAV normalization and WAV fallback normalization
+  const sdkEnv = vm.createContext({
+    URL, Blob, Int16Array, Float32Array, Uint8Array, ArrayBuffer, DataView, performance, console, document: {}, location: new URL('https://example.org/'), setTimeout: queueMicrotask
+  });
+  sdkEnv.window = sdkEnv;
+  vm.runInContext(source('sakhiya.js'), sdkEnv, { filename: 'sakhiya.js' });
+
+  const readWavPeak = async blob => {
+    const buf = await blob.arrayBuffer();
+    const dv = new DataView(buf);
+    let peak = 0;
+    for (let off = 44; off < dv.byteLength; off += 2) {
+      const a = Math.abs(dv.getInt16(off, true));
+      if (a > peak) peak = a;
+    }
+    return peak;
+  };
+  const rawWav = await sdkEnv.Sakhiya.encodeAudio(quietPcm, 24000, 'wav', { normalize: false });
+  const normWav = await sdkEnv.Sakhiya.encodeAudio(quietPcm, 24000, 'wav', { normalize: true });
+  const fallbackNormWav = await sdkEnv.Sakhiya.encodeAudio(quietPcm, 24000, 'opus', { normalize: true });
+  assert.equal(await readWavPeak(rawWav.blob), 3000);
+  assert.ok(Math.abs((await readWavPeak(normWav.blob)) - expectedPeak) <= 1, 'Normalized WAV must peak at -1 dBFS');
+  assert.equal(fallbackNormWav.fallback, true);
+  assert.ok(Math.abs((await readWavPeak(fallbackNormWav.blob)) - expectedPeak) <= 1, 'Normalized WAV fallback must peak at -1 dBFS');
+
+  console.log('PASS: PCM16 peak normalization (-1 dBFS), silence safety, worker bitrate/normalize forwarding, and SDK WAV normalization');
+}
+
+// 5. Studio bitrate & normalization controls, composite cache isolation, and localStorage persistence
+{
+  const makeStudioHarness = ({ initialStorage = {}, throwStorage = false } = {}) => {
+    const storageMap = new Map(Object.entries(initialStorage));
+    const mockStorage = {
+      getItem(k) {
+        if (throwStorage) throw new Error('Storage blocked');
+        return storageMap.has(k) ? storageMap.get(k) : null;
+      },
+      setItem(k, v) {
+        if (throwStorage) throw new Error('Storage blocked');
+        storageMap.set(k, String(v));
+      }
+    };
+    const makeClassList = () => {
+      const set = new Set();
+      return {
+        add(...xs) { for (const x of xs) set.add(x); },
+        remove(...xs) { for (const x of xs) set.delete(x); },
+        toggle(x, f) { const on = f === undefined ? !set.has(x) : Boolean(f); if (on) set.add(x); else set.delete(x); return on; },
+        contains(x) { return set.has(x); }
+      };
+    };
+    const makeEl = (tag = 'div', id = '') => {
+      const attrs = new Map();
+      const listeners = new Map();
+      const node = {
+        tagName: tag.toUpperCase(),
+        id,
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: '',
+        textContent: '',
+        title: '',
+        className: '',
+        dataset: {},
+        classList: makeClassList(),
+        children: [],
+        get options() { return node.children; },
+        set innerHTML(v) { if (v === '') node.children = []; },
+        get innerHTML() { return ''; },
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        removeAttribute(k) { attrs.delete(k); },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatchEvent(ev) {
+          const type = typeof ev === 'string' ? ev : ev.type;
+          for (const fn of listeners.get(type) || []) fn(ev);
+          if (type === 'change' && typeof node.onchange === 'function') node.onchange(ev);
+          if (type === 'click' && typeof node.onclick === 'function') node.onclick(ev);
+        },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        closest() { return null; },
+        append(...xs) { node.children.push(...xs); },
+        appendChild(x) { node.children.push(x); return x; },
+        remove() {},
+        click() {}
+      };
+      return node;
+    };
+
+    const els = new Map();
+    const reg = (sel, tag = 'div', id = '') => { const n = makeEl(tag, id); els.set(sel, n); return n; };
+    const goBtn = reg('#go', 'button', 'go');
+    reg('#go .ms', 'span');
+    const dlBtn = reg('#dl', 'button', 'dl');
+    const dlLbl = reg('#dlLbl', 'span', 'dlLbl');
+    const exportSplit = reg('#exportSplit', 'div', 'exportSplit');
+    exportSplit.hidden = true;
+    const exportFmt = reg('#exportFmt', 'select', 'exportFmt');
+    exportFmt.value = 'wav';
+    const exportBitrateWrap = reg('#exportBitrateWrap', 'label', 'exportBitrateWrap');
+    exportBitrateWrap.hidden = true;
+    const exportBitrate = reg('#exportBitrate', 'select', 'exportBitrate');
+    const exportNormalizeWrap = reg('#exportNormalizeWrap', 'label', 'exportNormalizeWrap');
+    exportNormalizeWrap.hidden = true;
+    const exportNormalize = reg('#exportNormalize', 'input', 'exportNormalize');
+    const historyToolbar = reg('#historyToolbar', 'div', 'historyToolbar');
+    const historyExportFmt = reg('#historyExportFmt', 'select', 'historyExportFmt');
+    historyExportFmt.value = 'wav';
+    const historyExportBitrateWrap = reg('#historyExportBitrateWrap', 'label', 'historyExportBitrateWrap');
+    historyExportBitrateWrap.hidden = true;
+    const historyExportBitrate = reg('#historyExportBitrate', 'select', 'historyExportBitrate');
+    const historyExportNormalizeWrap = reg('#historyExportNormalizeWrap', 'label', 'historyExportNormalizeWrap');
+    const historyExportNormalize = reg('#historyExportNormalize', 'input', 'historyExportNormalize');
+    const textEl = reg('#text', 'textarea', 'text');
+    textEl.value = 'नमस्ते।';
+    reg('#msg', 'p', 'msg');
+    reg('#tiers', 'div', 'tiers');
+    reg('#player', 'div', 'player');
+    const toggleBtn = reg('#playerToggle', 'button', 'playerToggle');
+    toggleBtn.querySelector = () => makeEl('span');
+    reg('#playerReplay', 'button', 'playerReplay');
+    reg('#playerWave', 'm3-wave', 'playerWave');
+    reg('#playerScrub', 'input', 'playerScrub');
+    reg('#playerTime', 'span', 'playerTime');
+    reg('#playerMeta', 'p', 'playerMeta');
+
+    const downloads = [];
+    const liveUrls = new Set();
+    const revokedUrls = [];
+    let urlSeq = 0;
+    const MockURL = {
+      createObjectURL() { const u = `blob:prefs/${++urlSeq}`; liveUrls.add(u); return u; },
+      revokeObjectURL(u) { revokedUrls.push(u); liveUrls.delete(u); }
+    };
+
+    const exportCalls = [];
+    let wavBlobCalls = 0;
+    let nextPb = null;
+    const makePb = () => {
+      const handlers = new Map();
+      const pb = {
+        playing: false, paused: false, currentTime: 0, duration: 1, bufferedDuration: 1, estimatedDuration: 1,
+        bufferedChunks: 1, totalChunks: 1, bufferingComplete: true, synthesizing: false, currentChunkIndex: 0,
+        on(name, fn) { if (!handlers.has(name)) handlers.set(name, []); handlers.get(name).push(fn); return pb; },
+        emit(name, payload) { for (const fn of handlers.get(name) || []) fn(payload); },
+        stop() {}, cancel() {}, pause() {}, resume() {}, seek() {}, replay() {},
+        wavBlob() { wavBlobCalls++; return new Blob(['raw-wav'], { type: 'audio/wav' }); },
+        exportAudio(fmt, opts) {
+          exportCalls.push({ fmt, opts: Object.assign({}, opts) });
+          return Promise.resolve({
+            blob: new Blob([`${fmt}-${opts?.bitrate || 0}-${opts?.normalize ? 1 : 0}`]),
+            format: fmt,
+            ext: fmt,
+            fallback: false
+          });
+        }
+      };
+      return pb;
+    };
+
+    const studioEnv = vm.createContext({
+      console, Map, Set, Date, Math, Number, String, Array, Boolean, JSON, Promise, Blob,
+      URL: MockURL,
+      localStorage: mockStorage,
+      Event: class { constructor(type) { this.type = type; } },
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => {},
+      document: {
+        createElement(tag) {
+          const n = makeEl(tag);
+          n.click = () => downloads.push({ href: n.href, download: n.download });
+          return n;
+        },
+        body: { appendChild() {} }
+      },
+      window: null,
+      $: sel => els.get(sel) || null,
+      el: (tag, cls, txt) => { const n = makeEl(tag); n.className = cls || ''; n.textContent = txt || ''; return n; },
+      TIERS: [{ id: 'sakhiya-laya', label: 'Sakhiya Laya', lang: 'ne', int8_bytes: 1000 }],
+      st: { tier: 'sakhiya-laya' },
+      playback: null,
+      renderTiers: () => {},
+      tier: () => studioEnv.TIERS[0],
+      sliderValues: () => ({ speed: 1 }),
+      setBusy: () => {},
+      stopPlayback: () => {},
+      speak: async () => { studioEnv.playback = nextPb; },
+      Sakhiya: {
+        models: { 'sakhiya-laya': { label: 'Sakhiya Laya', bytes: 1000 } },
+        supportedExportFormats: () => ({ wav: true, mp3: true, opus: true })
+      },
+      SakhiyaHistory: null,
+      fmtBytes: b => `${b} B`,
+      makeWavFilename: (m, ts) => `sakhiya-${m}-${ts}.wav`
+    });
+    studioEnv.window = studioEnv;
+    studioEnv.addEventListener = () => {};
+    vm.runInContext(source('studio.js'), studioEnv, { filename: 'studio.js' });
+
+    return {
+      storageMap, goBtn, dlBtn, exportFmt, exportBitrate, exportBitrateWrap, exportNormalize, exportNormalizeWrap,
+      historyExportFmt, historyExportBitrate, historyExportBitrateWrap, historyExportNormalize, historyExportNormalizeWrap,
+      downloads, liveUrls, revokedUrls, exportCalls,
+      getWavBlobCalls: () => wavBlobCalls,
+      startTake: async () => { nextPb = makePb(); await goBtn.onclick(); return nextPb; }
+    };
+  };
+
+  // Visibility, codec tier switching, option forwarding, composite cache isolation, and localStorage persistence
+  const h = makeStudioHarness();
+  await h.startTake();
+  assert.equal(h.exportBitrateWrap.hidden, true, 'Bitrate selector must be hidden for WAV');
+  assert.equal(h.exportNormalizeWrap.hidden, false, 'Normalize toggle must be visible for WAV');
+
+  // Switch to MP3 -> shows MP3 tiers (64, 128, 192, 256) with default 128000, synced to History
+  h.exportFmt.value = 'mp3';
+  h.exportFmt.dispatchEvent({ type: 'change' });
+  assert.equal(h.exportBitrateWrap.hidden, false);
+  assert.equal(h.historyExportBitrateWrap.hidden, false);
+  assert.deepEqual(h.exportBitrate.options.map(o => o.value), ['64000', '128000', '192000', '256000']);
+  assert.equal(h.exportBitrate.value, '128000');
+  assert.equal(h.historyExportBitrate.value, '128000');
+
+  // Download MP3 @ 128k unnormalized, then change bitrate to 256k, then enable normalize -> 3 distinct encodes
+  await h.dlBtn.onclick();
+  assert.equal(h.exportCalls.length, 1);
+  assert.deepEqual(h.exportCalls[0], { fmt: 'mp3', opts: { bitrate: 128000, normalize: false } });
+
+  h.exportBitrate.value = '256000';
+  h.exportBitrate.dispatchEvent({ type: 'change' });
+  assert.equal(h.historyExportBitrate.value, '256000', 'Bitrate change must sync to History');
+  await h.dlBtn.onclick();
+  assert.equal(h.exportCalls.length, 2);
+  assert.deepEqual(h.exportCalls[1], { fmt: 'mp3', opts: { bitrate: 256000, normalize: false } });
+
+  h.exportNormalize.checked = true;
+  h.exportNormalize.dispatchEvent({ type: 'change' });
+  assert.equal(h.historyExportNormalize.checked, true, 'Normalize change must sync to History');
+  await h.dlBtn.onclick();
+  assert.equal(h.exportCalls.length, 3);
+  assert.deepEqual(h.exportCalls[2], { fmt: 'mp3', opts: { bitrate: 256000, normalize: true } });
+
+  // Re-clicking with same settings hits composite cache (no extra exportAudio call)
+  await h.dlBtn.onclick();
+  assert.equal(h.exportCalls.length, 3, 'Repeat export with identical settings must reuse cached blob URL');
+
+  // Switch to Opus -> shows Opus tiers (32, 64, 96, 128) with default 64000
+  h.exportFmt.value = 'opus';
+  h.exportFmt.dispatchEvent({ type: 'change' });
+  assert.deepEqual(h.exportBitrate.options.map(o => o.value), ['32000', '64000', '96000', '128000']);
+  assert.equal(h.exportBitrate.value, '64000');
+
+  // Normalized WAV bypasses raw wavBlob() and calls pb.exportAudio('wav', { normalize: true })
+  h.exportFmt.value = 'wav';
+  h.exportFmt.dispatchEvent({ type: 'change' });
+  assert.equal(h.exportBitrateWrap.hidden, true);
+  assert.equal(h.exportNormalizeWrap.hidden, false);
+  const wavCallsBefore = h.getWavBlobCalls();
+  await h.dlBtn.onclick();
+  assert.equal(h.getWavBlobCalls(), wavCallsBefore, 'Normalized WAV must not use raw wavBlob() shortcut');
+  assert.deepEqual(h.exportCalls[3], { fmt: 'wav', opts: { normalize: true } });
+
+  // Caption formats hide both bitrate and normalize controls
+  for (const cap of ['srt', 'vtt', 'json']) {
+    h.exportFmt.value = cap;
+    h.exportFmt.dispatchEvent({ type: 'change' });
+    assert.equal(h.exportBitrateWrap.hidden, true, `Bitrate must be hidden for ${cap}`);
+    assert.equal(h.exportNormalizeWrap.hidden, true, `Normalize must be hidden for ${cap}`);
+  }
+
+  // Starting a new take revokes all previously cached composite export URLs
+  const liveBeforeNewTake = h.liveUrls.size;
+  assert.ok(liveBeforeNewTake >= 4, 'Expected at least 4 distinct cached composite export URLs');
+  await h.startTake();
+  assert.ok(h.revokedUrls.length >= liveBeforeNewTake, 'Starting a new take must revoke all stale composite URLs');
+
+  // Persistence restore + clamping invalid saved bitrates + private browsing / corrupt JSON resilience
+  const savedRaw = h.storageMap.get('sakhiya-export-prefs-v1');
+  assert.ok(savedRaw, 'Export preferences must persist to localStorage under sakhiya-export-prefs-v1');
+  const hRestored = makeStudioHarness({
+    initialStorage: {
+      'sakhiya-export-prefs-v1': JSON.stringify({
+        format: 'mp3',
+        audioFormat: 'mp3',
+        bitrates: { mp3: 999999, opus: 1000 },
+        normalize: true
+      })
+    }
+  });
+  await hRestored.startTake();
+  assert.equal(hRestored.exportFmt.value, 'mp3');
+  assert.equal(hRestored.exportBitrate.value, '256000', 'Out-of-range MP3 bitrate must clamp to 256000');
+  assert.equal(hRestored.exportNormalize.checked, true);
+  hRestored.exportFmt.value = 'opus';
+  hRestored.exportFmt.dispatchEvent({ type: 'change' });
+  assert.equal(hRestored.exportBitrate.value, '32000', 'Out-of-range Opus bitrate must clamp to 32000');
+
+  // Corrupt JSON and throwing localStorage must fall back safely without throwing
+  const hCorrupt = makeStudioHarness({ initialStorage: { 'sakhiya-export-prefs-v1': '{not-json' } });
+  await hCorrupt.startTake();
+  assert.equal(hCorrupt.exportNormalize.checked, false);
+  const hPrivate = makeStudioHarness({ throwStorage: true });
+  await hPrivate.startTake();
+  hPrivate.exportFmt.value = 'mp3';
+  hPrivate.exportFmt.dispatchEvent({ type: 'change' });
+  assert.equal(hPrivate.exportBitrate.value, '128000');
+
+  console.log('PASS: Studio bitrate & normalization UI, composite cache isolation, URL revocation, and localStorage persistence');
+}

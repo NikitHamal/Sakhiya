@@ -1160,18 +1160,37 @@ class SakhiyaWeb {
     } else {
       const clauseRe = isBi ? /[A-Za-z0-9\u0900-\u097F]/ : /[\u0900-\u097F]/;
       for (const sc of sentChunks) {
-        const parts = isBi
-          ? (evalClean ? [sc.text] : sc.text.split(/(?<![0-9०-९])\s*,\s*|\s*,\s*(?![0-9०-९])/).map(s => s.trim()).filter(s => clauseRe.test(s)))
-          : sc.text.split(/\s*,\s*/).filter(s => clauseRe.test(s));
-        if (parts.length <= 1) {
+        const ws = sc.text.trim().split(/\s+/).filter(Boolean);
+        if (ws.length <= 28) {
           chunks.push(sc);
         } else {
-          for (let pi = 0; pi < parts.length; pi++) {
+          let cur = [];
+          const rawSub = [];
+          for (let wi = 0; wi < ws.length; wi++) {
+            const w = ws[wi];
+            cur.push(w);
+            const isNumericComma = /[0-9०-९],$/.test(w) && /^[0-9०-९]/.test(ws[wi + 1] || "");
+            if (cur.length >= 14 && /[,;]$/.test(w) && !isNumericComma && ws.length - wi - 1 >= 6) {
+              rawSub.push(cur.join(" "));
+              cur = [];
+            }
+          }
+          if (cur.length) rawSub.push(cur.join(" "));
+          const sub = rawSub.map(s => s.trim()).filter(s => clauseRe.test(s));
+          if (sub.length === 1) {
             chunks.push({
-              text: parts[pi],
-              gapMs: pi < parts.length - 1 ? 75 : sc.gapMs,
+              text: sub[0],
+              gapMs: sc.gapMs,
               rateMult: sc.rateMult,
             });
+          } else if (sub.length > 1) {
+            for (let pi = 0; pi < sub.length; pi++) {
+              chunks.push({
+                text: sub[pi],
+                gapMs: pi < sub.length - 1 ? 75 : sc.gapMs,
+                rateMult: sc.rateMult,
+              });
+            }
           }
         }
       }

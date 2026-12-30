@@ -111,9 +111,10 @@ Streams speech. Besides the [speech options](#speech-options) it takes `destinat
 - `wavBlob()`: return an uncompressed WAV `Blob` for the buffered audio.
 - `exportAudio(format, options)`: encode buffered audio locally as `"wav"`, `"mp3"`, or `"opus"` (with automatic WAV fallback).
 - `exportCaptions(format)`: format buffered sentence timings locally as `"srt"`, `"vtt"`, or `"json"`, returning `{ blob, text, format, mimeType, ext }` (also available standalone as `Sakhiya.formatCaptions(segments, format)`).
+- `regenerateChunk(index, overrides)`: re-synthesise a single buffered chunk in place with optional `{ text, model, ...speechOptions }` overrides, splice its PCM16 audio into the take, recalculate downstream timestamps, reschedule active playback if needed, emit `chunkUpdated` and `state`, and resolve to the updated `PlaybackSegment`.
 - `segments`: read-only array of defensive copies of `{ index, text, norm, startTime, endTime, duration, speechDuration, pause }` for all rendered chunks.
 - `done`: a promise that resolves on completion or stop and rejects on synthesis failure.
-- `on(event, fn)`: events `start` (`{ latencyMs }`), `chunk` (`{ index, total, text, norm, buffer, pcm16, sampleRate, startTime, endTime, chunkDuration, speechDuration, pause, duration, bufferedDuration, estimatedDuration, bufferingComplete }`), `state` (`{ state, currentTime, duration, bufferedDuration, estimatedDuration, bufferedChunks, totalChunks, bufferingComplete, synthesizing, currentChunkIndex }`), `end` (`{ stopped }`) and `error`.
+- `on(event, fn)`: events `start` (`{ latencyMs }`), `chunk` (`{ index, total, text, norm, buffer, pcm16, sampleRate, startTime, endTime, chunkDuration, speechDuration, pause, duration, bufferedDuration, estimatedDuration, bufferingComplete }`), `chunkUpdated` (same fields as `chunk` plus `segment` after `regenerateChunk()`), `state` (`{ state, currentTime, duration, bufferedDuration, estimatedDuration, bufferedChunks, totalChunks, bufferingComplete, synthesizing, currentChunkIndex }`), `end` (`{ stopped }`) and `error`.
 - `playing`: `true` once audio has started and while actively playing.
 - `paused`: `true` while playback is paused.
 - `currentTime`: current playback position in seconds.
