@@ -1020,9 +1020,11 @@
     const group = ++this._group, chunks = unknown.length ? [] : chunkText(raw), total = chunks.length;
     const lookahead = o.lookahead === Infinity ? Infinity
       : (Number.isFinite(o.lookahead) ? Math.max(2, Math.floor(o.lookahead)) : DEFAULT_LOOKAHEAD);
-    const totalChars = chunks.reduce((sum, c) => sum + c.text.length, 0);
+    let totalChars = chunks.reduce((sum, c) => sum + c.text.length, 0);
     const nodes = new Set(), listeners = new Map(), rendered = [], t0 = performance.now();
     const loudnessState = isTagged ? { targetRms: null } : null;
+    const regeneratingIndices = new Set();
+    let regenQueue = Promise.resolve();
     let synthIndex = 0, playIndex = 0, next = 0, bufferedDuration = 0, bufferedChars = 0;
     let totalSamples = 0, sampleRate = this.sampleRate || SR_DEFAULT, rateLocked = false;
     let rendering = false, settled = false, started = false, cancelled = false, synthDone = total === 0 && !unknown.length;
@@ -1212,7 +1214,7 @@
       sampleRate
     });
     const getWavBlob = () => wavFromParts(rendered.map(e => e.pcm16), totalSamples, sampleRate);
-    const getSegments = () => rendered.map(e => {
+    const makeSegmentCopy = e => {
       const seg = {
         index: e.index,
         text: e.text,
@@ -1226,7 +1228,163 @@
       if (e.model) seg.model = e.model;
       if (e.speaker) seg.speaker = e.speaker;
       return seg;
-    });
+    };
+    const getSegments = () => rendered.map(makeSegmentCopy);
+    const regenerateChunk = (index, overrides) => {
+      if (voice._disposed) return Promise.reject(new Error('Voice disposed'));
+      if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= total) {
+        return Promise.reject(new RangeError('Chunk index out of range: ' + index));
+      }
+      const initialPos = rendered.findIndex(e => e.index === index);
+      if (initialPos < 0) {
+        return Promise.reject(new Error('Chunk ' + index + ' is not buffered yet'));
+      }
+      if (regeneratingIndices.has(index)) {
+        return Promise.reject(new Error('Chunk ' + index + ' is already regenerating'));
+      }
+      const ov = overrides && typeof overrides === 'object' ? Object.assign({}, overrides) : {};
+      const origChunk = chunks[index];
+      const nextText = ov.text !== undefined ? String(ov.text) : origChunk.text;
+      const hasBreak = typeof origChunk.breakAfter === 'number' && Number.isFinite(origChunk.breakAfter) && origChunk.breakAfter > 0;
+      if (ov.text !== undefined && !nextText.trim() && !hasBreak) {
+        return Promise.reject(new Error('Replacement text cannot be empty'));
+      }
+      let nextModel = origChunk.model;
+      if (ov.model !== undefined && ov.model !== null && ov.model !== '') {
+        const canon = canonicalModelId(String(ov.model));
+        if (!MODELS[canon] && String(ov.model) !== voice.model) {
+          return Promise.reject(new Error('Unknown model: ' + ov.model));
+        }
+        nextModel = canon || String(ov.model);
+      }
+      regeneratingIndices.add(index);
+      const run = async () => {
+        try {
+          if (voice._disposed) throw new Error('Voice disposed');
+          const curPos = rendered.findIndex(e => e.index === index);
+          if (curPos < 0) throw new Error('Chunk ' + index + ' is not buffered yet');
+          const mergedO = Object.assign({}, o);
+          for (const key of Object.keys(ov)) {
+            if (key === 'text' || key === 'model') continue;
+            mergedO[key] = ov[key];
+          }
+          const regenSpeech = speechOptions(voice, mergedO).speech;
+          const tempChunk = Object.assign({}, chunks[index], { text: nextText });
+          if (nextModel) tempChunk.model = nextModel;
+          const tempChunks = chunks.slice();
+          tempChunks[index] = tempChunk;
+          const chunkIsTagged = isTagged || !!nextModel;
+          const renderedChunk = await renderChunk(voice, tempChunks, index, mergedO, regenSpeech, -1, chunkIsTagged);
+          if (voice._disposed) throw new Error('Voice disposed');
+          let { samples, sr, gap } = renderedChunk;
+          const { norm, model } = renderedChunk;
+          if (!rateLocked) {
+            sampleRate = sr || sampleRate;
+            rateLocked = true;
+          } else if (sr && sr !== sampleRate) {
+            samples = resampleFloat32(samples, sr, sampleRate);
+            gap = Math.round(gap * (sampleRate / sr));
+            sr = sampleRate;
+          } else {
+            sr = sampleRate;
+          }
+          const pos = rendered.findIndex(e => e.index === index);
+          if (pos < 0) throw new Error('Chunk ' + index + ' is no longer buffered');
+          const oldEntry = rendered[pos];
+          const oldStartTime = oldEntry.startTime;
+          const oldDuration = oldEntry.duration;
+          const oldEndTime = oldStartTime + oldDuration;
+          const curTimeBefore = getCurrentTime();
+          const pcm16 = floatToPcm16(samples, gap);
+          const speechDuration = samples.length / sr;
+          const pause = (gap > 0 ? gap : 0) / sr;
+          const chunkDuration = pcm16.length / sr;
+          const speaker = (chunkIsTagged && model) ? speakerLabelFor(model) : undefined;
+          const newEntry = {
+            index,
+            pcm16,
+            sampleRate: sr,
+            buffer: null,
+            startTime: oldStartTime,
+            endTime: oldStartTime + speechDuration,
+            duration: chunkDuration,
+            speechDuration,
+            pause,
+            text: nextText,
+            norm
+          };
+          if (chunkIsTagged && model) {
+            newEntry.model = model;
+            newEntry.speaker = speaker;
+          }
+          const charDelta = nextText.length - (chunks[index].text ? chunks[index].text.length : 0);
+          chunks[index] = tempChunk;
+          bufferedChars = Math.max(0, bufferedChars + charDelta);
+          totalChars = Math.max(0, totalChars + charDelta);
+          rendered[pos] = newEntry;
+          let t = pos > 0 ? rendered[pos - 1].startTime + rendered[pos - 1].duration : 0;
+          for (let k = pos; k < rendered.length; k++) {
+            const e = rendered[k];
+            e.startTime = t;
+            e.endTime = t + e.speechDuration;
+            t += e.duration;
+          }
+          bufferedDuration = t;
+          totalSamples = rendered.reduce((sum, e) => sum + e.pcm16.length, 0);
+          const delta = chunkDuration - oldDuration;
+          if (state === 'playing') {
+            if (curTimeBefore >= oldStartTime || playIndex > pos) {
+              let targetSec;
+              if (curTimeBefore < oldStartTime) {
+                targetSec = curTimeBefore;
+              } else if (curTimeBefore < oldEndTime) {
+                targetSec = newEntry.startTime;
+              } else {
+                targetSec = Math.max(0, Math.min(bufferedDuration, curTimeBefore + delta));
+              }
+              scheduleFrom(targetSec);
+            }
+          } else {
+            if (playOffset >= oldEndTime) playOffset += delta;
+            playOffset = Math.max(0, Math.min(bufferedDuration, playOffset));
+          }
+          const updatedEvt = {
+            index,
+            total,
+            text: newEntry.text,
+            norm: newEntry.norm,
+            pcm16: newEntry.pcm16,
+            sampleRate: newEntry.sampleRate,
+            startTime: newEntry.startTime,
+            endTime: newEntry.endTime,
+            chunkDuration: newEntry.duration,
+            speechDuration: newEntry.speechDuration,
+            pause: newEntry.pause,
+            duration: bufferedDuration,
+            bufferedDuration,
+            estimatedDuration: getEstimatedDuration(),
+            bufferingComplete: synthDone,
+            segment: makeSegmentCopy(newEntry)
+          };
+          if (newEntry.model) {
+            updatedEvt.model = newEntry.model;
+            updatedEvt.speaker = newEntry.speaker;
+          }
+          Object.defineProperty(updatedEvt, 'buffer', {
+            enumerable: true,
+            get() { return ensureBuffer(newEntry); }
+          });
+          emit('chunkUpdated', updatedEvt);
+          emitState();
+          return makeSegmentCopy(newEntry);
+        } finally {
+          regeneratingIndices.delete(index);
+        }
+      };
+      const p = regenQueue.then(run, run);
+      regenQueue = p.catch(() => {});
+      return p;
+    };
     const exportCaptions = format => {
       const fmt = String(format || 'vtt').toLowerCase();
       const meta = CAPTION_FORMATS[fmt];
@@ -1311,6 +1469,7 @@
         return encodeAudio(data.pcm16, data.sampleRate, fmt, Object.assign({ base: voice.base }, exportOpts));
       },
       exportCaptions,
+      regenerateChunk,
       get segments() { return getSegments(); },
       get playing() { return started && state === 'playing'; },
       get paused() { return state === 'paused'; },

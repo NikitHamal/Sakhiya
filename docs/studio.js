@@ -48,6 +48,10 @@
   let transcriptRenderedCount = 0, transcriptSpokenCount = 0, transcriptActiveChunk = -1;
   let transcriptActiveBtn = null;
   const transcriptButtons = new Map();
+  const transcriptRows = new Map();
+  const transcriptRegenerating = new Set();
+  let transcriptEditingChunk = -1;
+  let transcriptDirty = false;
   let exportState = 'idle'; // 'idle' | 'buffering' | 'ready' | 'encoding' | 'cancelled_partial'
   let takeGen = 0;
   let encodingFmt = null;
@@ -356,10 +360,101 @@
     transcriptShowSpeakerBadge = false;
     transcriptActiveChunk = -1;
     transcriptActiveBtn = null;
+    transcriptEditingChunk = -1;
+    transcriptDirty = false;
     transcriptButtons.clear();
+    transcriptRows.clear();
+    transcriptRegenerating.clear();
     if (transcriptCount) transcriptCount.textContent = '';
     if (transcriptList) transcriptList.textContent = '';
     if (transcriptEl) transcriptEl.hidden = true;
+  };
+  const setRowRegenerating = (chunkIndex, busy) => {
+    if (busy) transcriptRegenerating.add(chunkIndex);
+    else transcriptRegenerating.delete(chunkIndex);
+    const row = transcriptRows.get(chunkIndex);
+    if (!row) return;
+    row.item.classList.toggle('is-regenerating', !!busy);
+    if (row.regenBtn) {
+      row.regenBtn.disabled = !!busy;
+      if (busy) row.regenBtn.setAttribute('aria-busy', 'true');
+      else row.regenBtn.removeAttribute('aria-busy');
+    }
+    if (row.editBtn) row.editBtn.disabled = !!busy;
+    if (row.editInput) row.editInput.disabled = !!busy;
+    if (row.editSaveBtn) row.editSaveBtn.disabled = !!busy;
+  };
+  const closeTranscriptEdit = (restoreFocus = false) => {
+    if (transcriptEditingChunk < 0) return;
+    const row = transcriptRows.get(transcriptEditingChunk);
+    transcriptEditingChunk = -1;
+    if (!row) return;
+    if (row.editForm) row.editForm.hidden = true;
+    row.item.classList.remove('is-editing');
+    if (row.editBtn) {
+      row.editBtn.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && typeof row.editBtn.focus === 'function') row.editBtn.focus();
+    }
+  };
+  const openTranscriptEdit = chunkIndex => {
+    if (transcriptRegenerating.has(chunkIndex)) return;
+    if (transcriptEditingChunk >= 0 && transcriptEditingChunk !== chunkIndex) {
+      closeTranscriptEdit(false);
+    }
+    const row = transcriptRows.get(chunkIndex);
+    if (!row || !row.editForm || !row.editInput) return;
+    transcriptEditingChunk = chunkIndex;
+    const currentText = (row.seg && typeof row.seg.text === 'string') ? row.seg.text.trim() : '';
+    row.editInput.value = currentText;
+    row.editInput.lang = resolveSegmentLang(currentText, row.seg && row.seg.model);
+    row.editForm.hidden = false;
+    row.item.classList.add('is-editing');
+    if (row.editBtn) row.editBtn.setAttribute('aria-expanded', 'true');
+    if (typeof row.editInput.focus === 'function') row.editInput.focus();
+  };
+  const regenerateTranscriptChunk = async (chunkIndex, textOverride) => {
+    const pb = activePb;
+    if (!pb || typeof pb.regenerateChunk !== 'function') return;
+    if (transcriptRegenerating.has(chunkIndex)) return;
+    const hasTextOverride = textOverride !== undefined;
+    const trimmedText = hasTextOverride ? String(textOverride).trim() : undefined;
+    if (hasTextOverride && !trimmedText) {
+      const msg = $('#msg');
+      if (msg) msg.textContent = 'Sentence text cannot be empty.';
+      return;
+    }
+    const gen = takeGen;
+    setRowRegenerating(chunkIndex, true);
+    syncVoicePronunciations();
+    const overrides = typeof sliderValues === 'function' ? Object.assign({}, sliderValues()) : {};
+    if (hasTextOverride) overrides.text = trimmedText;
+    try {
+      const updatedSeg = await pb.regenerateChunk(chunkIndex, overrides);
+      if (gen !== takeGen || activePb !== pb) return;
+      if (transcriptEditingChunk === chunkIndex) closeTranscriptEdit(false);
+      clearExportUrls();
+      transcriptDirty = true;
+      const msg = $('#msg');
+      if (msg) msg.textContent = '';
+      const targetStart = updatedSeg && typeof updatedSeg.startTime === 'number'
+        ? updatedSeg.startTime
+        : (transcriptRows.get(chunkIndex)?.seg?.startTime ?? null);
+      if (targetStart !== null) {
+        stopDictPreview();
+        stopPreviewPlayback();
+        stopHistoryPlayback();
+        pb.seek(targetStart);
+        if (!pb.playing && typeof pb.resume === 'function') pb.resume();
+      }
+      renderPlayer();
+    } catch (err) {
+      if (gen === takeGen && activePb === pb) {
+        const msg = $('#msg');
+        if (msg) msg.textContent = 'Regenerate failed: ' + ((err && err.message) || err);
+      }
+    } finally {
+      setRowRegenerating(chunkIndex, false);
+    }
   };
   const scrollTranscriptItemIntoView = btn => {
     if (!btn || !transcriptList || (transcriptEl && transcriptEl.open === false)) return;
@@ -392,12 +487,13 @@
     }
     let segs = null;
     if (hasBufferedCount) {
-      if (pb.bufferedChunks !== transcriptRenderedCount) {
+      if (pb.bufferedChunks !== transcriptRenderedCount || transcriptDirty) {
         segs = pb.segments;
       }
     } else {
       segs = pb.segments;
     }
+    transcriptDirty = false;
     if (segs !== null) {
       if (!Array.isArray(segs)) {
         resetTranscript();
@@ -415,6 +511,22 @@
         transcriptPb = pb;
       }
       transcriptShowSpeakerBadge = showSpeakerBadge;
+      for (let i = 0; i < Math.min(transcriptRenderedCount, segs.length); i++) {
+        const seg = segs[i];
+        if (!seg) continue;
+        const row = transcriptRows.get(seg.index);
+        if (!row) continue;
+        row.seg = seg;
+        row.btn.dataset.startTime = String(seg.startTime);
+        if (seg.model) row.btn.dataset.model = seg.model;
+        else delete row.btn.dataset.model;
+        row.btn.lang = resolveSegmentLang(seg.text, seg.model);
+        row.tsEl.textContent = fmtClock(seg.startTime);
+        row.textSpan.textContent = seg.text.trim();
+        if (row.spkEl) {
+          row.spkEl.textContent = seg.speaker || (Sakhiya.models && Sakhiya.models[seg.model] && Sakhiya.models[seg.model].label) || seg.model || '';
+        }
+      }
       if (segs.length > transcriptRenderedCount) {
         const frag = typeof document !== 'undefined' && typeof document.createDocumentFragment === 'function'
           ? document.createDocumentFragment()
@@ -435,22 +547,93 @@
           tsEl.textContent = fmtClock(seg.startTime);
           const textSpan = el('span', 'transcript-text');
           textSpan.textContent = seg.text.trim();
+          let spkEl = null;
           if (showSpeakerBadge && (seg.speaker || seg.model)) {
-            const spkEl = el('span', 'transcript-speaker');
+            spkEl = el('span', 'transcript-speaker');
             spkEl.textContent = seg.speaker || (Sakhiya.models && Sakhiya.models[seg.model] && Sakhiya.models[seg.model].label) || seg.model;
             btn.append(tsEl, spkEl, textSpan);
           } else {
             btn.append(tsEl, textSpan);
           }
+          const actions = el('div', 'transcript-actions');
+          const editBtn = el('button', 'icon-btn xs transcript-action transcript-edit-btn');
+          editBtn.type = 'button';
+          editBtn.dataset.action = 'edit';
+          editBtn.dataset.chunkIndex = String(seg.index);
+          editBtn.setAttribute('aria-label', 'Edit sentence');
+          editBtn.setAttribute('aria-expanded', 'false');
+          editBtn.title = 'Edit sentence';
+          const editIcon = el('span', 'ms i-edit');
+          editIcon.setAttribute('aria-hidden', 'true');
+          editBtn.appendChild(editIcon);
+
+          const regenBtn = el('button', 'icon-btn xs transcript-action transcript-regen-btn');
+          regenBtn.type = 'button';
+          regenBtn.dataset.action = 'regenerate';
+          regenBtn.dataset.chunkIndex = String(seg.index);
+          regenBtn.setAttribute('aria-label', 'Regenerate sentence');
+          regenBtn.title = 'Regenerate sentence';
+          const regenIcon = el('span', 'ms i-restart_alt');
+          regenIcon.setAttribute('aria-hidden', 'true');
+          regenBtn.appendChild(regenIcon);
+          actions.append(editBtn, regenBtn);
+
+          const editForm = el('div', 'transcript-edit-form');
+          editForm.hidden = true;
+          const editInput = el('input', 'transcript-edit-input');
+          editInput.type = 'text';
+          editInput.setAttribute('aria-label', 'Edit sentence text');
+          const editSaveBtn = el('button', 'btn xs filled transcript-edit-save', 'Regenerate');
+          editSaveBtn.type = 'button';
+          const editCancelBtn = el('button', 'btn xs quiet transcript-edit-cancel', 'Cancel');
+          editCancelBtn.type = 'button';
+          editForm.append(editInput, editSaveBtn, editCancelBtn);
+
+          const rowRecord = {
+            item,
+            btn,
+            tsEl,
+            spkEl,
+            textSpan,
+            editBtn,
+            regenBtn,
+            editForm,
+            editInput,
+            editSaveBtn,
+            editCancelBtn,
+            seg
+          };
           btn.onclick = () => {
             if (!activePb) return;
-            activePb.seek(seg.startTime);
+            activePb.seek(rowRecord.seg.startTime);
             renderPlayer();
           };
-          item.appendChild(btn);
+          editBtn.onclick = () => {
+            if (transcriptEditingChunk === seg.index) closeTranscriptEdit(true);
+            else openTranscriptEdit(seg.index);
+          };
+          regenBtn.onclick = () => regenerateTranscriptChunk(seg.index);
+          editSaveBtn.onclick = () => regenerateTranscriptChunk(seg.index, editInput.value);
+          editCancelBtn.onclick = () => {
+            closeTranscriptEdit(true);
+          };
+          editInput.onkeydown = e => {
+            if (!e) return;
+            if (e.key === 'Enter') {
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              regenerateTranscriptChunk(seg.index, editInput.value);
+            } else if (e.key === 'Escape') {
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              closeTranscriptEdit(true);
+            }
+          };
+
+          item.append(btn, actions, editForm);
           if (frag) frag.appendChild(item);
           else transcriptList.appendChild(item);
           transcriptButtons.set(seg.index, btn);
+          transcriptRows.set(seg.index, rowRecord);
+          if (transcriptRegenerating.has(seg.index)) setRowRegenerating(seg.index, true);
           addedSpoken++;
         }
         transcriptRenderedCount = segs.length;
@@ -2364,28 +2547,39 @@
       renderPlayer();
       startTick();
     });
+    const updateDevaPreview = (index, normVal) => {
+      if (!preview || !previewText) return;
+      if (normVal !== undefined && normVal !== null) {
+        norms[index] = String(normVal).trim();
+      }
+      const joined = norms.filter(Boolean).join(' ');
+      const normalizedJoined = joined.replace(/\s+/g, ' ').trim();
+      const hideUnchanged = normalizedJoined === rawInput;   // nothing was changed, so nothing to show
+      if (joined && !hideUnchanged) {
+        previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, joined) : (activeLang === 'en' ? 'en' : 'ne');
+        previewText.textContent = joined;
+        previewText.title = joined;
+        preview.hidden = false;
+      } else if (hideUnchanged) {
+        preview.hidden = true;
+      }
+    };
     pb.on('chunk', ({ index, total, norm, bufferingComplete }) => {
       if (gen !== takeGen || activePb !== pb) return;
-      if (norm && preview && previewText) {
-        norms[index] = String(norm).trim();
-        const joined = norms.filter(Boolean).join(' ');
-        const normalizedJoined = joined.replace(/\s+/g, ' ').trim();
-        const hideUnchanged = normalizedJoined === rawInput;   // nothing was changed, so nothing to show
-        if (joined && !hideUnchanged) {
-          previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, joined) : (activeLang === 'en' ? 'en' : 'ne');
-          previewText.textContent = joined;
-          previewText.title = joined;
-          preview.hidden = false;
-        } else if (hideUnchanged) {
-          preview.hidden = true;
-        }
-      }
+      if (norm) updateDevaPreview(index, norm);
       if (bufferingComplete || index + 1 === total) {
         onBufferingFinished();
       }
       if (player && player.hidden) player.hidden = false;
       const msg = $('#msg');
       if (msg) msg.textContent = '';
+      renderPlayer();
+    });
+    pb.on('chunkUpdated', ({ index, norm, text }) => {
+      if (gen !== takeGen || activePb !== pb) return;
+      clearExportUrls();
+      updateDevaPreview(index, norm || text || '');
+      transcriptDirty = true;
       renderPlayer();
     });
     pb.on('state', ({ state, bufferingComplete }) => {
