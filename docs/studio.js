@@ -3,10 +3,12 @@
 (() => {
   const render = renderTiers;
   let renderSpeakerPresets = () => {};
+  let refreshHistoryVoiceLabels = () => {};
   renderTiers = () => {
     TIERS = TIERS.map(t => ({ ...t, int8_bytes: Sakhiya.models[t.id]?.bytes ?? t.int8_bytes }));
     render();
     renderSpeakerPresets();
+    refreshHistoryVoiceLabels();
   };
   if (TIERS.length) renderTiers();
 
@@ -1243,8 +1245,9 @@
       if (historyExportFmt.value !== fmt) historyExportFmt.value = fmt;
       historyExportFmt.disabled = zipExporting;
     }
+    const visibleItems = getFilteredHistoryItems(historyItems);
     let selectedCount = 0;
-    for (const take of historyItems) {
+    for (const take of visibleItems) {
       if (selectedTakeIds.has(take.id)) selectedCount++;
     }
     if (downloadHistoryZipBtn) {
@@ -1419,7 +1422,7 @@
 
   const downloadHistoryZip = async () => {
     if (zipExporting || !H || typeof H.buildZipBlob !== 'function') return;
-    const targets = historyItems.filter(t => selectedTakeIds.has(t.id));
+    const targets = getFilteredHistoryItems(historyItems).filter(t => selectedTakeIds.has(t.id));
     if (!targets.length) return;
     const fmt = selectedAudioFormat();
     const label = fmtLabel(fmt);
@@ -1486,10 +1489,26 @@
   const hasActiveHistoryFilters = () =>
     String(historyQuery || '').trim().length > 0 || (historyVoiceFilter && historyVoiceFilter !== 'all');
 
+  const getHistoryVoiceLabels = () => {
+    const labels = {};
+    if (window.Sakhiya && Sakhiya.models && typeof Sakhiya.models === 'object') {
+      for (const [id, info] of Object.entries(Sakhiya.models)) {
+        if (id && info && info.label) labels[id] = String(info.label);
+      }
+    }
+    if (Array.isArray(TIERS)) {
+      for (const t of TIERS) {
+        if (t && t.id && t.label) labels[t.id] = String(t.label);
+      }
+    }
+    return labels;
+  };
+
   const getFilteredHistoryItems = (items) => {
     const list = Array.isArray(items) ? items : [];
+    const voiceLabels = getHistoryVoiceLabels();
     if (H && typeof H.filterTakes === 'function') {
-      return H.filterTakes(list, { query: historyQuery, modelId: historyVoiceFilter });
+      return H.filterTakes(list, { query: historyQuery, modelId: historyVoiceFilter, voiceLabels });
     }
     const q = String(historyQuery || '').trim().toLowerCase();
     const voice = String(historyVoiceFilter || 'all').trim();
@@ -1502,8 +1521,9 @@
   };
 
   const syncHistoryVoiceOptions = (items) => {
+    const voiceLabels = getHistoryVoiceLabels();
     const voices = H && typeof H.listVoices === 'function'
-      ? H.listVoices(items)
+      ? H.listVoices(items, voiceLabels)
       : [...new Map((items || []).filter(t => t && t.modelId).map(t => [t.modelId, { modelId: t.modelId, modelLabel: t.modelLabel || t.modelId }])).values()]
           .sort((a, b) => a.modelLabel.localeCompare(b.modelLabel));
     if (historyVoiceFilter !== 'all' && !voices.some(v => v.modelId === historyVoiceFilter)) {
@@ -1527,6 +1547,9 @@
     if (historyVoiceFilterEl.value !== historyVoiceFilter) {
       historyVoiceFilterEl.value = historyVoiceFilter;
     }
+  };
+  refreshHistoryVoiceLabels = () => {
+    if (historyItems.length) syncHistoryVoiceOptions(historyItems);
   };
 
   const resetHistoryFilters = (announce = true, focusSearch = false) => {

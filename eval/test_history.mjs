@@ -510,6 +510,170 @@ const H = loadHistoryModule();
   );
 }
 
+// 6c. Multi-voice persistence, canonical listVoices, and multi-voice / secondary speaker filterTakes
+{
+  // IndexedDB persistence of normalized item.voices across save and reload
+  const mockIdb = createMockIndexedDB();
+  const store1 = H.createStore({ indexedDB: mockIdb, dbName: 'test-multivoice-persist' });
+  await store1.init();
+
+  const singleRes = await store1.add({
+    id: 'mv-single',
+    blob: new Blob([new Uint8Array(256)], { type: 'audio/wav' }),
+    text: 'नमस्ते नेपाल।',
+    modelId: 'sakhiya-laya',
+    modelLabel: 'Sakhiya Laya',
+    duration: 1.0,
+    createdAt: 1000,
+  });
+  assert.equal('voices' in singleRes.item, false, 'Single-voice take without voices must not add an empty voices array');
+
+  const multiRes = await store1.add({
+    id: 'mv-bilingual',
+    blob: new Blob([new Uint8Array(512)], { type: 'audio/wav' }),
+    text: '[voice:sakhiya-laya] नमस्ते! [voice:sakhiya-laya-en] Hello!',
+    modelId: 'sakhiya-laya',
+    modelLabel: 'Multi-voice (2)',
+    voices: ['sakhiya-laya', '  sakhiya-laya-en  ', 'sakhiya-laya', '', null],
+    duration: 2.0,
+    createdAt: 2000,
+  });
+  assert.deepEqual(
+    Array.from(multiRes.item.voices),
+    ['sakhiya-laya', 'sakhiya-laya-en'],
+    'normalizeRecord must preserve deduplicated, trimmed speaker IDs in order'
+  );
+  assert.equal(multiRes.item.modelId, 'sakhiya-laya', 'item.modelId must stay the primary base voice ID');
+
+  // Reload from a fresh store instance backed by the same IndexedDB
+  const store2 = H.createStore({ indexedDB: mockIdb, dbName: 'test-multivoice-persist' });
+  const reloaded = await store2.list();
+  assert.equal(reloaded.length, 2);
+  assert.equal(reloaded[0].id, 'mv-bilingual');
+  assert.deepEqual(Array.from(reloaded[0].voices), ['sakhiya-laya', 'sakhiya-laya-en']);
+  assert.equal(reloaded[1].id, 'mv-single');
+
+  // In-memory fallback also preserves item.voices
+  const memStore = H.createStore({ indexedDB: null });
+  const memRes = await memStore.add({
+    id: 'mv-mem',
+    blob: new Blob([new Uint8Array(128)], { type: 'audio/wav' }),
+    text: 'Test',
+    modelId: 'sakhiya-laya',
+    modelLabel: 'Multi-voice (2)',
+    voices: ['sakhiya-laya', 'sakhiya-laya-en', 'sakhiya-laya'],
+    createdAt: 3000,
+  });
+  assert.deepEqual(Array.from(memRes.item.voices), ['sakhiya-laya', 'sakhiya-laya-en']);
+
+  // listVoices with single-voice + newer multi-voice take + labelMap
+  const labelMap = {
+    'sakhiya-laya': 'Sakhiya Laya',
+    'sakhiya-laya-en': 'Sakhiya Laya EN',
+    'micro-am2': 'Sakhiya Lite',
+  };
+  const voicesWithMap = H.listVoices(reloaded, labelMap);
+  assert.deepEqual(
+    Array.from(voicesWithMap, v => ({ modelId: v.modelId, modelLabel: v.modelLabel })),
+    [
+      { modelId: 'multi-voice', modelLabel: 'Multi-voice' },
+      { modelId: 'sakhiya-laya', modelLabel: 'Sakhiya Laya' },
+      { modelId: 'sakhiya-laya-en', modelLabel: 'Sakhiya Laya EN' },
+    ]
+  );
+
+  // Map instance also works as labelMap
+  const voicesWithJsMap = H.listVoices(reloaded, new Map(Object.entries(labelMap)));
+  assert.deepEqual(
+    Array.from(voicesWithJsMap, v => ({ modelId: v.modelId, modelLabel: v.modelLabel })),
+    [
+      { modelId: 'multi-voice', modelLabel: 'Multi-voice' },
+      { modelId: 'sakhiya-laya', modelLabel: 'Sakhiya Laya' },
+      { modelId: 'sakhiya-laya-en', modelLabel: 'Sakhiya Laya EN' },
+    ]
+  );
+
+  // Without labelMap, single-voice take still supplies canonical base label and never Multi-voice (2)
+  const voicesNoMap = H.listVoices(reloaded);
+  assert.deepEqual(
+    Array.from(voicesNoMap, v => ({ modelId: v.modelId, modelLabel: v.modelLabel })),
+    [
+      { modelId: 'multi-voice', modelLabel: 'Multi-voice' },
+      { modelId: 'sakhiya-laya', modelLabel: 'Sakhiya Laya' },
+      { modelId: 'sakhiya-laya-en', modelLabel: 'sakhiya-laya-en' },
+    ]
+  );
+
+  // Legacy multi-voice take without item.voices still produces Multi-voice option and never mislabels base voice
+  const legacyItems = [
+    {
+      id: 'legacy-mv',
+      text: 'Legacy bilingual take',
+      snippet: 'Legacy bilingual take',
+      modelId: 'sakhiya-laya',
+      modelLabel: 'Multi-voice (2)',
+      createdAt: 4000,
+    },
+  ];
+  assert.deepEqual(
+    Array.from(H.listVoices(legacyItems), v => ({ modelId: v.modelId, modelLabel: v.modelLabel })),
+    [
+      { modelId: 'multi-voice', modelLabel: 'Multi-voice' },
+      { modelId: 'sakhiya-laya', modelLabel: 'sakhiya-laya' },
+    ]
+  );
+  assert.deepEqual(
+    Array.from(H.listVoices(legacyItems, labelMap), v => ({ modelId: v.modelId, modelLabel: v.modelLabel })),
+    [
+      { modelId: 'multi-voice', modelLabel: 'Multi-voice' },
+      { modelId: 'sakhiya-laya', modelLabel: 'Sakhiya Laya' },
+    ]
+  );
+
+  // filterTakes: multi-voice filter, secondary speaker filter, legacy multi-voice, and text search
+  const mixed = [
+    ...reloaded,
+    {
+      id: 'legacy-mv',
+      text: 'Legacy dialogue',
+      snippet: 'Legacy dialogue',
+      modelId: 'micro-am2',
+      modelLabel: 'Multi-voice (3)',
+      createdAt: 1500,
+    },
+  ];
+  assert.deepEqual(
+    Array.from(H.filterTakes(mixed, { modelId: 'multi-voice' }), t => t.id),
+    ['mv-bilingual', 'legacy-mv'],
+    'modelId: "multi-voice" must match takes with >=2 voices or legacy Multi-voice (N) labels'
+  );
+  assert.deepEqual(
+    Array.from(H.filterTakes(mixed, { modelId: 'sakhiya-laya-en' }), t => t.id),
+    ['mv-bilingual'],
+    'Filtering by secondary speaker ID must return multi-voice takes containing that speaker'
+  );
+  assert.deepEqual(
+    Array.from(H.filterTakes(mixed, { modelId: 'sakhiya-laya' }), t => t.id),
+    ['mv-bilingual', 'mv-single'],
+    'Filtering by base voice ID must return both multi-voice and single-voice takes'
+  );
+  assert.deepEqual(
+    Array.from(H.filterTakes(mixed, { query: 'sakhiya-laya-en' }), t => t.id),
+    ['mv-bilingual'],
+    'Text search must match secondary speaker voice IDs'
+  );
+  assert.deepEqual(
+    Array.from(H.filterTakes(mixed, { query: 'Sakhiya Laya EN', voiceLabels: labelMap }), t => t.id),
+    ['mv-bilingual'],
+    'Text search must match resolved secondary speaker display labels'
+  );
+  assert.deepEqual(
+    Array.from(H.filterTakes(mixed, { query: 'Sakhiya Lite', voiceLabels: labelMap }), t => t.id),
+    ['legacy-mv'],
+    'Text search must match resolved base speaker label on legacy multi-voice takes'
+  );
+}
+
 // 7. Contract checks on docs/app.js, docs/studio.js, and docs/index.html
 {
   const appJs = source('app.js');

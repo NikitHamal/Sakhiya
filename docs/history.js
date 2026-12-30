@@ -281,17 +281,107 @@
     return items.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
   }
 
-  function listVoices(items) {
+  const MULTI_VOICE_ID = "multi-voice";
+  const MULTI_VOICE_LABEL = "Multi-voice";
+  const MULTI_VOICE_LABEL_RE = /^multi-voice\s*\(/i;
+
+  function isMultiVoiceLabel(label) {
+    return MULTI_VOICE_LABEL_RE.test(String(label || "").trim());
+  }
+
+  function normalizeVoices(voices) {
+    if (!Array.isArray(voices)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const v of voices) {
+      const id = String(v || "").trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+    return out;
+  }
+
+  function isMultiVoiceTake(item) {
+    if (!item || typeof item !== "object") return false;
+    if (normalizeVoices(item.voices).length >= 2) return true;
+    return isMultiVoiceLabel(item.modelLabel);
+  }
+
+  function getTakeVoiceIds(item) {
+    if (!item || typeof item !== "object") return [];
+    const out = [];
+    const seen = new Set();
+    const primary = String(item.modelId || "").trim();
+    if (primary) {
+      seen.add(primary);
+      out.push(primary);
+    }
+    for (const id of normalizeVoices(item.voices)) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }
+
+  function resolveLabelMap(input) {
+    if (!input || typeof input !== "object") return null;
+    if (typeof input.get === "function") return input;
+    if (input.voiceLabels && typeof input.voiceLabels === "object") return input.voiceLabels;
+    if (input.labelMap && typeof input.labelMap === "object") return input.labelMap;
+    return input;
+  }
+
+  function lookupVoiceLabel(labelMap, id) {
+    const map = resolveLabelMap(labelMap);
+    if (!map || !id) return "";
+    let raw = "";
+    if (typeof map.get === "function") {
+      raw = map.get(id);
+    } else if (Object.prototype.hasOwnProperty.call(map, id)) {
+      raw = map[id];
+    }
+    const label = String(raw || "").trim();
+    return label && !isMultiVoiceLabel(label) ? label : "";
+  }
+
+  function listVoices(items, voiceLabels) {
     if (!Array.isArray(items)) return [];
-    const seen = new Map();
+    const ids = new Set();
+    const singleVoiceLabels = new Map();
+    let hasMultiVoice = false;
+
     for (const item of items) {
       if (!item || typeof item !== "object") continue;
-      const modelId = String(item.modelId || "").trim();
-      if (!modelId || seen.has(modelId)) continue;
-      const modelLabel = String(item.modelLabel || modelId).trim() || modelId;
-      seen.set(modelId, { modelId, modelLabel });
+      const multi = isMultiVoiceTake(item);
+      if (multi) hasMultiVoice = true;
+      for (const id of getTakeVoiceIds(item)) {
+        if (id.toLowerCase() === MULTI_VOICE_ID) continue;
+        ids.add(id);
+      }
+      if (!multi) {
+        const primary = String(item.modelId || "").trim();
+        const label = String(item.modelLabel || "").trim();
+        if (primary && label && !isMultiVoiceLabel(label) && !singleVoiceLabels.has(primary)) {
+          singleVoiceLabels.set(primary, label);
+        }
+      }
     }
-    return [...seen.values()].sort((a, b) => a.modelLabel.localeCompare(b.modelLabel));
+
+    const voices = [];
+    for (const modelId of ids) {
+      const fromTake = singleVoiceLabels.get(modelId) || "";
+      const fromMap = lookupVoiceLabel(voiceLabels, modelId);
+      const modelLabel = (fromTake && fromTake !== modelId ? fromTake : "") || fromMap || fromTake || modelId;
+      voices.push({ modelId, modelLabel });
+    }
+    voices.sort((a, b) => a.modelLabel.localeCompare(b.modelLabel));
+    if (hasMultiVoice) {
+      voices.unshift({ modelId: MULTI_VOICE_ID, modelLabel: MULTI_VOICE_LABEL });
+    }
+    return voices;
   }
 
   function filterTakes(items, criteria = {}) {
@@ -300,14 +390,39 @@
     const query = String(opts.query || "").trim().toLowerCase();
     const rawModelId = String(opts.modelId || "all").trim();
     const modelId = rawModelId && rawModelId.toLowerCase() !== "all" ? rawModelId : "";
+    const labelMap = opts.voiceLabels || opts.labelMap || null;
+
+    const singleVoiceLabels = new Map();
+    if (query) {
+      for (const item of items) {
+        if (!item || typeof item !== "object" || isMultiVoiceTake(item)) continue;
+        const primary = String(item.modelId || "").trim();
+        const label = String(item.modelLabel || "").trim();
+        if (primary && label && !isMultiVoiceLabel(label) && !singleVoiceLabels.has(primary)) {
+          singleVoiceLabels.set(primary, label);
+        }
+      }
+    }
 
     return items.filter((item) => {
       if (!item || typeof item !== "object") return false;
-      if (modelId && String(item.modelId || "").trim() !== modelId) {
-        return false;
+      const voiceIds = getTakeVoiceIds(item);
+      if (modelId) {
+        if (modelId.toLowerCase() === MULTI_VOICE_ID) {
+          if (!isMultiVoiceTake(item)) return false;
+        } else if (!voiceIds.includes(modelId)) {
+          return false;
+        }
       }
       if (!query) return true;
       const fields = [item.text, item.snippet, item.modelLabel, item.modelId];
+      for (const id of voiceIds) {
+        fields.push(id);
+        const mapped = lookupVoiceLabel(labelMap, id);
+        if (mapped) fields.push(mapped);
+        const fromTake = singleVoiceLabels.get(id);
+        if (fromTake) fields.push(fromTake);
+      }
       return fields.some((val) => String(val || "").toLowerCase().includes(query));
     });
   }
@@ -465,8 +580,9 @@
       const duration = Math.max(0, Number(entry.duration) || 0);
       const filename = entry.filename || makeFilename(modelId, createdAt);
       const snippet = entry.snippet || makeSnippet(text);
+      const voices = normalizeVoices(entry.voices);
 
-      return {
+      const record = {
         id,
         blob,
         bytes,
@@ -480,6 +596,10 @@
         createdAt,
         filename
       };
+      if (voices.length > 0) {
+        record.voices = voices;
+      }
+      return record;
     }
 
     async function init() {
