@@ -668,3 +668,348 @@ const TIERS_JSON = JSON.parse(readDoc("tiers.json"));
 
   console.log("PASS: Studio Insert speaker, Markdown import, selection voice resolution, validation, transcript badges, and Multi-voice history");
 }
+
+// =============================================================================
+// 4. Studio History: real SakhiyaHistory multi-voice voice filter dropdown
+//    and visible-take scoped ZIP export
+// =============================================================================
+{
+  class MockClassList {
+    constructor(el) { this.el = el; }
+    _read() { return new Set(String(this.el.className || "").split(/\s+/).filter(Boolean)); }
+    _write(set) { this.el.className = [...set].join(" "); }
+    add(...cls) { const s = this._read(); cls.forEach(c => c && s.add(c)); this._write(s); }
+    remove(...cls) { const s = this._read(); cls.forEach(c => s.delete(c)); this._write(s); }
+    toggle(c, force) {
+      const s = this._read();
+      const on = force === undefined ? !s.has(c) : !!force;
+      if (on) s.add(c); else s.delete(c);
+      this._write(s);
+      return on;
+    }
+    contains(c) { return this._read().has(c); }
+  }
+
+  class MockElement {
+    constructor(tag = "div") {
+      this.tagName = tag.toUpperCase();
+      this.id = "";
+      this.className = "";
+      this.classList = new MockClassList(this);
+      this.dataset = {};
+      this.style = {};
+      this.attributes = new Map();
+      this.children = [];
+      this.parentElement = null;
+      this.hidden = false;
+      this.disabled = false;
+      this.checked = false;
+      this.value = "";
+      this.textContent = "";
+      this.title = "";
+      this.lang = "";
+      this._listeners = new Map();
+    }
+    set innerHTML(v) {
+      if (v === "") this.children = [];
+      this._innerHTML = v;
+    }
+    get innerHTML() { return this._innerHTML || ""; }
+    get options() { return this.children.filter(c => c.tagName === "OPTION"); }
+    get lastElementChild() { return this.children[this.children.length - 1] || null; }
+    appendChild(child) {
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) {
+      for (const n of nodes) {
+        if (typeof n === "object" && n) this.appendChild(n);
+      }
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx >= 0) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+    setAttribute(k, v) { this.attributes.set(k, String(v)); }
+    getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null; }
+    removeAttribute(k) { this.attributes.delete(k); }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, []);
+      this._listeners.get(type).push(fn);
+    }
+    removeEventListener(type, fn) {
+      const arr = this._listeners.get(type);
+      if (!arr) return;
+      const i = arr.indexOf(fn);
+      if (i >= 0) arr.splice(i, 1);
+    }
+    contains(node) { return node === this || this.children.some(c => c.contains(node)); }
+    closest(sel) {
+      if (sel === "[data-voice]" && this.dataset.voice) return this;
+      if (sel === "[data-break]" && this.dataset.break) return this;
+      return this.parentElement ? this.parentElement.closest(sel) : null;
+    }
+    dispatchEvent(ev) {
+      if (ev.type === "input" && typeof this.oninput === "function") this.oninput(ev);
+      if (ev.type === "change" && typeof this.onchange === "function") this.onchange(ev);
+      for (const fn of [...(this._listeners.get(ev.type) || [])]) fn(ev);
+    }
+    focus() {}
+    querySelector(sel) {
+      const found = this.querySelectorAll(sel)[0];
+      if (found) return found;
+      if (sel === ".ms" || sel === "summary" || sel === "input" || sel === "button") {
+        return new MockElement("span");
+      }
+      return null;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const matches = node => {
+        if (sel.startsWith(".")) return node.className.split(/\s+/).includes(sel.slice(1));
+        if (sel.startsWith("[data-action=")) {
+          const m = sel.match(/\[data-action="([^"]+)"\]/);
+          return m && node.dataset.action === m[1];
+        }
+        return node.tagName.toLowerCase() === sel.toLowerCase();
+      };
+      const walk = node => {
+        for (const c of node.children) {
+          if (matches(c)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    click() {
+      const ev = { target: this, preventDefault() {} };
+      if (typeof this.onclick === "function") this.onclick(ev);
+      for (const fn of [...(this._listeners.get("click") || [])]) fn(ev);
+    }
+  }
+
+  const byId = new Map();
+  const ids = [
+    "text", "count", "presets", "clearText", "langNotice", "langNoticeText",
+    "switchNeVoice", "tryEnExample", "msg", "go", "golbl", "mdl", "rtf",
+    "loadWave", "player", "playerToggle", "playerReplay", "playerWave",
+    "playerScrub", "playerTime", "playerMeta", "exportSplit", "dl", "dlLbl",
+    "exportFmt", "devaPreview", "devaPreviewLabel", "devaPreviewText",
+    "transcript", "transcriptCount", "transcriptList",
+    "insertBreak", "breakMenu", "breakPresets",
+    "insertSpeaker", "speakerMenu", "speakerPresets",
+    "tabSettings", "tabHistory", "settingsPanel", "historyPanel", "historyCount",
+    "historyNotice", "historyStatus", "historyFilters", "historySearch",
+    "historyVoiceFilter", "historyToolbar", "historyExportFmt",
+    "downloadHistoryZip", "downloadHistoryZipLbl",
+    "historyList", "historyUsage", "clearHistory", "voiceMenu",
+    "voiceShape", "voiceName", "voiceMeta", "tiers", "primarySliders",
+    "controlHint", "reset", "modelList", "storage", "storageTotal", "clearModels",
+    "studio",
+  ];
+  for (const id of ids) {
+    const tag = id === "text" ? "textarea"
+      : (id === "exportFmt" || id === "historyVoiceFilter" || id === "historyExportFmt") ? "select"
+      : id === "historySearch" ? "input"
+      : "div";
+    const el = new MockElement(tag);
+    el.id = id;
+    if (id === "mdl" || id === "rtf") el.appendChild(new MockElement("i"));
+    if (id === "go") { const ic = new MockElement("span"); ic.className = "ms i-play_arrow"; el.appendChild(ic); }
+    if (id === "exportFmt" || id === "historyExportFmt") el.value = "wav";
+    if (id === "historyVoiceFilter") el.value = "all";
+    byId.set("#" + id, el);
+  }
+  const countWrap = new MockElement("span");
+  countWrap.appendChild(byId.get("#count"));
+  byId.get("#studio").classList.add("on");
+  const examplesMenu = new MockElement("details");
+  examplesMenu.className = "examples";
+  byId.set(".examples", examplesMenu);
+
+  const mockModels = {};
+  for (const t of TIERS_JSON.tiers) {
+    mockModels[t.id] = { label: t.label, bytes: t.int8_bytes, lang: t.lang };
+  }
+
+  const downloads = [];
+  const docBody = new MockElement("body");
+  const document = {
+    activeElement: null,
+    createElement: tag => {
+      const el = new MockElement(tag);
+      if (tag === "a") {
+        el.click = () => downloads.push({ href: el.href, download: el.download });
+      }
+      return el;
+    },
+    querySelector(sel) {
+      if (sel === "#go .ms") return byId.get("#go").children[0];
+      if (byId.has(sel)) return byId.get(sel);
+      if (sel.startsWith("#r_") || sel.startsWith("#v_")) {
+        if (!byId.has(sel)) {
+          const e = new MockElement(sel.startsWith("#r_") ? "input" : "b");
+          e.value = "1";
+          byId.set(sel, e);
+        }
+        return byId.get(sel);
+      }
+      return null;
+    },
+    querySelectorAll: () => [],
+    addEventListener() {},
+    body: docBody,
+  };
+
+  const ctx = vm.createContext({
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    ArrayBuffer,
+    DataView,
+    Uint8Array,
+    Int16Array,
+    Uint32Array,
+    TextEncoder,
+    URL: Object.assign(function (...a) { return new URL(...a); }, { createObjectURL: () => "blob:zip-mock", revokeObjectURL: () => {} }),
+    Blob, Set, Map, Promise, Error,
+    Event: class Event { constructor(t) { this.type = t; } },
+    addEventListener() {},
+    removeEventListener() {},
+    performance: { now: () => 0 },
+    setTimeout, clearTimeout,
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    location: new URL("https://example.org/"),
+    document,
+    fetch: async () => ({ ok: true, async json() { return TIERS_JSON; } }),
+    Sakhiya: {
+      models: mockModels,
+      base: "https://example.org/",
+      resolveModelUrls: (_b, id) => [`https://example.org/models/${id}/`],
+      async load() { return { info: { loadMs: 5 }, async switchModel() { return this; } }; },
+      supportedExportFormats: () => ({ wav: true, mp3: true, opus: false }),
+      warm() {},
+    },
+  });
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+
+  // Load real history.js first, then seed takes before studio.js initializes
+  vm.runInContext(readDoc("history.js"), ctx, { filename: "docs/history.js" });
+  const zipCalls = [];
+  const origBuildZipBlob = ctx.SakhiyaHistory.buildZipBlob;
+  ctx.SakhiyaHistory.buildZipBlob = async entries => {
+    zipCalls.push(entries.map(e => e.name));
+    return origBuildZipBlob(entries);
+  };
+
+  await ctx.SakhiyaHistory.add({
+    id: "take-ne",
+    blob: new Blob([new Uint8Array(128)], { type: "audio/wav" }),
+    text: "नमस्ते नेपाल!",
+    modelId: "sakhiya-laya",
+    modelLabel: "Sakhiya Laya",
+    duration: 1.2,
+    createdAt: 1000,
+    filename: "sakhiya-laya-1000.wav",
+  });
+  await ctx.SakhiyaHistory.add({
+    id: "take-en",
+    blob: new Blob([new Uint8Array(128)], { type: "audio/wav" }),
+    text: "Hello from English voice.",
+    modelId: "sakhiya-laya-en",
+    modelLabel: "Sakhiya Laya EN",
+    duration: 1.4,
+    createdAt: 2000,
+    filename: "sakhiya-laya-en-2000.wav",
+  });
+  await ctx.SakhiyaHistory.add({
+    id: "take-mv",
+    blob: new Blob([new Uint8Array(256)], { type: "audio/wav" }),
+    text: "[voice:sakhiya-laya] नमस्ते! [voice:sakhiya-laya-en] Welcome!",
+    modelId: "sakhiya-laya",
+    modelLabel: "Multi-voice (2)",
+    voices: ["sakhiya-laya", "sakhiya-laya-en"],
+    duration: 2.5,
+    createdAt: 3000,
+    filename: "sakhiya-laya-3000.wav",
+  });
+
+  vm.runInContext(readDoc("app.js"), ctx, { filename: "docs/app.js" });
+  vm.runInContext(readDoc("studio.js"), ctx, { filename: "docs/studio.js" });
+  await flush(); await flush();
+
+  // 4a. Voice dropdown has canonical names + synthetic Multi-voice option
+  const voiceSelect = byId.get("#historyVoiceFilter");
+  assert.deepEqual(
+    voiceSelect.options.map(o => ({ value: o.value, label: o.textContent })),
+    [
+      { value: "all", label: "All voices" },
+      { value: "multi-voice", label: "Multi-voice" },
+      { value: "sakhiya-laya", label: "Sakhiya Laya" },
+      { value: "sakhiya-laya-en", label: "Sakhiya Laya EN" },
+    ],
+    "Voice filter dropdown must show All voices, Multi-voice, and canonical voice names"
+  );
+
+  // 4b. Filtering by sakhiya-laya-en shows both the EN take and the bilingual multi-voice take
+  voiceSelect.value = "sakhiya-laya-en";
+  voiceSelect.onchange();
+  assert.deepEqual(
+    byId.get("#historyList").querySelectorAll(".history-item").map(c => c.dataset.id),
+    ["take-mv", "take-en"]
+  );
+
+  // 4c. Filtering by multi-voice shows only the bilingual multi-voice take
+  voiceSelect.value = "multi-voice";
+  voiceSelect.onchange();
+  assert.deepEqual(
+    byId.get("#historyList").querySelectorAll(".history-item").map(c => c.dataset.id),
+    ["take-mv"]
+  );
+
+  // 4d. Check two takes across voices, filter to sakhiya-laya (hiding take-en), verify Download ZIP (1) and scoped export
+  voiceSelect.value = "all";
+  voiceSelect.onchange();
+  const cards = byId.get("#historyList").querySelectorAll(".history-item");
+  assert.equal(cards.length, 3);
+  for (const idToCheck of ["take-ne", "take-en"]) {
+    const card = cards.find(c => c.dataset.id === idToCheck);
+    const cb = card.querySelector(".history-check");
+    cb.checked = true;
+    cb.onchange();
+  }
+  const zipBtn = byId.get("#downloadHistoryZip");
+  const zipLbl = byId.get("#downloadHistoryZipLbl");
+  assert.equal(zipLbl.textContent, "Download ZIP (2)");
+  assert.equal(zipBtn.disabled, false);
+
+  // Filter to sakhiya-laya -> hides take-en, leaving only take-ne checked among visible takes
+  voiceSelect.value = "sakhiya-laya";
+  voiceSelect.onchange();
+  assert.equal(zipLbl.textContent, "Download ZIP (1)", "ZIP button label must count only visible checked takes");
+  assert.equal(zipBtn.disabled, false);
+
+  await zipBtn.onclick();
+  assert.equal(zipCalls.length, 1, "ZIP export must invoke buildZipBlob once");
+  assert.deepEqual(Array.from(zipCalls[0]), ["sakhiya-laya-1000.wav"], "ZIP archive must contain only the visible checked take");
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0].download, /\.zip$/);
+
+  // Filter to multi-voice -> neither take-ne nor take-en is visible, so Download ZIP must disable
+  voiceSelect.value = "multi-voice";
+  voiceSelect.onchange();
+  assert.equal(zipLbl.textContent, "Download ZIP");
+  assert.equal(zipBtn.disabled, true);
+
+  console.log("PASS: Studio History multi-voice filter dropdown and visible-only ZIP export");
+}
