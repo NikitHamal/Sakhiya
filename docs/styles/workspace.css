@@ -54,9 +54,20 @@ main>section.on { animation:fade var(--slow-effects); }
 .transcript-head .caret { margin-left:auto; transition:transform var(--fast-spatial); }
 .transcript[open]>.transcript-head .caret { transform:rotate(180deg); }
 .transcript-list { display:grid; gap:2px; max-height:192px; overflow:auto; scrollbar-width:thin; padding:0 6px 6px; position:relative; }
-.transcript-seg { display:flex; align-items:baseline; gap:10px; width:100%; min-height:36px; padding:6px 10px; border-radius:var(--sm); text-align:left; color:var(--on-surface); background:transparent; transition:background-color var(--fast-effects),color var(--fast-effects),border-radius var(--fast-spatial); }
+.transcript-item { display:flex; flex-wrap:wrap; align-items:center; gap:4px; border-radius:var(--sm); }
+.transcript-item.is-editing { background:var(--sc-low); padding-bottom:6px; border-radius:var(--md); }
+.transcript-seg { flex:1; min-width:0; display:flex; align-items:baseline; gap:10px; min-height:36px; padding:6px 10px; border-radius:var(--sm); text-align:left; color:var(--on-surface); background:transparent; transition:background-color var(--fast-effects),color var(--fast-effects),border-radius var(--fast-spatial); }
 .transcript-seg:hover { background:color-mix(in srgb,var(--on-surface) 6%,transparent); }
 .transcript-seg.is-active,.transcript-seg[aria-current="true"] { background:var(--secondary-container); color:var(--on-secondary-container); border-radius:var(--md); }
+.transcript-actions { flex:none; display:flex; align-items:center; gap:2px; padding-right:2px; }
+.transcript-action { color:var(--on-surface-variant); }
+.transcript-action .ms { width:18px; height:18px; }
+.transcript-regen-btn[aria-busy="true"] .ms { animation:transcript-spin 1s linear infinite; }
+@keyframes transcript-spin { to { transform:rotate(360deg); } }
+.transcript-edit-form { flex:1 0 100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 8px 2px; }
+.transcript-edit-input { flex:1 1 180px; min-width:0; height:34px; padding:0 10px; border:1px solid var(--outline-variant); border-radius:var(--md); background:var(--surface); font-size:13px; color:var(--on-surface); outline:2px solid transparent; outline-offset:-1px; }
+.transcript-edit-input:focus { border-color:var(--primary); outline-color:var(--primary); }
+.i-edit { --icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'><path d='M200-200h57l391-391-57-57-391 391v57Zm-40 80q-17 0-28.5-11.5T120-160v-97q0-16 6-30.5t17-25.5l505-504q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L313-143q-11 11-25.5 17t-30.5 6h-97Zm542-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z'/></svg>"); }
 .transcript-time { flex:none; min-width:34px; font-size:12px; line-height:18px; color:var(--on-surface-variant); font-variant-numeric:tabular-nums; }
 .transcript-seg.is-active .transcript-time,.transcript-seg[aria-current="true"] .transcript-time { color:inherit; font-weight:500; }
 .transcript-speaker { flex:none; display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:var(--xs); font-size:11px; font-weight:500; background:var(--sc-highest); color:var(--on-surface-variant); white-space:nowrap; }
@@ -66,6 +77,7 @@ main>section.on { animation:fade var(--slow-effects); }
 @media (max-width:839px),(pointer:coarse) {
   .transcript-head { min-height:44px; }
   .transcript-seg { min-height:44px; padding:8px 10px; }
+  .transcript-action { min-width:44px; min-height:44px; width:44px; height:44px; }
 }
 .settings { display:grid; gap:12px; padding:12px; }
 .settings .seg>button { padding:0 10px; font-size:13px; gap:4px; }

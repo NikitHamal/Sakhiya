@@ -215,6 +215,17 @@ export interface PlaybackChunkEvent {
   bufferingComplete: boolean;
 }
 
+export interface PlaybackChunkUpdatedEvent extends PlaybackChunkEvent {
+  segment: PlaybackSegment;
+}
+
+export interface RegenerateChunkOptions extends SpeechOptions {
+  /** Optional replacement sentence text for this chunk. */
+  text?: string;
+  /** Optional voice model ID override for this chunk. */
+  model?: ModelId | (string & {});
+}
+
 export interface PlaybackEndEvent {
   stopped: boolean;
 }
@@ -222,6 +233,7 @@ export interface PlaybackEndEvent {
 export interface PlaybackEventMap {
   start: PlaybackStartEvent;
   chunk: PlaybackChunkEvent;
+  chunkUpdated: PlaybackChunkUpdatedEvent;
   state: PlaybackState;
   end: PlaybackEndEvent;
   error: Error;
@@ -271,6 +283,7 @@ export interface Playback {
   wavBlob(): Blob | null;
   exportAudio(format?: AudioExportFormat, options?: AudioExportOptions): Promise<AudioExportResult>;
   exportCaptions(format?: CaptionExportFormat): CaptionExportResult;
+  regenerateChunk(index: number, overrides?: RegenerateChunkOptions): Promise<PlaybackSegment>;
   readonly segments: PlaybackSegment[];
   readonly playing: boolean;
   readonly paused: boolean;
