@@ -84,6 +84,7 @@ class SakhiyaWeb {
     this.win64 = Float32Array.from({ length: 64 }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / 64));
     this.eq = Float32Array.from({ length: 513 }, (_, k) => { const x = k * (EQ_PTS.length - 1) / 512, i = Math.min(EQ_PTS.length - 2, x | 0), f = x - i; return Math.pow(EQ_PTS[i] * (1 - f) + EQ_PTS[i + 1] * f, 0.78); });
     this.variant = null;
+    this.streamLaya = true;
   }
   _masterChunk(wav, evalClean) {
     if (evalClean) {
@@ -1183,13 +1184,27 @@ class SakhiyaWeb {
     const commaMin = Math.max(1, Math.round(Math.max(14, Number(c.comma_min_frames || 12)) * pauseScale));
     const encHasStress = !!(this.sess.c_enc && this.sess.c_enc.inputNames && this.sess.c_enc.inputNames.includes("stress"));
     const useLayaGGUF = !!(this.sess.laya_gguf && typeof this.sess.laya_gguf.synthesizeChunk === "function");
+    const doClear = !evalClean && !!(c.clear_speech === true && opt.clear_speech !== false && !(window.SK && window.SK.isLetter && window.SK.isLetter(text)));
+    const onPcm16Slice = typeof opt.onPcm16Slice === "function" ? opt.onPcm16Slice : null;
+    const shouldCancel = typeof opt.shouldCancel === "function" ? opt.shouldCancel : null;
+    const streamLaya = opt.streamLaya !== undefined ? !!opt.streamLaya : this.streamLaya !== false;
+    const canStreamLaya = !!(
+      useLayaGGUF && !evalClean && streamLaya && onPcm16Slice &&
+      typeof this.sess.laya_gguf.startStream === "function" &&
+      typeof this.sess.laya_gguf.readPcm16 === "function"
+    );
     const maxLog = Math.log1p(400);
     const hissSet = new Set(["s", "ʃ", "ts", "tsʰ", "tʃ"].map(s => symMap.get(s)).filter(i => i !== undefined));
     const hisses = [];
     let madeSamples = 0;
     const pieces = [], phs = [];
-    let gPrev = null, enWordCount = 0;
+    let gPrev = null, enWordCount = 0, anyStreamed = false, cancelled = false;
     for (let ci = 0; ci < chunks.length; ci++) {
+      if (shouldCancel && shouldCancel()) {
+        if (useLayaGGUF && typeof this.sess.laya_gguf.cancel === "function") this.sess.laya_gguf.cancel();
+        cancelled = true;
+        break;
+      }
       const { text: chunk, gapMs, rateMult } = chunks[ci];
       const chunkSpeed = Math.max(0.25, Math.min(4.0, baseSpeed * rateMult));
       const vo = isEn
@@ -1230,32 +1245,18 @@ class SakhiyaWeb {
       let outSym = sym;
       const ids = sym.map(s => symMap.has(s) ? symMap.get(s) : 0);
       const st = stress || new Array(ids.length).fill(0);
-      let durs, T, hiss, w;
+      let durs, T, hiss, w, chunkStreamed = false;
       if (useLayaGGUF) {
-        const hidLeast = (hid && hid.least) ? Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed))) : 0;
-        let outG = this.sess.laya_gguf.synthesizeChunk({
-          tokens: ids,
-          stress: st,
-          speed,
-          pauseScale,
-          pitchRange,
-          pitchShift,
-          seed: 42 + ci * 7919,
-          hidFrom: hid ? from : -1,
-          hidTo: hid ? to : -1,
-          hidLeast,
-        });
-        durs = Array.from(outG.durations);
-        hiss = outG.hiss;
-        T = hiss.length;
-        w = outG.wav;
-        if (hid && (T < 1 || !w || w.length === 0)) {
-          const baseIds = baseSym.map(s => symMap.has(s) ? symMap.get(s) : 0);
-          const baseSt = baseStress || new Array(baseIds.length).fill(0);
-          outG = this.sess.laya_gguf.synthesizeChunk({
-            tokens: baseIds,
-            stress: baseSt,
-            speed: chunkSpeed,
+        if (canStreamLaya && !hid) {
+          if (shouldCancel && shouldCancel()) {
+            if (typeof this.sess.laya_gguf.cancel === "function") this.sess.laya_gguf.cancel();
+            cancelled = true;
+            break;
+          }
+          const outG = this.sess.laya_gguf.startStream({
+            tokens: ids,
+            stress: st,
+            speed,
             pauseScale,
             pitchRange,
             pitchShift,
@@ -1263,16 +1264,83 @@ class SakhiyaWeb {
             hidFrom: -1,
             hidTo: -1,
             hidLeast: 0,
+            raw: false,
+            clearSpeech: doClear,
+          });
+          durs = Array.from(outG.durations);
+          hiss = outG.hiss;
+          T = hiss.length;
+          const totalStreamSamples = outG.totalSamples | 0;
+          const outF32 = new Float32Array(Math.max(0, totalStreamSamples));
+          let written = 0;
+          const SLICE_SAMPLES = 2400;
+          while (totalStreamSamples > 0) {
+            if (shouldCancel && shouldCancel()) {
+              if (typeof this.sess.laya_gguf.cancel === "function") this.sess.laya_gguf.cancel();
+              cancelled = true;
+              break;
+            }
+            const slice = this.sess.laya_gguf.readPcm16(SLICE_SAMPLES);
+            if (!slice || slice.length === 0) break;
+            if (shouldCancel && shouldCancel()) {
+              if (typeof this.sess.laya_gguf.cancel === "function") this.sess.laya_gguf.cancel();
+              cancelled = true;
+              break;
+            }
+            const copyN = Math.min(slice.length, outF32.length - written);
+            for (let j = 0; j < copyN; j++) outF32[written + j] = slice[j] / 32767;
+            written += copyN;
+            anyStreamed = true;
+            chunkStreamed = true;
+            await onPcm16Slice(slice, { sr, chunkIndex: ci, totalChunks: chunks.length });
+          }
+          if (cancelled) break;
+          w = written === outF32.length ? outF32 : outF32.subarray(0, written);
+          phs.push(outSym.join(" "));
+          if (T < 1 || !w || w.length === 0) continue;
+        } else {
+          const hidLeast = (hid && hid.least) ? Math.max(14, Math.round(hid.least / Math.max(0.7, chunkSpeed))) : 0;
+          let outG = this.sess.laya_gguf.synthesizeChunk({
+            tokens: ids,
+            stress: st,
+            speed,
+            pauseScale,
+            pitchRange,
+            pitchShift,
+            seed: 42 + ci * 7919,
+            hidFrom: hid ? from : -1,
+            hidTo: hid ? to : -1,
+            hidLeast,
           });
           durs = Array.from(outG.durations);
           hiss = outG.hiss;
           T = hiss.length;
           w = outG.wav;
-          outSym = baseSym;
-          hid = null;
+          if (hid && (T < 1 || !w || w.length === 0)) {
+            const baseIds = baseSym.map(s => symMap.has(s) ? symMap.get(s) : 0);
+            const baseSt = baseStress || new Array(baseIds.length).fill(0);
+            outG = this.sess.laya_gguf.synthesizeChunk({
+              tokens: baseIds,
+              stress: baseSt,
+              speed: chunkSpeed,
+              pauseScale,
+              pitchRange,
+              pitchShift,
+              seed: 42 + ci * 7919,
+              hidFrom: -1,
+              hidTo: -1,
+              hidLeast: 0,
+            });
+            durs = Array.from(outG.durations);
+            hiss = outG.hiss;
+            T = hiss.length;
+            w = outG.wav;
+            outSym = baseSym;
+            hid = null;
+          }
+          phs.push(outSym.join(" "));
+          if (T < 1 || !w || w.length === 0) continue;
         }
-        phs.push(outSym.join(" "));
-        if (T < 1 || !w || w.length === 0) continue;
       } else {
         phs.push(outSym.join(" "));
         const encFeeds = {
@@ -1448,17 +1516,46 @@ class SakhiyaWeb {
       for (let t = 0; t < T; t++) {
         if (hiss[t]) hisses.push([madeSamples + Math.round(t * hopLen), madeSamples + Math.round((t + 1) * hopLen)]);
       }
-      if (!evalClean && isLong && w.length > 0) {
+      if (!chunkStreamed && !evalClean && isLong && w.length > 0) {
         let e = 0; for (let i = 0; i < w.length; i++) e += w[i] * w[i];
         const rms = Math.sqrt(e / Math.max(1, w.length)) + 1e-9;
         const g = Math.min(1.6, Math.max(0.6, 0.085 / rms));
         gPrev = gPrev === null ? g : 0.45 * gPrev + 0.55 * g;
         for (let i = 0; i < w.length; i++) w[i] *= gPrev;
       }
+      if (!chunkStreamed && anyStreamed && onPcm16Slice && w.length > 0) {
+        if (useLayaGGUF && typeof this.sess.laya_gguf.masterAudio === "function") {
+          this.sess.laya_gguf.masterAudio(w, {
+            sampleRate: sr,
+            hisses: [],
+            level: !isEn,
+            cleanFloor: !isEn,
+            deess: true,
+            roomTone: false,
+            isLong: false,
+            clearSpeech: doClear,
+          });
+        }
+        const pcm = new Int16Array(w.length);
+        for (let j = 0; j < w.length; j++) {
+          const s = w[j];
+          pcm[j] = (s < -1 ? -1 : s > 1 ? 1 : s) * 32767;
+        }
+        await onPcm16Slice(pcm, { sr, chunkIndex: ci, totalChunks: chunks.length });
+      }
       pieces.push(w);
       const effGap = Math.round(gapMs * pauseScale * sr / 1000);
-      if (effGap > 0) pieces.push(new Float32Array(effGap));
+      if (effGap > 0) {
+        pieces.push(new Float32Array(effGap));
+        if (anyStreamed && onPcm16Slice && !(shouldCancel && shouldCancel())) {
+          await onPcm16Slice(new Int16Array(effGap), { sr, chunkIndex: ci, totalChunks: chunks.length, isGap: true });
+        }
+      }
       madeSamples += w.length + Math.max(0, effGap);
+    }
+    if (cancelled) {
+      const ms = performance.now() - t0;
+      return { wav: new Float32Array(0), sr, ms, rtf: 0, norm, phones: phs.join(" | "), mel: [], clear_speech_applied: false, streamed: anyStreamed, cancelled: true, audio_contract: this.audioContract(sr, evalClean, scope) };
     }
     if (isEn && enWordCount === 0) {
       const err = new Error("Sakhiya Laya EN speaks English text. Switch to a Nepali voice or enter English text.");
@@ -1470,8 +1567,9 @@ class SakhiyaWeb {
     let off = 0;
     for (const p of pieces) { wav.set(p, off); off += p.length; }
     let clearSpeechApplied = false;
-    if (!evalClean) {
-      const doClear = !!(c.clear_speech === true && opt.clear_speech !== false && !(window.SK && window.SK.isLetter && window.SK.isLetter(text)));
+    if (anyStreamed) {
+      clearSpeechApplied = doClear;
+    } else if (!evalClean) {
       if (useLayaGGUF && typeof this.sess.laya_gguf.masterAudio === "function") {
         this.sess.laya_gguf.masterAudio(wav, {
           sampleRate: sr,
@@ -1508,7 +1606,7 @@ class SakhiyaWeb {
       for (let i = 0; i < wav.length; i++) wav[i] = Math.max(-1, Math.min(1, wav[i]));
     }
     const ms = performance.now() - t0;
-    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], clear_speech_applied: clearSpeechApplied, audio_contract: this.audioContract(sr, evalClean, scope) };
+    return { wav, sr, ms, rtf: ms / 1000 / Math.max(wav.length / sr, 1e-3), norm, phones: phs.join(" | "), mel: [], clear_speech_applied: clearSpeechApplied, streamed: anyStreamed, audio_contract: this.audioContract(sr, evalClean, scope) };
   }
   async say(text, opt = {}) {
     if (!opt._pronApplied && Array.isArray(opt.pronunciations) && opt.pronunciations.length) {

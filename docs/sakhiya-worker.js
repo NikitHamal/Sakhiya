@@ -8,11 +8,37 @@ const WORKER_SCRIPTS = ["gguf_session.js", "laya_sf.js", "g2p.js", "voca_fronten
 let tts = null, ready = null, queue = Promise.resolve();
 let workerPronunciations = [];
 let cancelledThrough = 0;
+let cancelView = null;
 let scriptsLoaded = false, frontendReady = null, normalizeWrapped = false, ggufPreloaded = false, layaGgufPreloaded = false;
 const DEFAULT_MODEL_CACHE_CAPACITY = 4;
 const modelCache = new Map();
 const modelUrlAliases = new Map();
 const post = (m, t) => self.postMessage(m, t || []);
+
+function isCancelled(group) {
+  if (!(group > 0)) return false;
+  if (group <= cancelledThrough) return true;
+  if (cancelView) {
+    const atomicGroup = Atomics.load(cancelView, 0);
+    if (atomicGroup > cancelledThrough) cancelledThrough = atomicGroup;
+    if (group <= cancelledThrough) return true;
+  }
+  return false;
+}
+
+function yieldToMacrotask() {
+  if (typeof MessageChannel === "function") {
+    return new Promise(resolve => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => {
+        ch.port1.onmessage = null;
+        resolve();
+      };
+      ch.port2.postMessage(null);
+    });
+  }
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
 
 function modelCacheCapacity() {
   const cap = Number(self.SAKHIYA_MODEL_CACHE_CAPACITY);
@@ -311,6 +337,15 @@ async function ensureSpeakModel(m) {
 
 async function init(cfg) {
   post({ type: "status", id: cfg.id, stage: "runtime" });
+  if (cfg.cancelSab && typeof Int32Array === "function" && typeof Atomics === "object") {
+    try {
+      if (cfg.cancelSab.byteLength >= 4) {
+        cancelView = new Int32Array(cfg.cancelSab);
+      }
+    } catch (_) {
+      cancelView = null;
+    }
+  }
   load(cfg);
   if (Array.isArray(cfg.pronunciations)) {
     workerPronunciations = sanitizeWorkerPronunciations(cfg.pronunciations);
@@ -350,7 +385,7 @@ function engineOptions(o) {
 
 // Collect sentence metadata because the shared long-form master returns raw text
 // and placeholder timings. The worker serializes all renders for this engine.
-async function render(text, opts) {
+async function render(text, opts, streamCtx) {
   const start = performance.now(), sentences = [];
   const engine = Object.create(tts);
   engine.say = async (sentence, options) => {
@@ -363,14 +398,57 @@ async function render(text, opts) {
   const wantClear = !opts.eval_clean && clearCfg && !(self.SK.isLetter && self.SK.isLetter(text));
   const eOpts = engineOptions(opts);
   if (wantClear) eOpts.clear_speech = true;
+  if (opts.streamLaya !== undefined) eOpts.streamLaya = !!opts.streamLaya;
+  const group = streamCtx ? streamCtx.group : 0;
+  if (group > 0) eOpts.shouldCancel = () => isCancelled(group);
+  const canStream = !!(
+    streamCtx && streamCtx.streamSlices && isLaya && !opts.eval_clean && opts.streamLaya !== false &&
+    tts && tts.sess && tts.sess.laya_gguf &&
+    typeof tts.sess.laya_gguf.startStream === "function" &&
+    typeof tts.sess.laya_gguf.readPcm16 === "function"
+  );
+  if (canStream) {
+    const hasEnergy = !opts.eval_clean && Number.isFinite(opts.energy) && opts.energy !== 1;
+    const energyGain = hasEnergy ? Math.max(0, Math.min(1.5, opts.energy)) : 1;
+    eOpts.onPcm16Slice = async (pcm16, meta) => {
+      if (isCancelled(group)) {
+        if (tts && tts.sess && tts.sess.laya_gguf && typeof tts.sess.laya_gguf.cancel === "function") {
+          try { tts.sess.laya_gguf.cancel(); } catch (_) {}
+        }
+        return;
+      }
+      if (pcm16 && pcm16.length > 0) {
+        let outPcm = pcm16;
+        if (hasEnergy) {
+          outPcm = new Int16Array(pcm16.length);
+          for (let i = 0; i < pcm16.length; i++) {
+            const x = (pcm16[i] / 32767) * energyGain;
+            const y = Math.abs(x) <= 0.9 ? x : Math.sign(x) * (0.9 + 0.1 * Math.tanh((Math.abs(x) - 0.9) * 10));
+            outPcm[i] = Math.max(-32768, Math.min(32767, Math.round(y * 32767)));
+          }
+        } else if (outPcm.byteOffset !== 0 || outPcm.byteLength !== outPcm.buffer.byteLength) {
+          outPcm = outPcm.slice();
+        }
+        post({ type: "slice", id: streamCtx.id, pcm16: outPcm, sr: (meta && meta.sr) || (tts.cfg && tts.cfg.sample_rate) || 24000 }, [outPcm.buffer]);
+      }
+      if (!cancelView) {
+        await yieldToMacrotask();
+      }
+    };
+  }
   const r = await tts.say.call(engine, text, eOpts);
+  if (r.cancelled || isCancelled(group)) {
+    r.cancelled = true;
+    r.ms = performance.now() - start;
+    return r;
+  }
   if (sentences.length) {
     r.norm = sentences.map(s => s.norm).join(' ');
     r.phones = sentences.map(s => s.phones).join(' | ');
   }
   if (wantClear && !r.clear_speech_applied) tts.clearSpeech(r.wav, r.sr);
   // Apply output gain after peak normalization, with a soft knee above 90%.
-  if (!opts.eval_clean && Number.isFinite(opts.energy) && opts.energy !== 1) {
+  if (!r.streamed && !opts.eval_clean && Number.isFinite(opts.energy) && opts.energy !== 1) {
     const gain = Math.max(0, Math.min(1.5, opts.energy));
     for (let i = 0; i < r.wav.length; i++) {
       const x = r.wav[i] * gain;
@@ -419,37 +497,43 @@ self.onmessage = e => {
     }
   } else if (m.type === "speak") {
     queue = queue.then(async () => {
-      if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
+      if (isCancelled(m.group)) return post({ type: "cancelled", id: m.id });
       try {
         await ready;
-        if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
+        if (isCancelled(m.group)) return post({ type: "cancelled", id: m.id });
         if (m.modelUrl || m.model) {
           await ensureSpeakModel(m);
-          if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
+          if (isCancelled(m.group)) return post({ type: "cancelled", id: m.id });
         }
         if (!tts) throw new Error("Model is not loaded");
+        const streamCtx = { id: m.id, group: m.group, streamSlices: !!m.streamSlices };
         let r;
         try {
-          r = await render(m.text, m.opts || {});
+          r = await render(m.text, m.opts || {}, streamCtx);
         } catch (err) {
-          if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
+          if (isCancelled(m.group)) return post({ type: "cancelled", id: m.id });
           if (isMemoryError(err) && modelCache.size > 1) {
             const activeUrl = tts.base;
             while (modelCache.size > 1) {
               const evicted = await evictLruModel(activeUrl);
               if (!evicted) break;
             }
-            if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
-            r = await render(m.text, m.opts || {});
+            if (isCancelled(m.group)) return post({ type: "cancelled", id: m.id });
+            r = await render(m.text, m.opts || {}, streamCtx);
           } else {
             throw err;
           }
         }
-        if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
-        const wav = r.wav;
-        post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones, audio_contract: r.audio_contract }, [wav.buffer]);
+        if (r.cancelled || isCancelled(m.group)) return post({ type: "cancelled", id: m.id });
+        if (r.streamed) {
+          const emptyWav = new Float32Array(0);
+          post({ type: "audio", id: m.id, streamed: true, wav: emptyWav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones, audio_contract: r.audio_contract }, [emptyWav.buffer]);
+        } else {
+          const wav = r.wav;
+          post({ type: "audio", id: m.id, wav, sr: r.sr, ms: r.ms, norm: r.norm, phones: r.phones, audio_contract: r.audio_contract }, [wav.buffer]);
+        }
       } catch (err) {
-        if (m.group > 0 && m.group <= cancelledThrough) return post({ type: "cancelled", id: m.id });
+        if (isCancelled(m.group)) return post({ type: "cancelled", id: m.id });
         post({ type: "error", id: m.id, message: String(err && err.message || err) });
       }
     });
