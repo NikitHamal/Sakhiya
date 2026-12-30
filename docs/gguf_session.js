@@ -427,6 +427,7 @@
         const hidLeast = Number.isInteger(opts.hidLeast) ? opts.hidLeast : 0;
         const raw = opts.raw ? 1 : 0;
         const clearSpeech = opts.clearSpeech ? 1 : 0;
+        const pitchShift = Number.isFinite(opts.pitchShift) ? opts.pitchShift : 0.0;
 
         const byteLen = n * 4;
         let pTok = 0, pStr = 0;
@@ -438,7 +439,7 @@
 
           const totalSamples = mod._sl_stream_start(
             handle, pTok, pStr, n, speed, pauseScale, pitchRange, seed,
-            hidFrom, hidTo, hidLeast, raw, clearSpeech
+            hidFrom, hidTo, hidLeast, raw, clearSpeech, pitchShift
           );
           if (totalSamples < 0) throw new Error("Laya GGUF stream start failed");
 

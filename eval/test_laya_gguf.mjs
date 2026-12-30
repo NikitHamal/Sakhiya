@@ -20,6 +20,7 @@ import zlib from "node:zlib";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { performance as nodePerf } from "node:perf_hooks";
+import { Worker as NodeWorker } from "node:worker_threads";
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1630,6 +1631,456 @@ async function testStreamingVocoderAndCancel() {
   assert.ok(workerPosted.some(m => m.type === "cancelled" && m.id === 2), "cancelled group speak must reply with cancelled");
 }
 
+async function testPitchShiftStreamingAndWorkerCancel() {
+  function drainStream(sess, sliceSize) {
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const part = sess.readPcm16(sliceSize);
+      if (part.length === 0) break;
+      chunks.push(part);
+      total += part.length;
+    }
+    const out = new Int16Array(total);
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.length; }
+    return out;
+  }
+
+  // 1. Pitch shift streaming parity across all Laya tiers: startStream({ pitchShift: 0.8 }) vs synthesizeChunk({ pitchShift: 0.8 }) >= 0.995
+  const factory = createWasmFactory();
+  const sb = makeSandbox({ SakhiyaLayaWasm: () => factory({ wasmBinary: WASM_BIN }) });
+  let minPitchCos = 1.0;
+  for (const tier of TIERS) {
+    const sess = await sb.SakhiyaGGUF.createLayaSession(GGUF_BYTES[tier]);
+    const toks = CONFIGS[tier].lang === "en" ? EN_TOKENS : NE_TOKENS;
+
+    const batchShifted = sess.synthesizeChunk({ tokens: toks, seed: 42, pitchShift: 0.8 });
+    sess.startStream({ tokens: toks, seed: 42, raw: true, pitchShift: 0.0 });
+    const streamZero = drainStream(sess, 2400);
+    const shiftInfo = sess.startStream({ tokens: toks, seed: 42, raw: true, pitchShift: 0.8 });
+    assert.equal(shiftInfo.totalSamples, batchShifted.wav.length, `${tier}: pitchShift stream length mismatch`);
+    const streamShifted = drainStream(sess, 2400);
+
+    const zeroF32 = new Float32Array(streamZero.length);
+    for (let i = 0; i < streamZero.length; i++) zeroF32[i] = streamZero[i] / 32767;
+    const shiftedF32 = new Float32Array(streamShifted.length);
+    for (let i = 0; i < streamShifted.length; i++) shiftedF32[i] = streamShifted[i] / 32767;
+
+    const cosVsBatch = cosineSimilarity(batchShifted.wav, shiftedF32);
+    const cosVsZero = cosineSimilarity(zeroF32, shiftedF32);
+    assert.ok(cosVsBatch >= 0.995, `${tier}: startStream(pitchShift=0.8) vs synthesizeChunk cosine ${cosVsBatch.toFixed(6)} < 0.995`);
+    assert.ok(cosVsZero < 0.95, `${tier}: startStream(pitchShift=0.8) must shift audio vs pitchShift=0.0 (cos=${cosVsZero.toFixed(6)})`);
+    if (cosVsBatch < minPitchCos) minPitchCos = cosVsBatch;
+    sess.dispose();
+  }
+  console.log(`PASS [stream pitch parity]: All ${TIERS.length} Laya tiers startStream(pitchShift=0.8) vs synthesizeChunk min_cosine=${minPitchCos.toFixed(6)} (>=0.995).`);
+
+  // 2. tts.js slice streaming wiring + fallbacks (hidden-carrier, eval_clean, streamLaya: false)
+  {
+    const g2pSrc = fs.readFileSync(path.join(DOCS, "g2p.js"), "utf-8");
+    const vocaSrc = fs.readFileSync(path.join(DOCS, "voca_frontend.js"), "utf-8");
+    const frontendJson = JSON.parse(fs.readFileSync(path.join(DOCS, "data", "frontend.json"), "utf-8"));
+    const ttsSb = makeSandbox({
+      SakhiyaLayaWasm: () => createWasmFactory()({ wasmBinary: WASM_BIN }),
+      fetch: async () => ({ ok: true, async json() { return frontendJson; } }),
+    });
+    vm.runInContext(g2pSrc, ttsSb, { filename: "g2p.js" });
+    vm.runInContext(vocaSrc, ttsSb, { filename: "voca_frontend.js" });
+    vm.runInContext(TTS_SRC, ttsSb, { filename: "tts.js" });
+    await ttsSb.SK.load("https://example.org/data/frontend.json");
+    if (!ttsSb.SK.normalizeAsync) ttsSb.SK.normalizeAsync = async (t) => ttsSb.SK.normalize(t);
+
+    const realSess = await ttsSb.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"]);
+    let streamStartCalls = 0, readPcmCalls = 0, synthChunkCalls = 0, lastPitchShift = null;
+    const wrappedSess = {
+      ...realSess,
+      startStream(opts) {
+        streamStartCalls++;
+        lastPitchShift = opts.pitchShift;
+        return realSess.startStream(opts);
+      },
+      readPcm16(n) {
+        readPcmCalls++;
+        return realSess.readPcm16(n);
+      },
+      synthesizeChunk(opts) {
+        synthChunkCalls++;
+        return realSess.synthesizeChunk(opts);
+      },
+      cancel() { return realSess.cancel(); },
+      masterAudio(w, o) { return realSess.masterAudio(w, o); },
+      dispose() { return realSess.dispose(); },
+    };
+
+    const eng = new ttsSb.SakhiyaWeb();
+    eng.cfg = structuredClone(CONFIGS["sakhiya-laya"]);
+    eng.laya = true;
+    eng.sess = { laya_gguf: wrappedSess };
+
+    // Live streaming with onPcm16Slice + pitch_shift
+    const slices = [];
+    const rStream = await eng.say("नमस्ते नेपाल सुन्दर देश हो।", {
+      lang: "ne",
+      pitch_shift: 0.2,
+      onPcm16Slice(pcm16) { slices.push(pcm16.slice()); },
+    });
+    assert.equal(rStream.streamed, true, "tts.js must stream non-hidden Laya chunks when onPcm16Slice is set");
+    assert.equal(streamStartCalls, 1, "startStream must be called once");
+    assert.ok(readPcmCalls >= 2, "readPcm16 must be called multiple times");
+    assert.equal(synthChunkCalls, 0, "synthesizeChunk must not be called for streamed chunk");
+    assert.ok(Math.abs(lastPitchShift - 0.2) < 1e-6, "pitch_shift must be forwarded to startStream");
+    assert.ok(slices.length >= 2, "expected multiple 2400-sample PCM16 slices");
+    assert.equal(slices[0].length, 2400, "first slice must be 2400 samples (100 ms)");
+    const totalSliceSamples = slices.reduce((s, p) => s + p.length, 0);
+    assert.equal(totalSliceSamples, rStream.wav.length, "streamed slices must sum to returned wav length");
+
+    // eval_clean fallback -> synthesizeChunk
+    streamStartCalls = readPcmCalls = synthChunkCalls = 0;
+    const evalSlices = [];
+    const rEval = await eng.say("नमस्ते नेपाल सुन्दर देश हो।", {
+      lang: "ne",
+      eval_clean: true,
+      onPcm16Slice(pcm16) { evalSlices.push(pcm16); },
+    });
+    assert.equal(rEval.streamed, false, "eval_clean must not use streaming path");
+    assert.equal(streamStartCalls, 0, "eval_clean must not call startStream");
+    assert.equal(synthChunkCalls, 1, "eval_clean must fall back to synthesizeChunk");
+    assert.equal(evalSlices.length, 0, "eval_clean must not emit streaming slices");
+
+    // streamLaya: false toggle -> synthesizeChunk
+    streamStartCalls = readPcmCalls = synthChunkCalls = 0;
+    const toggleSlices = [];
+    const rOff = await eng.say("नमस्ते नेपाल सुन्दर देश हो।", {
+      lang: "ne",
+      streamLaya: false,
+      onPcm16Slice(pcm16) { toggleSlices.push(pcm16); },
+    });
+    assert.equal(rOff.streamed, false, "streamLaya: false must disable streaming");
+    assert.equal(streamStartCalls, 0, "streamLaya: false must not call startStream");
+    assert.equal(synthChunkCalls, 1, "streamLaya: false must fall back to synthesizeChunk");
+    assert.equal(toggleSlices.length, 0);
+
+    // Hidden-carrier single letter fallback -> synthesizeChunk
+    streamStartCalls = readPcmCalls = synthChunkCalls = 0;
+    const hidSlices = [];
+    const rHid = await eng.say("क", {
+      lang: "ne",
+      onPcm16Slice(pcm16) { hidSlices.push(pcm16); },
+    });
+    assert.equal(rHid.streamed, false, "hidden-carrier chunk must not use startStream");
+    assert.equal(streamStartCalls, 0, "hidden-carrier chunk must not call startStream");
+    assert.ok(synthChunkCalls >= 1, "hidden-carrier chunk must fall back to synthesizeChunk");
+    assert.equal(hidSlices.length, 0);
+    assert.ok(rHid.wav.length > 0);
+
+    wrappedSess.dispose();
+  }
+
+  // 3. sakhiya.js SAB cancel allocation + progressive slice scheduling + seek/wavBlob/exportCaptions/toggle
+  {
+    const sakhiyaSrc = fs.readFileSync(path.join(DOCS, "sakhiya.js"), "utf-8");
+    const runSdkSliceTest = async (isolated) => {
+      const sent = [], scheduled = [];
+      let pendingFinish = null, sliceWorker = null;
+      class MockWorker {
+        constructor() { sliceWorker = this; }
+        postMessage(msg) {
+          sent.push(msg);
+          if (msg.type === "init") {
+            queueMicrotask(() => this.onmessage({ data: { id: msg.id, type: "ready", info: { sampleRate: 24000, controls: true } } }));
+          } else if (msg.type === "speak") {
+            if (msg.streamSlices) {
+              queueMicrotask(() => {
+                this.onmessage({ data: { id: msg.id, type: "slice", pcm16: new Int16Array(2400).fill(1000), sr: 24000 } });
+                pendingFinish = () => {
+                  this.onmessage({ data: { id: msg.id, type: "slice", pcm16: new Int16Array(1200).fill(2000), sr: 24000 } });
+                  this.onmessage({ data: { id: msg.id, type: "audio", streamed: true, wav: new Float32Array(0), sr: 24000, norm: msg.text, ms: 5 } });
+                };
+              });
+            } else {
+              queueMicrotask(() => this.onmessage({ data: { id: msg.id, type: "audio", wav: new Float32Array(3600).fill(0.25), sr: 24000, norm: msg.text, ms: 5 } }));
+            }
+          }
+        }
+        terminate() {}
+      }
+      class MockCtx {
+        currentTime = 0;
+        destination = {};
+        createBuffer(_, len, rate) { return { duration: len / rate, length: len, copyToChannel() {} }; }
+        createBufferSource() {
+          const rec = { startAt: null, dur: 0, stopped: false };
+          return {
+            set buffer(b) { rec.dur = b.duration; },
+            connect() {},
+            start(at) { rec.startAt = at; scheduled.push(rec); },
+            stop() { rec.stopped = true; },
+            disconnect() {},
+          };
+        }
+        async close() {}
+      }
+      const sdkEnv = vm.createContext({
+        Worker: MockWorker, URL, Blob, AudioContext: MockCtx, performance: nodePerf,
+        document: {}, location: new URL("https://example.org/"), console,
+        setTimeout: queueMicrotask, SharedArrayBuffer, Int32Array, Int16Array, Float32Array, Atomics,
+        crossOriginIsolated: isolated,
+      });
+      sdkEnv.window = sdkEnv;
+      vm.runInContext(sakhiyaSrc, sdkEnv, { filename: "sakhiya.js" });
+
+      const voice = await sdkEnv.Sakhiya.load({ model: "sakhiya-laya" });
+      const initMsg = sent.find(m => m.type === "init");
+      if (isolated) {
+        assert.ok(initMsg.cancelSab instanceof SharedArrayBuffer, "isolated origin must pass 4-byte cancelSab on init");
+        assert.equal(initMsg.cancelSab.byteLength, 4);
+      } else {
+        assert.equal(initMsg.cancelSab, undefined, "non-isolated origin must not allocate cancelSab");
+      }
+
+      let startEvents = 0, chunkEvents = 0;
+      const pb = voice.play("नमस्ते।");
+      pb.on("start", () => startEvents++);
+      pb.on("chunk", () => chunkEvents++);
+      await new Promise(r => setTimeout(r, 10));
+      assert.equal(startEvents, 1, "start event must fire on first PCM16 slice before chunk completes");
+      assert.equal(chunkEvents, 0, "chunk event must not fire until final audio arrives");
+      assert.equal(scheduled.length, 1, "first slice must be scheduled immediately");
+
+      pendingFinish();
+      await new Promise(r => setTimeout(r, 10));
+      assert.equal(chunkEvents, 1, "chunk event must fire when streamed chunk completes");
+      assert.equal(scheduled.length, 2, "second slice must be scheduled gaplessly");
+      assert.ok(Math.abs(scheduled[1].startAt - (scheduled[0].startAt + scheduled[0].dur)) < 1e-6, "slices must be scheduled gaplessly");
+      assert.equal(pb.getPcm16().totalSamples, 3600, "full PCM16 buffer must assemble all streamed slices");
+      assert.equal(pb.wavBlob().size, 44 + 3600 * 2, "wavBlob() must include assembled streamed slices");
+      const cap = pb.exportCaptions("vtt");
+      assert.ok(cap.text.includes("नमस्ते।"), "exportCaptions() must remain intact");
+
+      // pause / seek / resume must still work cleanly on assembled buffer
+      pb.pause();
+      assert.equal(pb.paused, true);
+      pb.seek(0.05);
+      assert.ok(Math.abs(pb.currentTime - 0.05) < 1e-6);
+      pb.resume();
+      assert.equal(pb.paused, false);
+
+      // Mid-chunk cancel must write Atomics.store when isolated and post cancel message
+      sent.length = 0;
+      const pbCancel = voice.play("नमस्ते।");
+      await new Promise(r => setTimeout(r, 10));
+      pbCancel.cancel();
+      assert.ok(sent.some(m => m.type === "cancel" && m.group > 0), "mid-chunk cancel() must post cancel message");
+      if (isolated) {
+        const view = new Int32Array(initMsg.cancelSab);
+        assert.ok(Atomics.load(view, 0) > 0, "mid-chunk cancel() must write cancelled group to cancelSab via Atomics.store");
+      }
+
+      // streamLaya: false toggle omits streamSlices and has no ignored option warning
+      sent.length = 0;
+      const pbOff = voice.play("नमस्ते।", { streamLaya: false });
+      assert.deepEqual([...pbOff.ignored], [], "streamLaya must be a recognized option");
+      await new Promise(r => setTimeout(r, 10));
+      const speakOff = sent.find(m => m.type === "speak");
+      assert.equal(speakOff.streamSlices, undefined, "streamLaya: false must not set streamSlices");
+      pbOff.cancel();
+      voice.dispose();
+      assert.ok(sliceWorker);
+    };
+    await runSdkSliceTest(true);
+    await runSdkSliceTest(false);
+  }
+
+  // 4. 122-token benchmark TTFA gain + real worker_threads mid-chunk cancel latency (isolated SAB & non-isolated macrotask yield)
+  {
+    // Build a 122-token Nepali sequence for sakhiya-laya
+    const body = Array.from(NE_TOKENS.slice(1, -1)); // 12 tokens
+    const tok122 = [NE_TOKENS[0]];
+    while (tok122.length < 121) tok122.push(body[(tok122.length - 1) % body.length]);
+    tok122.push(NE_TOKENS[NE_TOKENS.length - 1]);
+    const TOK_122 = Int32Array.from(tok122);
+    assert.equal(TOK_122.length, 122);
+
+    // Measure full synthesizeChunk vs first-slice TTFA on 122-token sakhiya-laya chunk
+    const benchSb = makeSandbox({ SakhiyaLayaWasm: () => createWasmFactory()({ wasmBinary: WASM_BIN }) });
+    const benchSess = await benchSb.SakhiyaGGUF.createLayaSession(GGUF_BYTES["sakhiya-laya"]);
+    // Warmup
+    benchSess.synthesizeChunk({ tokens: NE_TOKENS, seed: 42 });
+    const tFull0 = nodePerf.now();
+    const fullOut = benchSess.synthesizeChunk({ tokens: TOK_122, seed: 42 });
+    const fullMs = nodePerf.now() - tFull0;
+    const tSlice0 = nodePerf.now();
+    const stInfo = benchSess.startStream({ tokens: TOK_122, seed: 42, raw: false, clearSpeech: false });
+    const firstSlice = benchSess.readPcm16(2400);
+    const firstSliceMs = nodePerf.now() - tSlice0;
+    assert.equal(firstSlice.length, 2400);
+    assert.ok(stInfo.totalSamples > 2400 * 10, "122-token chunk must span >10 slices");
+    assert.ok(firstSliceMs < fullMs, `First-slice TTFA (${firstSliceMs.toFixed(1)} ms) must beat full synthesizeChunk (${fullMs.toFixed(1)} ms)`);
+    console.log(`PASS [122-token TTFA]: full synthesizeChunk=${fullMs.toFixed(1)} ms vs first-slice TTFA=${firstSliceMs.toFixed(1)} ms (${(fullMs - firstSliceMs).toFixed(1)} ms faster, ${fullOut.wav.length} samples).`);
+    benchSess.dispose();
+
+    // Real Node worker_threads cancel latency test running actual sakhiya-worker.js + tts.js + gguf_session.js + WASM
+    const workerHarness = `
+      const { parentPort, workerData } = require("node:worker_threads");
+      const fs = require("node:fs");
+      const path = require("node:path");
+      const vm = require("node:vm");
+      const { performance } = require("node:perf_hooks");
+
+      const DOCS = workerData.docsDir;
+      const wasmJs = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm.js"), "utf-8");
+      const wasmBin = fs.readFileSync(path.join(DOCS, "wasm", "sakhiya_laya_wasm.wasm"));
+      const ggufBytes = fs.readFileSync(path.join(DOCS, "models", "sakhiya-laya", workerData.ggufFile));
+      const cfgJson = JSON.parse(fs.readFileSync(path.join(DOCS, "models", "sakhiya-laya", "config.json"), "utf-8"));
+      const frontendJson = JSON.parse(fs.readFileSync(path.join(DOCS, "data", "frontend.json"), "utf-8"));
+
+      const factory = new Function("require", "__dirname", "__filename", wasmJs + "\\nreturn SakhiyaLayaWasm;")(
+        require, path.join(DOCS, "wasm"), path.join(DOCS, "wasm", "sakhiya_laya_wasm.js")
+      );
+
+      const env = vm.createContext({
+        console, URL, Promise, Map, Set, Array, Object, Number, String, Boolean, Math, JSON, Date, Error, RangeError,
+        Uint8Array, Int16Array, Int32Array, Float32Array, BigInt, BigInt64Array, SharedArrayBuffer, Atomics,
+        MessageChannel, setTimeout, clearTimeout, performance, encodeURIComponent,
+        location: new URL("https://example.org/"),
+        navigator: { hardwareConcurrency: 4 },
+        WebAssembly,
+        postMessage(msg, transfer) { parentPort.postMessage(msg, transfer); },
+        importScripts(...urls) {
+          for (const u of urls) {
+            const name = u.split("?")[0].split("/").pop();
+            if (name === "sakhiya_laya_wasm.js" || name === "sakhiya_laya_wasm_relaxed.js") {
+              env.SakhiyaLayaWasm = () => factory({ wasmBinary: wasmBin });
+              continue;
+            }
+            const src = fs.readFileSync(path.join(DOCS, name), "utf-8");
+            vm.runInContext(src, env, { filename: name });
+          }
+        },
+        async fetch(url) {
+          const u = String(url);
+          if (u.includes("frontend.json")) return { ok: true, async json() { return frontendJson; } };
+          if (u.includes("config.json")) return { ok: true, async json() { return cfgJson; } };
+          if (u.includes(".gguf")) {
+            const ab = ggufBytes.buffer.slice(ggufBytes.byteOffset, ggufBytes.byteOffset + ggufBytes.byteLength);
+            return { ok: true, headers: { get: () => String(ab.byteLength) }, async arrayBuffer() { return ab; } };
+          }
+          return { ok: false, status: 404 };
+        },
+      });
+      env.self = env;
+      env.window = env;
+      env.globalThis = env;
+      const workerSrc = fs.readFileSync(path.join(DOCS, "sakhiya-worker.js"), "utf-8");
+      vm.runInContext(workerSrc, env, { filename: "sakhiya-worker.js" });
+
+      // Inject 122-token mock into SK.vocaSymbols for deterministic benchmark length
+      const origOnMsg = env.onmessage;
+      parentPort.on("message", (data) => {
+        if (data && data.type === "setFixedTokens") {
+          const toks = Array.from(data.tokens);
+          const syms = toks.map(id => cfgJson.symbols[id] || cfgJson.symbols[0]);
+          const origVoca = env.SK.vocaSymbols;
+          env.SK.vocaSymbols = (txt, lang) => {
+            if (txt === "__BENCH_122__") return { sym: syms, stress: new Array(syms.length).fill(0) };
+            return origVoca(txt, lang);
+          };
+          const origNorm = env.SK.normalizeAsync;
+          env.SK.normalizeAsync = async (txt, lang) => txt === "__BENCH_122__" ? "__BENCH_122__" : origNorm(txt, lang);
+          parentPort.postMessage({ type: "fixedTokensReady" });
+          return;
+        }
+        origOnMsg({ data });
+      });
+    `;
+
+    const runWorkerCancelTest = async (useSab) => {
+      const w = new NodeWorker(workerHarness, {
+        eval: true,
+        workerData: { docsDir: DOCS, ggufFile: CONFIGS["sakhiya-laya"].gguf_file },
+      });
+      const sab = useSab ? new SharedArrayBuffer(4) : null;
+      const cancelView = sab ? new Int32Array(sab) : null;
+      const waitFor = (pred) => new Promise((resolve, reject) => {
+        const onMsg = (m) => {
+          if (m && m.type === "error") { w.off("message", onMsg); reject(new Error(m.message)); return; }
+          if (pred(m)) { w.off("message", onMsg); resolve(m); }
+        };
+        w.on("message", onMsg);
+      });
+      try {
+        const readyP = waitFor(m => m.type === "ready" && m.id === 1);
+        w.postMessage({
+          type: "init", id: 1, base: "https://example.org/", ort: "https://ort.test/", v: "110",
+          modelUrl: "https://example.org/models/sakhiya-laya/",
+          ...(sab ? { cancelSab: sab } : {}),
+        });
+        await readyP;
+
+        const tokReadyP = waitFor(m => m.type === "fixedTokensReady");
+        w.postMessage({ type: "setFixedTokens", tokens: TOK_122 });
+        await tokReadyP;
+
+        // Start streaming 122-token chunk and cancel right after first slice arrives
+        let sliceCount = 0;
+        let cancelSentAt = 0;
+        const cancelResult = await new Promise((resolve, reject) => {
+          const onMsg = (m) => {
+            if (m.type === "slice" && m.id === 2) {
+              sliceCount++;
+              if (sliceCount === 1) {
+                cancelSentAt = nodePerf.now();
+                if (cancelView) Atomics.store(cancelView, 0, 1);
+                w.postMessage({ type: "cancel", group: 1 });
+              }
+            } else if (m.type === "cancelled" && m.id === 2) {
+              const cancelLatencyMs = nodePerf.now() - cancelSentAt;
+              w.off("message", onMsg);
+              resolve({ cancelLatencyMs, sliceCount });
+            } else if (m.type === "audio" && m.id === 2) {
+              w.off("message", onMsg);
+              reject(new Error("Expected mid-chunk cancel, but chunk completed"));
+            } else if (m.type === "error" && m.id === 2) {
+              w.off("message", onMsg);
+              reject(new Error(m.message));
+            }
+          };
+          w.on("message", onMsg);
+          w.postMessage({ type: "speak", id: 2, text: "__BENCH_122__", opts: { lang: "ne" }, group: 1, streamSlices: true });
+        });
+
+        const totalSlicesInFullChunk = Math.ceil(fullOut.wav.length / 2400);
+        assert.ok(cancelResult.sliceCount < totalSlicesInFullChunk / 2,
+          `Worker cancel (${useSab ? "SAB" : "non-SAB"}) must abort mid-stream (got ${cancelResult.sliceCount}/${totalSlicesInFullChunk} slices)`);
+        assert.ok(cancelResult.cancelLatencyMs < 150,
+          `Worker cancel (${useSab ? "SAB" : "non-SAB"}) latency ${cancelResult.cancelLatencyMs.toFixed(1)} ms exceeded 150 ms budget`);
+
+        // Verify worker session is cleanly reusable for next speak group after cancel
+        let reuseSlices = 0;
+        const reuseDone = await new Promise((resolve, reject) => {
+          const onMsg = (m) => {
+            if (m.type === "slice" && m.id === 3) reuseSlices++;
+            else if (m.type === "audio" && m.id === 3) { w.off("message", onMsg); resolve(m); }
+            else if (m.type === "error" && m.id === 3) { w.off("message", onMsg); reject(new Error(m.message)); }
+          };
+          w.on("message", onMsg);
+          w.postMessage({ type: "speak", id: 3, text: "नमस्ते।", opts: { lang: "ne" }, group: 2, streamSlices: true });
+        });
+        assert.equal(reuseDone.streamed, true, "post-cancel speak must stream cleanly");
+        assert.ok(reuseSlices >= 1, "post-cancel speak must emit PCM16 slices");
+        return cancelResult;
+      } finally {
+        await w.terminate();
+      }
+    };
+
+    const sabRes = await runWorkerCancelTest(true);
+    const nonSabRes = await runWorkerCancelTest(false);
+    console.log(`PASS [worker cancel]: SAB cancel=${sabRes.cancelLatencyMs.toFixed(1)} ms (${sabRes.sliceCount} slices), non-SAB cancel=${nonSabRes.cancelLatencyMs.toFixed(1)} ms (${nonSabRes.sliceCount} slices).`);
+  }
+}
+
 await testAllTiersAndIsolation();
 await testValidationOomAndVersioning();
 await testEngineSelection();
@@ -1643,4 +2094,5 @@ await testMtWasmFallbackAndOrtWorkerThreads();
 await testVoiceSwitchAndMtPoolRegression();
 await testMasteredGgufVsOnnxParityGate();
 await testStreamingVocoderAndCancel();
-console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, streaming vocoder & cancel, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), binary metadata & 10s de-esser gate, mastered GGUF-vs-ONNX parity gate (>=0.9999 cos, <=0.1 dB air), routing, MT/relaxed/ST fallback, ORT worker threads, voice-switch MT pool/heap regression, and 1-thread RTF gate tests succeeded.`);
+await testPitchShiftStreamingAndWorkerCancel();
+console.log(`PASS: All ${TIERS.length} Laya GGUF tiers, multi-session isolation, streaming vocoder & cancel, pitch-shift streaming parity, worker slice streaming & SAB/non-SAB cancel latency, dispose, validation, OOM, versioning, tts.js GGUF-first/ONNX-fallback, WASM mastering parity (>=0.999 cos), binary metadata & 10s de-esser gate, mastered GGUF-vs-ONNX parity gate (>=0.9999 cos, <=0.1 dB air), routing, MT/relaxed/ST fallback, ORT worker threads, voice-switch MT pool/heap regression, and 1-thread RTF gate tests succeeded.`);
