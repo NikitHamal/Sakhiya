@@ -244,6 +244,7 @@ export type AudioExportFormat = "wav" | "mp3" | "opus";
 export interface AudioExportOptions {
   base?: string;
   bitrate?: number;
+  normalize?: boolean;
   [key: string]: unknown;
 }
 

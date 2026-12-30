@@ -262,12 +262,32 @@ function encodeMp3(pcm16, sampleRate, bitrate, mp3EncoderUrl) {
   return { buffer: bytes.buffer, mimeType: "audio/mpeg", ext: "mp3" };
 }
 
+function normalizePcm16(pcm16, targetDb) {
+  if (!pcm16 || !pcm16.length) return new Int16Array(0);
+  var peak = 0;
+  for (var i = 0; i < pcm16.length; i++) {
+    var a = pcm16[i] < 0 ? -pcm16[i] : pcm16[i];
+    if (a > peak) peak = a;
+  }
+  if (peak < 32) return new Int16Array(pcm16);
+  var db = (typeof targetDb === "number" && isFinite(targetDb)) ? targetDb : -1;
+  var targetPeak = 32767 * Math.pow(10, db / 20);
+  var gain = targetPeak / peak;
+  var out = new Int16Array(pcm16.length);
+  for (var j = 0; j < pcm16.length; j++) {
+    var scaled = Math.round(pcm16[j] * gain);
+    out[j] = scaled < -32768 ? -32768 : scaled > 32767 ? 32767 : scaled;
+  }
+  return out;
+}
+
 self.SakhiyaAudioEncoder = {
   oggCrc: oggCrc,
   makeOpusHead: makeOpusHead,
   makeOpusTags: makeOpusTags,
   muxOggOpus: muxOggOpus,
   resampleLinear: resampleLinear,
+  normalizePcm16: normalizePcm16,
   encodeOpus: encodeOpus,
   encodeMp3: encodeMp3
 };
@@ -277,6 +297,7 @@ self.onmessage = async function (e) {
   if (!m || m.type !== "encode") return;
   try {
     var pcm16 = m.pcm16 instanceof Int16Array ? m.pcm16 : new Int16Array(m.pcm16);
+    if (m.normalize) pcm16 = normalizePcm16(pcm16);
     var sampleRate = Number(m.sampleRate) || 24000;
     var res;
     if (m.format === "opus") {
