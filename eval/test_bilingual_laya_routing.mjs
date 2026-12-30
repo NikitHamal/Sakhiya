@@ -12,6 +12,7 @@ const DOCS = path.join(ROOT, 'docs');
 const FRONTEND_JSON = JSON.parse(fs.readFileSync(path.join(DOCS, 'data', 'frontend.json'), 'utf8'));
 const BI_LEX_GZ = fs.readFileSync(path.join(DOCS, 'data', 'en_lexicon.v2.bin.gz'));
 const NE_LAYA_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-laya', 'config.json'), 'utf8'));
+const BI_LAYA_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-laya-bi', 'config.json'), 'utf8'));
 const EN_LAYA_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-laya-en', 'config.json'), 'utf8'));
 const SINGLE_GRAPH_CFG = JSON.parse(fs.readFileSync(path.join(DOCS, 'models', 'sakhiya-2', 'config.json'), 'utf8'));
 
@@ -188,6 +189,14 @@ function makeBi79Config(biSyms, overrides = {}) {
   assert.deepEqual(recorded[0].ids, expIds, 'Sentence IDs must match SK.vocaSymbolsBi');
   assert.deepEqual(recorded[0].stress, Array.from(exp.stress), 'Sentence stress must match SK.vocaSymbolsBi');
   assert.ok(res.wav.length > 0);
+
+  // Same code-switched sentence with eval_clean: false also keeps commas inline in one chunk
+  recorded.length = 0;
+  const prodRes = await sw.say(text, { eval_clean: false });
+  assert.equal(recorded.length, 1, 'Bilingual voice keeps commas inline in one chunk when eval_clean=false');
+  const commaId = symMap.get(',');
+  assert.equal(recorded[0].ids.filter(id => id === commaId).length, 2, 'Both native comma tokens must reach the encoder when eval_clean=false');
+  assert.ok(prodRes.wav.length > 0);
 }
 
 // 2. Test curated RAW_EN_LEX protection and ROMAN_NE_HINTS protection
@@ -307,8 +316,9 @@ function makeBi79Config(biSyms, overrides = {}) {
   recorded.length = 0;
   await swNe.say('नमस्ते, नेपाल सुन्दर छ।', { eval_clean: true });
   const neMap = new Map(NE_LAYA_CFG.symbols.map((s, i) => [s, i]));
-  assert.deepEqual(recorded[0].ids, Array.from(env.SK.vocaSymbols('नमस्ते', 'ne').sym, s => neMap.get(s)));
-  assert.deepEqual(recorded[1].ids, Array.from(env.SK.vocaSymbols('नेपाल सुन्दर छ।', 'ne').sym, s => neMap.get(s)));
+  assert.equal(recorded.length, 1, 'sakhiya-laya keeps short comma sentence in a single chunk');
+  assert.deepEqual(recorded[0].ids, Array.from(env.SK.vocaSymbols('नमस्ते, नेपाल सुन्दर छ।', 'ne').sym, s => neMap.get(s)));
+  assert.ok(recorded[0].ids.includes(NE_LAYA_CFG.comma_id), 'sakhiya-laya single chunk preserves native comma token ID');
 
   // English LayaSF
   activeCfg = EN_LAYA_CFG;
@@ -559,5 +569,277 @@ function makeBi79Config(biSyms, overrides = {}) {
   }
 
   console.log('PASS: bilingual single-word vs multi-word trailing full-stop guard tests succeeded.');
+}
+
+// 12. Inline comma prosody contract: single-chunk inline commas, commaMin clamping + pause_scale scaling,
+//     and pre-comma F0 taming for sakhiya-laya and sakhiya-laya-bi with eval_clean: false
+{
+  async function createProsodyProbeEnv(cfg) {
+    const encCalls = [];
+    const decCalls = [];
+    const synthCalls = [];
+    class Tensor {
+      constructor(type, data, dims) { this.type = type; this.data = data; this.dims = dims; }
+    }
+    const commaId = cfg.comma_id;
+    const vowelSet = new Set(cfg.vowel_ids || []);
+    const phoneSet = new Set(cfg.phone_ids || []);
+    const edgeSet = new Set(cfg.edge_ids || [2, 3]);
+    let lastIds = [];
+    let lastDurs = [];
+    const env = vm.createContext({
+      console, URL, Response, TextDecoder, TextEncoder, DecompressionStream, AbortController,
+      performance, setTimeout, clearTimeout, BigInt, BigInt64Array, Float32Array, Float64Array,
+      Int32Array, Uint8Array, Uint32Array, DataView, ArrayBuffer, Blob, document: {},
+      location: new URL('https://example.org/docs/'),
+      ort: {
+        Tensor,
+        env: { wasm: {} },
+        InferenceSession: {
+          async create() {
+            return {
+              inputNames: ['tokens', 'stress'],
+              async run(feeds) {
+                if (feeds.tokens) {
+                  const ids = Array.from(feeds.tokens.data, Number);
+                  const stress = feeds.stress ? Array.from(feeds.stress.data, Number) : [];
+                  lastIds = ids;
+                  encCalls.push({ ids, stress });
+                  const N = ids.length, C = 4;
+                  // Emit raw duration = 2 frames for every token so commaMin clamping is clearly observable
+                  return {
+                    hidden: { data: new Float32Array(N * C), dims: [1, N, C] },
+                    dur_log: { data: new Float32Array(N).fill(Math.log1p(2)), dims: [1, N] },
+                    pause_logit: { data: new Float32Array(N).fill(1.0), dims: [1, N] },
+                  };
+                }
+                const T = feeds.vowel_mask.dims[1];
+                decCalls.push({ T });
+                // Build synthetic +5 st F0 spike on the pre-comma syllable (from syllable vowel start to comma)
+                const baseHz = 180.0;
+                const spikeHz = baseHz * Math.pow(2, 5 / 12); // +5.0 st spike
+                const f0 = new Float32Array(T).fill(baseHz);
+                // Reconstruct token frame offsets using current commaMin-inferred total length
+                const nCommas = lastIds.filter((id, i) => id === commaId && i > 0 && i < lastIds.length - 2).length;
+                const nonCommaFrames = lastIds.reduce((acc, id, i) => {
+                  const isInnerComma = id === commaId && i > 0 && i < lastIds.length - 2;
+                  return acc + (isInnerComma ? 0 : 2);
+                }, 0);
+                const commaFrames = nCommas > 0 ? Math.round((T - nonCommaFrames) / nCommas) : 0;
+                lastDurs = lastIds.map((id, i) => (id === commaId && i > 0 && i < lastIds.length - 2) ? commaFrames : 2);
+                const tokStart = new Int32Array(lastIds.length + 1);
+                for (let i = 0; i < lastIds.length; i++) tokStart[i + 1] = tokStart[i] + lastDurs[i];
+                for (let ci = 1; ci < lastIds.length - 1; ci++) {
+                  if (lastIds[ci] !== commaId) continue;
+                  let vi = ci - 1, steps = 0;
+                  while (vi > 0 && steps < 5 && !vowelSet.has(lastIds[vi])) {
+                    if (!phoneSet.has(lastIds[vi])) { vi = -1; break; }
+                    vi--; steps++;
+                  }
+                  if (vi <= 0 || !vowelSet.has(lastIds[vi])) continue;
+                  const sylStart = tokStart[vi], sylEnd = tokStart[ci];
+                  // Keep sylStart at baseHz as the reference frame, spike subsequent frames in the syllable by +5 st
+                  for (let t = sylStart + 1; t < Math.min(T, sylEnd); t++) f0[t] = spikeHz;
+                }
+                return {
+                  h_coeffs: { data: new Float32Array(T * 98), dims: [1, T, 98] },
+                  n_coeffs: { data: new Float32Array(T * 36), dims: [1, T, 36] },
+                  f0_hz: { data: f0, dims: [1, T] },
+                };
+              },
+            };
+          },
+        },
+      },
+      LayaSF: {
+        synthesize(_h, _n, f0, T) {
+          synthCalls.push({ T, f0: Float32Array.from(f0.subarray(0, T)), durs: lastDurs.slice(), ids: lastIds.slice() });
+          return new Float32Array(T * 256).fill(0.2);
+        },
+      },
+      fetch: async (url) => {
+        const u = String(url);
+        if (u.endsWith('frontend.json')) return { ok: true, json: async () => FRONTEND_JSON };
+        if (u.endsWith('config.json')) return { ok: true, json: async () => cfg };
+        if (u.endsWith('en_lexicon.v2.bin.gz')) {
+          return { ok: true, arrayBuffer: async () => BI_LEX_GZ.buffer.slice(BI_LEX_GZ.byteOffset, BI_LEX_GZ.byteOffset + BI_LEX_GZ.byteLength) };
+        }
+        return { ok: true, arrayBuffer: async () => new Uint8Array(8).buffer };
+      },
+    });
+    env.window = env;
+    env.self = env;
+    for (const f of ['g2p.js', 'voca_frontend.js', 'prosody.js', 'roman.js', 'tts.js']) {
+      vm.runInContext(fs.readFileSync(path.join(DOCS, f), 'utf8'), env, { filename: f });
+    }
+    await env.SK.load('data/frontend.json', FRONTEND_JSON);
+    const sw = new env.SakhiyaWeb();
+    await sw.init('tiny', cfg.vocab === 'bi79' ? 'models/sakhiya-laya-bi/' : 'models/sakhiya-laya/');
+    return { env, sw, encCalls, decCalls, synthCalls, vowelSet, phoneSet, edgeSet };
+  }
+
+  for (const [label, cfg, sentence] of [
+    ['sakhiya-laya', NE_LAYA_CFG, 'आज बिहान घाम लाग्यो, तर दिउँसो पानी पर्‍यो।'],
+    ['sakhiya-laya-bi', BI_LAYA_CFG, 'आजको meeting राम्रो भयो, तर audio अलिकति ढिला आयो।'],
+  ]) {
+    const { sw, encCalls, decCalls, synthCalls, vowelSet, phoneSet } = await createProsodyProbeEnv(cfg);
+    const res1 = await sw.say(sentence, { eval_clean: false, pause_scale: 1.0 });
+    assert.equal(encCalls.length, 1, `${label}: normal comma sentence must stay in 1 chunk when eval_clean=false`);
+    const ids = encCalls[0].ids;
+    const commaPos = ids.indexOf(cfg.comma_id);
+    assert.ok(commaPos > 0 && commaPos < ids.length - 2, `${label}: native comma_id must reach encoder`);
+
+    // Verify commaMin clamping at pause_scale=1.0
+    const expectedCommaMin1 = Math.max(1, Math.round(Math.max(14, Number(cfg.comma_min_frames || 12)) * 1.0));
+    const expectedBaseNonComma = (ids.length - 1) * 2;
+    assert.equal(decCalls[0].T, expectedBaseNonComma + expectedCommaMin1, `${label}: commaMin floor must clamp comma duration`);
+    // Verify no 75ms digital-zero gap was inserted inside the single-sentence wav
+    assert.equal(res1.wav.length, synthCalls[0].T * 256, `${label}: single comma sentence must have 0 injected inter-clause zero-silence samples`);
+
+    // Verify pre-comma F0 taming compressed the +5.0 st spike down below +1.6 st
+    const f0 = synthCalls[0].f0;
+    const durs = synthCalls[0].durs;
+    const tokStart = new Int32Array(ids.length + 1);
+    for (let i = 0; i < ids.length; i++) tokStart[i + 1] = tokStart[i] + durs[i];
+    let vi = commaPos - 1, steps = 0;
+    while (vi > 0 && steps < 5 && !vowelSet.has(ids[vi])) {
+      if (!phoneSet.has(ids[vi])) { vi = -1; break; }
+      vi--; steps++;
+    }
+    assert.ok(vi > 0 && vowelSet.has(ids[vi]), `${label}: expected a vowel before comma_id`);
+    const sylStart = tokStart[vi], sylEnd = tokStart[commaPos];
+    const peakHz = Math.max(...f0.subarray(sylStart + 1, sylEnd));
+    const liftSt = 12 * Math.log2(peakHz / f0[sylStart]);
+    assert.ok(liftSt < 1.6, `${label}: pre-comma F0 taming must tame +5.0 st spike below +1.6 st, got +${liftSt.toFixed(2)} st`);
+    assert.ok(liftSt > 0.5, `${label}: pre-comma F0 taming should keep a gentle natural lift, got +${liftSt.toFixed(2)} st`);
+
+    // Verify pause_scale=2.0 scales commaMin proportionally
+    encCalls.length = 0; decCalls.length = 0; synthCalls.length = 0;
+    await sw.say(sentence, { eval_clean: false, pause_scale: 2.0 });
+    const expectedCommaMin2 = Math.max(1, Math.round(Math.max(14, Number(cfg.comma_min_frames || 12)) * 2.0));
+    assert.equal(decCalls[0].T, expectedBaseNonComma + expectedCommaMin2, `${label}: pause_scale=2.0 must scale commaMin`);
+  }
+
+  // 13. Bounded-split regression tests for >14-word Nepali and bilingual sentences
+  for (const [label, cfg] of [['sakhiya-laya', NE_LAYA_CFG], ['sakhiya-laya-bi', BI_LAYA_CFG]]) {
+    const { sw, encCalls } = await createProsodyProbeEnv(cfg);
+    const makeWords = (n, word = 'नेपाल') => Array.from({ length: n }, () => word);
+
+    // 13a. Exactly 14 words with commas stays 1 chunk (inline comma preserved)
+    const w14 = makeWords(14);
+    w14[6] += ',';
+    encCalls.length = 0;
+    await sw.say(w14.join(' ') + '।', { eval_clean: false });
+    assert.equal(encCalls.length, 1, `${label}: 14-word sentence with comma must stay 1 chunk`);
+
+    // 13b. 24 words with non-numeric comma at index 11 (12 + 12 words) splits into 2 chunks
+    const w24 = makeWords(24);
+    w24[11] += ',';
+    encCalls.length = 0;
+    await sw.say(w24.join(' ') + '।', { eval_clean: false });
+    assert.equal(encCalls.length, 2, `${label}: 24-word sentence with eligible comma must split into 2 chunks`);
+
+    // 13c. 24 words with eligible semicolon splits into 2 chunks
+    const w24Semi = makeWords(24);
+    w24Semi[11] += ';';
+    encCalls.length = 0;
+    await sw.say(w24Semi.join(' ') + '।', { eval_clean: false });
+    assert.equal(encCalls.length, 2, `${label}: 24-word sentence with eligible semicolon must split into 2 chunks`);
+
+    // 13d. 28 words without eligible commas still bounds chunk size to <=14 words (2 forced-split chunks)
+    const w28Unpunct = makeWords(28);
+    encCalls.length = 0;
+    await sw.say(w28Unpunct.join(' ') + '।', { eval_clean: false });
+    assert.equal(encCalls.length, 2, `${label}: 28-word unpunctuated sentence must split into 2 bounded chunks`);
+
+    // 13e. Numeric grouping commas (४५,००० and 1,50,000) inside >14-word sentence must NOT trigger 75ms comma pause
+    const w24Num = makeWords(24);
+    w24Num[10] = '४५,०००';
+    w24Num[11] = '1,50,000';
+    if (label === 'sakhiya-laya-bi') {
+      w24Num[12] = '४५,';
+      w24Num[13] = '०००';
+    }
+    const numPlan = sw.constructor._layaChunkHelpers.planNepaliLayaChunks(
+      [{ text: w24Num.join(' ') + '।', gapMs: 260, rateMult: 1.0 }],
+      { isBi: label === 'sakhiya-laya-bi', evalClean: false }
+    );
+    assert.ok(numPlan.length >= 2, `${label}: 24-word sentence must stay bounded`);
+    for (let i = 0; i < numPlan.length - 1; i++) {
+      assert.equal(numPlan[i].gapMs, 0, `${label}: numeric comma must not inject 75ms clause-comma pause`);
+      assert.equal(numPlan[i].forcedSplit, true, `${label}: numeric comma must not trigger non-forced comma split`);
+    }
+
+    // 13f. Guard against empty or punctuation-only sub-chunks
+    const wPunct = [...makeWords(12), ',', ...Array.from({ length: 16 }, () => ',')];
+    wPunct[11] += ',';
+    encCalls.length = 0;
+    await sw.say(wPunct.join(' '), { eval_clean: false });
+    assert.equal(encCalls.length, 1, `${label}: punctuation-only trailing sub-chunk must be dropped`);
+
+    // 13g. Preserve sc.gapMs on final sub-chunk and apply bounded 75ms gap only between comma-split sub-chunks
+    const twoSentLong = `${w24.join(' ')}। छोटो वाक्य।`;
+    const planLong = sw._splitToPlan(twoSentLong, false);
+    assert.equal(planLong.length, 2);
+    const interSentGapSamples = Math.round(planLong[0].gapMs * 1.0 * 24);
+    const splitSubGapSamples = Math.round(75 * 1.0 * 24);
+    encCalls.length = 0;
+    const { sw: swGap, decCalls: decGap } = await createProsodyProbeEnv(cfg);
+    const resGap = await swGap.say(twoSentLong, { eval_clean: false, pause_scale: 1.0 });
+    const totalSynthSamples = decGap.reduce((acc, d) => acc + d.T * 256, 0);
+    assert.equal(decGap.length, 3, `${label}: 24-word comma-split sentence + short sentence should produce 3 chunks`);
+    assert.equal(
+      resGap.wav.length - totalSynthSamples,
+      splitSubGapSamples + interSentGapSamples,
+      `${label}: oversized comma split must add 75ms between sub-chunks and preserve sc.gapMs on final sub-chunk`
+    );
+  }
+
+  // 14. 6-sentence multi-clause Nepali prosody benchmark regression check (pre-comma F0, zero-silence, native comma tokens)
+  const PROSODY_BENCHMARK_SENTENCES = [
+    'आज बिहान घाम लाग्यो, तर दिउँसो पानी पर्‍यो।',
+    'हामी बजार गयौँ, तरकारी किन्यौँ, अनि घर फर्कियौँ।',
+    'तिमीले मिहिनेत गर्‍यौ भने, पक्कै सफलता मिल्छ।',
+    'किताब पढ्नु राम्रो बानी हो, जसले ज्ञान बढाउँछ।',
+    'काठमाडौँ उपत्यकामा जाडो बढेको छ, त्यसैले न्यानो लुगा लगाउनुहोस्।',
+    'एक, दुई, तीन, चार, सबैजना तयार हुनुहोस्।',
+  ];
+  for (const [label, cfg] of [['sakhiya-laya', NE_LAYA_CFG], ['sakhiya-laya-bi', BI_LAYA_CFG]]) {
+    const { sw, encCalls, synthCalls, vowelSet, phoneSet } = await createProsodyProbeEnv(cfg);
+    let totalZeroGapSamples = 0;
+    let maxPreCommaLiftSt = 0;
+    for (const s of PROSODY_BENCHMARK_SENTENCES) {
+      encCalls.length = 0;
+      synthCalls.length = 0;
+      const res = await sw.say(s, { eval_clean: false, pause_scale: 1.0 });
+      assert.equal(encCalls.length, 1, `${label}: benchmark sentence must stay 1 chunk: ${s}`);
+      const ids = encCalls[0].ids;
+      assert.ok(ids.includes(cfg.comma_id), `${label}: benchmark sentence must preserve comma_id: ${s}`);
+      totalZeroGapSamples += res.wav.length - synthCalls[0].T * 256;
+      const f0 = synthCalls[0].f0;
+      const durs = synthCalls[0].durs;
+      const tokStart = new Int32Array(ids.length + 1);
+      for (let i = 0; i < ids.length; i++) tokStart[i + 1] = tokStart[i] + durs[i];
+      for (let ci = 1; ci < ids.length - 1; ci++) {
+        if (ids[ci] !== cfg.comma_id) continue;
+        let vi = ci - 1, steps = 0;
+        while (vi > 0 && steps < 5 && !vowelSet.has(ids[vi])) {
+          if (!phoneSet.has(ids[vi])) { vi = -1; break; }
+          vi--; steps++;
+        }
+        if (vi <= 0 || !vowelSet.has(ids[vi])) continue;
+        const sylStart = tokStart[vi], sylEnd = tokStart[ci];
+        if (sylEnd > sylStart + 1) {
+          const peakHz = Math.max(...f0.subarray(sylStart + 1, sylEnd));
+          const liftSt = 12 * Math.log2(peakHz / f0[sylStart]);
+          if (liftSt > maxPreCommaLiftSt) maxPreCommaLiftSt = liftSt;
+        }
+      }
+    }
+    assert.equal(totalZeroGapSamples, 0, `${label}: 6-sentence benchmark must inject 0 digital-zero comma-split samples`);
+    assert.ok(maxPreCommaLiftSt < 1.6, `${label}: 6-sentence benchmark max pre-comma F0 lift must stay < 1.6 st, got +${maxPreCommaLiftSt.toFixed(2)} st`);
+  }
+
+  console.log('PASS: inline comma prosody (commaMin, pre-comma F0 taming), >28-word bounded splitting, and 6-sentence benchmark checks succeeded.');
 }
 

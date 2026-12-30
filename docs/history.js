@@ -139,27 +139,86 @@
     return { pcm16, sampleRate };
   }
 
+  const ZIP_CHUNK_SIZE = 1024 * 1024; // 1 MB
+  const IS_LITTLE_ENDIAN = (new Uint8Array(new Uint32Array([1]).buffer)[0] === 1);
   let crcTable = null;
   function getCrcTable() {
     if (crcTable) return crcTable;
-    crcTable = new Uint32Array(256);
+    const flat = new Int32Array(2048);
     for (let i = 0; i < 256; i++) {
       let c = i;
       for (let k = 0; k < 8; k++) {
         c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
       }
-      crcTable[i] = c >>> 0;
+      flat[i] = c | 0;
     }
+    for (let s = 1; s < 8; s++) {
+      const prevOff = (s - 1) * 256;
+      const currOff = s * 256;
+      for (let j = 0; j < 256; j++) {
+        const p = flat[prevOff + j];
+        flat[currOff + j] = ((p >>> 8) ^ flat[p & 0xff]) | 0;
+      }
+    }
+    crcTable = flat;
     return crcTable;
   }
 
-  function crc32(bytes) {
-    const table = getCrcTable();
-    let crc = 0xffffffff;
-    for (let i = 0; i < bytes.length; i++) {
-      crc = table[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  function crc32Update(crc, bytes) {
+    const t = getCrcTable();
+    let c = crc | 0;
+    let i = 0;
+    const len = bytes.length;
+    if (IS_LITTLE_ENDIAN && bytes instanceof Uint8Array && len >= 16) {
+      const align = (4 - (bytes.byteOffset & 3)) & 3;
+      while (i < align) {
+        c = t[(c ^ bytes[i++]) & 0xff] ^ (c >>> 8);
+      }
+      const rem = len - i;
+      if (rem >= 8) {
+        const u32 = new Uint32Array(bytes.buffer, bytes.byteOffset + i, rem >>> 2);
+        const u32Limit = u32.length - 1;
+        let w = 0;
+        while (w < u32Limit) {
+          const lo = c ^ u32[w];
+          const hi = u32[w + 1];
+          c =
+            t[1792 + (lo & 0xff)] ^
+            t[1536 + ((lo >>> 8) & 0xff)] ^
+            t[1280 + ((lo >>> 16) & 0xff)] ^
+            t[1024 + (lo >>> 24)] ^
+            t[768 + (hi & 0xff)] ^
+            t[512 + ((hi >>> 8) & 0xff)] ^
+            t[256 + ((hi >>> 16) & 0xff)] ^
+            t[hi >>> 24];
+          w += 2;
+        }
+        i += w << 2;
+      }
+    } else {
+      const limit = len - 7;
+      while (i < limit) {
+        c ^= bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24);
+        c =
+          t[1792 + (c & 0xff)] ^
+          t[1536 + ((c >>> 8) & 0xff)] ^
+          t[1280 + ((c >>> 16) & 0xff)] ^
+          t[1024 + (c >>> 24)] ^
+          t[768 + bytes[i + 4]] ^
+          t[512 + bytes[i + 5]] ^
+          t[256 + bytes[i + 6]] ^
+          t[bytes[i + 7]];
+        i += 8;
+      }
     }
-    return (crc ^ 0xffffffff) >>> 0;
+    while (i < len) {
+      c = t[(c ^ bytes[i++]) & 0xff] ^ (c >>> 8);
+    }
+    return c >>> 0;
+  }
+
+  function crc32(bytes) {
+    return (crc32Update(0xffffffff, bytes) ^ 0xffffffff) >>> 0;
   }
 
   function dosDateTime(ts) {
@@ -177,20 +236,58 @@
     return { dosTime, dosDate };
   }
 
-  async function buildZipBlob(entries) {
-    const list = Array.isArray(entries) ? entries : [];
+  function isBlobLike(input) {
+    return !!(
+      input &&
+      typeof input === "object" &&
+      typeof input.slice === "function" &&
+      typeof input.arrayBuffer === "function" &&
+      typeof input.size === "number"
+    );
+  }
+
+  async function buildZipBlobLocal(entries, opts) {
+    const rawList = Array.isArray(entries) ? entries : [];
+    const list = [];
+    for (const entry of rawList) {
+      if (entry && entry.name) list.push(entry);
+    }
+    const total = list.length;
+    const onProgress = opts && typeof opts.onProgress === "function" ? opts.onProgress : null;
     const localParts = [];
     const centralParts = [];
     let offset = 0;
     let centralSize = 0;
 
-    for (const entry of list) {
-      if (!entry || !entry.name) continue;
+    for (let i = 0; i < total; i++) {
+      const entry = list[i];
       const nameBytes = encodeUtf8(entry.name);
       const rawData = entry.data !== undefined ? entry.data : entry.blob;
-      const dataBytes = rawData !== undefined && rawData !== null ? await toUint8Array(rawData) : new Uint8Array(0);
-      const crc = crc32(dataBytes);
-      const size = dataBytes.byteLength;
+      let crc;
+      let size;
+      let payloadPart;
+
+      if (rawData === undefined || rawData === null) {
+        payloadPart = new Uint8Array(0);
+        size = 0;
+        crc = 0;
+      } else if (isBlobLike(rawData)) {
+        size = rawData.size;
+        let running = 0xffffffff;
+        for (let pos = 0; pos < size; pos += ZIP_CHUNK_SIZE) {
+          const slice = rawData.slice(pos, Math.min(size, pos + ZIP_CHUNK_SIZE));
+          const chunkBytes = new Uint8Array(await slice.arrayBuffer());
+          running = crc32Update(running, chunkBytes);
+        }
+        crc = (running ^ 0xffffffff) >>> 0;
+        payloadPart = rawData;
+      } else {
+        const dataBytes = await toUint8Array(rawData);
+        size = dataBytes.byteLength;
+        crc = crc32(dataBytes);
+        payloadPart = dataBytes;
+      }
+
       const { dosTime, dosDate } = dosDateTime(entry.lastModified);
 
       const localHeader = new ArrayBuffer(30 + nameBytes.length);
@@ -229,10 +326,14 @@
       cv.setUint32(42, offset, true);
       new Uint8Array(centralHeader, 46).set(nameBytes);
 
-      localParts.push(localHeader, dataBytes);
+      localParts.push(localHeader, payloadPart);
       centralParts.push(centralHeader);
       offset += localHeader.byteLength + size;
       centralSize += centralHeader.byteLength;
+
+      if (onProgress) {
+        try { onProgress({ completed: i + 1, total }); } catch (_) {}
+      }
     }
 
     const eocd = new ArrayBuffer(22);
@@ -247,6 +348,27 @@
     ev.setUint16(20, 0, true);
 
     return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
+  }
+
+  async function buildZipBlob(entries, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const sakhiyaGlobal =
+      (typeof window !== "undefined" && window.Sakhiya) ||
+      (typeof globalThis !== "undefined" && globalThis.Sakhiya) ||
+      null;
+    if (
+      typeof Worker !== "undefined" &&
+      options.useWorker !== false &&
+      sakhiyaGlobal &&
+      typeof sakhiyaGlobal._buildZipBlob === "function"
+    ) {
+      try {
+        return await sakhiyaGlobal._buildZipBlob(entries, options);
+      } catch (_) {
+        // Fall back to local chunked ZIP builder when Web Worker is unavailable or fails.
+      }
+    }
+    return buildZipBlobLocal(entries, options);
   }
 
   function makeSnippet(text, maxLen = 140) {
@@ -281,17 +403,107 @@
     return items.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
   }
 
-  function listVoices(items) {
+  const MULTI_VOICE_ID = "multi-voice";
+  const MULTI_VOICE_LABEL = "Multi-voice";
+  const MULTI_VOICE_LABEL_RE = /^multi-voice\s*\(/i;
+
+  function isMultiVoiceLabel(label) {
+    return MULTI_VOICE_LABEL_RE.test(String(label || "").trim());
+  }
+
+  function normalizeVoices(voices) {
+    if (!Array.isArray(voices)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const v of voices) {
+      const id = String(v || "").trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+    return out;
+  }
+
+  function isMultiVoiceTake(item) {
+    if (!item || typeof item !== "object") return false;
+    if (normalizeVoices(item.voices).length >= 2) return true;
+    return isMultiVoiceLabel(item.modelLabel);
+  }
+
+  function getTakeVoiceIds(item) {
+    if (!item || typeof item !== "object") return [];
+    const out = [];
+    const seen = new Set();
+    const primary = String(item.modelId || "").trim();
+    if (primary) {
+      seen.add(primary);
+      out.push(primary);
+    }
+    for (const id of normalizeVoices(item.voices)) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }
+
+  function resolveLabelMap(input) {
+    if (!input || typeof input !== "object") return null;
+    if (typeof input.get === "function") return input;
+    if (input.voiceLabels && typeof input.voiceLabels === "object") return input.voiceLabels;
+    if (input.labelMap && typeof input.labelMap === "object") return input.labelMap;
+    return input;
+  }
+
+  function lookupVoiceLabel(labelMap, id) {
+    const map = resolveLabelMap(labelMap);
+    if (!map || !id) return "";
+    let raw = "";
+    if (typeof map.get === "function") {
+      raw = map.get(id);
+    } else if (Object.prototype.hasOwnProperty.call(map, id)) {
+      raw = map[id];
+    }
+    const label = String(raw || "").trim();
+    return label && !isMultiVoiceLabel(label) ? label : "";
+  }
+
+  function listVoices(items, voiceLabels) {
     if (!Array.isArray(items)) return [];
-    const seen = new Map();
+    const ids = new Set();
+    const singleVoiceLabels = new Map();
+    let hasMultiVoice = false;
+
     for (const item of items) {
       if (!item || typeof item !== "object") continue;
-      const modelId = String(item.modelId || "").trim();
-      if (!modelId || seen.has(modelId)) continue;
-      const modelLabel = String(item.modelLabel || modelId).trim() || modelId;
-      seen.set(modelId, { modelId, modelLabel });
+      const multi = isMultiVoiceTake(item);
+      if (multi) hasMultiVoice = true;
+      for (const id of getTakeVoiceIds(item)) {
+        if (id.toLowerCase() === MULTI_VOICE_ID) continue;
+        ids.add(id);
+      }
+      if (!multi) {
+        const primary = String(item.modelId || "").trim();
+        const label = String(item.modelLabel || "").trim();
+        if (primary && label && !isMultiVoiceLabel(label) && !singleVoiceLabels.has(primary)) {
+          singleVoiceLabels.set(primary, label);
+        }
+      }
     }
-    return [...seen.values()].sort((a, b) => a.modelLabel.localeCompare(b.modelLabel));
+
+    const voices = [];
+    for (const modelId of ids) {
+      const fromTake = singleVoiceLabels.get(modelId) || "";
+      const fromMap = lookupVoiceLabel(voiceLabels, modelId);
+      const modelLabel = (fromTake && fromTake !== modelId ? fromTake : "") || fromMap || fromTake || modelId;
+      voices.push({ modelId, modelLabel });
+    }
+    voices.sort((a, b) => a.modelLabel.localeCompare(b.modelLabel));
+    if (hasMultiVoice) {
+      voices.unshift({ modelId: MULTI_VOICE_ID, modelLabel: MULTI_VOICE_LABEL });
+    }
+    return voices;
   }
 
   function filterTakes(items, criteria = {}) {
@@ -300,14 +512,39 @@
     const query = String(opts.query || "").trim().toLowerCase();
     const rawModelId = String(opts.modelId || "all").trim();
     const modelId = rawModelId && rawModelId.toLowerCase() !== "all" ? rawModelId : "";
+    const labelMap = opts.voiceLabels || opts.labelMap || null;
+
+    const singleVoiceLabels = new Map();
+    if (query) {
+      for (const item of items) {
+        if (!item || typeof item !== "object" || isMultiVoiceTake(item)) continue;
+        const primary = String(item.modelId || "").trim();
+        const label = String(item.modelLabel || "").trim();
+        if (primary && label && !isMultiVoiceLabel(label) && !singleVoiceLabels.has(primary)) {
+          singleVoiceLabels.set(primary, label);
+        }
+      }
+    }
 
     return items.filter((item) => {
       if (!item || typeof item !== "object") return false;
-      if (modelId && String(item.modelId || "").trim() !== modelId) {
-        return false;
+      const voiceIds = getTakeVoiceIds(item);
+      if (modelId) {
+        if (modelId.toLowerCase() === MULTI_VOICE_ID) {
+          if (!isMultiVoiceTake(item)) return false;
+        } else if (!voiceIds.includes(modelId)) {
+          return false;
+        }
       }
       if (!query) return true;
       const fields = [item.text, item.snippet, item.modelLabel, item.modelId];
+      for (const id of voiceIds) {
+        fields.push(id);
+        const mapped = lookupVoiceLabel(labelMap, id);
+        if (mapped) fields.push(mapped);
+        const fromTake = singleVoiceLabels.get(id);
+        if (fromTake) fields.push(fromTake);
+      }
       return fields.some((val) => String(val || "").toLowerCase().includes(query));
     });
   }
@@ -465,8 +702,9 @@
       const duration = Math.max(0, Number(entry.duration) || 0);
       const filename = entry.filename || makeFilename(modelId, createdAt);
       const snippet = entry.snippet || makeSnippet(text);
+      const voices = normalizeVoices(entry.voices);
 
-      return {
+      const record = {
         id,
         blob,
         bytes,
@@ -480,6 +718,10 @@
         createdAt,
         filename
       };
+      if (voices.length > 0) {
+        record.voices = voices;
+      }
+      return record;
     }
 
     async function init() {

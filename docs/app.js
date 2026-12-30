@@ -389,6 +389,9 @@ function resetVoiceFilters() {
   if (search) search.value = "";
   syncFilterChips($("#voiceControls"), "data-voice-filter", "all");
   renderVoiceMenu();
+  const box = $("#tiers");
+  const target = (box && (box.querySelector('.opt[aria-current="true"], .opt[aria-checked="true"]') || box.querySelector(".opt"))) || search;
+  if (target && typeof target.focus === "function") target.focus();
 }
 function resetModelFilters() {
   modelFilterState.filter = "all";
@@ -397,17 +400,38 @@ function resetModelFilters() {
   if (search) search.value = "";
   syncFilterChips($("#modelControls"), "data-model-filter", "all");
   renderModelList();
+  const list = $("#modelList");
+  const target = search || (list && list.querySelector('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'));
+  if (target && typeof target.focus === "function") target.focus();
 }
 function toggleFavorite(id, focusRoot = null) {
   if (!id || !TIERS.some(t => t.id === id)) return false;
+  let prevIdx = -1;
+  if (focusRoot && typeof focusRoot.querySelectorAll === "function") {
+    const prevBtns = Array.from(focusRoot.querySelectorAll("[data-fav]"));
+    prevIdx = prevBtns.findIndex(b => (b.dataset && b.dataset.fav === id) || (typeof b.getAttribute === "function" && b.getAttribute("data-fav") === id));
+  }
   if (favoriteTiers.has(id)) favoriteTiers.delete(id);
   else favoriteTiers.add(id);
   saveFavorites();
   renderVoiceMenu();
   renderModelList();
   if (focusRoot && typeof focusRoot.querySelector === "function") {
-    const nextBtn = focusRoot.querySelector(`[data-fav="${id}"]`);
-    if (nextBtn && typeof nextBtn.focus === "function") nextBtn.focus();
+    let target = focusRoot.querySelector(`[data-fav="${id}"]`);
+    if (!target && typeof focusRoot.querySelectorAll === "function") {
+      const remaining = Array.from(focusRoot.querySelectorAll("[data-fav]"));
+      if (remaining.length) {
+        const idx = prevIdx >= 0 ? Math.min(prevIdx, remaining.length - 1) : 0;
+        target = remaining[idx];
+      }
+    }
+    if (!target) {
+      target = focusRoot.querySelector("[data-reset-voice-filters], [data-reset-model-filters]");
+    }
+    if (!target) {
+      target = focusRoot.id === "modelList" ? $("#modelSearch") : $("#voiceSearch");
+    }
+    if (target && typeof target.focus === "function") target.focus();
   }
   return favoriteTiers.has(id);
 }

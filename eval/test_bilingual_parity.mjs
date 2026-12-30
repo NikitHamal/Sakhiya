@@ -209,21 +209,27 @@ for (const gguf of [false, true]) {
   assert.ok(mbpsSyms.includes('| e k | s ʌ j ʌ | e m | b i | p i | e s |'), `100 Mbps failed: ${mbpsSyms}`);
 }
 
-// 3c. Short Devanagari words (हो, क, के?), comma-list splitting, digit-comma preservation, and GGUF fallback guard
+// 3c. Short Devanagari words (हो, क, के?), inline comma-list retention, digit-comma preservation, and GGUF fallback guard
 {
   for (const w of ['हो', 'क', 'के?']) {
     const vo = env.SK.vocaSymbolsBi(w, 'auto', biSyms);
     const hid = env.SK.hiddenFor(w, vo, false);
     assert.ok(hid && hid.after.length > 0 && hid.least >= 30, `hiddenFor must pad short Devanagari word ${w}`);
   }
-  const swGguf = await makePlayer({ gguf: true });
-  recorded.length = 0;
-  await swGguf.say('एक, दुई, तीन, चार।', { eval_clean: false });
-  assert.equal(recorded.length, 4, `Expected 4 comma-split chunks for एक, दुई, तीन, चार।, got ${recorded.length}`);
+  const commaId = biSyms.indexOf(',');
+  for (const gguf of [true, false]) {
+    const sw = await makePlayer({ gguf });
+    recorded.length = 0;
+    await sw.say('एक, दुई, तीन, चार।', { eval_clean: false });
+    assert.equal(recorded.length, 1, `Expected 1 inline-comma chunk for एक, दुई, तीन, चार। (gguf=${gguf}), got ${recorded.length}`);
+    const commaCount = recorded[0].ids.filter(id => id === commaId).length;
+    assert.equal(commaCount, 3, `Expected 3 native comma token IDs in एक, दुई, तीन, चार। (gguf=${gguf}), got ${commaCount}`);
 
-  recorded.length = 0;
-  await swGguf.say('४५,००० रुपैयाँ।', { eval_clean: false });
-  assert.equal(recorded.length, 1, `Digit comma in ४५,००० must not split chunks, got ${recorded.length}`);
+    recorded.length = 0;
+    await sw.say('४५,००० रुपैयाँ।', { eval_clean: false });
+    assert.equal(recorded.length, 1, `Digit comma in ४५,००० must not split chunks (gguf=${gguf}), got ${recorded.length}`);
+    assert.equal(recorded[0].ids.includes(commaId), false, `Digit comma in ४५,००० must not emit a pause comma token (gguf=${gguf})`);
+  }
 
   // Non-empty audio fallback guard when padded GGUF call returns empty audio
   const calls = [];

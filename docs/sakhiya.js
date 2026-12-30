@@ -212,6 +212,18 @@
     return "Unknown voice tag" + (unknownIds.length > 1 ? "s" : "") + ": " + tags + ". Valid voices: " + CANONICAL_MODEL_IDS.join(", ") + ".";
   }
 
+  function endsWithSentencePunct(text) {
+    var s = String(text || "").trim().replace(/["'”’)\]]+$/, "");
+    if (!s) return false;
+    var last = s[s.length - 1];
+    if (last === "।" || last === "॥" || last === "?" || last === "!") return true;
+    if (last === ".") {
+      if (s.length >= 2 && s[s.length - 2] === ".") return false;
+      return !isAbbr(s, "");
+    }
+    return false;
+  }
+
   function chunkPlainText(text, isStart) {
     var out = [], paras = String(text).replace(/\r/g, "").split(/\n+/);
     for (var p = 0; p < paras.length; p++) {
@@ -225,17 +237,19 @@
         if (first || cur.length >= 120) { out.push({ text: cur, para: false }); cur = ""; }
       }
       if (cur) out.push({ text: cur, para: false });
-      if (out.length) out[out.length - 1].para = true;
+      if (out.length && p < paras.length - 1) out[out.length - 1].para = true;
     }
     // Bound unpunctuated passages too. Prefer whitespace, then a grapheme
-    // boundary for a single oversized token.
+    // boundary for a single oversized token. Unpunctuated Devanagari is capped
+    // at 100 characters so downstream acoustic decoders stay in their linear regime.
     return out.flatMap(chunk => {
+      const maxLen = /[\u0900-\u097F]/.test(chunk.text) && !/[।॥?!]/.test(chunk.text.slice(0, -1)) ? 100 : 240;
       const parts = [];
       let rest = chunk.text;
-      while (rest.length > 240) {
-        let end = rest.slice(0, 241).search(/\s+\S*$/);
+      while (rest.length > maxLen) {
+        let end = rest.slice(0, maxLen + 1).search(/\s+\S*$/);
         if (end < 1) {
-          end = 240;
+          end = maxLen;
           if (typeof Intl.Segmenter === 'function') {
             const segment = new Intl.Segmenter('ne').segment(rest).containing(end);
             end = segment.index || segment.segment.length;
@@ -281,18 +295,37 @@
       else tokens.push({ type: "text", value: tailSeg });
     }
 
-    var out = [], activeModel;
+    var out = [], activeModel, sawVoiceSwitch = false, pendingParaBreak = false;
     for (var t = 0; t < tokens.length; t++) {
       var tok = tokens[t];
       if (tok.type === "voice") {
         activeModel = tok.model;
+        if (out.length > 0) sawVoiceSwitch = true;
       } else if (tok.type === "text") {
+        var startsWithNewline = /^\s*\n/.test(tok.value);
         var pieces = chunkPlainText(tok.value, out.length === 0);
+        if (!pieces.length) {
+          if (/\n/.test(tok.value) && out.length > 0) pendingParaBreak = true;
+          continue;
+        }
+        if (out.length > 0) {
+          var prev = out[out.length - 1];
+          if (startsWithNewline || pendingParaBreak) {
+            prev.para = true;
+            if (prev.inline) delete prev.inline;
+          } else if (sawVoiceSwitch && !prev.para && prev.breakAfter === undefined && !endsWithSentencePunct(prev.text)) {
+            prev.inline = true;
+          }
+        }
+        sawVoiceSwitch = false;
+        pendingParaBreak = false;
         for (var k = 0; k < pieces.length; k++) {
           if (activeModel !== undefined) pieces[k].model = activeModel;
           out.push(pieces[k]);
         }
       } else {
+        sawVoiceSwitch = false;
+        pendingParaBreak = false;
         if (out.length > 0 && out[out.length - 1].breakAfter === undefined) {
           out[out.length - 1].breakAfter = tok.sec;
         } else {
@@ -305,11 +338,67 @@
     return out;
   }
 
+  var TRIM_FADE_SEC = 0.008;
+  var INLINE_SWITCH_GAP_SEC = 0.02;
+  var RMS_ACTIVE_FLOOR = 1e-3;
+  var RMS_MIN_GAIN = Math.pow(10, -6 / 20);
+  var RMS_MAX_GAIN = Math.pow(10, 6 / 20);
+  var RMS_PEAK_LIMIT = 0.95;
+
   function trimSilence(w, sr) {   // drop the engine's lead/tail padding; gaps are re-inserted when playing
     var pk = 1e-6, i, n = w.length; for (i = 0; i < n; i++) { var a = Math.abs(w[i]); if (a > pk) pk = a; }
     var th = pk * 0.03, s = 0, e = n; while (s < e && Math.abs(w[s]) < th) s++; while (e > s && Math.abs(w[e - 1]) < th) e--;
     s = Math.max(0, s - Math.round(0.02 * sr)); e = Math.min(n, e + Math.round(0.05 * sr));
-    return w.subarray(s, e);
+    var len = e > s ? e - s : 0;
+    if (!len) return new Float32Array(0);
+    var out = new Float32Array(len);
+    out.set(w.subarray(s, e));
+    var fadeSamples = Math.min(Math.round(TRIM_FADE_SEC * (sr || SR_DEFAULT)), Math.floor(len / 2));
+    for (i = 0; i < fadeSamples; i++) {
+      var gain = 0.5 * (1 - Math.cos(Math.PI * i / fadeSamples));
+      out[i] *= gain;
+      out[len - 1 - i] *= gain;
+    }
+    return out;
+  }
+
+  function measureActiveRms(samples) {
+    var n = samples.length, peak = 0, i;
+    for (i = 0; i < n; i++) {
+      var a = Math.abs(samples[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak < RMS_ACTIVE_FLOOR) return { rms: 0, peak: peak };
+    var th = peak * 0.05, sumSq = 0, count = 0;
+    for (i = 0; i < n; i++) {
+      var v = samples[i];
+      if (Math.abs(v) >= th) {
+        sumSq += v * v;
+        count++;
+      }
+    }
+    return { rms: count ? Math.sqrt(sumSq / count) : 0, peak: peak };
+  }
+
+  function normalizeChunkLoudness(samples, state) {
+    if (!samples || !samples.length || !state) return samples;
+    var stats = measureActiveRms(samples);
+    if (stats.rms < RMS_ACTIVE_FLOOR || stats.peak < RMS_ACTIVE_FLOOR) return samples;
+    var gain = 1;
+    if (state.targetRms === null) {
+      if (stats.peak > RMS_PEAK_LIMIT) gain = RMS_PEAK_LIMIT / stats.peak;
+      state.targetRms = stats.rms * gain;
+    } else {
+      gain = state.targetRms / stats.rms;
+      if (gain < RMS_MIN_GAIN) gain = RMS_MIN_GAIN;
+      else if (gain > RMS_MAX_GAIN) gain = RMS_MAX_GAIN;
+      if (stats.peak * gain > RMS_PEAK_LIMIT) gain = RMS_PEAK_LIMIT / stats.peak;
+    }
+    if (Math.abs(gain - 1) < 1e-4) return samples;
+    for (var i = 0; i < samples.length; i++) {
+      samples[i] *= gain;
+    }
+    return samples;
   }
 
   var CAPTION_FORMATS = {
@@ -449,6 +538,24 @@
     for (var i = 0; i < n; i++) out[i] = pcm16[i] / 32768;
     return out;
   }
+  function normalizePcm16(pcm16, targetDb) {
+    if (!pcm16 || !pcm16.length) return new Int16Array(0);
+    var peak = 0;
+    for (var i = 0; i < pcm16.length; i++) {
+      var a = pcm16[i] < 0 ? -pcm16[i] : pcm16[i];
+      if (a > peak) peak = a;
+    }
+    if (peak < 32) return new Int16Array(pcm16);
+    var db = (typeof targetDb === "number" && isFinite(targetDb)) ? targetDb : -1;
+    var targetPeak = 32767 * Math.pow(10, db / 20);
+    var gain = targetPeak / peak;
+    var out = new Int16Array(pcm16.length);
+    for (var j = 0; j < pcm16.length; j++) {
+      var scaled = Math.round(pcm16[j] * gain);
+      out[j] = scaled < -32768 ? -32768 : scaled > 32767 ? 32767 : scaled;
+    }
+    return out;
+  }
   function concatPcm16(parts, totalSamples) {
     var total = totalSamples;
     if (!Number.isFinite(total)) {
@@ -494,6 +601,12 @@
     w.onmessage = function (e) {
       var m = e.data, p = m && encPending[m.id];
       if (!p) return;
+      if (m.type === "zip-progress") {
+        if (p.onProgress) {
+          try { p.onProgress(m); } catch (_) {}
+        }
+        return;
+      }
       delete encPending[m.id];
       if (m.type === "error") p.reject(new Error(m.message || "Audio encoding failed"));
       else p.resolve(m);
@@ -520,10 +633,12 @@
     opts = opts || {};
     var fmt = String(format || "wav").toLowerCase();
     var sr = Number(sampleRate) || SR_DEFAULT;
+    var normalize = Boolean(opts.normalize);
     var pcm16 = pcm instanceof Int16Array ? pcm : floatToPcm16(pcm, 0);
     var wavResult = function (fallback, reason) {
+      var outPcm = normalize ? normalizePcm16(pcm16) : pcm16;
       return {
-        blob: wavFromParts([pcm16], pcm16.length, sr),
+        blob: wavFromParts([outPcm], outPcm.length, sr),
         format: "wav",
         mimeType: "audio/wav",
         ext: "wav",
@@ -552,6 +667,7 @@
           pcm16: copy,
           sampleRate: sr,
           bitrate: opts.bitrate,
+          normalize: normalize,
           mp3EncoderUrl: opts.mp3EncoderUrl
         }, [copy.buffer]);
       } catch (err) {
@@ -571,6 +687,47 @@
       return wavResult(true, String((err && err.message) || err));
     });
   }
+  function buildZipBlobInWorker(entries, opts) {
+    opts = opts || {};
+    if (typeof Worker === "undefined") {
+      return Promise.reject(new Error("Web Workers are not supported"));
+    }
+    var list = Array.isArray(entries) ? entries : [];
+    var payload = [];
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (!entry || !entry.name) continue;
+      payload.push({
+        name: entry.name,
+        data: entry.data !== undefined ? entry.data : entry.blob,
+        lastModified: entry.lastModified
+      });
+    }
+    return new Promise(function (resolve, reject) {
+      var w;
+      try { w = getEncoderWorker(opts.base || HOME, opts.v || DEFAULT_V); }
+      catch (err) { reject(err); return; }
+      var id = ++encSeq;
+      encPending[id] = {
+        resolve: resolve,
+        reject: reject,
+        onProgress: typeof opts.onProgress === "function" ? opts.onProgress : null
+      };
+      try {
+        w.postMessage({
+          id: id,
+          type: "zip",
+          entries: payload
+        });
+      } catch (err) {
+        delete encPending[id];
+        reject(err);
+      }
+    }).then(function (m) {
+      if (!m || !m.blob) throw new Error("ZIP packaging worker returned no archive");
+      return m.blob;
+    });
+  }
 
   function Voice(opts) {
     this.model = opts.model; this.base = opts.base; this.sampleRate = SR_DEFAULT;
@@ -579,6 +736,19 @@
     this.controls = controlsOf(opts.model, opts.modelUrl);
     this._pronunciations = sanitizePronunciations(opts.pronunciations);
     this._told = {}; this._pending = {}; this._group = 0; this._ctx = null; this._current = null; this._activeSynth = null;
+    this.streamLaya = opts.streamLaya !== false;
+    this._cancelSab = null;
+    this._cancelView = null;
+    if (typeof crossOriginIsolated !== "undefined" && crossOriginIsolated &&
+        typeof SharedArrayBuffer === "function" && typeof Atomics === "object") {
+      try {
+        this._cancelSab = new SharedArrayBuffer(4);
+        this._cancelView = new Int32Array(this._cancelSab);
+      } catch (_) {
+        this._cancelSab = null;
+        this._cancelView = null;
+      }
+    }
     this._onStatus = typeof opts.onStatus === "function" ? opts.onStatus : null;
     this._onRoman = typeof opts.onRoman === "function" ? opts.onRoman : null;
     this._worker = makeWorker(opts.base, opts.v);
@@ -592,6 +762,7 @@
       }
       var p = self._pending[m.id]; if (!p) return;
       if (m.type === "status") { if (p.onStatus) p.onStatus(m.stage, m); return; }
+      if (m.type === "slice") { if (p.onSlice) p.onSlice(m); return; }
       delete self._pending[m.id];
       if (m.type === "error") p.reject(new Error(m.message));
       else if (m.type === "cancelled") p.reject(Object.assign(new Error("cancelled"), { cancelled: true }));
@@ -602,11 +773,18 @@
       for (var k in self._pending) { self._pending[k].reject(err); } self._pending = {};
     };
   }
-  Voice.prototype._call = function (msg, transfer, onStatus) {
+  Voice.prototype._postCancel = function (group) {
+    if (this._cancelView && typeof group === "number" && group > 0) {
+      var cur = Atomics.load(this._cancelView, 0);
+      if (group > cur) Atomics.store(this._cancelView, 0, group);
+    }
+    if (!this._disposed) this._worker.postMessage({ type: "cancel", group: group });
+  };
+  Voice.prototype._call = function (msg, transfer, onStatus, onSlice) {
     if (this._disposed) return Promise.reject(new Error('Voice disposed'));
     var self = this, id = ++seq; msg.id = id;
     return new Promise(function (resolve, reject) {
-      self._pending[id] = { resolve, reject, onStatus };
+      self._pending[id] = { resolve, reject, onStatus, onSlice };
       try { self._worker.postMessage(msg, transfer || []); }
       catch (err) { delete self._pending[id]; reject(err); }
     });
@@ -623,6 +801,7 @@
       fallbackModelUrl: urls[1] || null,
       expectedBytes: expectedBytes
     };
+    if (this._cancelSab) initMsg.cancelSab = this._cancelSab;
     if (this._pronunciations.length) initMsg.pronunciations = this._pronunciations;
     return this._call(initMsg, [], opts.onStatus).then(function (m) {
       self.info = m.info; self.sampleRate = m.info.sampleRate || SR_DEFAULT;
@@ -647,9 +826,10 @@
       };
     }
     const parts = [], norms = [], phoneParts = [];
+    const loudnessState = isTagged ? { targetRms: null } : null;
     let totalSamples = 0, totalMs = 0;
     for (let i = 0; i < chunks.length; i++) {
-      const renderedChunk = await renderChunk(voice, chunks, i, o, given.speech, -1, isTagged);
+      const renderedChunk = await renderChunk(voice, chunks, i, o, given.speech, -1, isTagged, loudnessState);
       let { samples, sr, gap } = renderedChunk;
       const { norm, ms, phones } = renderedChunk;
       if (!rateLocked) {
@@ -737,7 +917,7 @@
     return out;
   }
   var NEUTRAL = { speed: 1, pause: 1, expression: 1, energy: 1, pitch: 0 };
-  var OTHER_OPTIONS = ["lang", "lookahead", "context", "destination", "eval_clean", "pronunciations"];
+  var OTHER_OPTIONS = ["lang", "lookahead", "context", "destination", "eval_clean", "pronunciations", "streamLaya"];
   function controlsOf(model, modelUrl, info) {
     // A folder of your own may hold any voice, so there the engine says whether it takes a pitch.
     if (modelUrl || !MODELS[model]) return (info && info.controls ? WITH_PITCH : CONTROLS).slice();
@@ -795,14 +975,14 @@
   }
 
   /** One piece of the text as sound without the engine's padding, and the length in samples of the pause that follows it. */
-  async function renderChunk(voice, chunks, i, o, speech, group, isTagged) {
+  async function renderChunk(voice, chunks, i, o, speech, group, isTagged, loudnessState, onSlice, streamSlices) {
     const chunk = chunks[i];
     const hasBreak = typeof chunk.breakAfter === 'number' && Number.isFinite(chunk.breakAfter) && chunk.breakAfter > 0;
     const effModel = isTagged ? (chunk.model || canonicalModelId(voice.model) || voice.model) : undefined;
     if (!chunk.text) {
       const sr = voice.sampleRate || SR_DEFAULT;
       const gap = hasBreak ? Math.round(sr * chunk.breakAfter) : 0;
-      return { samples: new Float32Array(0), sr, gap, norm: '', ms: 0, phones: '', model: effModel };
+      return { streamed: false, samples: new Float32Array(0), sr, gap, norm: '', ms: 0, phones: '', model: effModel };
     }
     let msg;
     if (isTagged && effModel) {
@@ -824,12 +1004,21 @@
     } else {
       msg = { type: 'speak', text: chunk.text, opts: speech, group };
     }
-    const m = await voice._call(msg);
+    if (streamSlices) msg.streamSlices = true;
+    const m = await voice._call(msg, [], null, onSlice);
     const pause = Number.isFinite(o.pause) ? Math.max(0, o.pause) : 1;
+    const gapSec = chunk.para ? 0.42 : (chunk.inline ? INLINE_SWITCH_GAP_SEC : 0.2);
     const gap = hasBreak
       ? Math.round(m.sr * chunk.breakAfter)
-      : (i + 1 === chunks.length ? 0 : Math.round(m.sr * (chunk.para ? 0.42 : 0.2) * pause));
-    return { samples: trimSilence(m.wav, m.sr), sr: m.sr, gap, norm: m.norm, ms: m.ms || 0, phones: m.phones, model: effModel };
+      : (i + 1 === chunks.length ? 0 : Math.round(m.sr * gapSec * pause));
+    if (m.streamed) {
+      return { streamed: true, samples: null, sr: m.sr, gap, norm: m.norm, ms: m.ms || 0, phones: m.phones, model: effModel };
+    }
+    let samples = trimSilence(m.wav, m.sr);
+    if (isTagged && loudnessState) {
+      samples = normalizeChunkLoudness(samples, loudnessState);
+    }
+    return { streamed: false, samples, sr: m.sr, gap, norm: m.norm, ms: m.ms || 0, phones: m.phones, model: effModel };
   }
 
   function audioContext(self) {
@@ -854,6 +1043,7 @@
     const group = ++this._group, chunks = chunkText(raw), total = chunks.length;
     const ahead = o.lookahead === Infinity ? Infinity : Number.isFinite(o.lookahead) ? Math.max(1, Math.floor(o.lookahead)) : 2;
     const ready = [];
+    const loudnessState = isTagged ? { targetRms: null } : null;
     let asked = 0, working = false, over = total === 0, failure = null, waiting = [];
     const wake = () => { const all = waiting; waiting = []; for (const go of all) go(); };
     const end = () => {
@@ -866,7 +1056,7 @@
       working = true;
       try {
         while (!over && asked < total && ready.length < ahead) {
-          const i = asked++, { samples, sr, gap, norm, model } = await renderChunk(voice, chunks, i, o, speech, group, isTagged);
+          const i = asked++, { samples, sr, gap, norm, model } = await renderChunk(voice, chunks, i, o, speech, group, isTagged, loudnessState);
           if (over) return;
           if (samples.length || gap > 0) {
             const whole = new Float32Array(samples.length + gap);
@@ -901,7 +1091,7 @@
       cancel() {
         ready.length = 0;
         if (over) return;
-        if (!voice._disposed) voice._worker.postMessage({ type: 'cancel', group });
+        voice._postCancel(group);
         end();
       },
       [Symbol.asyncIterator]() { return pieces; }
@@ -926,12 +1116,17 @@
     const group = ++this._group, chunks = unknown.length ? [] : chunkText(raw), total = chunks.length;
     const lookahead = o.lookahead === Infinity ? Infinity
       : (Number.isFinite(o.lookahead) ? Math.max(2, Math.floor(o.lookahead)) : DEFAULT_LOOKAHEAD);
-    const totalChars = chunks.reduce((sum, c) => sum + c.text.length, 0);
+    const streamSlices = !isTagged && (o.streamLaya !== undefined ? !!o.streamLaya : voice.streamLaya !== false);
+    let totalChars = chunks.reduce((sum, c) => sum + c.text.length, 0);
     const nodes = new Set(), listeners = new Map(), rendered = [], t0 = performance.now();
+    const loudnessState = isTagged ? { targetRms: null } : null;
+    const regeneratingIndices = new Set();
+    let regenQueue = Promise.resolve();
     let synthIndex = 0, playIndex = 0, next = 0, bufferedDuration = 0, bufferedChars = 0;
     let totalSamples = 0, sampleRate = this.sampleRate || SR_DEFAULT, rateLocked = false;
     let rendering = false, settled = false, started = false, cancelled = false, synthDone = total === 0 && !unknown.length;
     let state = 'playing', playOffset = 0, playStartCtxTime = null;
+    let liveSliceParts = null, liveSliceSamples = 0, liveScheduledDuration = 0, liveDetached = false, livePlayed = false;
     let resolve, reject;
     const done = new Promise((res, rej) => { resolve = res; reject = rej; });
     done.catch(() => {}); // Event-only callers may not await done.
@@ -952,10 +1147,11 @@
       return bufferedDuration;
     };
     const getCurrentTime = () => {
+      const playable = bufferedDuration + (livePlayed && !liveDetached ? liveScheduledDuration : 0);
       if (state === 'playing' && playStartCtxTime !== null) {
-        return Math.max(0, Math.min(bufferedDuration, ctx.currentTime - playStartCtxTime));
+        return Math.max(0, Math.min(playable, ctx.currentTime - playStartCtxTime));
       }
-      return Math.max(0, Math.min(bufferedDuration, playOffset));
+      return Math.max(0, Math.min(playable, playOffset));
     };
     const getCurrentChunkIndex = () => {
       if (!rendered.length) return 0;
@@ -1018,7 +1214,7 @@
       if (error) {
         state = 'error';
         cancelled = true;
-        if ((rendering || synthIndex < total) && !voice._disposed) voice._worker.postMessage({ type: 'cancel', group });
+        if ((rendering || synthIndex < total) && !voice._disposed) voice._postCancel(group);
         if (voice._activeSynth === pb) voice._activeSynth = null;
         stopNodes();
         if (voice._current === pb) voice._current = null;
@@ -1034,7 +1230,7 @@
         const wasCancelled = cancelled;
         cancelled = true;
         if (!wasCancelled && (rendering || synthIndex < total) && !voice._disposed) {
-          voice._worker.postMessage({ type: 'cancel', group });
+          voice._postCancel(group);
         }
         if (voice._activeSynth === pb) voice._activeSynth = null;
       }
@@ -1058,6 +1254,28 @@
       }
       endPlayback();
     };
+    const scheduleLiveSlice = (pcm16, sr) => {
+      const buf = ctx.createBuffer(1, pcm16.length, sr);
+      buf.copyToChannel(pcm16ToFloat(pcm16), 0);
+      const node = ctx.createBufferSource();
+      node.buffer = buf;
+      node.connect(output || ctx.destination);
+      const at = nodes.size === 0 ? Math.max(next, ctx.currentTime + 0.02) : next;
+      if (nodes.size === 0) playStartCtxTime = at - (bufferedDuration + liveScheduledDuration);
+      const dur = pcm16.length / sr;
+      node.onended = () => {
+        nodes.delete(node);
+        node.disconnect();
+        if (state !== 'playing') return;
+        schedule();
+      };
+      node.start(at);
+      nodes.add(node);
+      next = at + dur;
+      liveScheduledDuration += dur;
+      livePlayed = true;
+      if (!started) { started = true; emit('start', { latencyMs: performance.now() - t0 }); }
+    };
     const scheduleChunk = (entry, offsetInChunk) => {
       const node = ctx.createBufferSource();
       node.buffer = ensureBuffer(entry);
@@ -1078,6 +1296,7 @@
       if (!started) { started = true; emit('start', { latencyMs: performance.now() - t0 }); }
     };
     const scheduleFrom = fromSec => {
+      liveDetached = true;
       stopNodes();
       next = 0;
       playOffset = Math.max(0, Math.min(bufferedDuration, fromSec));
@@ -1117,7 +1336,7 @@
       sampleRate
     });
     const getWavBlob = () => wavFromParts(rendered.map(e => e.pcm16), totalSamples, sampleRate);
-    const getSegments = () => rendered.map(e => {
+    const makeSegmentCopy = e => {
       const seg = {
         index: e.index,
         text: e.text,
@@ -1131,7 +1350,163 @@
       if (e.model) seg.model = e.model;
       if (e.speaker) seg.speaker = e.speaker;
       return seg;
-    });
+    };
+    const getSegments = () => rendered.map(makeSegmentCopy);
+    const regenerateChunk = (index, overrides) => {
+      if (voice._disposed) return Promise.reject(new Error('Voice disposed'));
+      if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= total) {
+        return Promise.reject(new RangeError('Chunk index out of range: ' + index));
+      }
+      const initialPos = rendered.findIndex(e => e.index === index);
+      if (initialPos < 0) {
+        return Promise.reject(new Error('Chunk ' + index + ' is not buffered yet'));
+      }
+      if (regeneratingIndices.has(index)) {
+        return Promise.reject(new Error('Chunk ' + index + ' is already regenerating'));
+      }
+      const ov = overrides && typeof overrides === 'object' ? Object.assign({}, overrides) : {};
+      const origChunk = chunks[index];
+      const nextText = ov.text !== undefined ? String(ov.text) : origChunk.text;
+      const hasBreak = typeof origChunk.breakAfter === 'number' && Number.isFinite(origChunk.breakAfter) && origChunk.breakAfter > 0;
+      if (ov.text !== undefined && !nextText.trim() && !hasBreak) {
+        return Promise.reject(new Error('Replacement text cannot be empty'));
+      }
+      let nextModel = origChunk.model;
+      if (ov.model !== undefined && ov.model !== null && ov.model !== '') {
+        const canon = canonicalModelId(String(ov.model));
+        if (!MODELS[canon] && String(ov.model) !== voice.model) {
+          return Promise.reject(new Error('Unknown model: ' + ov.model));
+        }
+        nextModel = canon || String(ov.model);
+      }
+      regeneratingIndices.add(index);
+      const run = async () => {
+        try {
+          if (voice._disposed) throw new Error('Voice disposed');
+          const curPos = rendered.findIndex(e => e.index === index);
+          if (curPos < 0) throw new Error('Chunk ' + index + ' is not buffered yet');
+          const mergedO = Object.assign({}, o);
+          for (const key of Object.keys(ov)) {
+            if (key === 'text' || key === 'model') continue;
+            mergedO[key] = ov[key];
+          }
+          const regenSpeech = speechOptions(voice, mergedO).speech;
+          const tempChunk = Object.assign({}, chunks[index], { text: nextText });
+          if (nextModel) tempChunk.model = nextModel;
+          const tempChunks = chunks.slice();
+          tempChunks[index] = tempChunk;
+          const chunkIsTagged = isTagged || !!nextModel;
+          const renderedChunk = await renderChunk(voice, tempChunks, index, mergedO, regenSpeech, -1, chunkIsTagged);
+          if (voice._disposed) throw new Error('Voice disposed');
+          let { samples, sr, gap } = renderedChunk;
+          const { norm, model } = renderedChunk;
+          if (!rateLocked) {
+            sampleRate = sr || sampleRate;
+            rateLocked = true;
+          } else if (sr && sr !== sampleRate) {
+            samples = resampleFloat32(samples, sr, sampleRate);
+            gap = Math.round(gap * (sampleRate / sr));
+            sr = sampleRate;
+          } else {
+            sr = sampleRate;
+          }
+          const pos = rendered.findIndex(e => e.index === index);
+          if (pos < 0) throw new Error('Chunk ' + index + ' is no longer buffered');
+          const oldEntry = rendered[pos];
+          const oldStartTime = oldEntry.startTime;
+          const oldDuration = oldEntry.duration;
+          const oldEndTime = oldStartTime + oldDuration;
+          const curTimeBefore = getCurrentTime();
+          const pcm16 = floatToPcm16(samples, gap);
+          const speechDuration = samples.length / sr;
+          const pause = (gap > 0 ? gap : 0) / sr;
+          const chunkDuration = pcm16.length / sr;
+          const speaker = (chunkIsTagged && model) ? speakerLabelFor(model) : undefined;
+          const newEntry = {
+            index,
+            pcm16,
+            sampleRate: sr,
+            buffer: null,
+            startTime: oldStartTime,
+            endTime: oldStartTime + speechDuration,
+            duration: chunkDuration,
+            speechDuration,
+            pause,
+            text: nextText,
+            norm
+          };
+          if (chunkIsTagged && model) {
+            newEntry.model = model;
+            newEntry.speaker = speaker;
+          }
+          const charDelta = nextText.length - (chunks[index].text ? chunks[index].text.length : 0);
+          chunks[index] = tempChunk;
+          bufferedChars = Math.max(0, bufferedChars + charDelta);
+          totalChars = Math.max(0, totalChars + charDelta);
+          rendered[pos] = newEntry;
+          let t = pos > 0 ? rendered[pos - 1].startTime + rendered[pos - 1].duration : 0;
+          for (let k = pos; k < rendered.length; k++) {
+            const e = rendered[k];
+            e.startTime = t;
+            e.endTime = t + e.speechDuration;
+            t += e.duration;
+          }
+          bufferedDuration = t;
+          totalSamples = rendered.reduce((sum, e) => sum + e.pcm16.length, 0);
+          const delta = chunkDuration - oldDuration;
+          if (state === 'playing') {
+            if (curTimeBefore >= oldStartTime || playIndex > pos) {
+              let targetSec;
+              if (curTimeBefore < oldStartTime) {
+                targetSec = curTimeBefore;
+              } else if (curTimeBefore < oldEndTime) {
+                targetSec = newEntry.startTime;
+              } else {
+                targetSec = Math.max(0, Math.min(bufferedDuration, curTimeBefore + delta));
+              }
+              scheduleFrom(targetSec);
+            }
+          } else {
+            if (playOffset >= oldEndTime) playOffset += delta;
+            playOffset = Math.max(0, Math.min(bufferedDuration, playOffset));
+          }
+          const updatedEvt = {
+            index,
+            total,
+            text: newEntry.text,
+            norm: newEntry.norm,
+            pcm16: newEntry.pcm16,
+            sampleRate: newEntry.sampleRate,
+            startTime: newEntry.startTime,
+            endTime: newEntry.endTime,
+            chunkDuration: newEntry.duration,
+            speechDuration: newEntry.speechDuration,
+            pause: newEntry.pause,
+            duration: bufferedDuration,
+            bufferedDuration,
+            estimatedDuration: getEstimatedDuration(),
+            bufferingComplete: synthDone,
+            segment: makeSegmentCopy(newEntry)
+          };
+          if (newEntry.model) {
+            updatedEvt.model = newEntry.model;
+            updatedEvt.speaker = newEntry.speaker;
+          }
+          Object.defineProperty(updatedEvt, 'buffer', {
+            enumerable: true,
+            get() { return ensureBuffer(newEntry); }
+          });
+          emit('chunkUpdated', updatedEvt);
+          emitState();
+          return makeSegmentCopy(newEntry);
+        } finally {
+          regeneratingIndices.delete(index);
+        }
+      };
+      const p = regenQueue.then(run, run);
+      regenQueue = p.catch(() => {});
+      return p;
+    };
     const exportCaptions = format => {
       const fmt = String(format || 'vtt').toLowerCase();
       const meta = CAPTION_FORMATS[fmt];
@@ -1157,6 +1532,7 @@
       cancel: () => finish(true, null, true),
       pause() {
         if (state !== 'playing') return;
+        liveDetached = true;
         playOffset = getCurrentTime();
         playStartCtxTime = null;
         state = 'paused';
@@ -1202,7 +1578,8 @@
       wavBlob: getWavBlob,
       exportAudio(format, exportOpts) {
         const fmt = String(format || 'wav').toLowerCase();
-        if (fmt === 'wav') {
+        const opts = exportOpts || {};
+        if (fmt === 'wav' && !opts.normalize) {
           return Promise.resolve({
             blob: getWavBlob(),
             format: 'wav',
@@ -1213,9 +1590,10 @@
           });
         }
         const data = getPcm16();
-        return encodeAudio(data.pcm16, data.sampleRate, fmt, Object.assign({ base: voice.base }, exportOpts));
+        return encodeAudio(data.pcm16, data.sampleRate, fmt, Object.assign({ base: voice.base }, opts));
       },
       exportCaptions,
+      regenerateChunk,
       get segments() { return getSegments(); },
       get playing() { return started && state === 'playing'; },
       get paused() { return state === 'paused'; },
@@ -1243,26 +1621,79 @@
       try {
         while (!cancelled && synthIndex < total && (rendered.length - playIndex < lookahead)) {
           const i = synthIndex++, chunk = chunks[i];
-          const renderedChunk = await renderChunk(voice, chunks, i, o, speech, group, isTagged);
+          liveSliceParts = [];
+          liveSliceSamples = 0;
+          liveScheduledDuration = 0;
+          liveDetached = false;
+          livePlayed = false;
+          const onSlice = streamSlices ? (m => {
+            if (cancelled || !m || !m.pcm16 || !m.pcm16.length) return;
+            let slicePcm = m.pcm16;
+            let sr = m.sr || sampleRate;
+            if (!rateLocked) {
+              sampleRate = sr;
+              rateLocked = true;
+            } else if (sr !== sampleRate) {
+              const resampled = resampleFloat32(pcm16ToFloat(slicePcm), sr, sampleRate);
+              slicePcm = floatToPcm16(resampled, 0);
+              sr = sampleRate;
+            }
+            liveSliceParts.push(slicePcm);
+            liveSliceSamples += slicePcm.length;
+            if (state === 'playing' && !liveDetached && playIndex === rendered.length) {
+              scheduleLiveSlice(slicePcm, sr);
+            }
+          }) : null;
+          const renderedChunk = await renderChunk(voice, chunks, i, o, speech, group, isTagged, loudnessState, onSlice, streamSlices);
+          const chunkLiveParts = liveSliceParts;
+          const chunkLiveSamples = liveSliceSamples;
+          const chunkLivePlayed = livePlayed;
+          const chunkLiveDetached = liveDetached;
+          liveSliceParts = null;
+          liveSliceSamples = 0;
+          liveScheduledDuration = 0;
+          livePlayed = false;
+          liveDetached = false;
           if (cancelled) return;
           let { samples, sr, gap } = renderedChunk;
-          const { norm, model } = renderedChunk;
-          if (!rateLocked) {
-            sampleRate = sr || sampleRate;
-            rateLocked = true;
-          } else if (sr && sr !== sampleRate) {
-            samples = resampleFloat32(samples, sr, sampleRate);
-            gap = Math.round(gap * (sampleRate / sr));
-            sr = sampleRate;
+          const { norm, model, streamed } = renderedChunk;
+          let pcm16, speechDuration, pause, chunkDuration;
+          if (streamed && chunkLiveParts && chunkLiveParts.length > 0) {
+            if (!rateLocked) {
+              sampleRate = sr || sampleRate;
+              rateLocked = true;
+            } else if (sr && sr !== sampleRate) {
+              gap = Math.round(gap * (sampleRate / sr));
+              sr = sampleRate;
+            } else {
+              sr = sampleRate;
+            }
+            bufferedChars += chunk.text.length;
+            const g = gap > 0 ? gap : 0;
+            const partsForConcat = g > 0 ? chunkLiveParts.concat([new Int16Array(g)]) : chunkLiveParts;
+            pcm16 = concatPcm16(partsForConcat, chunkLiveSamples + g);
+            speechDuration = chunkLiveSamples / sr;
+            pause = g / sr;
+            chunkDuration = pcm16.length / sr;
           } else {
-            sr = sampleRate;
+            if (!samples) samples = new Float32Array(0);
+            if (!rateLocked) {
+              sampleRate = sr || sampleRate;
+              rateLocked = true;
+            } else if (sr && sr !== sampleRate) {
+              samples = resampleFloat32(samples, sr, sampleRate);
+              gap = Math.round(gap * (sampleRate / sr));
+              sr = sampleRate;
+            } else {
+              sr = sampleRate;
+            }
+            bufferedChars += chunk.text.length;
+            if (!samples.length && gap <= 0) continue;
+            pcm16 = floatToPcm16(samples, gap);
+            speechDuration = samples.length / sr;
+            pause = (gap > 0 ? gap : 0) / sr;
+            chunkDuration = pcm16.length / sr;
           }
-          bufferedChars += chunk.text.length;
-          if (!samples.length && gap <= 0) continue;
-          const pcm16 = floatToPcm16(samples, gap);
-          const speechDuration = samples.length / sr;
-          const pause = (gap > 0 ? gap : 0) / sr;
-          const chunkDuration = pcm16.length / sr;
           const startTime = bufferedDuration;
           const endTime = startTime + speechDuration;
           const speaker = (isTagged && model) ? speakerLabelFor(model) : undefined;
@@ -1286,7 +1717,10 @@
           rendered.push(entry);
           totalSamples += pcm16.length;
           bufferedDuration += chunkDuration;
-          if (state === 'playing' && nodes.size < 2 && playIndex === rendered.length - 1) {
+          if (chunkLivePlayed && !chunkLiveDetached && state === 'playing') {
+            if (pause > 0) next += pause;
+            playIndex = rendered.length;
+          } else if (state === 'playing' && nodes.size < 2 && playIndex === rendered.length - 1) {
             scheduleChunk(rendered[playIndex++], 0);
           }
           if (i + 1 === total) {
@@ -1386,7 +1820,7 @@
       ? opts.expectedBytes
       : (!opts.modelUrl && MODELS[model] ? MODELS[model].bytes : 0);
     this.cancel();
-    if (this._group > 0) this._worker.postMessage({ type: "cancel", group: this._group });
+    if (this._group > 0) this._postCancel(this._group);
     var self = this;
     if (typeof opts.onStatus === "function") this._onStatus = opts.onStatus;
     return this._call({ type: "switchModel", modelUrl: modelUrl, fallbackModelUrl: fallbackModelUrl, expectedBytes: expectedBytes }, [], opts.onStatus).then(
@@ -1426,6 +1860,7 @@
     wavBlob: wavBlob,
     wavFromParts: wavFromParts,
     encodeAudio: encodeAudio,
+    _buildZipBlob: buildZipBlobInWorker,
     supportedExportFormats: supportedExportFormats,
     formatCaptions: formatCaptions,
     /** Load a model. Options: model (an id from Sakhiya.models, default "sakhiya-laya"), base (folder that holds the runtime and models/),

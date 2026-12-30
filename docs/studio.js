@@ -3,18 +3,24 @@
 (() => {
   const render = renderTiers;
   let renderSpeakerPresets = () => {};
+  let refreshHistoryVoiceLabels = () => {};
   renderTiers = () => {
     TIERS = TIERS.map(t => ({ ...t, int8_bytes: Sakhiya.models[t.id]?.bytes ?? t.int8_bytes }));
     render();
     renderSpeakerPresets();
+    refreshHistoryVoiceLabels();
   };
   if (TIERS.length) renderTiers();
 
   const go = $('#go'), dl = $('#dl'), dlLbl = $('#dlLbl') || (dl && dl.lastElementChild);
   const exportSplit = $('#exportSplit'), exportFmt = $('#exportFmt');
+  const exportBitrate = $('#exportBitrate'), exportBitrateWrap = $('#exportBitrateWrap');
+  const exportNormalize = $('#exportNormalize'), exportNormalizeWrap = $('#exportNormalizeWrap');
   const preview = $('#devaPreview'), previewText = $('#devaPreviewText');
   const previewLabel = $('#devaPreviewLabel') || (preview && preview.querySelector('.deva-preview-lbl'));
   const player = $('#player'), toggleBtn = $('#playerToggle'), replayBtn = $('#playerReplay');
+  const skipBackBtn = $('#playerSkipBack'), skipFwdBtn = $('#playerSkipFwd');
+  const shortcutHelpBtn = $('#shortcutHelpBtn'), shortcutHelp = $('#shortcutHelp'), shortcutHelpClose = $('#shortcutHelpClose');
   const wave = $('#playerWave'), scrub = $('#playerScrub'), timeEl = $('#playerTime'), metaEl = $('#playerMeta');
   const transcriptEl = $('#transcript'), transcriptCount = $('#transcriptCount'), transcriptList = $('#transcriptList');
   const exportUrls = new Map();
@@ -32,6 +38,8 @@
   const historyCount = $('#historyCount'), historyNotice = $('#historyNotice'), historyStatus = $('#historyStatus');
   const historyFilters = $('#historyFilters'), historySearch = $('#historySearch'), historyVoiceFilterEl = $('#historyVoiceFilter');
   const historyToolbar = $('#historyToolbar'), historyExportFmt = $('#historyExportFmt');
+  const historyExportBitrate = $('#historyExportBitrate'), historyExportBitrateWrap = $('#historyExportBitrateWrap');
+  const historyExportNormalize = $('#historyExportNormalize'), historyExportNormalizeWrap = $('#historyExportNormalizeWrap');
   const downloadHistoryZipBtn = $('#downloadHistoryZip'), downloadHistoryZipLbl = $('#downloadHistoryZipLbl');
   const historyList = $('#historyList'), historyUsage = $('#historyUsage'), clearHistoryBtn = $('#clearHistory');
   const clearHistoryConfirm = $('#clearHistoryConfirm'), clearHistoryPrompt = $('#clearHistoryPrompt');
@@ -44,6 +52,10 @@
   let transcriptRenderedCount = 0, transcriptSpokenCount = 0, transcriptActiveChunk = -1;
   let transcriptActiveBtn = null;
   const transcriptButtons = new Map();
+  const transcriptRows = new Map();
+  const transcriptRegenerating = new Set();
+  let transcriptEditingChunk = -1;
+  let transcriptDirty = false;
   let exportState = 'idle'; // 'idle' | 'buffering' | 'ready' | 'encoding' | 'cancelled_partial'
   let takeGen = 0;
   let encodingFmt = null;
@@ -75,9 +87,83 @@
 
   const CAPTION_FORMATS = new Set(['srt', 'vtt', 'json']);
   const AUDIO_FORMATS = new Set(['wav', 'mp3', 'opus']);
+  const EXPORT_PREFS_STORAGE_KEY = 'sakhiya-export-prefs-v1';
+  const BITRATE_PRESETS = {
+    mp3: [64000, 128000, 192000, 256000],
+    opus: [32000, 64000, 96000, 128000]
+  };
+  const DEFAULT_BITRATES = {
+    mp3: 128000,
+    opus: 64000
+  };
   const isCaptionFormat = fmt => CAPTION_FORMATS.has(String(fmt || '').toLowerCase());
   const isAudioFormat = fmt => AUDIO_FORMATS.has(String(fmt || '').toLowerCase());
+  const isExportFormat = fmt => isAudioFormat(fmt) || isCaptionFormat(fmt);
   const fmtLabel = fmt => String(fmt || 'wav').toUpperCase();
+  const clampCodecBitrate = (codec, value) => {
+    const presets = BITRATE_PRESETS[codec];
+    if (!presets) return 0;
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return DEFAULT_BITRATES[codec];
+    if (presets.includes(num)) return num;
+    let best = presets[0];
+    let bestDist = Math.abs(num - best);
+    for (let i = 1; i < presets.length; i++) {
+      const d = Math.abs(num - presets[i]);
+      if (d < bestDist) {
+        best = presets[i];
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+  const loadExportPrefs = () => {
+    const fallback = {
+      format: null,
+      audioFormat: null,
+      bitrates: { mp3: DEFAULT_BITRATES.mp3, opus: DEFAULT_BITRATES.opus },
+      normalize: false
+    };
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return fallback;
+      const raw = localStorage.getItem(EXPORT_PREFS_STORAGE_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return fallback;
+      const fmt = String(parsed.format || '').toLowerCase();
+      const audioFmt = String(parsed.audioFormat || '').toLowerCase();
+      const bitrates = parsed.bitrates && typeof parsed.bitrates === 'object' ? parsed.bitrates : {};
+      return {
+        format: isExportFormat(fmt) ? fmt : null,
+        audioFormat: isAudioFormat(audioFmt) ? audioFmt : (isAudioFormat(fmt) ? fmt : null),
+        bitrates: {
+          mp3: clampCodecBitrate('mp3', bitrates.mp3),
+          opus: clampCodecBitrate('opus', bitrates.opus)
+        },
+        normalize: Boolean(parsed.normalize)
+      };
+    } catch (_) {
+      return fallback;
+    }
+  };
+  const exportPrefs = loadExportPrefs();
+  const saveExportPrefs = () => {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      const payload = {
+        format: selectedFormat(),
+        audioFormat: selectedAudioFormat(),
+        bitrates: {
+          mp3: clampCodecBitrate('mp3', exportPrefs.bitrates.mp3),
+          opus: clampCodecBitrate('opus', exportPrefs.bitrates.opus)
+        },
+        normalize: Boolean(exportPrefs.normalize)
+      };
+      localStorage.setItem(EXPORT_PREFS_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+  };
+  if (exportPrefs.format && exportFmt) exportFmt.value = exportPrefs.format;
+  if (exportPrefs.audioFormat && historyExportFmt) historyExportFmt.value = exportPrefs.audioFormat;
   const selectedFormat = () => ((exportFmt && exportFmt.value) || (historyExportFmt && historyExportFmt.value) || 'wav').toLowerCase();
   const selectedAudioFormat = () => {
     const histFmt = historyExportFmt && String(historyExportFmt.value || '').toLowerCase();
@@ -85,6 +171,49 @@
     const expFmt = exportFmt && String(exportFmt.value || '').toLowerCase();
     if (isAudioFormat(expFmt)) return expFmt;
     return 'wav';
+  };
+  const bitrateForFormat = fmt => {
+    const f = String(fmt || 'wav').toLowerCase();
+    if (f === 'mp3') return clampCodecBitrate('mp3', exportPrefs.bitrates.mp3);
+    if (f === 'opus') return clampCodecBitrate('opus', exportPrefs.bitrates.opus);
+    return 0;
+  };
+  const exportCacheKey = (fmt, bitrate, normalize) => {
+    const f = String(fmt || 'wav').toLowerCase();
+    if (isCaptionFormat(f)) return f;
+    const br = (f === 'mp3' || f === 'opus') ? clampCodecBitrate(f, bitrate) : 0;
+    return `${f}:${br}:${normalize ? 1 : 0}`;
+  };
+  const syncBitrateSelect = (selectEl, wrapEl, codec, visible, disabled) => {
+    const presets = BITRATE_PRESETS[codec];
+    const show = Boolean(visible && presets);
+    if (wrapEl) wrapEl.hidden = !show;
+    if (!selectEl) return;
+    if (presets) {
+      const currentCodec = selectEl.dataset ? selectEl.dataset.codec : '';
+      if (currentCodec !== codec) {
+        if (typeof selectEl.appendChild === 'function' && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          selectEl.innerHTML = '';
+          for (const bps of presets) {
+            const opt = document.createElement('option');
+            opt.value = String(bps);
+            opt.textContent = `${Math.round(bps / 1000)} kbps`;
+            selectEl.appendChild(opt);
+          }
+        }
+        if (selectEl.dataset) selectEl.dataset.codec = codec;
+      }
+      const target = String(bitrateForFormat(codec));
+      if (selectEl.value !== target) selectEl.value = target;
+    }
+    selectEl.disabled = Boolean(disabled);
+  };
+  const syncNormalizeControl = (inputEl, wrapEl, visible, disabled) => {
+    if (wrapEl) wrapEl.hidden = !visible;
+    if (!inputEl) return;
+    const checked = Boolean(exportPrefs.normalize);
+    if (inputEl.checked !== checked) inputEl.checked = checked;
+    inputEl.disabled = Boolean(disabled);
   };
   const setExportUrl = (key, url) => {
     const prev = exportUrls.get(key);
@@ -155,6 +284,9 @@
     if (!dl || !exportSplit) return;
     if (!activePb || exportState === 'idle') {
       exportSplit.hidden = true;
+      const idleFmt = selectedFormat();
+      syncBitrateSelect(exportBitrate, exportBitrateWrap, idleFmt, false, true);
+      syncNormalizeControl(exportNormalize, exportNormalizeWrap, false, true);
       dl.hidden = true;
       dl.disabled = true;
       dl.classList.remove('is-buffering');
@@ -166,6 +298,11 @@
     dl.hidden = false;
     const fmt = selectedFormat();
     const label = fmtLabel(fmt);
+    const hasBitrate = Boolean(BITRATE_PRESETS[fmt]);
+    const hasNormalize = isAudioFormat(fmt);
+    const isEncoding = exportState === 'encoding';
+    syncBitrateSelect(exportBitrate, exportBitrateWrap, fmt, hasBitrate, isEncoding);
+    syncNormalizeControl(exportNormalize, exportNormalizeWrap, hasNormalize, isEncoding);
     const total = activePb.totalChunks || 0;
     const done = activePb.bufferedChunks || 0;
     if (exportState === 'encoding') {
@@ -352,10 +489,101 @@
     transcriptShowSpeakerBadge = false;
     transcriptActiveChunk = -1;
     transcriptActiveBtn = null;
+    transcriptEditingChunk = -1;
+    transcriptDirty = false;
     transcriptButtons.clear();
+    transcriptRows.clear();
+    transcriptRegenerating.clear();
     if (transcriptCount) transcriptCount.textContent = '';
     if (transcriptList) transcriptList.textContent = '';
     if (transcriptEl) transcriptEl.hidden = true;
+  };
+  const setRowRegenerating = (chunkIndex, busy) => {
+    if (busy) transcriptRegenerating.add(chunkIndex);
+    else transcriptRegenerating.delete(chunkIndex);
+    const row = transcriptRows.get(chunkIndex);
+    if (!row) return;
+    row.item.classList.toggle('is-regenerating', !!busy);
+    if (row.regenBtn) {
+      row.regenBtn.disabled = !!busy;
+      if (busy) row.regenBtn.setAttribute('aria-busy', 'true');
+      else row.regenBtn.removeAttribute('aria-busy');
+    }
+    if (row.editBtn) row.editBtn.disabled = !!busy;
+    if (row.editInput) row.editInput.disabled = !!busy;
+    if (row.editSaveBtn) row.editSaveBtn.disabled = !!busy;
+  };
+  const closeTranscriptEdit = (restoreFocus = false) => {
+    if (transcriptEditingChunk < 0) return;
+    const row = transcriptRows.get(transcriptEditingChunk);
+    transcriptEditingChunk = -1;
+    if (!row) return;
+    if (row.editForm) row.editForm.hidden = true;
+    row.item.classList.remove('is-editing');
+    if (row.editBtn) {
+      row.editBtn.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && typeof row.editBtn.focus === 'function') row.editBtn.focus();
+    }
+  };
+  const openTranscriptEdit = chunkIndex => {
+    if (transcriptRegenerating.has(chunkIndex)) return;
+    if (transcriptEditingChunk >= 0 && transcriptEditingChunk !== chunkIndex) {
+      closeTranscriptEdit(false);
+    }
+    const row = transcriptRows.get(chunkIndex);
+    if (!row || !row.editForm || !row.editInput) return;
+    transcriptEditingChunk = chunkIndex;
+    const currentText = (row.seg && typeof row.seg.text === 'string') ? row.seg.text.trim() : '';
+    row.editInput.value = currentText;
+    row.editInput.lang = resolveSegmentLang(currentText, row.seg && row.seg.model);
+    row.editForm.hidden = false;
+    row.item.classList.add('is-editing');
+    if (row.editBtn) row.editBtn.setAttribute('aria-expanded', 'true');
+    if (typeof row.editInput.focus === 'function') row.editInput.focus();
+  };
+  const regenerateTranscriptChunk = async (chunkIndex, textOverride) => {
+    const pb = activePb;
+    if (!pb || typeof pb.regenerateChunk !== 'function') return;
+    if (transcriptRegenerating.has(chunkIndex)) return;
+    const hasTextOverride = textOverride !== undefined;
+    const trimmedText = hasTextOverride ? String(textOverride).trim() : undefined;
+    if (hasTextOverride && !trimmedText) {
+      const msg = $('#msg');
+      if (msg) msg.textContent = 'Sentence text cannot be empty.';
+      return;
+    }
+    const gen = takeGen;
+    setRowRegenerating(chunkIndex, true);
+    syncVoicePronunciations();
+    const overrides = typeof sliderValues === 'function' ? Object.assign({}, sliderValues()) : {};
+    if (hasTextOverride) overrides.text = trimmedText;
+    try {
+      const updatedSeg = await pb.regenerateChunk(chunkIndex, overrides);
+      if (gen !== takeGen || activePb !== pb) return;
+      if (transcriptEditingChunk === chunkIndex) closeTranscriptEdit(false);
+      clearExportUrls();
+      transcriptDirty = true;
+      const msg = $('#msg');
+      if (msg) msg.textContent = '';
+      const targetStart = updatedSeg && typeof updatedSeg.startTime === 'number'
+        ? updatedSeg.startTime
+        : (transcriptRows.get(chunkIndex)?.seg?.startTime ?? null);
+      if (targetStart !== null) {
+        stopDictPreview();
+        stopPreviewPlayback();
+        stopHistoryPlayback();
+        pb.seek(targetStart);
+        if (!pb.playing && typeof pb.resume === 'function') pb.resume();
+      }
+      renderPlayer();
+    } catch (err) {
+      if (gen === takeGen && activePb === pb) {
+        const msg = $('#msg');
+        if (msg) msg.textContent = 'Regenerate failed: ' + ((err && err.message) || err);
+      }
+    } finally {
+      setRowRegenerating(chunkIndex, false);
+    }
   };
   const scrollTranscriptItemIntoView = btn => {
     if (!btn || !transcriptList || (transcriptEl && transcriptEl.open === false)) return;
@@ -388,12 +616,13 @@
     }
     let segs = null;
     if (hasBufferedCount) {
-      if (pb.bufferedChunks !== transcriptRenderedCount) {
+      if (pb.bufferedChunks !== transcriptRenderedCount || transcriptDirty) {
         segs = pb.segments;
       }
     } else {
       segs = pb.segments;
     }
+    transcriptDirty = false;
     if (segs !== null) {
       if (!Array.isArray(segs)) {
         resetTranscript();
@@ -411,6 +640,22 @@
         transcriptPb = pb;
       }
       transcriptShowSpeakerBadge = showSpeakerBadge;
+      for (let i = 0; i < Math.min(transcriptRenderedCount, segs.length); i++) {
+        const seg = segs[i];
+        if (!seg) continue;
+        const row = transcriptRows.get(seg.index);
+        if (!row) continue;
+        row.seg = seg;
+        row.btn.dataset.startTime = String(seg.startTime);
+        if (seg.model) row.btn.dataset.model = seg.model;
+        else delete row.btn.dataset.model;
+        row.btn.lang = resolveSegmentLang(seg.text, seg.model);
+        row.tsEl.textContent = fmtClock(seg.startTime);
+        row.textSpan.textContent = seg.text.trim();
+        if (row.spkEl) {
+          row.spkEl.textContent = seg.speaker || (Sakhiya.models && Sakhiya.models[seg.model] && Sakhiya.models[seg.model].label) || seg.model || '';
+        }
+      }
       if (segs.length > transcriptRenderedCount) {
         const frag = typeof document !== 'undefined' && typeof document.createDocumentFragment === 'function'
           ? document.createDocumentFragment()
@@ -431,22 +676,93 @@
           tsEl.textContent = fmtClock(seg.startTime);
           const textSpan = el('span', 'transcript-text');
           textSpan.textContent = seg.text.trim();
+          let spkEl = null;
           if (showSpeakerBadge && (seg.speaker || seg.model)) {
-            const spkEl = el('span', 'transcript-speaker');
+            spkEl = el('span', 'transcript-speaker');
             spkEl.textContent = seg.speaker || (Sakhiya.models && Sakhiya.models[seg.model] && Sakhiya.models[seg.model].label) || seg.model;
             btn.append(tsEl, spkEl, textSpan);
           } else {
             btn.append(tsEl, textSpan);
           }
+          const actions = el('div', 'transcript-actions');
+          const editBtn = el('button', 'icon-btn xs transcript-action transcript-edit-btn');
+          editBtn.type = 'button';
+          editBtn.dataset.action = 'edit';
+          editBtn.dataset.chunkIndex = String(seg.index);
+          editBtn.setAttribute('aria-label', 'Edit sentence');
+          editBtn.setAttribute('aria-expanded', 'false');
+          editBtn.title = 'Edit sentence';
+          const editIcon = el('span', 'ms i-edit');
+          editIcon.setAttribute('aria-hidden', 'true');
+          editBtn.appendChild(editIcon);
+
+          const regenBtn = el('button', 'icon-btn xs transcript-action transcript-regen-btn');
+          regenBtn.type = 'button';
+          regenBtn.dataset.action = 'regenerate';
+          regenBtn.dataset.chunkIndex = String(seg.index);
+          regenBtn.setAttribute('aria-label', 'Regenerate sentence');
+          regenBtn.title = 'Regenerate sentence';
+          const regenIcon = el('span', 'ms i-restart_alt');
+          regenIcon.setAttribute('aria-hidden', 'true');
+          regenBtn.appendChild(regenIcon);
+          actions.append(editBtn, regenBtn);
+
+          const editForm = el('div', 'transcript-edit-form');
+          editForm.hidden = true;
+          const editInput = el('input', 'transcript-edit-input');
+          editInput.type = 'text';
+          editInput.setAttribute('aria-label', 'Edit sentence text');
+          const editSaveBtn = el('button', 'btn xs filled transcript-edit-save', 'Regenerate');
+          editSaveBtn.type = 'button';
+          const editCancelBtn = el('button', 'btn xs quiet transcript-edit-cancel', 'Cancel');
+          editCancelBtn.type = 'button';
+          editForm.append(editInput, editSaveBtn, editCancelBtn);
+
+          const rowRecord = {
+            item,
+            btn,
+            tsEl,
+            spkEl,
+            textSpan,
+            editBtn,
+            regenBtn,
+            editForm,
+            editInput,
+            editSaveBtn,
+            editCancelBtn,
+            seg
+          };
           btn.onclick = () => {
             if (!activePb) return;
-            activePb.seek(seg.startTime);
+            activePb.seek(rowRecord.seg.startTime);
             renderPlayer();
           };
-          item.appendChild(btn);
+          editBtn.onclick = () => {
+            if (transcriptEditingChunk === seg.index) closeTranscriptEdit(true);
+            else openTranscriptEdit(seg.index);
+          };
+          regenBtn.onclick = () => regenerateTranscriptChunk(seg.index);
+          editSaveBtn.onclick = () => regenerateTranscriptChunk(seg.index, editInput.value);
+          editCancelBtn.onclick = () => {
+            closeTranscriptEdit(true);
+          };
+          editInput.onkeydown = e => {
+            if (!e) return;
+            if (e.key === 'Enter') {
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              regenerateTranscriptChunk(seg.index, editInput.value);
+            } else if (e.key === 'Escape') {
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              closeTranscriptEdit(true);
+            }
+          };
+
+          item.append(btn, actions, editForm);
           if (frag) frag.appendChild(item);
           else transcriptList.appendChild(item);
           transcriptButtons.set(seg.index, btn);
+          transcriptRows.set(seg.index, rowRecord);
+          if (transcriptRegenerating.has(seg.index)) setRowRegenerating(seg.index, true);
           addedSpoken++;
         }
         transcriptRenderedCount = segs.length;
@@ -507,6 +823,7 @@
       }
     }
     if (player) player.hidden = true;
+    syncSkipButtons();
     syncGoButton(false);
   };
   const openClearConfirm = () => {
@@ -1243,8 +1560,11 @@
       if (historyExportFmt.value !== fmt) historyExportFmt.value = fmt;
       historyExportFmt.disabled = zipExporting;
     }
+    syncBitrateSelect(historyExportBitrate, historyExportBitrateWrap, fmt, Boolean(BITRATE_PRESETS[fmt]), zipExporting);
+    syncNormalizeControl(historyExportNormalize, historyExportNormalizeWrap, true, zipExporting);
+    const visibleItems = getFilteredHistoryItems(historyItems);
     let selectedCount = 0;
-    for (const take of historyItems) {
+    for (const take of visibleItems) {
       if (selectedTakeIds.has(take.id)) selectedCount++;
     }
     if (downloadHistoryZipBtn) {
@@ -1294,14 +1614,17 @@
     }
   };
 
-  const encodeTakeBlob = async (take, fmt) => {
+  const encodeTakeBlob = async (take, fmt, opts) => {
     fmt = isAudioFormat(fmt) ? String(fmt).toLowerCase() : 'wav';
+    const bitrate = (opts && opts.bitrate !== undefined) ? clampCodecBitrate(fmt, opts.bitrate) : bitrateForFormat(fmt);
+    const normalize = (opts && opts.normalize !== undefined) ? Boolean(opts.normalize) : Boolean(exportPrefs.normalize);
+    const cacheKey = exportCacheKey(fmt, bitrate, normalize);
     const rawBlob = getTakeBlob(take);
     if (!rawBlob) return null;
-    if (fmt === 'wav') {
+    if (fmt === 'wav' && !normalize) {
       return { blob: rawBlob, format: 'wav', ext: 'wav', fallback: false, fallbackReason: null };
     }
-    const cached = getCachedEncodedTake(take.id, fmt);
+    const cached = getCachedEncodedTake(take.id, cacheKey);
     if (cached && cached.blob) {
       return { blob: cached.blob, format: cached.format || fmt, ext: cached.ext || fmt, fallback: false, fallbackReason: null, cached: true };
     }
@@ -1315,7 +1638,9 @@
       return { blob: rawBlob, format: 'wav', ext: 'wav', fallback: true, fallbackReason: 'Take audio could not be decoded for transcoding.', parseError: true };
     }
     try {
-      const res = await Sakhiya.encodeAudio(parsed.pcm16, parsed.sampleRate, fmt);
+      const encodeOpts = { normalize };
+      if (bitrate > 0) encodeOpts.bitrate = bitrate;
+      const res = await Sakhiya.encodeAudio(parsed.pcm16, parsed.sampleRate, fmt, encodeOpts);
       if (!res || !res.blob || res.fallback) {
         return {
           blob: rawBlob,
@@ -1346,8 +1671,11 @@
   const downloadTake = async take => {
     if (!take || encodingTakeIds.has(take.id) || zipExporting) return;
     const fmt = selectedAudioFormat();
+    const bitrate = bitrateForFormat(fmt);
+    const normalize = Boolean(exportPrefs.normalize);
+    const cacheKey = exportCacheKey(fmt, bitrate, normalize);
     const label = fmtLabel(fmt);
-    if (fmt === 'wav') {
+    if (fmt === 'wav' && !normalize) {
       const u = getTakeUrl(take);
       if (!u) return;
       setHistoryExportNotice('');
@@ -1356,7 +1684,7 @@
       announceHistoryStatus(`Downloaded ${fname}.`);
       return;
     }
-    const cached = getCachedEncodedTake(take.id, fmt);
+    const cached = getCachedEncodedTake(take.id, cacheKey);
     if (cached && cached.url) {
       setHistoryExportNotice('');
       const fname = takeFilename(take, cached.ext || fmt);
@@ -1369,7 +1697,7 @@
     syncHistoryExportUi();
     announceHistoryStatus(`Encoding ${label}…`);
     try {
-      const res = await encodeTakeBlob(take, fmt);
+      const res = await encodeTakeBlob(take, fmt, { bitrate, normalize });
       if (gen !== historyGen || !historyItems.some(t => t.id === take.id)) return;
       if (!res || !res.blob) return;
       if (res.fallback) {
@@ -1387,7 +1715,7 @@
         URL.revokeObjectURL(u);
         return;
       }
-      setCachedEncodedTake(take.id, fmt, { url: u, blob: res.blob, format: res.format, ext: res.ext });
+      setCachedEncodedTake(take.id, cacheKey, { url: u, blob: res.blob, format: res.format, ext: res.ext });
       setHistoryExportNotice('');
       const fname = takeFilename(take, res.ext || fmt);
       triggerDownload(u, fname);
@@ -1419,9 +1747,12 @@
 
   const downloadHistoryZip = async () => {
     if (zipExporting || !H || typeof H.buildZipBlob !== 'function') return;
-    const targets = historyItems.filter(t => selectedTakeIds.has(t.id));
+    const targets = getFilteredHistoryItems(historyItems).filter(t => selectedTakeIds.has(t.id));
     if (!targets.length) return;
     const fmt = selectedAudioFormat();
+    const bitrate = bitrateForFormat(fmt);
+    const normalize = Boolean(exportPrefs.normalize);
+    const cacheKey = exportCacheKey(fmt, bitrate, normalize);
     const label = fmtLabel(fmt);
     const gen = historyGen;
     zipExporting = true;
@@ -1437,29 +1768,40 @@
         const take = targets[i];
         if (gen !== historyGen) return;
         if (!historyItems.some(t => t.id === take.id)) continue;
-        zipProgressText = fmt === 'wav'
-          ? `Packing ${i + 1}/${targets.length}…`
-          : `Encoding ${i + 1}/${targets.length}…`;
-        syncHistoryExportUi();
-        const res = await encodeTakeBlob(take, fmt);
+        if (fmt !== 'wav' || normalize) {
+          zipProgressText = `Encoding ${i + 1}/${targets.length}…`;
+          syncHistoryExportUi();
+        }
+        const res = await encodeTakeBlob(take, fmt, { bitrate, normalize });
         if (gen !== historyGen) return;
         if (!historyItems.some(t => t.id === take.id)) continue;
         if (!res || !res.blob) continue;
-        if (!res.fallback && fmt !== 'wav' && !res.cached) {
+        if (!res.fallback && (fmt !== 'wav' || normalize) && !res.cached) {
           const cachedUrl = URL.createObjectURL(res.blob);
           if (gen !== historyGen || !historyItems.some(t => t.id === take.id)) {
             URL.revokeObjectURL(cachedUrl);
             if (gen !== historyGen) return;
             continue;
           }
-          setCachedEncodedTake(take.id, fmt, { url: cachedUrl, blob: res.blob, format: res.format, ext: res.ext });
+          setCachedEncodedTake(take.id, cacheKey, { url: cachedUrl, blob: res.blob, format: res.format, ext: res.ext });
         }
         if (res.fallback) fallbackCount++;
         const name = uniqueZipName(takeFilename(take, res.ext || fmt), usedNames);
         entries.push({ name, data: res.blob, lastModified: take.createdAt });
       }
       if (gen !== historyGen || !entries.length) return;
-      const zipBlob = await H.buildZipBlob(entries);
+      zipProgressText = `Packing 1/${entries.length}…`;
+      syncHistoryExportUi();
+      const zipBlob = await H.buildZipBlob(entries, {
+        onProgress: progress => {
+          if (gen !== historyGen) return;
+          const total = (progress && progress.total) || entries.length;
+          const completed = (progress && progress.completed) || 0;
+          const current = Math.min(total, completed + 1);
+          zipProgressText = `Packing ${current}/${total}…`;
+          syncHistoryExportUi();
+        }
+      });
       if (gen !== historyGen) return;
       const zipName = buildFilename('history', Date.now(), 'zip');
       const zipUrl = URL.createObjectURL(zipBlob);
@@ -1486,10 +1828,26 @@
   const hasActiveHistoryFilters = () =>
     String(historyQuery || '').trim().length > 0 || (historyVoiceFilter && historyVoiceFilter !== 'all');
 
+  const getHistoryVoiceLabels = () => {
+    const labels = {};
+    if (window.Sakhiya && Sakhiya.models && typeof Sakhiya.models === 'object') {
+      for (const [id, info] of Object.entries(Sakhiya.models)) {
+        if (id && info && info.label) labels[id] = String(info.label);
+      }
+    }
+    if (Array.isArray(TIERS)) {
+      for (const t of TIERS) {
+        if (t && t.id && t.label) labels[t.id] = String(t.label);
+      }
+    }
+    return labels;
+  };
+
   const getFilteredHistoryItems = (items) => {
     const list = Array.isArray(items) ? items : [];
+    const voiceLabels = getHistoryVoiceLabels();
     if (H && typeof H.filterTakes === 'function') {
-      return H.filterTakes(list, { query: historyQuery, modelId: historyVoiceFilter });
+      return H.filterTakes(list, { query: historyQuery, modelId: historyVoiceFilter, voiceLabels });
     }
     const q = String(historyQuery || '').trim().toLowerCase();
     const voice = String(historyVoiceFilter || 'all').trim();
@@ -1502,8 +1860,9 @@
   };
 
   const syncHistoryVoiceOptions = (items) => {
+    const voiceLabels = getHistoryVoiceLabels();
     const voices = H && typeof H.listVoices === 'function'
-      ? H.listVoices(items)
+      ? H.listVoices(items, voiceLabels)
       : [...new Map((items || []).filter(t => t && t.modelId).map(t => [t.modelId, { modelId: t.modelId, modelLabel: t.modelLabel || t.modelId }])).values()]
           .sort((a, b) => a.modelLabel.localeCompare(b.modelLabel));
     if (historyVoiceFilter !== 'all' && !voices.some(v => v.modelId === historyVoiceFilter)) {
@@ -1527,6 +1886,9 @@
     if (historyVoiceFilterEl.value !== historyVoiceFilter) {
       historyVoiceFilterEl.value = historyVoiceFilter;
     }
+  };
+  refreshHistoryVoiceLabels = () => {
+    if (historyItems.length) syncHistoryVoiceOptions(historyItems);
   };
 
   const resetHistoryFilters = (announce = true, focusSearch = false) => {
@@ -1736,6 +2098,26 @@
       if (exportFmt && isAudioFormat(historyExportFmt.value) && exportFmt.value !== historyExportFmt.value) {
         exportFmt.value = historyExportFmt.value;
       }
+      saveExportPrefs();
+      syncExportControl();
+      syncHistoryExportUi();
+    };
+  }
+  if (historyExportBitrate) {
+    historyExportBitrate.onchange = () => {
+      const codec = selectedAudioFormat();
+      if (BITRATE_PRESETS[codec]) {
+        exportPrefs.bitrates[codec] = clampCodecBitrate(codec, historyExportBitrate.value);
+      }
+      saveExportPrefs();
+      syncExportControl();
+      syncHistoryExportUi();
+    };
+  }
+  if (historyExportNormalize) {
+    historyExportNormalize.onchange = () => {
+      exportPrefs.normalize = Boolean(historyExportNormalize.checked);
+      saveExportPrefs();
       syncExportControl();
       syncHistoryExportUi();
     };
@@ -1801,7 +2183,15 @@
 
   const computeScrubStep = (dur) => (isFinite(dur) && dur > 0 ? Math.min(1000, Math.max(50, Math.ceil(1000 / dur))) : 50);
 
+  const syncSkipButtons = () => {
+    const disabled = !activePb;
+    if (skipBackBtn) skipBackBtn.disabled = disabled;
+    if (skipFwdBtn) skipFwdBtn.disabled = disabled;
+  };
+  syncSkipButtons();
+
   const renderPlayer = () => {
+    syncSkipButtons();
     if (!activePb) return;
     const playing = activePb.playing;
     if (wave) wave.playing = playing;
@@ -1850,6 +2240,33 @@
     }
   };
 
+  const skipPlayback = (deltaSec) => {
+    if (!activePb || typeof activePb.seek !== 'function') return;
+    const bufDur = activePb.bufferedDuration || activePb.duration || 0;
+    const estDur = activePb.estimatedDuration || bufDur;
+    const baseTime = scrubbing
+      ? (Number(scrub.value) / 1000) * estDur
+      : (Number(activePb.currentTime) || 0);
+    const target = Math.max(0, Math.min(bufDur, baseTime + (Number(deltaSec) || 0)));
+    scrubbing = false;
+    activePb.seek(target);
+    renderPlayer();
+  };
+
+  const setShortcutHelpOpen = (open, restoreFocus = false) => {
+    if (!shortcutHelp) return;
+    const next = Boolean(open);
+    const wasOpen = !shortcutHelp.hidden;
+    shortcutHelp.hidden = !next;
+    if (shortcutHelpBtn) shortcutHelpBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (next && !wasOpen) {
+      if (shortcutHelpClose && typeof shortcutHelpClose.focus === 'function') shortcutHelpClose.focus();
+      else if (typeof shortcutHelp.focus === 'function') shortcutHelp.focus();
+    } else if (!next && wasOpen && restoreFocus) {
+      if (shortcutHelpBtn && typeof shortcutHelpBtn.focus === 'function') shortcutHelpBtn.focus();
+    }
+  };
+
   toggleBtn.onclick = () => {
     if (!activePb) return;
     if (activePb.playing) activePb.pause();
@@ -1861,6 +2278,19 @@
       else activePb.replay();
     }
   };
+  if (skipBackBtn) skipBackBtn.onclick = () => skipPlayback(-5);
+  if (skipFwdBtn) skipFwdBtn.onclick = () => skipPlayback(5);
+  if (shortcutHelpBtn) {
+    shortcutHelpBtn.onclick = () => setShortcutHelpOpen(shortcutHelp ? shortcutHelp.hidden : false);
+  }
+  if (shortcutHelpClose) {
+    shortcutHelpClose.onclick = () => setShortcutHelpOpen(false, true);
+  }
+  if (shortcutHelp && typeof shortcutHelp.addEventListener === 'function') {
+    shortcutHelp.addEventListener('click', e => {
+      if (e.target === shortcutHelp) setShortcutHelpOpen(false, true);
+    });
+  }
   replayBtn.onclick = () => {
     if (activePb) {
       stopDictPreview();
@@ -1888,10 +2318,32 @@
       if (historyExportFmt && isAudioFormat(exportFmt.value) && historyExportFmt.value !== exportFmt.value) {
         historyExportFmt.value = exportFmt.value;
       }
+      saveExportPrefs();
       syncExportControl();
       syncHistoryExportUi();
     };
   }
+  if (exportBitrate) {
+    exportBitrate.onchange = () => {
+      const codec = selectedFormat();
+      if (BITRATE_PRESETS[codec]) {
+        exportPrefs.bitrates[codec] = clampCodecBitrate(codec, exportBitrate.value);
+      }
+      saveExportPrefs();
+      syncExportControl();
+      syncHistoryExportUi();
+    };
+  }
+  if (exportNormalize) {
+    exportNormalize.onchange = () => {
+      exportPrefs.normalize = Boolean(exportNormalize.checked);
+      saveExportPrefs();
+      syncExportControl();
+      syncHistoryExportUi();
+    };
+  }
+  syncExportControl();
+  syncHistoryExportUi();
   dl.onclick = async () => {
     const pb = activePb;
     const gen = takeGen;
@@ -1899,10 +2351,13 @@
     const canExport = exportState === 'ready' || (exportState === 'cancelled_partial' && pb && (pb.bufferedChunks || 0) > 0);
     if (!pb || !canExport) return;
     const fmt = selectedFormat();
+    const bitrate = bitrateForFormat(fmt);
+    const normalize = isAudioFormat(fmt) ? Boolean(exportPrefs.normalize) : false;
+    const cacheKey = exportCacheKey(fmt, bitrate, normalize);
     const modelId = meta ? meta.modelId : st.tier;
     const createdAt = meta ? meta.createdAt : Date.now();
-    if (exportUrls.has(fmt)) {
-      triggerDownload(exportUrls.get(fmt), buildFilename(modelId, createdAt, fmt));
+    if (exportUrls.has(cacheKey)) {
+      triggerDownload(exportUrls.get(cacheKey), buildFilename(modelId, createdAt, fmt));
       return;
     }
     if (isCaptionFormat(fmt)) {
@@ -1928,11 +2383,11 @@
       }
       return;
     }
-    if (fmt === 'wav' && typeof pb.wavBlob === 'function') {
+    if (fmt === 'wav' && !normalize && typeof pb.wavBlob === 'function') {
       const wb = pb.wavBlob();
       if (wb) {
         const u = URL.createObjectURL(wb);
-        setExportUrl('wav', u);
+        setExportUrl(cacheKey, u);
         triggerDownload(u, buildFilename(modelId, createdAt, 'wav'));
         return;
       }
@@ -1941,15 +2396,18 @@
     encodingFmt = fmt;
     syncExportControl();
     try {
-      const res = await pb.exportAudio(fmt);
+      const exportOpts = { normalize };
+      if (bitrate > 0) exportOpts.bitrate = bitrate;
+      const res = await pb.exportAudio(fmt, exportOpts);
       const u = res && res.blob ? URL.createObjectURL(res.blob) : null;
       if (gen !== takeGen || activePb !== pb) {
         if (u) URL.revokeObjectURL(u);
         return;
       }
       if (!u) return;
-      const outKey = res.format || fmt;
-      const outExt = res.ext || outKey || 'wav';
+      const outFmt = res.format || fmt;
+      const outExt = res.ext || outFmt || 'wav';
+      const outKey = exportCacheKey(outFmt, outFmt === 'wav' ? 0 : bitrate, normalize);
       setExportUrl(outKey, u);
       if (res.fallback) {
         const msg = $('#msg');
@@ -2107,6 +2565,64 @@
     });
   }
 
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('keydown', e => {
+    const studioEl = $('#studio');
+    if (!studioEl || !studioEl.classList.contains('on')) return;
+    if (e.key === 'Escape' && shortcutHelp && !shortcutHelp.hidden) {
+      e.preventDefault();
+      setShortcutHelpOpen(false, true);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const active = document.activeElement;
+    const target = e.target || active;
+    const isEditable = (el) => {
+      if (!el) return false;
+      const tag = String(el.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (el.isContentEditable) return true;
+      if (typeof el.getAttribute === 'function') {
+        const ce = el.getAttribute('contenteditable');
+        if (ce !== null && ce !== 'false') return true;
+      }
+      if (typeof el.closest === 'function' && el.closest('[contenteditable]:not([contenteditable="false"])')) return true;
+      return false;
+    };
+    if (isEditable(active) || isEditable(target)) return;
+    const matchesClosest = (el, sel) => Boolean(el && typeof el.closest === 'function' && el.closest(sel));
+    const inTablist = matchesClosest(active, '[role="tablist"]') || matchesClosest(target, '[role="tablist"]');
+    const inSlider = matchesClosest(active, '[role="slider"]') || matchesClosest(target, '[role="slider"]');
+    const isSpace = e.code === 'Space' || e.key === ' ';
+    if (isSpace) {
+      const inBtnOrSummary = matchesClosest(active, 'button,summary')
+        || matchesClosest(target, 'button,summary')
+        || ['BUTTON', 'SUMMARY'].includes(String(active?.tagName || '').toUpperCase())
+        || ['BUTTON', 'SUMMARY'].includes(String(target?.tagName || '').toUpperCase());
+      if (inBtnOrSummary || inTablist || inSlider) return;
+      if (!activePb || !player || player.hidden) return;
+      if (shortcutHelp && !shortcutHelp.hidden) return;
+      e.preventDefault();
+      toggleBtn.click();
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (inTablist || inSlider) return;
+      if (!activePb || !player || player.hidden) return;
+      if (shortcutHelp && !shortcutHelp.hidden) return;
+      e.preventDefault();
+      skipPlayback(e.key === 'ArrowLeft' ? -5 : 5);
+      return;
+    }
+    if (e.key === '?') {
+      if (inTablist || inSlider) return;
+      if (!shortcutHelp) return;
+      e.preventDefault();
+      setShortcutHelpOpen(shortcutHelp.hidden, !shortcutHelp.hidden);
+    }
+  });
+  }
+
   go.onclick = async () => {
     const forceFull = typeof consumeForceFull === 'function' ? consumeForceFull() : false;
     stopDictPreview();
@@ -2142,6 +2658,7 @@
     syncExportControl();
     if (preview) { preview.hidden = true; previewText.textContent = ''; previewText.removeAttribute('title'); }
     if (player) player.hidden = true;
+    syncSkipButtons();
     const currentTier = tier();
     const activeLang = (currentTier && currentTier.lang) || 'ne';
     const rawText = isSelection ? sel.text : ($('#text')?.value || '');
@@ -2178,7 +2695,8 @@
         const wavBlob = typeof pb.wavBlob === 'function' ? pb.wavBlob() : null;
         if (wavBlob) {
           const filename = buildFilename(genSnap.modelId, createdAt, 'wav');
-          if (!exportUrls.has('wav')) setExportUrl('wav', URL.createObjectURL(wavBlob));
+          const rawWavKey = exportCacheKey('wav', 0, false);
+          if (!exportUrls.has(rawWavKey)) setExportUrl(rawWavKey, URL.createObjectURL(wavBlob));
           const duration = pb.bufferedDuration || pb.duration || 0;
           if (H && !genSnap.isSelection) {
             const takeVoices = [];
@@ -2231,28 +2749,39 @@
       renderPlayer();
       startTick();
     });
+    const updateDevaPreview = (index, normVal) => {
+      if (!preview || !previewText) return;
+      if (normVal !== undefined && normVal !== null) {
+        norms[index] = String(normVal).trim();
+      }
+      const joined = norms.filter(Boolean).join(' ');
+      const normalizedJoined = joined.replace(/\s+/g, ' ').trim();
+      const hideUnchanged = normalizedJoined === rawInput;   // nothing was changed, so nothing to show
+      if (joined && !hideUnchanged) {
+        previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, joined) : (activeLang === 'en' ? 'en' : 'ne');
+        previewText.textContent = joined;
+        previewText.title = joined;
+        preview.hidden = false;
+      } else if (hideUnchanged) {
+        preview.hidden = true;
+      }
+    };
     pb.on('chunk', ({ index, total, norm, bufferingComplete }) => {
       if (gen !== takeGen || activePb !== pb) return;
-      if (norm && preview && previewText) {
-        norms[index] = String(norm).trim();
-        const joined = norms.filter(Boolean).join(' ');
-        const normalizedJoined = joined.replace(/\s+/g, ' ').trim();
-        const hideUnchanged = normalizedJoined === rawInput;   // nothing was changed, so nothing to show
-        if (joined && !hideUnchanged) {
-          previewText.lang = typeof htmlLangFor === 'function' ? htmlLangFor(activeLang, joined) : (activeLang === 'en' ? 'en' : 'ne');
-          previewText.textContent = joined;
-          previewText.title = joined;
-          preview.hidden = false;
-        } else if (hideUnchanged) {
-          preview.hidden = true;
-        }
-      }
+      if (norm) updateDevaPreview(index, norm);
       if (bufferingComplete || index + 1 === total) {
         onBufferingFinished();
       }
       if (player && player.hidden) player.hidden = false;
       const msg = $('#msg');
       if (msg) msg.textContent = '';
+      renderPlayer();
+    });
+    pb.on('chunkUpdated', ({ index, norm, text }) => {
+      if (gen !== takeGen || activePb !== pb) return;
+      clearExportUrls();
+      updateDevaPreview(index, norm || text || '');
+      transcriptDirty = true;
       renderPlayer();
     });
     pb.on('state', ({ state, bufferingComplete }) => {
@@ -2279,6 +2808,7 @@
         clearExportUrls();
         resetTranscript();
         exportState = 'idle';
+        syncSkipButtons();
         syncExportControl();
       }
     });
