@@ -240,14 +240,16 @@
       if (out.length && p < paras.length - 1) out[out.length - 1].para = true;
     }
     // Bound unpunctuated passages too. Prefer whitespace, then a grapheme
-    // boundary for a single oversized token.
+    // boundary for a single oversized token. Unpunctuated Devanagari is capped
+    // at 100 characters so downstream acoustic decoders stay in their linear regime.
     return out.flatMap(chunk => {
+      const maxLen = /[\u0900-\u097F]/.test(chunk.text) && !/[।॥?!]/.test(chunk.text.slice(0, -1)) ? 100 : 240;
       const parts = [];
       let rest = chunk.text;
-      while (rest.length > 240) {
-        let end = rest.slice(0, 241).search(/\s+\S*$/);
+      while (rest.length > maxLen) {
+        let end = rest.slice(0, maxLen + 1).search(/\s+\S*$/);
         if (end < 1) {
-          end = 240;
+          end = maxLen;
           if (typeof Intl.Segmenter === 'function') {
             const segment = new Intl.Segmenter('ne').segment(rest).containing(end);
             end = segment.index || segment.segment.length;

@@ -720,61 +720,65 @@ function makeBi79Config(biSyms, overrides = {}) {
     assert.equal(decCalls[0].T, expectedBaseNonComma + expectedCommaMin2, `${label}: pause_scale=2.0 must scale commaMin`);
   }
 
-  // 13. Bounded-split regression tests for >28-word Nepali and bilingual sentences
+  // 13. Bounded-split regression tests for >14-word Nepali and bilingual sentences
   for (const [label, cfg] of [['sakhiya-laya', NE_LAYA_CFG], ['sakhiya-laya-bi', BI_LAYA_CFG]]) {
     const { sw, encCalls } = await createProsodyProbeEnv(cfg);
     const makeWords = (n, word = 'नेपाल') => Array.from({ length: n }, () => word);
 
-    // 13a. Exactly 28 words with commas stays 1 chunk
-    const w28 = makeWords(28);
-    w28[14] += ',';
+    // 13a. Exactly 14 words with commas stays 1 chunk (inline comma preserved)
+    const w14 = makeWords(14);
+    w14[6] += ',';
     encCalls.length = 0;
-    await sw.say(w28.join(' ') + '।', { eval_clean: false });
-    assert.equal(encCalls.length, 1, `${label}: 28-word sentence with comma must stay 1 chunk`);
+    await sw.say(w14.join(' ') + '।', { eval_clean: false });
+    assert.equal(encCalls.length, 1, `${label}: 14-word sentence with comma must stay 1 chunk`);
 
-    // 13b. 32 words with non-numeric comma at index 15 (16 words in cur >= 14, 16 remaining >= 6) splits into 2 chunks
-    const w32 = makeWords(32);
-    w32[15] += ',';
+    // 13b. 24 words with non-numeric comma at index 11 (12 + 12 words) splits into 2 chunks
+    const w24 = makeWords(24);
+    w24[11] += ',';
     encCalls.length = 0;
-    await sw.say(w32.join(' ') + '।', { eval_clean: false });
-    assert.equal(encCalls.length, 2, `${label}: 32-word sentence with eligible comma must split into 2 chunks`);
+    await sw.say(w24.join(' ') + '।', { eval_clean: false });
+    assert.equal(encCalls.length, 2, `${label}: 24-word sentence with eligible comma must split into 2 chunks`);
 
-    // 13c. 32 words with eligible semicolon splits into 2 chunks
-    const w32Semi = makeWords(32);
-    w32Semi[14] += ';';
+    // 13c. 24 words with eligible semicolon splits into 2 chunks
+    const w24Semi = makeWords(24);
+    w24Semi[11] += ';';
     encCalls.length = 0;
-    await sw.say(w32Semi.join(' ') + '।', { eval_clean: false });
-    assert.equal(encCalls.length, 2, `${label}: 32-word sentence with eligible semicolon must split into 2 chunks`);
+    await sw.say(w24Semi.join(' ') + '।', { eval_clean: false });
+    assert.equal(encCalls.length, 2, `${label}: 24-word sentence with eligible semicolon must split into 2 chunks`);
 
-    // 13d. 31 words with commas only too early (index 4, <14) and too late (index 27, only 3 remaining <6) stays 1 chunk
-    const w31Edge = makeWords(31);
-    w31Edge[4] += ',';
-    w31Edge[27] += ',';
+    // 13d. 28 words without eligible commas still bounds chunk size to <=14 words (2 forced-split chunks)
+    const w28Unpunct = makeWords(28);
     encCalls.length = 0;
-    await sw.say(w31Edge.join(' ') + '।', { eval_clean: false });
-    assert.equal(encCalls.length, 1, `${label}: commas outside [>=14 cur, >=6 rem] window must not split`);
+    await sw.say(w28Unpunct.join(' ') + '।', { eval_clean: false });
+    assert.equal(encCalls.length, 2, `${label}: 28-word unpunctuated sentence must split into 2 bounded chunks`);
 
-    // 13e. Numeric grouping commas (४५,००० and 1,50,000) inside >28-word sentence must NOT trigger split
-    const w32Num = makeWords(32);
-    w32Num[14] = '४५,०००';
-    w32Num[15] = '1,50,000';
+    // 13e. Numeric grouping commas (४५,००० and 1,50,000) inside >14-word sentence must NOT trigger 75ms comma pause
+    const w24Num = makeWords(24);
+    w24Num[10] = '४५,०००';
+    w24Num[11] = '1,50,000';
     if (label === 'sakhiya-laya-bi') {
-      w32Num[16] = '४५,';
-      w32Num[17] = '०००';
+      w24Num[12] = '४५,';
+      w24Num[13] = '०००';
     }
-    encCalls.length = 0;
-    await sw.say(w32Num.join(' ') + '।', { eval_clean: false });
-    assert.equal(encCalls.length, 1, `${label}: numeric grouping commas in >28-word sentence must not split`);
+    const numPlan = sw.constructor._layaChunkHelpers.planNepaliLayaChunks(
+      [{ text: w24Num.join(' ') + '।', gapMs: 260, rateMult: 1.0 }],
+      { isBi: label === 'sakhiya-laya-bi', evalClean: false }
+    );
+    assert.ok(numPlan.length >= 2, `${label}: 24-word sentence must stay bounded`);
+    for (let i = 0; i < numPlan.length - 1; i++) {
+      assert.equal(numPlan[i].gapMs, 0, `${label}: numeric comma must not inject 75ms clause-comma pause`);
+      assert.equal(numPlan[i].forcedSplit, true, `${label}: numeric comma must not trigger non-forced comma split`);
+    }
 
     // 13f. Guard against empty or punctuation-only sub-chunks
-    const w32Punct = [...makeWords(15), ',', ...Array.from({ length: 16 }, () => ',')];
-    w32Punct[14] += ',';
+    const wPunct = [...makeWords(12), ',', ...Array.from({ length: 16 }, () => ',')];
+    wPunct[11] += ',';
     encCalls.length = 0;
-    await sw.say(w32Punct.join(' '), { eval_clean: false });
+    await sw.say(wPunct.join(' '), { eval_clean: false });
     assert.equal(encCalls.length, 1, `${label}: punctuation-only trailing sub-chunk must be dropped`);
 
-    // 13g. Preserve sc.gapMs on final sub-chunk and apply bounded 75ms gap only between split sub-chunks
-    const twoSentLong = `${w32.join(' ')}। छोटो वाक्य।`;
+    // 13g. Preserve sc.gapMs on final sub-chunk and apply bounded 75ms gap only between comma-split sub-chunks
+    const twoSentLong = `${w24.join(' ')}। छोटो वाक्य।`;
     const planLong = sw._splitToPlan(twoSentLong, false);
     assert.equal(planLong.length, 2);
     const interSentGapSamples = Math.round(planLong[0].gapMs * 1.0 * 24);
@@ -783,11 +787,11 @@ function makeBi79Config(biSyms, overrides = {}) {
     const { sw: swGap, decCalls: decGap } = await createProsodyProbeEnv(cfg);
     const resGap = await swGap.say(twoSentLong, { eval_clean: false, pause_scale: 1.0 });
     const totalSynthSamples = decGap.reduce((acc, d) => acc + d.T * 256, 0);
-    assert.equal(decGap.length, 3, `${label}: 32-word split sentence + short sentence should produce 3 chunks`);
+    assert.equal(decGap.length, 3, `${label}: 24-word comma-split sentence + short sentence should produce 3 chunks`);
     assert.equal(
       resGap.wav.length - totalSynthSamples,
       splitSubGapSamples + interSentGapSamples,
-      `${label}: oversized split must add 75ms between sub-chunks and preserve sc.gapMs on final sub-chunk`
+      `${label}: oversized comma split must add 75ms between sub-chunks and preserve sc.gapMs on final sub-chunk`
     );
   }
 
