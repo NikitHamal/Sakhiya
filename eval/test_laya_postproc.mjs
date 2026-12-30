@@ -120,40 +120,27 @@ function levelSpeechRef(wav, sr, hisses = []) {
 }
 
 function deessRef(wav, sr) {
-  const MAXRED = 0.45, THRESH_DB = -28, FC = 5000;
-  const w0 = 2 * Math.PI * FC / sr, cw = Math.cos(w0), alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
-  const a0 = 1 + alpha;
-  const b0 = (1 - cw) / 2 / a0, b1 = (1 - cw) / a0, b2 = b0;
-  const a1 = -2 * cw / a0, a2 = (1 - alpha) / a0;
-  const shelf = (hz, db) => {
-    if (hz >= sr * 0.5) return [1, 0, 0, 0, 0, 0, 0];
-    const A = Math.pow(10, db / 40), w = 2 * Math.PI * hz / sr, k = Math.cos(w);
-    const q = Math.sqrt(A) * Math.sin(w) * Math.sqrt((A + 1 / A) * (1 / 0.7 - 1) + 2), s0 = (A + 1) - (A - 1) * k + q;
-    return [A * ((A + 1) + (A - 1) * k + q) / s0, -2 * A * ((A - 1) + (A + 1) * k) / s0, A * ((A + 1) + (A - 1) * k - q) / s0,
-      2 * ((A - 1) - (A + 1) * k) / s0, ((A + 1) - (A - 1) * k - q) / s0, 0, 0];
-  };
-  const shelves = [shelf(7000, -2.5), shelf(10500, -3.5)];
-  const atk = 1 - Math.exp(-1 / (0.001 * sr)), rel = 1 - Math.exp(-1 / (0.070 * sr));
+  if (!wav.length || sr <= 0) return wav;
+  const F1 = 5500, F2 = Math.min(9000, sr * 0.48);
+  if (F1 >= F2) return wav;
+  const MAXRED = 0.40, THRESH_DB = -24;
+  const k1 = Math.tan(Math.PI * F1 / sr), k2 = Math.tan(Math.PI * F2 / sr);
+  const bw = k2 - k1, p = k1 * k2, a0 = 1 + bw + p;
+  const b0 = bw / a0, b2 = -b0;
+  const a1 = 2 * (p - 1) / a0, a2 = (1 - bw + p) / a0;
+  const atk = 1 - Math.exp(-1 / (0.002 * sr)), rel = 1 - Math.exp(-1 / (0.025 * sr));
   const smooth = 1 - Math.exp(-2 * Math.PI * 120 / sr);
   let x1 = 0, x2 = 0, y1 = 0, y2 = 0, env = 0, red = 0;
   for (let i = 0; i < wav.length; i++) {
     const x = wav[i];
-    const lp = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1; x1 = x; y2 = y1; y1 = lp;
-    const hf = x - lp;
-    const p = hf * hf;
-    env += (p > env ? atk : rel) * (p - env);
+    const sib = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1; x1 = x; y2 = y1; y1 = sib;
+    const pwr = sib * sib;
+    env += (pwr > env ? atk : rel) * (pwr - env);
     const envDb = 10 * Math.log10(env + 1e-12);
     const target = MAXRED / (1 + Math.exp(-(envDb - THRESH_DB) / 4.0));
     red += smooth * (target - red);
-    let y = lp + hf * (1 - red);
-    for (const c of shelves) {
-      const v = y;
-      y = c[0] * v + c[5];
-      c[5] = c[1] * v - c[3] * y + c[6];
-      c[6] = c[2] * v - c[4] * y;
-    }
-    wav[i] = y;
+    wav[i] = x - sib * red;
   }
   return wav;
 }
@@ -331,13 +318,26 @@ const post = loadPostProc();
     post._deess(optS, sr);
     const diffSib = rmsDiff(refS, optS);
     assert.ok(diffSib < 1e-3, `Loud sibilant _deess RMS diff too large: ${diffSib}`);
-    // Verify attenuation actually occurred during sibilant burst
+    // Verify attenuation actually occurred during sibilant burst (5.5-9 kHz band attenuated, outside-band noise preserved)
     let inE = 0, outE = 0;
     for (let i = Math.floor(sr * 0.3); i < Math.floor(sr * 0.6); i++) {
       inE += sib[i] * sib[i];
       outE += optS[i] * optS[i];
     }
-    assert.ok(outE < inE * 0.5, "Expected significant HF attenuation on loud sibilant");
+    assert.ok(outE < inE * 0.65, `Expected significant 5.5-9 kHz attenuation on loud sibilant, got ratio=${(outE / inE).toFixed(4)}`);
+
+    // Verify 10.5 kHz air tone is preserved (no static high-frequency shelves)
+    const airTone = new Float32Array(sr);
+    for (let i = 0; i < sr; i++) airTone[i] = 0.05 * Math.sin(2 * Math.PI * 10500 * i / sr);
+    const airOut = airTone.slice();
+    post._deess(airOut, sr);
+    let airInE = 0, airOutE = 0;
+    for (let i = Math.floor(sr * 0.1); i < Math.floor(sr * 0.9); i++) {
+      airInE += airTone[i] * airTone[i];
+      airOutE += airOut[i] * airOut[i];
+    }
+    const airDeltaDb = 10 * Math.log10((airOutE + 1e-20) / (airInE + 1e-20));
+    assert.ok(Math.abs(airDeltaDb) < 0.25, `Expected 10.5 kHz air tone preserved within 0.25 dB, got ${airDeltaDb.toFixed(3)} dB`);
   }
 
   // All-hiss utterance: fallback gain must be 1.0 (only 0.90 / pk normalization applied)

@@ -875,35 +875,26 @@ class SakhiyaWeb {
     return wav;
   }
 
-  // Sibilants from the harmonic+noise vocoder carry a lot of energy at 8-12 kHz, close to
-  // Nyquist, which sounds harsh and buzzy on f/s/sh even though the level is not high.
-  // Dynamic de-esser: split at 5 kHz, watch the HF envelope, pull HF down only while a
-  // fricative is actually loud, then a gentle HF shelf so the top octave sits back.
-  // Vowels keep their 2-4 kHz presence, so clarity stays.
+  // Dynamic 5.5-9 kHz bandpass de-esser: isolate only the harsh sibilant band with a
+  // 2nd-order bilinear Butterworth bandpass, dynamically attenuate only that band when
+  // loud, and recombine with the untouched residual (rest = x - sib) so 10-11.5 kHz air
+  // and 2-4 kHz vowel clarity stay intact.
   _deess(wav, sr) {
     const n = wav.length;
-    if (!n) return wav;
-    const MAXRED = 0.45, THRESH_DB = -28, FC = 5000;
-    // RBJ biquad lowpass, Q = 1/sqrt(2)
-    const w0 = 2 * Math.PI * FC / sr, cw = Math.cos(w0), alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
-    const a0 = 1 + alpha;
-    const b0 = (1 - cw) / 2 / a0, b1 = (1 - cw) / a0, b2 = b0;
-    const a1 = -2 * cw / a0, a2 = (1 - alpha) / a0;
-    const shelf = (hz, db) => {
-      if (hz >= sr * 0.5) return [1, 0, 0, 0, 0];
-      const A = Math.pow(10, db / 40), w = 2 * Math.PI * hz / sr, k = Math.cos(w);
-      const q = Math.sqrt(A) * Math.sin(w) * Math.sqrt((A + 1 / A) * (1 / 0.7 - 1) + 2), s0 = (A + 1) - (A - 1) * k + q;
-      return [A * ((A + 1) + (A - 1) * k + q) / s0, -2 * A * ((A - 1) + (A + 1) * k) / s0, A * ((A + 1) + (A - 1) * k - q) / s0,
-        2 * ((A - 1) - (A + 1) * k) / s0, ((A + 1) - (A - 1) * k - q) / s0];
-    };
-    const [s1b0, s1b1, s1b2, s1a1, s1a2] = shelf(7000, -2.5);
-    const [s2b0, s2b1, s2b2, s2a1, s2a2] = shelf(10500, -3.5);
-    let s1z1 = 0, s1z2 = 0, s2z1 = 0, s2z2 = 0;
-    const atk = 1 - Math.exp(-1 / (0.001 * sr)), rel = 1 - Math.exp(-1 / (0.070 * sr));
+    if (!n || sr <= 0) return wav;
+    const F1 = 5500, F2 = Math.min(9000, sr * 0.48);
+    if (F1 >= F2) return wav;
+    const MAXRED = 0.40, THRESH_DB = -24;
+    // 2nd-order bilinear Butterworth bandpass (exact -3 dB at F1/F2, 0 dB peak)
+    const k1 = Math.tan(Math.PI * F1 / sr), k2 = Math.tan(Math.PI * F2 / sr);
+    const bw = k2 - k1, p = k1 * k2, a0 = 1 + bw + p;
+    const b0 = bw / a0, b2 = -b0;
+    const a1 = 2 * (p - 1) / a0, a2 = (1 - bw + p) / a0;
+    const atk = 1 - Math.exp(-1 / (0.002 * sr)), rel = 1 - Math.exp(-1 / (0.025 * sr));
     const cell = Math.max(1, Math.round(sr * 0.001));
     const smoothK = -2 * Math.PI * 120 / sr;
     const smoothCell = 1 - Math.exp(smoothK * cell);
-    const hfBuf = new Float64Array(cell);
+    const sibBuf = new Float64Array(cell);
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0, env = 0, red = 0;
     for (let i0 = 0; i0 < n; i0 += cell) {
       const i1 = i0 + cell < n ? i0 + cell : n;
@@ -911,12 +902,11 @@ class SakhiyaWeb {
       let envSum = 0;
       for (let j = 0; j < len; j++) {
         const x = wav[i0 + j];
-        const lp = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-        x2 = x1; x1 = x; y2 = y1; y1 = lp;
-        const hf = x - lp;
-        hfBuf[j] = hf;
-        const p = hf * hf;
-        env += (p > env ? atk : rel) * (p - env);
+        const sib = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = sib;
+        sibBuf[j] = sib;
+        const pwr = sib * sib;
+        env += (pwr > env ? atk : rel) * (pwr - env);
         envSum += env;
       }
       const envDb = 10 * Math.log10(envSum / len + 1e-12);
@@ -928,16 +918,7 @@ class SakhiyaWeb {
       let r = redPrev;
       for (let j = 0; j < len; j++) {
         r += redStep;
-        let y = wav[i0 + j] - hfBuf[j] * r;
-        const v1 = y;
-        y = s1b0 * v1 + s1z1;
-        s1z1 = s1b1 * v1 - s1a1 * y + s1z2;
-        s1z2 = s1b2 * v1 - s1a2 * y;
-        const v2 = y;
-        y = s2b0 * v2 + s2z1;
-        s2z1 = s2b1 * v2 - s2a1 * y + s2z2;
-        s2z2 = s2b2 * v2 - s2a2 * y;
-        wav[i0 + j] = y;
+        wav[i0 + j] -= sibBuf[j] * r;
       }
     }
     return wav;

@@ -223,13 +223,21 @@ int sk_vocoder_init(sk_vocoder *v) {
 			float t = ((float)b * c->sr / c->hfft - from) / (full - from);
 			v->stray_most[b] = (t < 0 ? 0 : t > 1 ? 1 : t) * c->phase_noise;
 		}
-		double w = 2 * M_PI * 5000 / c->sr, alpha = sin(w) * M_SQRT1_2, a0 = 1 + alpha;
-		v->soft_low[0] = v->soft_low[2] = (float)((1 - cos(w)) / 2 / a0);
-		v->soft_low[1] = (float)((1 - cos(w)) / a0);
-		v->soft_low[3] = (float)(-2 * cos(w) / a0);
-		v->soft_low[4] = (float)((1 - alpha) / a0);
-		shelf(v->soft[0], 7000, -2.5, c->sr);
-		shelf(v->soft[1], 10500, -3.5, c->sr);
+		double sr = (double)c->sr, f1 = 5500.0, f2 = sr * 0.48 < 9000.0 ? sr * 0.48 : 9000.0;
+		if (sr > 0.0 && f1 < f2) {
+			double k1 = tan(M_PI * f1 / sr), k2 = tan(M_PI * f2 / sr);
+			double bw = k2 - k1, p = k1 * k2, a0 = 1.0 + bw + p;
+			v->soft_bp[0] = (float)(bw / a0);
+			v->soft_bp[1] = 0.0f;
+			v->soft_bp[2] = -v->soft_bp[0];
+			v->soft_bp[3] = (float)(2.0 * (p - 1.0) / a0);
+			v->soft_bp[4] = (float)((1.0 - bw + p) / a0);
+		} else {
+			memset(v->soft_bp, 0, sizeof v->soft_bp);
+		}
+		v->soft_atk = (float)(1.0 - exp(-1.0 / (0.002 * sr)));
+		v->soft_rel = (float)(1.0 - exp(-1.0 / (0.025 * sr)));
+		v->soft_smooth = (float)(1.0 - exp(-2.0 * M_PI * 120.0 / sr));
 	}
 	return 1;
 }
@@ -649,48 +657,36 @@ static float clearer(sk_vocoder *v, float x) {
 	return loud < 1.0f ? y * sqrtf(loud * sqrtf(loud)) : y;
 }
 
-/* docs/tts.js _deess: while s and sh are loud, what is above 5 kHz is turned down, and the very top a little always */
+/* docs/tts.js _deess: dynamic 5.5-9 kHz bandpass cut while s and sh are loud, leaving >10 kHz air intact */
 static void softer(sk_vocoder *v, float *buf, int n) {
 	if (!v->stray) return;
-	const float *sl = v->soft_low, *s0 = v->soft[0], *s1 = v->soft[1];
-	float zl0 = v->soft_mem[2][0], zl1 = v->soft_mem[2][1];
-	float z00 = v->soft_mem[0][0], z01 = v->soft_mem[0][1];
-	float z10 = v->soft_mem[1][0], z11 = v->soft_mem[1][1];
+	const float *bp = v->soft_bp;
+	float z0 = v->soft_mem[0], z1 = v->soft_mem[1];
+	float atk = v->soft_atk, rel = v->soft_rel, sm = v->soft_smooth;
 	float env = v->soft_env, cut = v->soft_cut, target = v->soft_target;
 	int rem = v->soft_n, i = 0;
 	while (i < n) {
 		if (rem == 0) {
 			float db = 10.0f * log10f(env + 1e-12f);
-			target = 0.45f / (1.0f + expf(-(db + 28.0f) / 4.0f));
+			target = 0.40f / (1.0f + expf(-(db + 24.0f) / 4.0f));
 			rem = CELL;
 		}
 		int take = n - i < rem ? n - i : rem;
 		for (int j = 0; j < take; j++) {
 			float x = buf[i + j];
-			float low = sl[0] * x + zl0;
-			zl0 = sl[1] * x - sl[3] * low + zl1 + 1e-20f;
-			zl1 = sl[2] * x - sl[4] * low;
-			float high = x - low, p = high * high;
-			env += (p > env ? 0.0408105f : 0.00059506f) * (p - env) + 1e-20f; /* up in 1 ms, down in 70 */
-			cut += 0.0309276f * (target - cut); /* 120 Hz */
-			float y = low + high * (1.0f - cut);
-			float y0 = s0[0] * y + z00;
-			z00 = s0[1] * y - s0[3] * y0 + z01 + 1e-20f;
-			z01 = s0[2] * y - s0[4] * y0;
-			float y1 = s1[0] * y0 + z10;
-			z10 = s1[1] * y0 - s1[3] * y1 + z11 + 1e-20f;
-			z11 = s1[2] * y0 - s1[4] * y1;
-			buf[i + j] = y1;
+			float sib = bp[0] * x + z0;
+			z0 = bp[1] * x - bp[3] * sib + z1 + 1e-20f;
+			z1 = bp[2] * x - bp[4] * sib;
+			float p = sib * sib;
+			env += (p > env ? atk : rel) * (p - env) + 1e-20f; /* up in 2 ms, down in 25 */
+			cut += sm * (target - cut); /* 120 Hz */
+			buf[i + j] = x - sib * cut;
 		}
 		rem -= take;
 		i += take;
 	}
-	v->soft_mem[2][0] = zl0;
-	v->soft_mem[2][1] = zl1;
-	v->soft_mem[0][0] = z00;
-	v->soft_mem[0][1] = z01;
-	v->soft_mem[1][0] = z10;
-	v->soft_mem[1][1] = z11;
+	v->soft_mem[0] = z0;
+	v->soft_mem[1] = z1;
 	v->soft_env = env;
 	v->soft_cut = cut;
 	v->soft_target = target;
