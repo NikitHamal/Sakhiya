@@ -31,6 +31,10 @@ for (const [text, both, nepali] of [
   ['v2.0.1', 'v 2 dot 0 dot 1', 'v 2 डट 0 डट 1'],
   ['https://sakhiya.org/docs/index.html', 'HTTPS colon slash slash sakhiya dot ORG slash docs slash index dot html', 'HTTPS कोलन स्ल्याश स्ल्याश sakhiya डट ORG स्ल्याश docs स्ल्याश index डट html'],
   ['info@sakhiya.org', 'info at sakhiya dot ORG', 'info एट sakhiya डट ORG'],
+  ['https://moest.gov.np', 'HTTPS colon slash slash moest dot GOV dot NP', 'HTTPS कोलन स्ल्याश स्ल्याश moest डट GOV डट NP'],
+  ['info@tu.edu.np', 'info at tu dot EDU dot NP', 'info एट tu डट EDU डट NP'],
+  ['www.npc.org.np', 'WWW dot npc dot ORG dot NP', 'WWW डट npc डट ORG डट NP'],
+  ['moest.gov.np', 'moest dot GOV dot NP', 'moest डट GOV डट NP'],
   ['Hello.world test', 'Hello.world test', 'Hello.world test'],
   ['e.g. this. That.', 'e.g. this. That.', 'e.g. this. That.'],
   ['वि.सं. २०८२ डा. राम २०० कि.मि.', 'वि.सं. २०८२ डा. राम २०० कि.मि.', 'वि.सं. २०८२ डा. राम २०० कि.मि.'],
@@ -52,6 +56,12 @@ const artBi = vocaSymbolsBi('That is a plus.', 'auto', box.SK.BILINGUAL_SYMBOLS)
 assert.ok(artBi.sym.includes('ə'), 'lowercase article "a plus" must remain unstressed schwa');
 const helloBi = vocaSymbolsBi('Hello.world test', 'auto', box.SK.BILINGUAL_SYMBOLS).sym.join(' ');
 assert.ok(!helloBi.includes('d̪ ɑ t̪'), 'Hello.world test must not speak "dot"');
+const govNpBi = vocaSymbolsBi('https://moest.gov.np', 'auto', box.SK.BILINGUAL_SYMBOLS).sym.join(' ');
+assert.ok(govNpBi.includes('dʒ i oʊ v i | d̪ ɑ t̪ | ɛ n p i'), 'moest.gov.np must spell GOV and NP: ' + govNpBi);
+const eduNpBi = vocaSymbolsBi('info@tu.edu.np', 'auto', box.SK.BILINGUAL_SYMBOLS).sym.join(' ');
+assert.ok(eduNpBi.includes('i d̪ i j u | d̪ ɑ t̪ | ɛ n p i'), 'tu.edu.np must spell EDU and NP: ' + eduNpBi);
+const orgNpBi = vocaSymbolsBi('www.npc.org.np', 'auto', box.SK.BILINGUAL_SYMBOLS).sym.join(' ');
+assert.ok(orgNpBi.includes('oʊ ɑ ɹ dʒ i | d̪ ɑ t̪ | ɛ n p i'), 'npc.org.np must spell ORG and NP: ' + orgNpBi);
 const sounds = t => Array.from(vocaSymbolsBi(t, 'ne').sym).join(' ');
 assert.equal(sounds('राम & सीता'), sounds('राम र सीता'));
 assert.equal(sounds('Salt & pepper'), sounds('Salt and pepper'));
