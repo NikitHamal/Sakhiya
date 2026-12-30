@@ -169,14 +169,20 @@ const H = env.SakhiyaWeb._layaChunkHelpers;
   assert.equal(plan90[plan90.length - 1].gapMs, 260, "Final chunk must preserve sentence gapMs");
   assert.equal(plan90[plan90.length - 1].forcedSplit, false);
 
-  // 2c. Comma splits keep gapMs === 75 and forcedSplit === false
-  const planComma = H.planNepaliLayaChunks([{ text: "पहिलो भाग, दोस्रो भाग, तेस्रो भाग।", gapMs: 260, rateMult: 1.0 }]);
-  assert.equal(planComma.length, 3);
-  assert.equal(planComma[0].gapMs, 75, "Comma split must keep gapMs === 75");
-  assert.equal(planComma[0].forcedSplit, false, "Comma split must not be marked forcedSplit");
-  assert.equal(planComma[1].gapMs, 75);
-  assert.equal(planComma[1].forcedSplit, false);
-  assert.equal(planComma[2].gapMs, 260);
+  // 2c. Short comma sentences (<= 14 words) keep commas inline (PR #133); oversized (> 14 words) split at comma with gapMs === 75
+  const planCommaShort = H.planNepaliLayaChunks([{ text: "पहिलो भाग, दोस्रो भाग, तेस्रो भाग।", gapMs: 260, rateMult: 1.0 }]);
+  assert.equal(planCommaShort.length, 1, "Short comma sentence (<= 14 words) must keep commas inline");
+  assert.equal(planCommaShort[0].gapMs, 260);
+  assert.equal(planCommaShort[0].forcedSplit, false);
+
+  const longCommaSent = "आज बिहान हामी सबैजना मिलेर विद्यालय गयौँ, अनि साँझ घर फर्केर सबैले सँगै किताब पढ्यौँ।";
+  // 15 words, comma after word 7
+  const planCommaLong = H.planNepaliLayaChunks([{ text: longCommaSent, gapMs: 260, rateMult: 1.0 }]);
+  assert.equal(planCommaLong.length, 2, "Oversized (> 14 words) sentence with comma must split at comma");
+  assert.equal(planCommaLong[0].gapMs, 75, "Comma split on oversized sentence must keep gapMs === 75");
+  assert.equal(planCommaLong[0].forcedSplit, false, "Comma split must not be marked forcedSplit");
+  assert.equal(planCommaLong[1].gapMs, 260);
+  assert.equal(planCommaLong[1].forcedSplit, false);
 
   // 2d. Prosodic split preference: Nepali conjunction preferred over plain midpoint
   const conjSentence = "आज बिहान हामी सबैजना मिलेर विद्यालय गयौँ तर बाटोमा धेरै पानी परेकोले अलिकति ढिलो पुग्यौँ";

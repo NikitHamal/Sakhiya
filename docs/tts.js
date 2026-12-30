@@ -58,15 +58,15 @@ const NEPALI_CLAUSE_MARKERS = new Set([
 ]);
 const NON_NUMERIC_COMMA_RE = /(?<![0-9०-९])\s*,\s*|\s*,\s*(?![0-9०-९])/;
 
-function splitNepaliClause(text, maxWords = LAYA_NE_MAX_WORDS) {
+function splitNepaliClauseWithKind(text, maxWords = LAYA_NE_MAX_WORDS) {
   const ws = String(text || "").trim().split(/\s+/).filter(Boolean);
-  if (ws.length <= maxWords) return ws.length ? [ws.join(" ")] : [];
+  if (ws.length <= maxWords) return ws.length ? [{ text: ws.join(" "), afterPunct: false }] : [];
   const out = [];
   let pos = 0;
   while (pos < ws.length) {
     const rem = ws.length - pos;
     if (rem <= maxWords) {
-      out.push(ws.slice(pos).join(" "));
+      out.push({ text: ws.slice(pos).join(" "), afterPunct: false });
       break;
     }
     const k = Math.ceil(rem / maxWords);
@@ -82,8 +82,9 @@ function splitNepaliClause(text, maxWords = LAYA_NE_MAX_WORDS) {
       const nextWord = ws[pos + idx];
       const prevClean = prevWord.replace(/^["'“‘(\[]+|["'”’)\]]+$/g, "");
       const nextClean = nextWord.replace(/^["'“‘(\[]+|["'”’)\],;—–:]+$/g, "");
+      const isNumericComma = /[0-9०-९],$/.test(prevClean) && /^[0-9०-९]/.test(nextClean);
       let rank = 3;
-      if (/[,;—–:]$/.test(prevClean) && !/[0-9०-९],[0-9०-९]/.test(prevClean)) {
+      if (/[,;—–:]$/.test(prevClean) && !isNumericComma) {
         rank = 1;
       } else if (NEPALI_CLAUSE_MARKERS.has(nextClean)) {
         rank = 2;
@@ -95,10 +96,14 @@ function splitNepaliClause(text, maxWords = LAYA_NE_MAX_WORDS) {
         bestIdx = idx;
       }
     }
-    out.push(ws.slice(pos, pos + bestIdx).join(" "));
+    out.push({ text: ws.slice(pos, pos + bestIdx).join(" "), afterPunct: bestRank === 1 });
     pos += bestIdx;
   }
   return out;
+}
+
+function splitNepaliClause(text, maxWords = LAYA_NE_MAX_WORDS) {
+  return splitNepaliClauseWithKind(text, maxWords).map(p => p.text);
 }
 
 function planNepaliLayaChunks(sentChunks, { isBi = false, evalClean = false, disableCap = false, maxWords = LAYA_NE_MAX_WORDS } = {}) {
@@ -106,32 +111,42 @@ function planNepaliLayaChunks(sentChunks, { isBi = false, evalClean = false, dis
   const chunks = [];
   for (const sc of sentChunks) {
     const scWords = sc.text.trim().split(/\s+/).filter(Boolean);
-    const skipCommaSplit = isBi && evalClean && (disableCap || scWords.length <= maxWords);
-    const commaParts = skipCommaSplit
-      ? [sc.text]
-      : sc.text.split(NON_NUMERIC_COMMA_RE).map(s => s.trim()).filter(s => clauseRe.test(s));
-    const clauses = commaParts.length ? commaParts : [sc.text];
-    for (let pi = 0; pi < clauses.length; pi++) {
-      const clause = clauses[pi];
-      const clauseGapMs = pi < clauses.length - 1 ? 75 : sc.gapMs;
-      const sub = disableCap ? [clause] : splitNepaliClause(clause, maxWords);
-      if (sub.length <= 1) {
+    if (disableCap || scWords.length <= maxWords) {
+      chunks.push({
+        text: sc.text,
+        gapMs: sc.gapMs,
+        rateMult: sc.rateMult,
+        forcedSplit: false,
+      });
+      continue;
+    }
+    const rawParts = splitNepaliClauseWithKind(sc.text, maxWords);
+    const parts = rawParts.filter(p => clauseRe.test(p.text));
+    const finalParts = parts.length ? parts : [{ text: sc.text, afterPunct: false }];
+    for (let pi = 0; pi < finalParts.length; pi++) {
+      const part = finalParts[pi];
+      const isLast = pi === finalParts.length - 1;
+      if (isLast) {
         chunks.push({
-          text: sub[0] || clause,
-          gapMs: clauseGapMs,
+          text: part.text,
+          gapMs: sc.gapMs,
+          rateMult: sc.rateMult,
+          forcedSplit: false,
+        });
+      } else if (part.afterPunct) {
+        chunks.push({
+          text: part.text,
+          gapMs: 75,
           rateMult: sc.rateMult,
           forcedSplit: false,
         });
       } else {
-        for (let si = 0; si < sub.length; si++) {
-          const isLastSub = si === sub.length - 1;
-          chunks.push({
-            text: sub[si],
-            gapMs: isLastSub ? clauseGapMs : 0,
-            rateMult: sc.rateMult,
-            forcedSplit: !isLastSub,
-          });
-        }
+        chunks.push({
+          text: part.text,
+          gapMs: 0,
+          rateMult: sc.rateMult,
+          forcedSplit: true,
+        });
       }
     }
   }
