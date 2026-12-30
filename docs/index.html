@@ -96,18 +96,36 @@
           </div>
           <span class="time" id="playerTime">0:00 / 0:00</span>
         </div>
-        <div class="player-row">
+        <div class="player-row player-export-row">
           <p class="small muted" id="playerMeta"></p>
-          <div class="split-btn" id="exportSplit" hidden>
-            <button type="button" class="btn tonal" id="dl" disabled><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></button>
-            <span class="split-end"><select id="exportFmt" aria-label="Export format">
-              <option value="wav">WAV</option>
-              <option value="mp3">MP3</option>
-              <option value="opus">Opus</option>
-              <option value="srt">SRT</option>
-              <option value="vtt">VTT</option>
-              <option value="json">JSON</option>
-            </select><span class="ms i-expand_more" aria-hidden="true"></span></span>
+          <div class="export-controls" id="exportControls">
+            <label class="export-bitrate" id="exportBitrateWrap" hidden>
+              <span class="sr-only">Export bitrate</span>
+              <span class="sel">
+                <select id="exportBitrate" class="select export-select" aria-label="Export bitrate">
+                  <option value="64000">64 kbps</option>
+                  <option value="128000" selected>128 kbps</option>
+                  <option value="192000">192 kbps</option>
+                  <option value="256000">256 kbps</option>
+                </select>
+                <span class="ms i-expand_more" aria-hidden="true"></span>
+              </span>
+            </label>
+            <label class="export-norm" id="exportNormalizeWrap" hidden title="Normalize peak volume to -1 dBFS">
+              <input type="checkbox" id="exportNormalize" aria-label="Normalize volume">
+              <span>Normalize</span>
+            </label>
+            <div class="split-btn" id="exportSplit" hidden>
+              <button type="button" class="btn tonal" id="dl" disabled><span class="ms i-download" aria-hidden="true"></span><span id="dlLbl">Buffering…</span></button>
+              <span class="split-end"><select id="exportFmt" aria-label="Export format">
+                <option value="wav">WAV</option>
+                <option value="mp3">MP3</option>
+                <option value="opus">Opus</option>
+                <option value="srt">SRT</option>
+                <option value="vtt">VTT</option>
+                <option value="json">JSON</option>
+              </select><span class="ms i-expand_more" aria-hidden="true"></span></span>
+            </div>
           </div>
         </div>
         <details class="transcript" id="transcript" open hidden>
@@ -240,6 +258,22 @@
               </select>
               <span class="ms i-expand_more" aria-hidden="true"></span>
             </span>
+          </label>
+          <label class="history-bitrate" id="historyExportBitrateWrap" hidden>
+            <span class="sr-only">History export bitrate</span>
+            <span class="sel">
+              <select id="historyExportBitrate" class="select history-select" aria-label="History export bitrate">
+                <option value="64000">64 kbps</option>
+                <option value="128000" selected>128 kbps</option>
+                <option value="192000">192 kbps</option>
+                <option value="256000">256 kbps</option>
+              </select>
+              <span class="ms i-expand_more" aria-hidden="true"></span>
+            </span>
+          </label>
+          <label class="history-norm" id="historyExportNormalizeWrap" title="Normalize peak volume to -1 dBFS">
+            <input type="checkbox" id="historyExportNormalize" aria-label="Normalize history export volume">
+            <span>Normalize</span>
           </label>
           <button type="button" class="btn xs tonal" id="downloadHistoryZip" disabled><span class="ms i-download" aria-hidden="true"></span><span id="downloadHistoryZipLbl">Download ZIP</span></button>
         </div>

@@ -12,6 +12,8 @@
 
   const go = $('#go'), dl = $('#dl'), dlLbl = $('#dlLbl') || (dl && dl.lastElementChild);
   const exportSplit = $('#exportSplit'), exportFmt = $('#exportFmt');
+  const exportBitrate = $('#exportBitrate'), exportBitrateWrap = $('#exportBitrateWrap');
+  const exportNormalize = $('#exportNormalize'), exportNormalizeWrap = $('#exportNormalizeWrap');
   const preview = $('#devaPreview'), previewText = $('#devaPreviewText');
   const previewLabel = $('#devaPreviewLabel') || (preview && preview.querySelector('.deva-preview-lbl'));
   const player = $('#player'), toggleBtn = $('#playerToggle'), replayBtn = $('#playerReplay');
@@ -32,6 +34,8 @@
   const historyCount = $('#historyCount'), historyNotice = $('#historyNotice'), historyStatus = $('#historyStatus');
   const historyFilters = $('#historyFilters'), historySearch = $('#historySearch'), historyVoiceFilterEl = $('#historyVoiceFilter');
   const historyToolbar = $('#historyToolbar'), historyExportFmt = $('#historyExportFmt');
+  const historyExportBitrate = $('#historyExportBitrate'), historyExportBitrateWrap = $('#historyExportBitrateWrap');
+  const historyExportNormalize = $('#historyExportNormalize'), historyExportNormalizeWrap = $('#historyExportNormalizeWrap');
   const downloadHistoryZipBtn = $('#downloadHistoryZip'), downloadHistoryZipLbl = $('#downloadHistoryZipLbl');
   const historyList = $('#historyList'), historyUsage = $('#historyUsage'), clearHistoryBtn = $('#clearHistory');
   const clearHistoryConfirm = $('#clearHistoryConfirm'), clearHistoryPrompt = $('#clearHistoryPrompt');
@@ -75,9 +79,83 @@
 
   const CAPTION_FORMATS = new Set(['srt', 'vtt', 'json']);
   const AUDIO_FORMATS = new Set(['wav', 'mp3', 'opus']);
+  const EXPORT_PREFS_STORAGE_KEY = 'sakhiya-export-prefs-v1';
+  const BITRATE_PRESETS = {
+    mp3: [64000, 128000, 192000, 256000],
+    opus: [32000, 64000, 96000, 128000]
+  };
+  const DEFAULT_BITRATES = {
+    mp3: 128000,
+    opus: 64000
+  };
   const isCaptionFormat = fmt => CAPTION_FORMATS.has(String(fmt || '').toLowerCase());
   const isAudioFormat = fmt => AUDIO_FORMATS.has(String(fmt || '').toLowerCase());
+  const isExportFormat = fmt => isAudioFormat(fmt) || isCaptionFormat(fmt);
   const fmtLabel = fmt => String(fmt || 'wav').toUpperCase();
+  const clampCodecBitrate = (codec, value) => {
+    const presets = BITRATE_PRESETS[codec];
+    if (!presets) return 0;
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return DEFAULT_BITRATES[codec];
+    if (presets.includes(num)) return num;
+    let best = presets[0];
+    let bestDist = Math.abs(num - best);
+    for (let i = 1; i < presets.length; i++) {
+      const d = Math.abs(num - presets[i]);
+      if (d < bestDist) {
+        best = presets[i];
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+  const loadExportPrefs = () => {
+    const fallback = {
+      format: null,
+      audioFormat: null,
+      bitrates: { mp3: DEFAULT_BITRATES.mp3, opus: DEFAULT_BITRATES.opus },
+      normalize: false
+    };
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return fallback;
+      const raw = localStorage.getItem(EXPORT_PREFS_STORAGE_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return fallback;
+      const fmt = String(parsed.format || '').toLowerCase();
+      const audioFmt = String(parsed.audioFormat || '').toLowerCase();
+      const bitrates = parsed.bitrates && typeof parsed.bitrates === 'object' ? parsed.bitrates : {};
+      return {
+        format: isExportFormat(fmt) ? fmt : null,
+        audioFormat: isAudioFormat(audioFmt) ? audioFmt : (isAudioFormat(fmt) ? fmt : null),
+        bitrates: {
+          mp3: clampCodecBitrate('mp3', bitrates.mp3),
+          opus: clampCodecBitrate('opus', bitrates.opus)
+        },
+        normalize: Boolean(parsed.normalize)
+      };
+    } catch (_) {
+      return fallback;
+    }
+  };
+  const exportPrefs = loadExportPrefs();
+  const saveExportPrefs = () => {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      const payload = {
+        format: selectedFormat(),
+        audioFormat: selectedAudioFormat(),
+        bitrates: {
+          mp3: clampCodecBitrate('mp3', exportPrefs.bitrates.mp3),
+          opus: clampCodecBitrate('opus', exportPrefs.bitrates.opus)
+        },
+        normalize: Boolean(exportPrefs.normalize)
+      };
+      localStorage.setItem(EXPORT_PREFS_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+  };
+  if (exportPrefs.format && exportFmt) exportFmt.value = exportPrefs.format;
+  if (exportPrefs.audioFormat && historyExportFmt) historyExportFmt.value = exportPrefs.audioFormat;
   const selectedFormat = () => ((exportFmt && exportFmt.value) || (historyExportFmt && historyExportFmt.value) || 'wav').toLowerCase();
   const selectedAudioFormat = () => {
     const histFmt = historyExportFmt && String(historyExportFmt.value || '').toLowerCase();
@@ -85,6 +163,49 @@
     const expFmt = exportFmt && String(exportFmt.value || '').toLowerCase();
     if (isAudioFormat(expFmt)) return expFmt;
     return 'wav';
+  };
+  const bitrateForFormat = fmt => {
+    const f = String(fmt || 'wav').toLowerCase();
+    if (f === 'mp3') return clampCodecBitrate('mp3', exportPrefs.bitrates.mp3);
+    if (f === 'opus') return clampCodecBitrate('opus', exportPrefs.bitrates.opus);
+    return 0;
+  };
+  const exportCacheKey = (fmt, bitrate, normalize) => {
+    const f = String(fmt || 'wav').toLowerCase();
+    if (isCaptionFormat(f)) return f;
+    const br = (f === 'mp3' || f === 'opus') ? clampCodecBitrate(f, bitrate) : 0;
+    return `${f}:${br}:${normalize ? 1 : 0}`;
+  };
+  const syncBitrateSelect = (selectEl, wrapEl, codec, visible, disabled) => {
+    const presets = BITRATE_PRESETS[codec];
+    const show = Boolean(visible && presets);
+    if (wrapEl) wrapEl.hidden = !show;
+    if (!selectEl) return;
+    if (presets) {
+      const currentCodec = selectEl.dataset ? selectEl.dataset.codec : '';
+      if (currentCodec !== codec) {
+        if (typeof selectEl.appendChild === 'function' && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          selectEl.innerHTML = '';
+          for (const bps of presets) {
+            const opt = document.createElement('option');
+            opt.value = String(bps);
+            opt.textContent = `${Math.round(bps / 1000)} kbps`;
+            selectEl.appendChild(opt);
+          }
+        }
+        if (selectEl.dataset) selectEl.dataset.codec = codec;
+      }
+      const target = String(bitrateForFormat(codec));
+      if (selectEl.value !== target) selectEl.value = target;
+    }
+    selectEl.disabled = Boolean(disabled);
+  };
+  const syncNormalizeControl = (inputEl, wrapEl, visible, disabled) => {
+    if (wrapEl) wrapEl.hidden = !visible;
+    if (!inputEl) return;
+    const checked = Boolean(exportPrefs.normalize);
+    if (inputEl.checked !== checked) inputEl.checked = checked;
+    inputEl.disabled = Boolean(disabled);
   };
   const setExportUrl = (key, url) => {
     const prev = exportUrls.get(key);
@@ -155,6 +276,9 @@
     if (!dl || !exportSplit) return;
     if (!activePb || exportState === 'idle') {
       exportSplit.hidden = true;
+      const idleFmt = selectedFormat();
+      syncBitrateSelect(exportBitrate, exportBitrateWrap, idleFmt, false, true);
+      syncNormalizeControl(exportNormalize, exportNormalizeWrap, false, true);
       dl.hidden = true;
       dl.disabled = true;
       dl.classList.remove('is-buffering');
@@ -166,6 +290,11 @@
     dl.hidden = false;
     const fmt = selectedFormat();
     const label = fmtLabel(fmt);
+    const hasBitrate = Boolean(BITRATE_PRESETS[fmt]);
+    const hasNormalize = isAudioFormat(fmt);
+    const isEncoding = exportState === 'encoding';
+    syncBitrateSelect(exportBitrate, exportBitrateWrap, fmt, hasBitrate, isEncoding);
+    syncNormalizeControl(exportNormalize, exportNormalizeWrap, hasNormalize, isEncoding);
     const total = activePb.totalChunks || 0;
     const done = activePb.bufferedChunks || 0;
     if (exportState === 'encoding') {
@@ -1243,6 +1372,8 @@
       if (historyExportFmt.value !== fmt) historyExportFmt.value = fmt;
       historyExportFmt.disabled = zipExporting;
     }
+    syncBitrateSelect(historyExportBitrate, historyExportBitrateWrap, fmt, Boolean(BITRATE_PRESETS[fmt]), zipExporting);
+    syncNormalizeControl(historyExportNormalize, historyExportNormalizeWrap, true, zipExporting);
     let selectedCount = 0;
     for (const take of historyItems) {
       if (selectedTakeIds.has(take.id)) selectedCount++;
@@ -1294,14 +1425,17 @@
     }
   };
 
-  const encodeTakeBlob = async (take, fmt) => {
+  const encodeTakeBlob = async (take, fmt, opts) => {
     fmt = isAudioFormat(fmt) ? String(fmt).toLowerCase() : 'wav';
+    const bitrate = (opts && opts.bitrate !== undefined) ? clampCodecBitrate(fmt, opts.bitrate) : bitrateForFormat(fmt);
+    const normalize = (opts && opts.normalize !== undefined) ? Boolean(opts.normalize) : Boolean(exportPrefs.normalize);
+    const cacheKey = exportCacheKey(fmt, bitrate, normalize);
     const rawBlob = getTakeBlob(take);
     if (!rawBlob) return null;
-    if (fmt === 'wav') {
+    if (fmt === 'wav' && !normalize) {
       return { blob: rawBlob, format: 'wav', ext: 'wav', fallback: false, fallbackReason: null };
     }
-    const cached = getCachedEncodedTake(take.id, fmt);
+    const cached = getCachedEncodedTake(take.id, cacheKey);
     if (cached && cached.blob) {
       return { blob: cached.blob, format: cached.format || fmt, ext: cached.ext || fmt, fallback: false, fallbackReason: null, cached: true };
     }
@@ -1315,7 +1449,9 @@
       return { blob: rawBlob, format: 'wav', ext: 'wav', fallback: true, fallbackReason: 'Take audio could not be decoded for transcoding.', parseError: true };
     }
     try {
-      const res = await Sakhiya.encodeAudio(parsed.pcm16, parsed.sampleRate, fmt);
+      const encodeOpts = { normalize };
+      if (bitrate > 0) encodeOpts.bitrate = bitrate;
+      const res = await Sakhiya.encodeAudio(parsed.pcm16, parsed.sampleRate, fmt, encodeOpts);
       if (!res || !res.blob || res.fallback) {
         return {
           blob: rawBlob,
@@ -1346,8 +1482,11 @@
   const downloadTake = async take => {
     if (!take || encodingTakeIds.has(take.id) || zipExporting) return;
     const fmt = selectedAudioFormat();
+    const bitrate = bitrateForFormat(fmt);
+    const normalize = Boolean(exportPrefs.normalize);
+    const cacheKey = exportCacheKey(fmt, bitrate, normalize);
     const label = fmtLabel(fmt);
-    if (fmt === 'wav') {
+    if (fmt === 'wav' && !normalize) {
       const u = getTakeUrl(take);
       if (!u) return;
       setHistoryExportNotice('');
@@ -1356,7 +1495,7 @@
       announceHistoryStatus(`Downloaded ${fname}.`);
       return;
     }
-    const cached = getCachedEncodedTake(take.id, fmt);
+    const cached = getCachedEncodedTake(take.id, cacheKey);
     if (cached && cached.url) {
       setHistoryExportNotice('');
       const fname = takeFilename(take, cached.ext || fmt);
@@ -1369,7 +1508,7 @@
     syncHistoryExportUi();
     announceHistoryStatus(`Encoding ${label}…`);
     try {
-      const res = await encodeTakeBlob(take, fmt);
+      const res = await encodeTakeBlob(take, fmt, { bitrate, normalize });
       if (gen !== historyGen || !historyItems.some(t => t.id === take.id)) return;
       if (!res || !res.blob) return;
       if (res.fallback) {
@@ -1387,7 +1526,7 @@
         URL.revokeObjectURL(u);
         return;
       }
-      setCachedEncodedTake(take.id, fmt, { url: u, blob: res.blob, format: res.format, ext: res.ext });
+      setCachedEncodedTake(take.id, cacheKey, { url: u, blob: res.blob, format: res.format, ext: res.ext });
       setHistoryExportNotice('');
       const fname = takeFilename(take, res.ext || fmt);
       triggerDownload(u, fname);
@@ -1422,6 +1561,9 @@
     const targets = historyItems.filter(t => selectedTakeIds.has(t.id));
     if (!targets.length) return;
     const fmt = selectedAudioFormat();
+    const bitrate = bitrateForFormat(fmt);
+    const normalize = Boolean(exportPrefs.normalize);
+    const cacheKey = exportCacheKey(fmt, bitrate, normalize);
     const label = fmtLabel(fmt);
     const gen = historyGen;
     zipExporting = true;
@@ -1437,22 +1579,22 @@
         const take = targets[i];
         if (gen !== historyGen) return;
         if (!historyItems.some(t => t.id === take.id)) continue;
-        zipProgressText = fmt === 'wav'
+        zipProgressText = (fmt === 'wav' && !normalize)
           ? `Packing ${i + 1}/${targets.length}…`
           : `Encoding ${i + 1}/${targets.length}…`;
         syncHistoryExportUi();
-        const res = await encodeTakeBlob(take, fmt);
+        const res = await encodeTakeBlob(take, fmt, { bitrate, normalize });
         if (gen !== historyGen) return;
         if (!historyItems.some(t => t.id === take.id)) continue;
         if (!res || !res.blob) continue;
-        if (!res.fallback && fmt !== 'wav' && !res.cached) {
+        if (!res.fallback && (fmt !== 'wav' || normalize) && !res.cached) {
           const cachedUrl = URL.createObjectURL(res.blob);
           if (gen !== historyGen || !historyItems.some(t => t.id === take.id)) {
             URL.revokeObjectURL(cachedUrl);
             if (gen !== historyGen) return;
             continue;
           }
-          setCachedEncodedTake(take.id, fmt, { url: cachedUrl, blob: res.blob, format: res.format, ext: res.ext });
+          setCachedEncodedTake(take.id, cacheKey, { url: cachedUrl, blob: res.blob, format: res.format, ext: res.ext });
         }
         if (res.fallback) fallbackCount++;
         const name = uniqueZipName(takeFilename(take, res.ext || fmt), usedNames);
@@ -1736,6 +1878,26 @@
       if (exportFmt && isAudioFormat(historyExportFmt.value) && exportFmt.value !== historyExportFmt.value) {
         exportFmt.value = historyExportFmt.value;
       }
+      saveExportPrefs();
+      syncExportControl();
+      syncHistoryExportUi();
+    };
+  }
+  if (historyExportBitrate) {
+    historyExportBitrate.onchange = () => {
+      const codec = selectedAudioFormat();
+      if (BITRATE_PRESETS[codec]) {
+        exportPrefs.bitrates[codec] = clampCodecBitrate(codec, historyExportBitrate.value);
+      }
+      saveExportPrefs();
+      syncExportControl();
+      syncHistoryExportUi();
+    };
+  }
+  if (historyExportNormalize) {
+    historyExportNormalize.onchange = () => {
+      exportPrefs.normalize = Boolean(historyExportNormalize.checked);
+      saveExportPrefs();
       syncExportControl();
       syncHistoryExportUi();
     };
@@ -1888,10 +2050,32 @@
       if (historyExportFmt && isAudioFormat(exportFmt.value) && historyExportFmt.value !== exportFmt.value) {
         historyExportFmt.value = exportFmt.value;
       }
+      saveExportPrefs();
       syncExportControl();
       syncHistoryExportUi();
     };
   }
+  if (exportBitrate) {
+    exportBitrate.onchange = () => {
+      const codec = selectedFormat();
+      if (BITRATE_PRESETS[codec]) {
+        exportPrefs.bitrates[codec] = clampCodecBitrate(codec, exportBitrate.value);
+      }
+      saveExportPrefs();
+      syncExportControl();
+      syncHistoryExportUi();
+    };
+  }
+  if (exportNormalize) {
+    exportNormalize.onchange = () => {
+      exportPrefs.normalize = Boolean(exportNormalize.checked);
+      saveExportPrefs();
+      syncExportControl();
+      syncHistoryExportUi();
+    };
+  }
+  syncExportControl();
+  syncHistoryExportUi();
   dl.onclick = async () => {
     const pb = activePb;
     const gen = takeGen;
@@ -1899,10 +2083,13 @@
     const canExport = exportState === 'ready' || (exportState === 'cancelled_partial' && pb && (pb.bufferedChunks || 0) > 0);
     if (!pb || !canExport) return;
     const fmt = selectedFormat();
+    const bitrate = bitrateForFormat(fmt);
+    const normalize = isAudioFormat(fmt) ? Boolean(exportPrefs.normalize) : false;
+    const cacheKey = exportCacheKey(fmt, bitrate, normalize);
     const modelId = meta ? meta.modelId : st.tier;
     const createdAt = meta ? meta.createdAt : Date.now();
-    if (exportUrls.has(fmt)) {
-      triggerDownload(exportUrls.get(fmt), buildFilename(modelId, createdAt, fmt));
+    if (exportUrls.has(cacheKey)) {
+      triggerDownload(exportUrls.get(cacheKey), buildFilename(modelId, createdAt, fmt));
       return;
     }
     if (isCaptionFormat(fmt)) {
@@ -1928,11 +2115,11 @@
       }
       return;
     }
-    if (fmt === 'wav' && typeof pb.wavBlob === 'function') {
+    if (fmt === 'wav' && !normalize && typeof pb.wavBlob === 'function') {
       const wb = pb.wavBlob();
       if (wb) {
         const u = URL.createObjectURL(wb);
-        setExportUrl('wav', u);
+        setExportUrl(cacheKey, u);
         triggerDownload(u, buildFilename(modelId, createdAt, 'wav'));
         return;
       }
@@ -1941,15 +2128,18 @@
     encodingFmt = fmt;
     syncExportControl();
     try {
-      const res = await pb.exportAudio(fmt);
+      const exportOpts = { normalize };
+      if (bitrate > 0) exportOpts.bitrate = bitrate;
+      const res = await pb.exportAudio(fmt, exportOpts);
       const u = res && res.blob ? URL.createObjectURL(res.blob) : null;
       if (gen !== takeGen || activePb !== pb) {
         if (u) URL.revokeObjectURL(u);
         return;
       }
       if (!u) return;
-      const outKey = res.format || fmt;
-      const outExt = res.ext || outKey || 'wav';
+      const outFmt = res.format || fmt;
+      const outExt = res.ext || outFmt || 'wav';
+      const outKey = exportCacheKey(outFmt, outFmt === 'wav' ? 0 : bitrate, normalize);
       setExportUrl(outKey, u);
       if (res.fallback) {
         const msg = $('#msg');
@@ -2178,7 +2368,8 @@
         const wavBlob = typeof pb.wavBlob === 'function' ? pb.wavBlob() : null;
         if (wavBlob) {
           const filename = buildFilename(genSnap.modelId, createdAt, 'wav');
-          if (!exportUrls.has('wav')) setExportUrl('wav', URL.createObjectURL(wavBlob));
+          const rawWavKey = exportCacheKey('wav', 0, false);
+          if (!exportUrls.has(rawWavKey)) setExportUrl(rawWavKey, URL.createObjectURL(wavBlob));
           const duration = pb.bufferedDuration || pb.duration || 0;
           if (H && !genSnap.isSelection) {
             const takeVoices = [];

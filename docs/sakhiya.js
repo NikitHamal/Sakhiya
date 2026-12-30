@@ -449,6 +449,24 @@
     for (var i = 0; i < n; i++) out[i] = pcm16[i] / 32768;
     return out;
   }
+  function normalizePcm16(pcm16, targetDb) {
+    if (!pcm16 || !pcm16.length) return new Int16Array(0);
+    var peak = 0;
+    for (var i = 0; i < pcm16.length; i++) {
+      var a = pcm16[i] < 0 ? -pcm16[i] : pcm16[i];
+      if (a > peak) peak = a;
+    }
+    if (peak < 32) return new Int16Array(pcm16);
+    var db = (typeof targetDb === "number" && isFinite(targetDb)) ? targetDb : -1;
+    var targetPeak = 32767 * Math.pow(10, db / 20);
+    var gain = targetPeak / peak;
+    var out = new Int16Array(pcm16.length);
+    for (var j = 0; j < pcm16.length; j++) {
+      var scaled = Math.round(pcm16[j] * gain);
+      out[j] = scaled < -32768 ? -32768 : scaled > 32767 ? 32767 : scaled;
+    }
+    return out;
+  }
   function concatPcm16(parts, totalSamples) {
     var total = totalSamples;
     if (!Number.isFinite(total)) {
@@ -520,10 +538,12 @@
     opts = opts || {};
     var fmt = String(format || "wav").toLowerCase();
     var sr = Number(sampleRate) || SR_DEFAULT;
+    var normalize = Boolean(opts.normalize);
     var pcm16 = pcm instanceof Int16Array ? pcm : floatToPcm16(pcm, 0);
     var wavResult = function (fallback, reason) {
+      var outPcm = normalize ? normalizePcm16(pcm16) : pcm16;
       return {
-        blob: wavFromParts([pcm16], pcm16.length, sr),
+        blob: wavFromParts([outPcm], outPcm.length, sr),
         format: "wav",
         mimeType: "audio/wav",
         ext: "wav",
@@ -552,6 +572,7 @@
           pcm16: copy,
           sampleRate: sr,
           bitrate: opts.bitrate,
+          normalize: normalize,
           mp3EncoderUrl: opts.mp3EncoderUrl
         }, [copy.buffer]);
       } catch (err) {
@@ -1202,7 +1223,8 @@
       wavBlob: getWavBlob,
       exportAudio(format, exportOpts) {
         const fmt = String(format || 'wav').toLowerCase();
-        if (fmt === 'wav') {
+        const opts = exportOpts || {};
+        if (fmt === 'wav' && !opts.normalize) {
           return Promise.resolve({
             blob: getWavBlob(),
             format: 'wav',
@@ -1213,7 +1235,7 @@
           });
         }
         const data = getPcm16();
-        return encodeAudio(data.pcm16, data.sampleRate, fmt, Object.assign({ base: voice.base }, exportOpts));
+        return encodeAudio(data.pcm16, data.sampleRate, fmt, Object.assign({ base: voice.base }, opts));
       },
       exportCaptions,
       get segments() { return getSegments(); },

@@ -553,6 +553,286 @@ const H = loadHistoryModule();
       indexHtml.indexOf('app.js') < indexHtml.indexOf('studio.js'),
     'docs/index.html must load history.js before app.js and studio.js'
   );
+  assert.ok(indexHtml.includes('id="exportBitrate"') && indexHtml.includes('id="exportNormalize"'), 'docs/index.html must include player bitrate and normalize controls');
+  assert.ok(indexHtml.includes('id="historyExportBitrate"') && indexHtml.includes('id="historyExportNormalize"'), 'docs/index.html must include history bitrate and normalize controls');
+  assert.match(workspaceCss, /\.history-toolbar\s*\{[^}]*flex-wrap:\s*wrap/, 'docs/styles/workspace.css must wrap .history-toolbar cleanly on narrow viewports');
+  assert.ok(studioJs.includes('sakhiya-export-prefs-v1'), 'docs/studio.js must persist export prefs under sakhiya-export-prefs-v1');
+  const indexDts = readFileSync(new URL('../index.d.ts', import.meta.url), 'utf8');
+  assert.match(indexDts, /interface AudioExportOptions\s*\{[^}]*normalize\?:\s*boolean/, 'index.d.ts AudioExportOptions must declare optional normalize?: boolean');
+}
+
+// 8. Studio History bitrate & normalization sync, encodeTakeBlob option forwarding, composite cache isolation, and revocation
+{
+  const makeClassList = () => {
+    const set = new Set();
+    return {
+      add(...xs) { for (const x of xs) set.add(x); },
+      remove(...xs) { for (const x of xs) set.delete(x); },
+      toggle(x, f) { const on = f === undefined ? !set.has(x) : Boolean(f); if (on) set.add(x); else set.delete(x); return on; },
+      contains(x) { return set.has(x); }
+    };
+  };
+  const makeEl = (tag = 'div', id = '') => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const node = {
+      tagName: tag.toUpperCase(),
+      id,
+      hidden: false,
+      disabled: false,
+      checked: false,
+      value: '',
+      textContent: '',
+      title: '',
+      className: '',
+      dataset: {},
+      classList: makeClassList(),
+      children: [],
+      get options() { return node.children; },
+      set innerHTML(v) { if (v === '') node.children = []; },
+      get innerHTML() { return ''; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatchEvent(ev) {
+        const type = typeof ev === 'string' ? ev : ev.type;
+        for (const fn of listeners.get(type) || []) fn(ev);
+        if (type === 'change' && typeof node.onchange === 'function') node.onchange(ev);
+        if (type === 'click' && typeof node.onclick === 'function') node.onclick(ev);
+      },
+      querySelector(sel) {
+        const walk = n => {
+          for (const c of n.children || []) {
+            if (sel === '[data-action="download"]' && c.dataset && c.dataset.action === 'download') return c;
+            if (sel === '[data-action="delete"]' && c.dataset && c.dataset.action === 'delete') return c;
+            if (sel === '.history-check' && c.className && c.className.includes('history-check')) return c;
+            const found = walk(c);
+            if (found) return found;
+          }
+          return null;
+        };
+        return walk(node);
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = n => {
+          for (const c of n.children || []) {
+            if (sel === '.history-item' && c.className && c.className.includes('history-item')) out.push(c);
+            walk(c);
+          }
+        };
+        walk(node);
+        return out;
+      },
+      closest() { return null; },
+      append(...xs) { node.children.push(...xs); },
+      appendChild(x) { node.children.push(x); return x; },
+      remove() {},
+      click() {}
+    };
+    return node;
+  };
+
+  const els = new Map();
+  const reg = (sel, tag = 'div', id = '') => { const n = makeEl(tag, id); els.set(sel, n); return n; };
+  reg('#go', 'button', 'go');
+  reg('#dl', 'button', 'dl');
+  reg('#dlLbl', 'span', 'dlLbl');
+  reg('#exportSplit', 'div', 'exportSplit');
+  const exportFmt = reg('#exportFmt', 'select', 'exportFmt'); exportFmt.value = 'wav';
+  const exportBitrateWrap = reg('#exportBitrateWrap', 'label', 'exportBitrateWrap');
+  const exportBitrate = reg('#exportBitrate', 'select', 'exportBitrate');
+  const exportNormalizeWrap = reg('#exportNormalizeWrap', 'label', 'exportNormalizeWrap');
+  const exportNormalize = reg('#exportNormalize', 'input', 'exportNormalize');
+  const historyToolbar = reg('#historyToolbar', 'div', 'historyToolbar');
+  const historyExportFmt = reg('#historyExportFmt', 'select', 'historyExportFmt'); historyExportFmt.value = 'wav';
+  const historyExportBitrateWrap = reg('#historyExportBitrateWrap', 'label', 'historyExportBitrateWrap');
+  const historyExportBitrate = reg('#historyExportBitrate', 'select', 'historyExportBitrate');
+  const historyExportNormalizeWrap = reg('#historyExportNormalizeWrap', 'label', 'historyExportNormalizeWrap');
+  const historyExportNormalize = reg('#historyExportNormalize', 'input', 'historyExportNormalize');
+  const downloadHistoryZip = reg('#downloadHistoryZip', 'button', 'downloadHistoryZip');
+  reg('#downloadHistoryZipLbl', 'span', 'downloadHistoryZipLbl');
+  const historyList = reg('#historyList', 'div', 'historyList');
+  reg('#historyUsage', 'span', 'historyUsage');
+  reg('#historyCount', 'span', 'historyCount');
+  reg('#historyNotice', 'p', 'historyNotice');
+  reg('#historyStatus', 'div', 'historyStatus');
+  reg('#historyFilters', 'div', 'historyFilters');
+  reg('#clearHistory', 'button', 'clearHistory');
+  reg('#player', 'div', 'player');
+  const toggleBtn = reg('#playerToggle', 'button', 'playerToggle');
+  toggleBtn.querySelector = () => makeEl('span');
+  reg('#playerReplay', 'button', 'playerReplay');
+  reg('#playerWave', 'm3-wave', 'playerWave');
+  reg('#playerScrub', 'input', 'playerScrub');
+  reg('#playerTime', 'span', 'playerTime');
+  reg('#playerMeta', 'p', 'playerMeta');
+
+  // Build a real valid WAV blob for take-1
+  const pcmSamples = Int16Array.of(0, 2000, -2000, 1000);
+  const wavBuf = new ArrayBuffer(44 + pcmSamples.length * 2);
+  const dv = new DataView(wavBuf);
+  const u8 = new Uint8Array(wavBuf);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) u8[o + i] = s.charCodeAt(i); };
+  ws(0, 'RIFF'); dv.setUint32(4, 36 + pcmSamples.length * 2, true); ws(8, 'WAVEfmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, 24000, true); dv.setUint32(28, 48000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  ws(36, 'data'); dv.setUint32(40, pcmSamples.length * 2, true);
+  for (let i = 0; i < pcmSamples.length; i++) dv.setInt16(44 + i * 2, pcmSamples[i], true);
+  const takeBlob = new Blob([u8], { type: 'audio/wav' });
+
+  let takes = [{
+    id: 'take-hist-1',
+    blob: takeBlob,
+    bytes: takeBlob.size,
+    text: 'नमस्ते सखिया',
+    snippet: 'नमस्ते सखिया',
+    modelId: 'sakhiya-laya',
+    modelLabel: 'Sakhiya Laya',
+    duration: 1.0,
+    createdAt: 1700000000000,
+    filename: 'sakhiya-laya-20261224-090507.wav'
+  }];
+
+  const encodeCalls = [];
+  const downloads = [];
+  const liveUrls = new Set();
+  const revokedUrls = [];
+  let urlSeq = 0;
+  const MockURL = {
+    createObjectURL() { const u = `blob:hist/${++urlSeq}`; liveUrls.add(u); return u; },
+    revokeObjectURL(u) { revokedUrls.push(u); liveUrls.delete(u); }
+  };
+
+  const mockHistoryApi = {
+    init: async () => ({ mode: 'memory', fallbackReason: null }),
+    list: async () => takes.slice(),
+    remove: async id => { takes = takes.filter(t => t.id !== id); return { items: takes.slice(), mode: 'memory', fallbackReason: null }; },
+    clear: async () => { takes = []; return { items: [], mode: 'memory', fallbackReason: null }; },
+    parseWavPcm16: H.parseWavPcm16,
+    buildZipBlob: H.buildZipBlob,
+    makeFilename: H.makeFilename,
+    makeSnippet: H.makeSnippet,
+    formatBytes: H.formatBytes,
+    filterTakes: H.filterTakes,
+    listVoices: H.listVoices
+  };
+
+  const storageMap = new Map();
+  const studioEnv = vm.createContext({
+    console, Map, Set, Date, Math, Number, String, Array, Boolean, JSON, Promise, Blob,
+    URL: MockURL,
+    localStorage: {
+      getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v))
+    },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    Event: class { constructor(type) { this.type = type; } },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    document: {
+      createElement(tag) {
+        const n = makeEl(tag);
+        n.click = () => downloads.push({ href: n.href, download: n.download });
+        return n;
+      },
+      body: { appendChild() {} }
+    },
+    window: null,
+    $: sel => els.get(sel) || null,
+    el: (tag, cls, txt) => { const n = makeEl(tag); n.className = cls || ''; n.textContent = txt || ''; return n; },
+    TIERS: [{ id: 'sakhiya-laya', label: 'Sakhiya Laya', lang: 'ne', int8_bytes: 1000 }],
+    st: { tier: 'sakhiya-laya' },
+    playback: null,
+    renderTiers: () => {},
+    tier: () => studioEnv.TIERS[0],
+    sliderValues: () => ({ speed: 1 }),
+    setBusy: () => {},
+    stopPlayback: () => {},
+    speak: async () => {},
+    Sakhiya: {
+      models: { 'sakhiya-laya': { label: 'Sakhiya Laya', bytes: 1000 } },
+      supportedExportFormats: () => ({ wav: true, mp3: true, opus: true }),
+      encodeAudio: async (pcm, sr, fmt, opts) => {
+        encodeCalls.push({ sr, fmt, opts: Object.assign({}, opts), len: pcm.length });
+        return {
+          blob: new Blob([`enc-${fmt}-${opts?.bitrate || 0}-${opts?.normalize ? 1 : 0}`]),
+          format: fmt,
+          ext: fmt,
+          fallback: false
+        };
+      }
+    },
+    SakhiyaHistory: mockHistoryApi,
+    fmtBytes: b => `${b} B`,
+    makeWavFilename: (m, ts) => `sakhiya-${m}-${ts}.wav`
+  });
+  studioEnv.window = studioEnv;
+  studioEnv.addEventListener = () => {};
+  vm.runInContext(source('studio.js'), studioEnv, { filename: 'studio.js' });
+
+  // Let async history init & render settle
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(historyToolbar.hidden, false);
+  assert.equal(historyExportBitrateWrap.hidden, true, 'History bitrate selector must be hidden for WAV');
+  assert.equal(historyExportNormalizeWrap.hidden, false);
+
+  const getDlBtn = () => historyList.querySelector('[data-action="download"]');
+  const getDelBtn = () => historyList.querySelector('[data-action="delete"]');
+
+  // History WAV with normalize=true must transcode via Sakhiya.encodeAudio('wav', { normalize: true })
+  historyExportNormalize.checked = true;
+  historyExportNormalize.dispatchEvent({ type: 'change' });
+  assert.equal(exportNormalize.checked, true, 'History normalize toggle must sync to player');
+  await getDlBtn().onclick();
+  assert.equal(encodeCalls.length, 1);
+  assert.deepEqual(encodeCalls[0].opts, { normalize: true });
+  assert.equal(encodeCalls[0].fmt, 'wav');
+
+  // Switch History format to MP3 -> syncs to player, shows MP3 bitrates, encodes at 128k normalized
+  historyExportFmt.value = 'mp3';
+  historyExportFmt.dispatchEvent({ type: 'change' });
+  assert.equal(exportFmt.value, 'mp3');
+  assert.equal(historyExportBitrateWrap.hidden, false);
+  assert.equal(historyExportBitrate.value, '128000');
+  await getDlBtn().onclick();
+  assert.equal(encodeCalls.length, 2);
+  assert.deepEqual(encodeCalls[1].opts, { bitrate: 128000, normalize: true });
+
+  // Change History bitrate to 192k -> must NOT reuse 128k cached blob (composite cache key)
+  historyExportBitrate.value = '192000';
+  historyExportBitrate.dispatchEvent({ type: 'change' });
+  assert.equal(exportBitrate.value, '192000');
+  await getDlBtn().onclick();
+  assert.equal(encodeCalls.length, 3);
+  assert.deepEqual(encodeCalls[2].opts, { bitrate: 192000, normalize: true });
+
+  // Repeat download with same settings -> hits composite cache
+  await getDlBtn().onclick();
+  assert.equal(encodeCalls.length, 3, 'Repeat History download with same bitrate+normalize must hit cache');
+
+  // ZIP export forwards bitrate & normalize when uncached (disable normalize -> triggers new encode)
+  const check = historyList.querySelector('.history-check');
+  check.checked = true;
+  check.onchange();
+  historyExportNormalize.checked = false;
+  historyExportNormalize.dispatchEvent({ type: 'change' });
+  await downloadHistoryZip.onclick();
+  assert.equal(encodeCalls.length, 4);
+  assert.deepEqual(encodeCalls[3].opts, { bitrate: 192000, normalize: false });
+
+  // Deleting take revokes all cached encoded URLs for that take
+  const liveBeforeDelete = liveUrls.size;
+  assert.ok(liveBeforeDelete >= 4, 'Expected cached URLs for normalized WAV + 3 MP3 variants');
+  await getDelBtn().onclick();
+  assert.ok(revokedUrls.length >= 4, 'Deleting a take must revoke all composite cached URLs');
 }
 
 console.log('PASS: Studio IndexedDB history, eviction, fallback, WAV/MP3/Opus/ZIP export, and filename tests succeeded.');

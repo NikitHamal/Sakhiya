@@ -39,7 +39,17 @@ main>section.on { animation:fade var(--slow-effects); }
 .player { display:grid; gap:8px; padding:10px; border-radius:var(--lgi); background:var(--tint); animation:rise var(--default-spatial); }
 @keyframes rise { from { opacity:0; transform:translateY(12px); } }
 .player-row { display:flex; align-items:center; gap:8px; }
-.player-row #playerMeta { flex:1; padding-left:6px; }
+.player-export-row { flex-wrap:wrap; }
+.player-row #playerMeta { flex:1 1 120px; min-width:0; padding-left:6px; }
+.export-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-left:auto; }
+.export-bitrate { flex:0 0 auto; }
+.export-bitrate .sel { width:100%; }
+.export-select { min-height:36px; height:36px; padding:0 32px 0 12px; font-size:12px; background:var(--surface); }
+.export-bitrate .sel>.ms { top:50%; right:8px; transform:translateY(-50%); }
+.export-norm { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 10px; border-radius:var(--full); background:var(--surface); font-size:12px; font-weight:500; color:var(--on-surface-variant); cursor:pointer; user-select:none; white-space:nowrap; }
+.export-norm input { accent-color:var(--primary); width:15px; height:15px; margin:0; cursor:pointer; }
+.export-norm:has(input:checked) { background:var(--secondary-container); color:var(--on-secondary-container); }
+.export-norm:has(input:disabled) { opacity:.5; cursor:default; }
 #playerToggle,#playerReplay { transition:border-radius var(--fast-spatial),width var(--fast-spatial); }
 #playerToggle { width:52px; }
 #playerToggle:active { width:60px; }
@@ -192,11 +202,17 @@ main>section.on { animation:fade var(--slow-effects); }
 #historySearch { width:100%; height:36px; padding:0 12px; border:1px solid var(--outline-variant); border-radius:var(--md); background:var(--sc-low); color:var(--on-surface); font-size:13px; outline:2px solid transparent; outline-offset:-1px; transition:outline-color var(--fast-effects),border-color var(--fast-effects); }
 #historySearch:focus { border-color:var(--primary); outline-color:var(--primary); }
 #historySearch::placeholder { color:var(--on-surface-variant); opacity:.75; }
-.history-toolbar { display:flex; align-items:center; gap:8px; }
+.history-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .history-fmt { flex:0 1 auto; min-width:96px; }
 .history-fmt .sel { width:100%; }
+.history-bitrate { flex:0 1 auto; min-width:104px; }
+.history-bitrate .sel { width:100%; }
 .history-select { width:100%; min-height:32px; height:32px; padding:0 30px 0 12px; font-size:12px; }
-.history-fmt .sel>.ms { top:50%; right:8px; transform:translateY(-50%); }
+.history-fmt .sel>.ms,.history-bitrate .sel>.ms { top:50%; right:8px; transform:translateY(-50%); }
+.history-norm { display:inline-flex; align-items:center; gap:5px; min-height:32px; padding:0 10px; border-radius:var(--full); background:var(--sc-highest); font-size:12px; font-weight:500; color:var(--on-surface-variant); cursor:pointer; user-select:none; white-space:nowrap; }
+.history-norm input { accent-color:var(--primary); width:15px; height:15px; margin:0; cursor:pointer; }
+.history-norm:has(input:checked) { background:var(--secondary-container); color:var(--on-secondary-container); }
+.history-norm:has(input:disabled) { opacity:.5; cursor:default; }
 #downloadHistoryZip { margin-left:auto; }
 #downloadHistoryZip[aria-busy=true],.history-actions [data-action=download][aria-busy=true] { cursor:progress; opacity:.72; }
 .history-empty { padding:20px 16px; border-radius:var(--lgi)!important; background:var(--surface)!important; font-size:13px; color:var(--on-surface-variant); }
@@ -217,8 +233,13 @@ main>section.on { animation:fade var(--slow-effects); }
 .history-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; width:100%; }
 .history-confirm .small { margin-right:auto; }
 @media (max-width:839px),(pointer:coarse) {
+  .export-select { min-height:44px; height:44px; font-size:14px; }
+  .export-norm { min-height:44px; padding:0 12px; gap:8px; font-size:13px; }
+  .export-norm input { width:18px; height:18px; }
   #historySearch { min-height:44px; height:44px; font-size:14px; }
   .history-select { min-height:44px; height:44px; font-size:14px; }
+  .history-norm { min-height:44px; padding:0 12px; gap:8px; font-size:13px; }
+  .history-norm input { width:18px; height:18px; }
   .history-head-main { min-width:44px; min-height:44px; }
   .history-check { width:18px; height:18px; }
 }
