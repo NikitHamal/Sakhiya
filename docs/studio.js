@@ -1768,10 +1768,10 @@
         const take = targets[i];
         if (gen !== historyGen) return;
         if (!historyItems.some(t => t.id === take.id)) continue;
-        zipProgressText = (fmt === 'wav' && !normalize)
-          ? `Packing ${i + 1}/${targets.length}…`
-          : `Encoding ${i + 1}/${targets.length}…`;
-        syncHistoryExportUi();
+        if (fmt !== 'wav' || normalize) {
+          zipProgressText = `Encoding ${i + 1}/${targets.length}…`;
+          syncHistoryExportUi();
+        }
         const res = await encodeTakeBlob(take, fmt, { bitrate, normalize });
         if (gen !== historyGen) return;
         if (!historyItems.some(t => t.id === take.id)) continue;
@@ -1790,7 +1790,18 @@
         entries.push({ name, data: res.blob, lastModified: take.createdAt });
       }
       if (gen !== historyGen || !entries.length) return;
-      const zipBlob = await H.buildZipBlob(entries);
+      zipProgressText = `Packing 1/${entries.length}…`;
+      syncHistoryExportUi();
+      const zipBlob = await H.buildZipBlob(entries, {
+        onProgress: progress => {
+          if (gen !== historyGen) return;
+          const total = (progress && progress.total) || entries.length;
+          const completed = (progress && progress.completed) || 0;
+          const current = Math.min(total, completed + 1);
+          zipProgressText = `Packing ${current}/${total}…`;
+          syncHistoryExportUi();
+        }
+      });
       if (gen !== historyGen) return;
       const zipName = buildFilename('history', Date.now(), 'zip');
       const zipUrl = URL.createObjectURL(zipBlob);

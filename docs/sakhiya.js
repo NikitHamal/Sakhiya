@@ -601,6 +601,12 @@
     w.onmessage = function (e) {
       var m = e.data, p = m && encPending[m.id];
       if (!p) return;
+      if (m.type === "zip-progress") {
+        if (p.onProgress) {
+          try { p.onProgress(m); } catch (_) {}
+        }
+        return;
+      }
       delete encPending[m.id];
       if (m.type === "error") p.reject(new Error(m.message || "Audio encoding failed"));
       else p.resolve(m);
@@ -679,6 +685,47 @@
       };
     }, function (err) {
       return wavResult(true, String((err && err.message) || err));
+    });
+  }
+  function buildZipBlobInWorker(entries, opts) {
+    opts = opts || {};
+    if (typeof Worker === "undefined") {
+      return Promise.reject(new Error("Web Workers are not supported"));
+    }
+    var list = Array.isArray(entries) ? entries : [];
+    var payload = [];
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (!entry || !entry.name) continue;
+      payload.push({
+        name: entry.name,
+        data: entry.data !== undefined ? entry.data : entry.blob,
+        lastModified: entry.lastModified
+      });
+    }
+    return new Promise(function (resolve, reject) {
+      var w;
+      try { w = getEncoderWorker(opts.base || HOME, opts.v || DEFAULT_V); }
+      catch (err) { reject(err); return; }
+      var id = ++encSeq;
+      encPending[id] = {
+        resolve: resolve,
+        reject: reject,
+        onProgress: typeof opts.onProgress === "function" ? opts.onProgress : null
+      };
+      try {
+        w.postMessage({
+          id: id,
+          type: "zip",
+          entries: payload
+        });
+      } catch (err) {
+        delete encPending[id];
+        reject(err);
+      }
+    }).then(function (m) {
+      if (!m || !m.blob) throw new Error("ZIP packaging worker returned no archive");
+      return m.blob;
     });
   }
 
@@ -1813,6 +1860,7 @@
     wavBlob: wavBlob,
     wavFromParts: wavFromParts,
     encodeAudio: encodeAudio,
+    _buildZipBlob: buildZipBlobInWorker,
     supportedExportFormats: supportedExportFormats,
     formatCaptions: formatCaptions,
     /** Load a model. Options: model (an id from Sakhiya.models, default "sakhiya-laya"), base (folder that holds the runtime and models/),

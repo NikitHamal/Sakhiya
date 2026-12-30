@@ -139,27 +139,86 @@
     return { pcm16, sampleRate };
   }
 
+  const ZIP_CHUNK_SIZE = 1024 * 1024; // 1 MB
+  const IS_LITTLE_ENDIAN = (new Uint8Array(new Uint32Array([1]).buffer)[0] === 1);
   let crcTable = null;
   function getCrcTable() {
     if (crcTable) return crcTable;
-    crcTable = new Uint32Array(256);
+    const flat = new Int32Array(2048);
     for (let i = 0; i < 256; i++) {
       let c = i;
       for (let k = 0; k < 8; k++) {
         c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
       }
-      crcTable[i] = c >>> 0;
+      flat[i] = c | 0;
     }
+    for (let s = 1; s < 8; s++) {
+      const prevOff = (s - 1) * 256;
+      const currOff = s * 256;
+      for (let j = 0; j < 256; j++) {
+        const p = flat[prevOff + j];
+        flat[currOff + j] = ((p >>> 8) ^ flat[p & 0xff]) | 0;
+      }
+    }
+    crcTable = flat;
     return crcTable;
   }
 
-  function crc32(bytes) {
-    const table = getCrcTable();
-    let crc = 0xffffffff;
-    for (let i = 0; i < bytes.length; i++) {
-      crc = table[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  function crc32Update(crc, bytes) {
+    const t = getCrcTable();
+    let c = crc | 0;
+    let i = 0;
+    const len = bytes.length;
+    if (IS_LITTLE_ENDIAN && bytes instanceof Uint8Array && len >= 16) {
+      const align = (4 - (bytes.byteOffset & 3)) & 3;
+      while (i < align) {
+        c = t[(c ^ bytes[i++]) & 0xff] ^ (c >>> 8);
+      }
+      const rem = len - i;
+      if (rem >= 8) {
+        const u32 = new Uint32Array(bytes.buffer, bytes.byteOffset + i, rem >>> 2);
+        const u32Limit = u32.length - 1;
+        let w = 0;
+        while (w < u32Limit) {
+          const lo = c ^ u32[w];
+          const hi = u32[w + 1];
+          c =
+            t[1792 + (lo & 0xff)] ^
+            t[1536 + ((lo >>> 8) & 0xff)] ^
+            t[1280 + ((lo >>> 16) & 0xff)] ^
+            t[1024 + (lo >>> 24)] ^
+            t[768 + (hi & 0xff)] ^
+            t[512 + ((hi >>> 8) & 0xff)] ^
+            t[256 + ((hi >>> 16) & 0xff)] ^
+            t[hi >>> 24];
+          w += 2;
+        }
+        i += w << 2;
+      }
+    } else {
+      const limit = len - 7;
+      while (i < limit) {
+        c ^= bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24);
+        c =
+          t[1792 + (c & 0xff)] ^
+          t[1536 + ((c >>> 8) & 0xff)] ^
+          t[1280 + ((c >>> 16) & 0xff)] ^
+          t[1024 + (c >>> 24)] ^
+          t[768 + bytes[i + 4]] ^
+          t[512 + bytes[i + 5]] ^
+          t[256 + bytes[i + 6]] ^
+          t[bytes[i + 7]];
+        i += 8;
+      }
     }
-    return (crc ^ 0xffffffff) >>> 0;
+    while (i < len) {
+      c = t[(c ^ bytes[i++]) & 0xff] ^ (c >>> 8);
+    }
+    return c >>> 0;
+  }
+
+  function crc32(bytes) {
+    return (crc32Update(0xffffffff, bytes) ^ 0xffffffff) >>> 0;
   }
 
   function dosDateTime(ts) {
@@ -177,20 +236,58 @@
     return { dosTime, dosDate };
   }
 
-  async function buildZipBlob(entries) {
-    const list = Array.isArray(entries) ? entries : [];
+  function isBlobLike(input) {
+    return !!(
+      input &&
+      typeof input === "object" &&
+      typeof input.slice === "function" &&
+      typeof input.arrayBuffer === "function" &&
+      typeof input.size === "number"
+    );
+  }
+
+  async function buildZipBlobLocal(entries, opts) {
+    const rawList = Array.isArray(entries) ? entries : [];
+    const list = [];
+    for (const entry of rawList) {
+      if (entry && entry.name) list.push(entry);
+    }
+    const total = list.length;
+    const onProgress = opts && typeof opts.onProgress === "function" ? opts.onProgress : null;
     const localParts = [];
     const centralParts = [];
     let offset = 0;
     let centralSize = 0;
 
-    for (const entry of list) {
-      if (!entry || !entry.name) continue;
+    for (let i = 0; i < total; i++) {
+      const entry = list[i];
       const nameBytes = encodeUtf8(entry.name);
       const rawData = entry.data !== undefined ? entry.data : entry.blob;
-      const dataBytes = rawData !== undefined && rawData !== null ? await toUint8Array(rawData) : new Uint8Array(0);
-      const crc = crc32(dataBytes);
-      const size = dataBytes.byteLength;
+      let crc;
+      let size;
+      let payloadPart;
+
+      if (rawData === undefined || rawData === null) {
+        payloadPart = new Uint8Array(0);
+        size = 0;
+        crc = 0;
+      } else if (isBlobLike(rawData)) {
+        size = rawData.size;
+        let running = 0xffffffff;
+        for (let pos = 0; pos < size; pos += ZIP_CHUNK_SIZE) {
+          const slice = rawData.slice(pos, Math.min(size, pos + ZIP_CHUNK_SIZE));
+          const chunkBytes = new Uint8Array(await slice.arrayBuffer());
+          running = crc32Update(running, chunkBytes);
+        }
+        crc = (running ^ 0xffffffff) >>> 0;
+        payloadPart = rawData;
+      } else {
+        const dataBytes = await toUint8Array(rawData);
+        size = dataBytes.byteLength;
+        crc = crc32(dataBytes);
+        payloadPart = dataBytes;
+      }
+
       const { dosTime, dosDate } = dosDateTime(entry.lastModified);
 
       const localHeader = new ArrayBuffer(30 + nameBytes.length);
@@ -229,10 +326,14 @@
       cv.setUint32(42, offset, true);
       new Uint8Array(centralHeader, 46).set(nameBytes);
 
-      localParts.push(localHeader, dataBytes);
+      localParts.push(localHeader, payloadPart);
       centralParts.push(centralHeader);
       offset += localHeader.byteLength + size;
       centralSize += centralHeader.byteLength;
+
+      if (onProgress) {
+        try { onProgress({ completed: i + 1, total }); } catch (_) {}
+      }
     }
 
     const eocd = new ArrayBuffer(22);
@@ -247,6 +348,27 @@
     ev.setUint16(20, 0, true);
 
     return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
+  }
+
+  async function buildZipBlob(entries, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const sakhiyaGlobal =
+      (typeof window !== "undefined" && window.Sakhiya) ||
+      (typeof globalThis !== "undefined" && globalThis.Sakhiya) ||
+      null;
+    if (
+      typeof Worker !== "undefined" &&
+      options.useWorker !== false &&
+      sakhiyaGlobal &&
+      typeof sakhiyaGlobal._buildZipBlob === "function"
+    ) {
+      try {
+        return await sakhiyaGlobal._buildZipBlob(entries, options);
+      } catch (_) {
+        // Fall back to local chunked ZIP builder when Web Worker is unavailable or fails.
+      }
+    }
+    return buildZipBlobLocal(entries, options);
   }
 
   function makeSnippet(text, maxLen = 140) {
